@@ -61,7 +61,9 @@ const fetchExchangeRates = async () => {
 const fetchSuppliers = async () => {
   isLoadingFilters.value = true;
   try {
-    const { data } = await axios.get("/finances/pending-payments/suppliers");
+    const { data } = await axios.get("/finances/pending-payments/suppliers", {
+      params: { only_with_pending: 1 },
+    });
     suppliers.value = data.data;
   } catch (error) {
     console.error("Error proveedores:", error);
@@ -196,6 +198,7 @@ const processMultiplePayments = () => {
 const handlePaymentProcessed = () => {
   // CORRECCIÓN SOLICITADA: Limpiar selección tras pago exitoso
   selectedTableInvoices.value = [];
+  fetchSuppliers();
   fetchPendingPayments();
 };
 
@@ -225,6 +228,7 @@ const handleMarkAsPaid = async (item) => {
           { invoice_number: item.invoice_number }
         );
         toast.success("Factura marcada como pagada directamente");
+        await fetchSuppliers();
         await fetchPendingPayments();
       } catch (error) {
         console.error("Error al marcar como pagada:", error);

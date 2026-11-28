@@ -85,6 +85,32 @@ class PendingPaymentsService
     }
 
     /**
+     * Obtener proveedores para el filtro de Cuentas por Pagar.
+     */
+    public function getSuppliersForFilter(bool $onlyWithPending = false): Collection
+    {
+        $query = Supplier::select('id', 'name')
+            ->where('is_deleted', 0);
+
+        if ($onlyWithPending) {
+            $currentYearStart = Carbon::now()->startOfYear();
+            $supplierIds = Invoice::query()
+                ->where(function ($q) {
+                    $q->whereNull('status_payment')
+                        ->orWhere('status_payment', '!=', 1);
+                })
+                ->whereDate('payment_date', '>=', $currentYearStart)
+                ->whereNotNull('supplier_id')
+                ->distinct()
+                ->pluck('supplier_id');
+
+            $query->whereIn('id', $supplierIds);
+        }
+
+        return $query->orderBy('name', 'asc')->get();
+    }
+
+    /**
      * Agrupar y formatear facturas sin N+1 en proveedores o tasas
      */
     public function getGroupedPendingPayments(Collection $invoices): Collection

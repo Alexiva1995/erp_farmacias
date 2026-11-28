@@ -1093,13 +1093,11 @@ class PendingPaymentsController extends Controller
     /**
      * Obtener proveedores para el filtro del módulo Por Pagar
      */
-    public function getSuppliers(): JsonResponse
+    public function getSuppliers(Request $request, \App\Services\PendingPayments\PendingPaymentsService $service): JsonResponse
     {
         try {
-            $suppliers = Supplier::select('id', 'name')
-                ->where('is_deleted', 0)
-                ->orderBy('name', 'asc')
-                ->get();
+            $onlyWithPending = filter_var($request->query('only_with_pending', false), FILTER_VALIDATE_BOOLEAN);
+            $suppliers = $service->getSuppliersForFilter($onlyWithPending);
 
             return response()->json([
                 'success' => true,
