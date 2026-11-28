@@ -1015,9 +1015,14 @@ onUnmounted(() => {
 
           <template #item.name="{ item }">
             <div class="d-flex align-center gap-2 py-1">
-              <VAvatar size="36" rounded="lg" color="primary" variant="tonal">
+              <VAvatar
+                size="52"
+                rounded="lg"
+                :color="item.photo_url ? undefined : 'primary'"
+                :variant="item.photo_url ? 'flat' : 'tonal'"
+              >
                 <VImg v-if="item.photo_url" :src="item.photo_url" cover />
-                <VIcon v-else icon="tabler-tools-kitchen-2" size="18" />
+                <VIcon v-else icon="tabler-tools-kitchen-2" size="22" />
               </VAvatar>
               <span class="font-weight-bold text-high-emphasis uppercase text-xs">{{ item.name }}</span>
             </div>
@@ -1204,7 +1209,13 @@ onUnmounted(() => {
                 </div>
 
                 <div class="d-flex align-center gap-3 mb-1">
-                  <VAvatar size="64" rounded="lg" color="primary" variant="tonal" class="border">
+                  <VAvatar
+                    size="72"
+                    rounded="lg"
+                    :color="dishPhotoPreview ? undefined : 'primary'"
+                    :variant="dishPhotoPreview ? 'flat' : 'tonal'"
+                    class="border"
+                  >
                     <VImg v-if="dishPhotoPreview" :src="dishPhotoPreview" cover />
                     <VIcon v-else icon="tabler-tools-kitchen-2" size="28" />
                   </VAvatar>
