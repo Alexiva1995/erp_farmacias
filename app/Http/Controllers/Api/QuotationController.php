@@ -121,7 +121,12 @@ class QuotationController extends Controller
 
     public function showProducts(int|string $quotationId)
     {
-        $quotationId = (int) $quotationId;
+        $rawId = trim((string) $quotationId);
+        if (!ctype_digit($rawId) || (int) $rawId <= 0) {
+            return response()->json(['message' => 'Quotation not found'], 404);
+        }
+
+        $quotationId = (int) $rawId;
         $quotation = $this->quotationActionService->getProducts($quotationId);
 
         if (!$quotation) {

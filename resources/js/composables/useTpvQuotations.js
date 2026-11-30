@@ -60,10 +60,24 @@ export function useTpvQuotations({
   }
 
   const handleIdentifyAndStart = async (value) => {
-    if (!value) return
-    const isQuotation = await handleLoadQuotation(value)
-    if (isQuotation) return
-    await verifyClient(value)
+    const trimmed = String(value || '').trim()
+    if (!trimmed) return
+
+    // Prefijo explícito de cotización (#123 o COT-123)
+    const quotationMatch = trimmed.match(/^(?:#|COT-?)(\d+)$/i)
+    if (quotationMatch) {
+      const isQuotation = await handleLoadQuotation(quotationMatch[1])
+      if (isQuotation) return
+    }
+
+    // Si empieza por letra de documento o tiene 6+ dígitos, es cédula/RIF de cliente: no consultar cotizaciones
+    const isClientDocument = /^[VEJGP]/i.test(trimmed) || trimmed.replace(/\D/g, '').length >= 6
+    if (!isClientDocument && /^\d{1,5}$/.test(trimmed)) {
+      const isQuotation = await handleLoadQuotation(trimmed)
+      if (isQuotation) return
+    }
+
+    await verifyClient(trimmed)
   }
 
   return {

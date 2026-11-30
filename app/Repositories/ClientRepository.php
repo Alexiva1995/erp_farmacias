@@ -59,20 +59,52 @@ class ClientRepository implements \App\Contracts\Client
 
     public function consultByIdentification(string $identification): ?Model
     {
-        $clean = preg_replace('/[^0-9]/', '', $identification);
+        $rawTrimmed = strtoupper(trim($identification));
+        $clean = preg_replace('/[^0-9]/', '', $rawTrimmed);
 
         if (empty($clean)) {
             return null;
         }
 
-        return Client::query()->with(["company", "user:id,username", "updater:id,username"])
-            ->where("identification", "=", $identification)
-            ->orWhere("identification", "=", $clean)
-            ->orWhere("identification", "=", "V-{$clean}")
-            ->orWhere("identification", "=", "E-{$clean}")
-            ->orWhere("identification", "=", "J-{$clean}")
-            ->orWhere("identification", "=", "G-{$clean}")
-            ->orWhere("identification", "like", "%{$clean}%")
+        $query = Client::query()->with(["company", "user:id,username", "updater:id,username"]);
+
+        // Si el documento incluye prefijo (V/E/J/G/P), exigir coincidencia exacta con ese tipo y número
+        if (preg_match('/^([VEJGP])\s*-?\s*([0-9]+)$/i', $rawTrimmed, $matches)) {
+            $prefix = strtoupper($matches[1]);
+            $number = $matches[2];
+            $candidates = array_values(array_unique([
+                $rawTrimmed,
+                "{$prefix}-{$number}",
+                "{$prefix}{$number}",
+            ]));
+
+            return $query->where(function ($q) use ($candidates, $number, $prefix) {
+                $q->whereIn('identification', $candidates)
+                    ->orWhere(function ($sub) use ($number, $prefix) {
+                        $sub->where('identification', '=', $number)
+                            ->whereIn('identification_type', [$prefix, "{$prefix}-"]);
+                    });
+            })->first();
+        }
+
+        // Sin prefijo explícito: buscar solo coincidencias exactas del número completo (sin LIKE parcial)
+        $exactCandidates = array_values(array_unique([
+            $rawTrimmed,
+            $clean,
+            "V-{$clean}",
+            "E-{$clean}",
+            "J-{$clean}",
+            "G-{$clean}",
+            "P-{$clean}",
+            "V{$clean}",
+            "E{$clean}",
+            "J{$clean}",
+            "G{$clean}",
+            "P{$clean}",
+        ]));
+
+        return $query->whereIn('identification', $exactCandidates)
+            ->orderByRaw('CASE WHEN identification = ? THEN 0 ELSE 1 END', [$clean])
             ->first();
     }
 

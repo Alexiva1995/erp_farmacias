@@ -542,6 +542,7 @@ const handleFlashCheckout = async ({ method = 'cash', currency = 'COP' } = {}) =
 
     const payload = {
       order_id: openOrderData.value.id,
+      client_id: selectedClient.value?.id ?? openOrderData.value?.client_id ?? null,
       payments: validPayments,
       items: mappedItems,
       total_amount: flashTotal,
@@ -781,6 +782,7 @@ useTpvInit({
       :exchange-rates="exchangeRates"
       :selected-display-currency="selectedDisplayCurrency"
       :has-open-order="hasOpenOrder"
+      :selected-client="selectedClient"
       @zoom-item-added="handleZoomItemAdded"
       @open-buys-modal="openBuysModal"
     />

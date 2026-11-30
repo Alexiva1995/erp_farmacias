@@ -27,6 +27,7 @@ class FiscalPrinterController extends Controller
 
             $pending = FiscalHistory::where('is_queued', true)
                 ->whereNull('invoice_number')
+                ->where('updated_at', '>=', now()->subMinutes(30))
                 ->with(['details', 'user.employee', 'order.client'])
                 ->orderBy('created_at', 'asc')
                 ->first();

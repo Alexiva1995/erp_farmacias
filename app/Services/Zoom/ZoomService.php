@@ -37,22 +37,22 @@ class ZoomService implements ZoomServiceInterface
             $isTaxable = filter_var($data['is_taxable'] ?? true, FILTER_VALIDATE_BOOLEAN);
             $zoomProduct = $this->zoomProductRepository->findOrCreateZoomProduct($isTaxable);
 
-            // 1. Obtener orden activa o crear una nueva para el vendedor
+            $requestedClientId = !empty($data['client_id']) ? (int) $data['client_id'] : null;
+
+            // 1. Obtener orden activa o crear una nueva para el vendedor exigiendo cliente válido
             $order = Order::where('seller_id', $sellerId)
                 ->where('status', Order::PENDING)
                 ->first();
 
             if (!$order) {
-                $clientId = $data['client_id'] ?? null;
-                if (!$clientId) {
-                    $genericClient = Client::where('identification', '99999999')->first();
-                    $clientId = $genericClient ? $genericClient->id : Client::first()->id;
+                if (!$requestedClientId) {
+                    throw new \InvalidArgumentException('Debe seleccionar o registrar un cliente antes de crear una orden Zoom.');
                 }
 
                 $orderCurrency = strtoupper($data['currency'] ?? 'USD');
                 $order = Order::create([
                     'seller_id' => $sellerId,
-                    'client_id' => $clientId,
+                    'client_id' => $requestedClientId,
                     'status' => Order::PENDING,
                     'currency' => $orderCurrency,
                     'total_amount' => 0.00,
@@ -61,6 +61,15 @@ class ZoomService implements ZoomServiceInterface
                     'total_cost' => 0.00,
                     'order_date' => Carbon::now(),
                 ]);
+            } else {
+                if ($requestedClientId && (int) $order->client_id !== $requestedClientId) {
+                    $order->client_id = $requestedClientId;
+                    $order->save();
+                }
+
+                if (!$order->client_id) {
+                    throw new \InvalidArgumentException('La orden abierta no tiene un cliente asignado. Seleccione un cliente antes de continuar.');
+                }
             }
 
             $inputCurrency = strtoupper($data['currency'] ?? $order->currency ?? 'USD');

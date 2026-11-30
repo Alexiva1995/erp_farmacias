@@ -109,6 +109,10 @@ def clean_text(text, max_len=40):
     return text[:max_len].upper()
 
 def extract_client_name(data):
+    # Priorizar el snapshot fiscal guardado en fiscal_histories para mantener consistencia con el RIF impreso
+    raw_name = str(data.get('business_name') or '').strip()
+    if raw_name and raw_name.upper() != 'CLIENTE GENERICO':
+        return clean_text(raw_name, 80)
     order = data.get('order')
     if order and order.get('client'):
         c_name = str(order['client'].get('name', '')).strip()
@@ -116,8 +120,7 @@ def extract_client_name(data):
         full = f"{c_name} {c_last}".strip()
         if full:
             return clean_text(full, 80)
-    raw_name = data.get('business_name', 'CLIENTE GENERICO')
-    return clean_text(raw_name, 80)
+    return clean_text(raw_name or 'CLIENTE GENERICO', 80)
 
 def extract_client_rif(data):
     rif = data.get('identification', 'V000000000')
@@ -438,6 +441,7 @@ class PnpFiscalService:
             # IGTF 3% o Cierre estándar
             spe_flag = data.get('spe', 0)
             spe_surcharge = float(data.get('spe_surcharge_amount', 0.0) or 0.0)
+            close_res = ""
             if bool(spe_flag == 1 or spe_surcharge > 0):
                 exempt_amt = float(data.get('exempt_amount', 0.0) or 0.0)
                 taxable_amt = float(data.get('taxable_amount', 0.0) or 0.0)
@@ -448,40 +452,52 @@ class PnpFiscalService:
                 igtf_base_cents = int(round(base_divisa * 100))
                 igtf_cmd = f"E|U|{igtf_base_cents}"
                 self.log(f"[IGTF 3%] Cierre divisas -> Base: Bs. {base_divisa:,.2f}")
-                self.call_pnp(self.pnp.PFComando, igtf_cmd)
+                close_res = self.call_pnp(self.pnp.PFComando, igtf_cmd)
             else:
                 self.log("[CIERRE] Finalizando ticket fiscal estandar...")
-                self.get_res(self.pnp.PFtotal())
+                close_res = self.get_res(self.pnp.PFtotal())
+
+            # Esperar a que la impresora grave el cierre en memoria fiscal antes de cortar y consultar
+            time.sleep(0.6)
 
             if hasattr(self.pnp, 'PFCortar'):
                 self.call_pnp(self.pnp.PFCortar)
 
-            # Obtener número fiscal de la memoria
+            # Obtener número fiscal de la memoria con reintentos (sin alterar los índices)
             inv_num = ""
+            last_raw_status = ""
             if hasattr(self.pnp, 'PFestatus'):
-                try:
-                    self.pnp.PFestatus(b'N')
-                    res_st = self.get_res(self.pnp.PFultimo())
-                    if res_st and "ERROR" not in res_st:
-                        parts = [p.strip() for p in res_st.replace(',', '|').split('|') if p.strip()]
-                        if len(parts) >= 10 and parts[9].isdigit() and int(parts[9]) > 0:
-                            inv_num = str(int(parts[9])).zfill(8)
-                        elif len(parts) >= 8 and parts[7].isdigit() and int(parts[7]) > 0:
-                            inv_num = str(int(parts[7])).zfill(8)
-                except Exception:
-                    pass
+                for attempt in range(3):
+                    try:
+                        if attempt > 0:
+                            time.sleep(0.5)
+                        self.pnp.PFestatus(b'N')
+                        res_st = self.get_res(self.pnp.PFultimo())
+                        last_raw_status = res_st
+                        if res_st and "ERROR" not in res_st:
+                            parts = [p.strip() for p in res_st.replace(',', '|').split('|') if p.strip()]
+                            if len(parts) >= 10 and parts[9].isdigit() and int(parts[9]) > 0:
+                                inv_num = str(int(parts[9])).zfill(8)
+                                break
+                            elif len(parts) >= 8 and parts[7].isdigit() and int(parts[7]) > 0:
+                                inv_num = str(int(parts[7])).zfill(8)
+                                break
+                    except Exception:
+                        pass
 
             if not inv_num:
-                try:
-                    res_close = self.get_res(self.pnp.PFultimo())
-                    if res_close and "ERROR" not in res_close:
-                        parts = [p.strip() for p in res_close.replace(',', '|').split('|') if p.strip()]
-                        if len(parts) >= 4 and parts[3].isdigit() and int(parts[3]) > 0:
-                            inv_num = str(int(parts[3])).zfill(8)
-                except Exception:
-                    pass
+                for candidate in (close_res, self.get_res(self.pnp.PFultimo()) if hasattr(self.pnp, 'PFultimo') else ""):
+                    try:
+                        if candidate and "ERROR" not in str(candidate):
+                            parts = [p.strip() for p in str(candidate).replace(',', '|').split('|') if p.strip()]
+                            if len(parts) >= 4 and parts[3].isdigit() and int(parts[3]) > 0:
+                                inv_num = str(int(parts[3])).zfill(8)
+                                break
+                    except Exception:
+                        pass
 
             if not inv_num:
+                self.log(f"[AVISO] No se pudo leer el consecutivo fiscal (trama: '{last_raw_status}' | cierre: '{close_res}'). Usando respaldo FAC.", "warning")
                 inv_num = f"FAC{invoice_id:06d}"
 
             self.processed_invoice_ids.add(invoice_id)

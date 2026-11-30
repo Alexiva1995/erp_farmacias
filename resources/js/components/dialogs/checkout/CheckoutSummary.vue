@@ -72,6 +72,15 @@ const hasAnyValidPayment = computed(() => {
   return (props.payments || []).some((p) => p.method && Number(p.amount) > 0);
 });
 
+const summaryClientLabel = computed(() => {
+  const client = props.orderData?.client;
+  if (!client) return null;
+  const fullName = `${client.name || ""} ${client.last_name || ""}`.trim();
+  const doc = [client.identification_type, client.identification].filter(Boolean).join("");
+  if (!fullName && !doc) return null;
+  return doc ? `${fullName} (${doc})` : fullName;
+});
+
 const emit = defineEmits([
   "complete-purchase",
   "close-modal",
@@ -93,6 +102,14 @@ const emit = defineEmits([
           <div class="text-caption font-weight-bold uppercase letter-spacing-1 text-primary mb-3 d-flex align-center gap-1">
             <VIcon icon="tabler-receipt" size="16" />
             <span>Detalle del Cobro</span>
+          </div>
+
+          <div
+            v-if="summaryClientLabel"
+            class="d-flex align-center gap-2 px-3 py-2 mb-3 rounded-lg bg-primary-lighten-5 border text-caption font-weight-bold text-high-emphasis"
+          >
+            <VIcon icon="tabler-user-check" size="16" color="primary" />
+            <span class="text-truncate">{{ summaryClientLabel }}</span>
           </div>
 
           <!-- Descuentos y metadatos secundarios -->

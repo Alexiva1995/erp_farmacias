@@ -29,6 +29,11 @@ class TpvZoomController extends Controller
                 'success' => true,
                 'data' => new ZoomItemResource(['product' => $product]),
             ], 200);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
         } catch (\Throwable $e) {
             Log::error('Error al obtener producto Zoom: ' . $e->getMessage(), [
                 'trace' => $e->getTraceAsString(),
@@ -55,6 +60,11 @@ class TpvZoomController extends Controller
                 'message' => 'Servicio Zoom agregado a la orden exitosamente.',
                 'data' => new ZoomItemResource($result),
             ], 201);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
         } catch (\Throwable $e) {
             Log::error('Error al agregar ítem Zoom a la orden: ' . $e->getMessage(), [
                 'trace' => $e->getTraceAsString(),

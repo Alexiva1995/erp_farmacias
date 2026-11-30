@@ -417,8 +417,13 @@ export function useTpvCheckoutManager({
         }
       })
 
+      const resolvedClientId = (typeof rawOrder === 'object' && rawOrder !== null)
+        ? (rawOrder.client?.id ?? rawOrder.client_id ?? null)
+        : null
+
       const payload = {
         order_id: orderIdNum,
+        client_id: resolvedClientId,
         payments: validPayments,
         items: mappedItems,
         total_amount: roundedTotalAmountToPay.value,

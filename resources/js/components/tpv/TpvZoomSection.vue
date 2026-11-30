@@ -17,6 +17,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  selectedClient: {
+    type: Object,
+    default: null,
+  },
 });
 
 const emit = defineEmits(["zoomItemAdded", "openBuysModal"]);
@@ -28,6 +32,16 @@ const selectedCurrency = ref(props.selectedDisplayCurrency || "USD");
 const isTaxable = ref(true);
 const isSubmitting = ref(false);
 const autoOpenCheckout = ref(false);
+
+const hasSelectedClient = computed(() => Boolean(props.selectedClient && props.selectedClient.id));
+const activeClientLabel = computed(() => {
+  if (!hasSelectedClient.value) return "Sin cliente seleccionado";
+  const fullName = `${props.selectedClient.name || ""} ${props.selectedClient.last_name || ""}`.trim();
+  const doc = [props.selectedClient.identification_type, props.selectedClient.identification]
+    .filter(Boolean)
+    .join("");
+  return doc ? `${fullName} (${doc})` : fullName;
+});
 
 watch(
   () => props.selectedDisplayCurrency,
@@ -92,11 +106,16 @@ const equivalentAmounts = computed(() => {
 
 // Validación básica de formulario
 const isFormValid = computed(() => {
-  return description.value.trim().length > 0 && netValue.value > 0;
+  return hasSelectedClient.value && description.value.trim().length > 0 && netValue.value > 0;
 });
 
 // ─── Enviar a la Orden y Facturación ─────────────────────────────────────────
 const handleAddZoomToOrder = async (openCheckoutImmediately = false) => {
+  if (!hasSelectedClient.value) {
+    toast.warning("Debe seleccionar o registrar un cliente antes de crear una orden Zoom.");
+    return;
+  }
+
   if (!isFormValid.value) {
     toast.warning("Por favor ingrese la descripción y un monto sin IVA válido mayor a 0.");
     return;
@@ -112,6 +131,7 @@ const handleAddZoomToOrder = async (openCheckoutImmediately = false) => {
       amount_net: netValue.value,
       currency: chosenCurrency,
       is_taxable: isTaxable.value,
+      client_id: props.selectedClient.id,
     };
 
     const response = await axios.post("/tpv/zoom/add-to-order", payload);
@@ -164,19 +184,42 @@ const handleAddZoomToOrder = async (openCheckoutImmediately = false) => {
           </div>
         </div>
 
-        <VChip
-          color="success"
-          variant="tonal"
-          size="small"
-          class="font-weight-black text-uppercase letter-spacing-1 px-3"
-        >
-          <VIcon start icon="tabler-file-off" size="14" />
-          No Genera Factura Fiscal
-        </VChip>
+        <div class="d-flex align-center gap-2 flex-wrap">
+          <VChip
+            :color="hasSelectedClient ? 'primary' : 'error'"
+            variant="tonal"
+            size="small"
+            class="font-weight-bold px-3"
+          >
+            <VIcon start :icon="hasSelectedClient ? 'tabler-user-check' : 'tabler-user-exclamation'" size="14" />
+            {{ activeClientLabel }}
+          </VChip>
+
+          <VChip
+            color="success"
+            variant="tonal"
+            size="small"
+            class="font-weight-black text-uppercase letter-spacing-1 px-3"
+          >
+            <VIcon start icon="tabler-file-off" size="14" />
+            No Genera Factura Fiscal
+          </VChip>
+        </div>
       </div>
     </VCardItem>
 
     <VCardText class="pa-4">
+      <VAlert
+        v-if="!hasSelectedClient"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mb-4"
+        icon="tabler-user-plus"
+      >
+        Debe ingresar o seleccionar un cliente en la parte superior antes de registrar un envío Zoom.
+      </VAlert>
+
       <VRow>
         <!-- Columna Izquierda: Formulario de Carga -->
         <VCol cols="12" md="7">

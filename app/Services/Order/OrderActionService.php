@@ -39,6 +39,12 @@ class OrderActionService
                     ->first();
 
                 if ($pendingOrder && $pendingOrder->details_count > 0) {
+                    $requestedClientId = !empty($data['client_id']) ? (int) $data['client_id'] : null;
+                    if ($requestedClientId && (int) $pendingOrder->client_id !== $requestedClientId) {
+                        $pendingOrder->client_id = $requestedClientId;
+                        $pendingOrder->save();
+                    }
+                    $pendingOrder->load('seller', 'client');
                     return $pendingOrder;
                 }
 
@@ -1359,6 +1365,16 @@ class OrderActionService
                         ]);
                         $orderId->refresh();
                     }
+                }
+            }
+
+            // Sincronizar cliente enviado en el cobro para evitar facturas emitidas con un cliente desactualizado
+            if ($request->filled('client_id')) {
+                $requestedClientId = (int) $request->input('client_id');
+                if ((int) $orderId->client_id !== $requestedClientId) {
+                    $orderId->client_id = $requestedClientId;
+                    $orderId->unsetRelation('client');
+                    $orderId->load('client');
                 }
             }
 
