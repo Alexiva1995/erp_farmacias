@@ -1940,19 +1940,6 @@ class OrderActionService
                             $overrideApproved = filter_var($request->input('credit_override_approved', false), FILTER_VALIDATE_BOOLEAN);
 
                             if (!$isAdminUser && !$overrideApproved) {
-                                if ($creditClient->block_on_overdue) {
-                                    $hasOverdue = Credit::where('client_id', $creditClient->id)
-                                        ->where('status', 'Active')
-                                        ->where('pending_amount', '>', 0)
-                                        ->whereNotNull('next_due_date')
-                                        ->where('next_due_date', '<', Carbon::today()->toDateString())
-                                        ->exists();
-
-                                    if ($hasOverdue) {
-                                        throw new \InvalidArgumentException('El cliente tiene facturas vencidas pendientes. Requiere autorización del administrador.');
-                                    }
-                                }
-
                                 $creditLimit = (float) ($creditClient->credit_limit_usd ?? 0);
                                 if ($creditLimit > 0) {
                                     $currentDebt = (float) Credit::where('client_id', $creditClient->id)
