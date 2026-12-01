@@ -92,6 +92,19 @@ const enablePasswordEdit = () => {
 const isFtp = computed(() => ["ftp", "sftp"].includes(form.value.type));
 const isHttp = computed(() => ["http", "api"].includes(form.value.type));
 const isEmail = computed(() => ["file", "email"].includes(form.value.type));
+const isVitalclinicFtp = computed(() => {
+  if (!isFtp.value || isMasterContext.value) return false;
+  const host = String(form.value.host || masterTemplatesMap.value[form.value.type]?.host || "").toLowerCase();
+  const name = String(props.supplier?.name || "").toLowerCase();
+  return host.includes("vitalclinic") || name.includes("vitalclinic") || Number(props.supplier?.id) === 1009;
+});
+const vitalclinicClientCode = ref("");
+
+const extractClientCodeFromInvoicePath = (invoicePath) => {
+  const parts = String(invoicePath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").split("/");
+  const last = (parts[parts.length - 1] || "").trim();
+  return /^\d{1,4}$/.test(last) ? last.padStart(4, "0") : "";
+};
 
 // En Master el administrador decide qué canales habilitar; en Tenant solo aparecen los autorizados por Master
 const typeOptions = computed(() => {
@@ -143,11 +156,13 @@ const loadFormForType = (type) => {
     hasExistingPassword.value = existing.has_password ?? false;
     isEditingPassword.value = !hasExistingPassword.value;
     lastConnection.value = existing.last_connection ?? null;
+    vitalclinicClientCode.value = extractClientCodeFromInvoicePath(form.value.invoice_path);
   } else {
     form.value = getDefaultFormForType(type);
     hasExistingPassword.value = false;
     isEditingPassword.value = true;
     lastConnection.value = null;
+    vitalclinicClientCode.value = extractClientCodeFromInvoicePath(form.value.invoice_path);
   }
   testResult.value = null;
 };
@@ -290,6 +305,18 @@ const saveConfig = async () => {
     errors.value = { username: ["El usuario o código de cliente es obligatorio."] };
     toast.error("Por favor ingresa tu usuario o código de cliente.");
     return;
+  }
+
+  if (isVitalclinicFtp.value) {
+    const cleanCode = String(vitalclinicClientCode.value || "").trim();
+    if (!/^\d{1,4}$/.test(cleanCode)) {
+      errors.value = { vitalclinic_client_code: ["Ingresa un código numérico de hasta 4 dígitos (ej: 0001)."] };
+      toast.error("Ingresa el código de cliente de Vitalclinic (4 dígitos).");
+      return;
+    }
+    const paddedCode = cleanCode.padStart(4, "0");
+    vitalclinicClientCode.value = paddedCode;
+    form.value.invoice_path = `Facturas/${paddedCode}`;
   }
 
   saving.value = true;
@@ -695,6 +722,18 @@ watch(
                         />
                       </template>
                     </AppTextField>
+                  </VCol>
+                  <VCol v-if="isVitalclinicFtp" cols="12" md="6">
+                    <AppTextField
+                      v-model="vitalclinicClientCode"
+                      label="Código Cliente Vitalclinic (4 dígitos) *"
+                      placeholder="Ej: 0001"
+                      maxlength="4"
+                      prepend-inner-icon="tabler-id-badge-2"
+                      :error-messages="errors.vitalclinic_client_code"
+                      hint="Se usará para los archivos de pedido (0001P000001.txt) y carpeta Facturas/0001"
+                      persistent-hint
+                    />
                   </VCol>
                 </template>
 

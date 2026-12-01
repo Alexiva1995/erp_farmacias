@@ -28,17 +28,17 @@ class VitalclinicFtpService implements VitalclinicFtpServiceInterface
         $lines = [];
 
         foreach ($autoOrder->details as $detail) {
-            // Código de producto asignado por Vitalclinic
+            // Código de producto asignado por Vitalclinic (máximo 6 caracteres según protocolo)
             $code = $detail->productSupplier?->cod_supplier 
                 ?? $detail->product?->barcode 
                 ?? (string) $detail->product_id;
-            $code = trim((string) $code);
+            $code = mb_substr(trim((string) $code), 0, 6, 'UTF-8');
 
-            // Descripción del producto
+            // Descripción del producto sin separadores ni saltos de línea
             $name = $detail->productSupplier?->name 
                 ?? $detail->product?->name 
                 ?? 'PRODUCTO SIN NOMBRE';
-            $name = trim((string) $name);
+            $name = trim(str_replace([';', "\r", "\n"], [' ', ' ', ' '], (string) $name));
 
             // Cantidad entera
             $quantity = (int) $detail->quantity;
@@ -85,23 +85,31 @@ class VitalclinicFtpService implements VitalclinicFtpServiceInterface
             throw new Exception("No se encontró una conexión FTP configurada para el proveedor {$supplier->name}");
         }
 
-        $host = $connection->host ?: '195.35.33.28';
+        $host = $connection->host ?: 'ftp3.vitalclinicdrogueria.com';
         $port = (int) ($connection->port ?? 21);
-        $user = (string) ($connection->username ?? '');
+        $user = trim((string) ($connection->username ?? ''));
         $pass = (string) FtpCrypt::decrypt($connection->password ?? '');
 
-        if (trim($user) === '' || trim($pass) === '') {
+        if ($user === '' || trim($pass) === '') {
             throw new Exception("Faltan las credenciales FTP de Vitalclinic (usuario o contraseña vacíos).");
         }
 
-        // Extraer código de cliente (ej: de username o invoice_path)
-        $clientCode = $user ?: '3613';
+        // Extraer código de cliente de 4 dígitos desde invoice_path (ej. Facturas/0001) o username numérico
+        $clientCode = null;
         if (!empty($connection->invoice_path)) {
             $parts = explode('/', trim($connection->invoice_path, '/'));
-            $lastPart = end($parts);
-            if (!empty($lastPart) && is_numeric($lastPart)) {
-                $clientCode = str_pad($lastPart, 4, '0', STR_PAD_LEFT);
+            $lastPart = trim((string) end($parts));
+            if ($lastPart !== '' && ctype_digit($lastPart)) {
+                $clientCode = str_pad(substr($lastPart, -4), 4, '0', STR_PAD_LEFT);
             }
+        }
+
+        if ($clientCode === null && ctype_digit($user) && strlen($user) <= 4) {
+            $clientCode = str_pad($user, 4, '0', STR_PAD_LEFT);
+        }
+
+        if ($clientCode === null) {
+            throw new Exception("Falta el código de cliente de Vitalclinic (4 dígitos). Configúrelo en la conexión del proveedor (Ruta de Facturas: Facturas/XXXX).");
         }
 
         // Directorio de destino según protocolo
