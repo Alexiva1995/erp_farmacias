@@ -10,6 +10,7 @@ class InvoiceDetail extends Model
     protected $fillable = [
         'invoice_id',
         'product_id',
+        'product_variant_id',
         'supplier_discount_percentage',
         'auto_order_id',
         'lot_number',
@@ -30,6 +31,7 @@ class InvoiceDetail extends Model
         'expiration_date',
         'total_cost',
         'product_id',
+        'product_variant_id',
         'tax_enabled',
     ];
 
@@ -43,6 +45,11 @@ class InvoiceDetail extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class)->withoutGlobalScopes()->withTrashed();
+    }
+
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id');
     }
 
     public function autoOrderDetail(): BelongsTo

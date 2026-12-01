@@ -93,6 +93,8 @@ class ProductResource extends JsonResource
                     return [
                         'id' => $variant->id,
                         'product_id' => $variant->product_id,
+                        'sku' => $variant->sku,
+                        'barcode' => $variant->barcode,
                         'attribute_type' => $variant->attribute_type,
                         'attribute_value' => $variant->attribute_value,
                         'color_hex' => $variant->color_hex,
@@ -100,6 +102,7 @@ class ProductResource extends JsonResource
                         'image_url' => $variant->image_url ?? $variant->photo_url,
                         'price_modifier' => (float) $variant->price_modifier,
                         'stock' => (int) $variant->stock,
+                        'is_active' => $variant->is_active ?? true,
                     ];
                 });
             }),

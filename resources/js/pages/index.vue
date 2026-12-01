@@ -321,13 +321,16 @@ const selectCategory = async (slug) => {
 
 // ——— Carrito ———
 const addToCart = (product, variant = null) => {
-  if (Number(product.stock) <= 0) return
-  const key = variant ? `${product.id}_${variant.id}` : `${product.id}`
+  const targetVariant = variant || (product?.variants?.length ? (product.variants.find(v => Number(v.stock) > 0) || product.variants[0]) : null)
+  const maxStock = targetVariant ? (Number(targetVariant.stock) || 0) : (Number(product?.stock) || 0)
+  if (!product || maxStock <= 0) return
+  const key = targetVariant ? `${product.id}_${targetVariant.id}` : `${product.id}`
   const existing = cart.value.find(i => i.cartKey === key)
   if (existing) {
+    if (existing.quantity >= maxStock) return
     existing.quantity++
   } else {
-    cart.value.push({ cartKey: key, product, variant, quantity: 1 })
+    cart.value.push({ cartKey: key, product, variant: targetVariant, quantity: 1 })
   }
   cartDrawer.value = true
 }
@@ -335,6 +338,10 @@ const addToCart = (product, variant = null) => {
 const updateQty = (key, delta) => {
   const item = cart.value.find(i => i.cartKey === key)
   if (!item) return
+  if (delta > 0) {
+    const maxStock = item.variant ? (Number(item.variant.stock) || 0) : (Number(item.product?.stock) || 0)
+    if (item.quantity >= maxStock) return
+  }
   item.quantity += delta
   if (item.quantity <= 0) cart.value = cart.value.filter(i => i.cartKey !== key)
 }
@@ -349,7 +356,9 @@ const clearCart = () => { cart.value = [] }
 const openQuickView = (product) => {
   if (Number(product.stock) <= 0) return
   selectedProduct.value = product
-  selectedVariant.value = product.variants?.length ? product.variants[0] : null
+  selectedVariant.value = product.variants?.length
+    ? (product.variants.find(v => Number(v.stock) > 0) || product.variants[0])
+    : null
   quickViewDialog.value = true
 }
 
@@ -1140,8 +1149,8 @@ onMounted(async () => {
                     :key="v.id"
                     class="qv-variant-color-circle"
                     :class="{ 'qv-circle-active': selectedVariant?.id === v.id }"
-                    :style="{ backgroundColor: v.color_hex || '#E20074' }"
-                    :title="v.attribute_value.toUpperCase()"
+                    :style="{ backgroundColor: v.color_hex || '#E20074', opacity: Number(v.stock) <= 0 ? 0.35 : 1 }"
+                    :title="`${v.attribute_value.toUpperCase()} (${Number(v.stock) <= 0 ? 'Agotado' : (v.stock + ' disp.')})`"
                     @click="selectedVariant = v"
                     style="width: 32px; height: 32px; border-radius: 50%; border: 2px solid #FFF; box-shadow: 0 0 0 1px #E5E5E5; cursor: pointer; transition: all 0.2s ease; position: relative;"
                   >
@@ -1152,11 +1161,11 @@ onMounted(async () => {
 
               <button
                 class="editorial-btn-dark w-100 py-3 mt-4"
-                :disabled="Number(selectedProduct.stock) <= 0"
-                :style="Number(selectedProduct.stock) <= 0 ? 'opacity: 0.5; cursor: not-allowed; background: #888888;' : ''"
+                :disabled="(selectedVariant ? Number(selectedVariant.stock) : Number(selectedProduct.stock)) <= 0"
+                :style="(selectedVariant ? Number(selectedVariant.stock) : Number(selectedProduct.stock)) <= 0 ? 'opacity: 0.5; cursor: not-allowed; background: #888888;' : ''"
                 @click="quickAddToCart"
               >
-                {{ Number(selectedProduct.stock) <= 0 ? 'AGOTADO' : 'AÑADIR A LA BOLSA' }}
+                {{ (selectedVariant ? Number(selectedVariant.stock) : Number(selectedProduct.stock)) <= 0 ? 'AGOTADO' : 'AÑADIR A LA BOLSA' }}
               </button>
             </div>
           </div>
@@ -1278,7 +1287,7 @@ onMounted(async () => {
                     <span style="font-weight: 800; font-size: 12px; color: var(--editorial-black);">{{ method.title }}</span>
                     <input type="radio" v-model="orderForm.shipping_method" :value="method.id" style="accent-color: var(--editorial-black);" />
                   </div>
-                  <div style="font-size: 11px; font-weight: 700; color: #0284c7; margin-bottom: 4px;">
+                  <div style="font-size: 11px; font-weight: 700; color: var(--editorial-black); margin-bottom: 4px;">
                     {{ Number(method.cost) > 0 ? `+${formatPrice(method.cost)}` : 'Gratis' }} · <span style="color: #64748B; font-weight: 500;">{{ method.estimated_time || 'Inmediato' }}</span>
                   </div>
                   <p v-if="method.description" style="font-size: 11px; color: #64748B; line-height: 1.4; margin: 0;">
@@ -1305,7 +1314,7 @@ onMounted(async () => {
                     <span style="font-weight: 800; font-size: 12px; color: var(--editorial-black);">{{ method.title }}</span>
                     <input type="radio" v-model="orderForm.shipping_method" :value="method.id" style="accent-color: var(--editorial-black);" />
                   </div>
-                  <div style="font-size: 11px; font-weight: 700; color: #d97706; margin-bottom: 4px;">
+                  <div style="font-size: 11px; font-weight: 700; color: var(--editorial-black); margin-bottom: 4px;">
                     {{ Number(method.cost) > 0 ? `+${formatPrice(method.cost)}` : (method.is_cod ? 'Cobro en Destino' : 'Gratis') }} · <span style="color: #64748B; font-weight: 500;">{{ method.estimated_time || '24-48 hrs' }}</span>
                   </div>
                   <p v-if="method.description" style="font-size: 11px; color: #64748B; line-height: 1.4; margin: 0;">

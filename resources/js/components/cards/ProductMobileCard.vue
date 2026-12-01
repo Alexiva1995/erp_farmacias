@@ -218,10 +218,22 @@ const getProductLocations = (item) => {
             </template>
             <template v-if="item.variants && item.variants.length > 0">
               <span class="text-disabled mx-1">|</span>
-              <VChip size="x-small" variant="tonal" color="primary" class="font-weight-black px-1" density="compact">
-                <VIcon icon="tabler-palette" size="10" class="me-0.5" />
-                {{ item.variants.length }} {{ item.variants.length === 1 ? 'tono' : 'tonos' }}
-              </VChip>
+              <VMenu location="bottom start" offset="6px">
+                <template #activator="{ props: vMenuProps }">
+                  <VChip v-bind="vMenuProps" size="x-small" variant="tonal" color="primary" class="font-weight-black px-1" density="compact">
+                    <VIcon icon="tabler-palette" size="10" class="me-0.5" />
+                    {{ item.variants.length }} {{ item.variants.length === 1 ? 'variante' : 'variantes' }}
+                  </VChip>
+                </template>
+                <VCard min-width="200" class="pa-2 rounded-lg border">
+                  <div v-for="v in item.variants" :key="v.id" class="d-flex align-center justify-space-between px-1 py-1 text-caption">
+                    <span class="text-truncate font-weight-medium">{{ v.attribute_value }}</span>
+                    <VChip size="x-small" :color="(v.stock || 0) > 0 ? 'success' : 'error'" variant="tonal" class="font-weight-black">
+                      {{ v.stock ?? 0 }} u.
+                    </VChip>
+                  </div>
+                </VCard>
+              </VMenu>
             </template>
           </div>
         </div>

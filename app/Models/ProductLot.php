@@ -26,6 +26,7 @@ class ProductLot extends Model
      */
     protected $fillable = [
         'product_id',
+        'product_variant_id',
         'supplier_id',
         'lot_number',
         'expiration_date',
@@ -81,6 +82,11 @@ class ProductLot extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id');
     }
 
     public function supplier(): BelongsTo

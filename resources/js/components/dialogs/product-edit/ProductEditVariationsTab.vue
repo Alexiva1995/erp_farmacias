@@ -4,6 +4,13 @@ const props = defineProps({
   xs: { type: Boolean, default: false },
 });
 
+const attributeTypeOptions = [
+  { title: "Tono / Color", value: "shade" },
+  { title: "Talla", value: "size" },
+  { title: "Volumen / Medida", value: "volume" },
+  { title: "Presentación", value: "presentation" },
+];
+
 const emit = defineEmits([
   "add-variant",
   "remove-variant",
@@ -73,12 +80,27 @@ const removeVariantPhoto = (variant, index) => {
             align="center"
             class="border-b pb-4 mb-2"
           >
-            <!-- Nombre del Tono -->
+            <!-- Tipo de Atributo -->
+            <VCol cols="12" sm="2">
+              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Tipo</span>
+              <VSelect
+                v-model="variant.attribute_type"
+                :items="attributeTypeOptions"
+                item-title="title"
+                item-value="value"
+                variant="outlined"
+                density="comfortable"
+                hide-details="auto"
+                class="rounded-lg font-weight-bold"
+              />
+            </VCol>
+
+            <!-- Nombre de la Variante -->
             <VCol cols="12" sm="3">
-              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Nombre del Tono</span>
+              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Valor / Tono</span>
               <AppTextField
                 v-model="variant.attribute_value"
-                placeholder="Ej: Bomb Nude 01"
+                placeholder="Ej: Bomb Nude 01 / Talla M"
                 variant="outlined"
                 density="comfortable"
                 hide-details="auto"
@@ -86,15 +108,28 @@ const removeVariantPhoto = (variant, index) => {
               />
             </VCol>
 
-            <!-- Selector Hexadecimal de Color -->
-            <VCol cols="12" sm="3">
-              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Color Hexadecimal</span>
+            <!-- Código de Barras / SKU -->
+            <VCol cols="12" sm="2">
+              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Cód. Barras</span>
+              <AppTextField
+                v-model="variant.barcode"
+                placeholder="Opcional"
+                variant="outlined"
+                density="comfortable"
+                hide-details="auto"
+                class="rounded-lg"
+              />
+            </VCol>
+
+            <!-- Selector Hexadecimal de Color (relevante para tonos) -->
+            <VCol cols="12" sm="2">
+              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Color Hex</span>
               <div class="d-flex align-center gap-2">
                 <input
                   type="color"
                   :value="/^#[0-9A-Fa-f]{6}$/.test(variant.color_hex) ? variant.color_hex : '#000000'"
                   @input="variant.color_hex = $event.target.value"
-                  style="width: 40px; height: 40px; border: 1px solid #ccc; border-radius: 8px; cursor: pointer; padding: 0; background: none;"
+                  style="width: 36px; height: 36px; border: 1px solid #ccc; border-radius: 8px; cursor: pointer; padding: 0; background: none;"
                 />
                 <AppTextField
                   v-model="variant.color_hex"
@@ -111,11 +146,52 @@ const removeVariantPhoto = (variant, index) => {
               </div>
             </VCol>
 
-            <!-- Foto de la Variante -->
-            <VCol cols="12" sm="3">
-              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Foto del Tono</span>
+            <!-- Stock Inicial (nueva) o Stock Actual (existente) -->
+            <VCol cols="12" sm="2">
+              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">
+                {{ variant.id ? 'Stock Actual' : 'Stock Inicial' }}
+              </span>
+              <VChip
+                v-if="variant.id"
+                :color="(variant.stock || 0) > 0 ? 'success' : 'error'"
+                variant="tonal"
+                size="small"
+                class="font-weight-black w-100 justify-center"
+              >
+                {{ variant.stock ?? 0 }} u.
+              </VChip>
+              <AppTextField
+                v-else
+                v-model.number="variant.initial_stock"
+                type="number"
+                min="0"
+                step="1"
+                placeholder="0"
+                variant="outlined"
+                density="comfortable"
+                hide-details="auto"
+                class="rounded-lg font-weight-black"
+              />
+            </VCol>
+
+            <!-- Eliminar Fila -->
+            <VCol cols="12" sm="1" class="d-flex justify-end mt-sm-6">
+              <VBtn
+                icon="tabler-trash"
+                color="error"
+                variant="tonal"
+                size="small"
+                class="rounded-lg"
+                :disabled="Boolean(variant.id && (variant.stock || 0) > 0)"
+                :title="variant.id && (variant.stock || 0) > 0 ? 'Debe ajustar el stock a 0 antes de eliminar' : 'Eliminar variante'"
+                @click="emit('remove-variant', index)"
+              />
+            </VCol>
+
+            <!-- Fila secundaria: Foto y Modificador de Precio -->
+            <VCol cols="12" sm="6">
+              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Foto de la Variante</span>
               <div class="d-flex align-center gap-2">
-                <!-- Previsualización / Avatar de Foto -->
                 <div
                   class="variant-photo-preview border rounded-lg d-flex align-center justify-center overflow-hidden position-relative"
                   style="width: 42px; height: 42px; min-width: 42px; background: #f8fafc;"
@@ -123,13 +199,12 @@ const removeVariantPhoto = (variant, index) => {
                   <img
                     v-if="variant.preview_url || variant.photo_url || variant.image_url"
                     :src="variant.preview_url || variant.photo_url || variant.image_url"
-                    alt="Foto tono"
+                    alt="Foto variante"
                     style="width: 100%; height: 100%; object-fit: cover;"
                   />
                   <VIcon v-else icon="tabler-photo" size="20" class="text-disabled" />
                 </div>
 
-                <!-- Input oculto para subida de archivo -->
                 <input
                   :id="`variant-file-input-${index}`"
                   type="file"
@@ -138,7 +213,6 @@ const removeVariantPhoto = (variant, index) => {
                   @change="onPhotoSelected($event, variant)"
                 />
 
-                <!-- Botones de Acción de Imagen -->
                 <VBtn
                   size="small"
                   variant="tonal"
@@ -165,7 +239,7 @@ const removeVariantPhoto = (variant, index) => {
             </VCol>
 
             <!-- Modificador de Precio -->
-            <VCol cols="12" sm="2">
+            <VCol cols="12" sm="3">
               <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block" title="Monto a sumar o restar del precio de venta base">Ajuste / Dif. ($)</span>
               <AppTextField
                 v-model="variant.price_modifier"
@@ -180,15 +254,16 @@ const removeVariantPhoto = (variant, index) => {
               />
             </VCol>
 
-            <!-- Eliminar Fila de Tono -->
-            <VCol cols="12" sm="1" class="d-flex justify-end mt-sm-6">
-              <VBtn
-                icon="tabler-trash"
-                color="error"
-                variant="tonal"
-                size="small"
+            <!-- SKU opcional -->
+            <VCol cols="12" sm="3">
+              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">SKU</span>
+              <AppTextField
+                v-model="variant.sku"
+                placeholder="Opcional"
+                variant="outlined"
+                density="comfortable"
+                hide-details="auto"
                 class="rounded-lg"
-                @click="emit('remove-variant', index)"
               />
             </VCol>
           </VRow>

@@ -279,7 +279,21 @@ class ProductActionService
             $this->resolveBarcodeConflict($validatedData['barcode'], $product->id);
         }
 
-        if ($initialStock > 0) {
+        $variantsInput = $validatedData['variants'] ?? (request()->has('variants') ? request()->input('variants') : null);
+        $variantsData = [];
+        $variantsHaveInitialStock = false;
+        if (!empty($variantsInput)) {
+            $decodedVariants = is_string($variantsInput) ? json_decode($variantsInput, true) : $variantsInput;
+            $variantsData = is_array($decodedVariants) ? $decodedVariants : [];
+            foreach ($variantsData as $v) {
+                if ((int) ($v['initial_stock'] ?? $v['stock'] ?? 0) > 0) {
+                    $variantsHaveInitialStock = true;
+                    break;
+                }
+            }
+        }
+
+        if ($initialStock > 0 && !$variantsHaveInitialStock) {
             $lot = $product->lots()->create([
                 'lot_number'      => 'LOTE-INICIAL',
                 'quantity'        => $initialStock,
@@ -314,15 +328,12 @@ class ProductActionService
             }
         }
 
-        // Crear/Guardar las variantes
-        $variantsInput = $validatedData['variants'] ?? (request()->has('variants') ? request()->input('variants') : null);
-        if (!empty($variantsInput)) {
-            $variantsData = is_string($variantsInput) ? json_decode($variantsInput, true) : $variantsInput;
-            $variantsData = is_array($variantsData) ? $variantsData : [];
+        // Crear/Guardar las variantes y asignar stock inicial por lote si aplica
+        if (!empty($variantsData)) {
+            $variantStockService = app(\App\Services\Inventory\VariantStockService::class);
 
             foreach ($variantsData as $index => $v) {
                 $photoPath = null;
-                // Verificar si viene archivo de imagen para esta variante
                 if (request()->hasFile("variant_photos.{$index}")) {
                     $photoPath = request()->file("variant_photos.{$index}")->store('product_variants', 'public');
                 } elseif (request()->hasFile("variant_photos_{$index}")) {
@@ -331,21 +342,26 @@ class ProductActionService
 
                 $colorHex = trim($v['color_hex'] ?? '#E20074');
                 if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $colorHex)) {
-                    if (preg_match('/^[0-9A-Fa-f]{6}$/', $colorHex)) {
-                        $colorHex = '#' . $colorHex;
-                    } else {
-                        $colorHex = '#E20074';
-                    }
+                    $colorHex = preg_match('/^[0-9A-Fa-f]{6}$/', $colorHex) ? '#' . $colorHex : '#E20074';
                 }
 
-                $product->variants()->create([
-                    'attribute_type' => 'shade',
+                $varInitialStock = max(0, (int) ($v['initial_stock'] ?? $v['stock'] ?? 0));
+
+                $variant = $product->variants()->create([
+                    'sku' => !empty($v['sku']) ? trim((string) $v['sku']) : null,
+                    'barcode' => !empty($v['barcode']) ? trim((string) $v['barcode']) : null,
+                    'attribute_type' => $v['attribute_type'] ?? 'shade',
                     'attribute_value' => $v['attribute_value'] ?? '',
                     'color_hex' => $colorHex,
                     'photo_url' => $photoPath,
-                    'price_modifier' => (float)($v['price_modifier'] ?? 0),
-                    'stock' => (int)($v['stock'] ?? 0)
+                    'price_modifier' => (float) ($v['price_modifier'] ?? 0),
+                    'stock' => 0,
+                    'is_active' => $v['is_active'] ?? true,
                 ]);
+
+                if ($varInitialStock > 0) {
+                    $variantStockService->allocateInitialVariantStock($product, $variant, $varInitialStock);
+                }
             }
         }
 
@@ -486,9 +502,13 @@ class ProductActionService
                     $variant = $product->variants()->find($v['id']);
                     if ($variant) {
                         $updateData = [
+                            'sku' => !empty($v['sku']) ? trim((string) $v['sku']) : null,
+                            'barcode' => !empty($v['barcode']) ? trim((string) $v['barcode']) : null,
+                            'attribute_type' => $v['attribute_type'] ?? $variant->attribute_type ?? 'shade',
                             'attribute_value' => $v['attribute_value'] ?? '',
                             'color_hex' => $colorHex,
-                            'price_modifier' => (float)($v['price_modifier'] ?? 0)
+                            'price_modifier' => (float) ($v['price_modifier'] ?? 0),
+                            'is_active' => $v['is_active'] ?? true,
                         ];
 
                         if ($newPhoto) {
@@ -512,24 +532,53 @@ class ProductActionService
                         $photoPath = $newPhoto->store('product_variants', 'public');
                     }
 
+                    $varInitialStock = max(0, (int) ($v['initial_stock'] ?? $v['stock'] ?? 0));
+
                     $newVariant = $product->variants()->create([
-                        'attribute_type' => 'shade',
+                        'sku' => !empty($v['sku']) ? trim((string) $v['sku']) : null,
+                        'barcode' => !empty($v['barcode']) ? trim((string) $v['barcode']) : null,
+                        'attribute_type' => $v['attribute_type'] ?? 'shade',
                         'attribute_value' => $v['attribute_value'] ?? '',
                         'color_hex' => $colorHex,
                         'photo_url' => $photoPath,
-                        'price_modifier' => (float)($v['price_modifier'] ?? 0),
-                        'stock' => 0
+                        'price_modifier' => (float) ($v['price_modifier'] ?? 0),
+                        'stock' => 0,
+                        'is_active' => $v['is_active'] ?? true,
                     ]);
+
+                    if ($varInitialStock > 0) {
+                        app(\App\Services\Inventory\VariantStockService::class)
+                            ->allocateInitialVariantStock($product, $newVariant, $varInitialStock);
+                    }
+
                     $keepVariantIds[] = $newVariant->id;
                 }
             }
-            // Eliminar variantes viejas que ya no se pasaron en el payload (y sus fotos)
+            // Eliminar o desactivar variantes viejas de forma segura
             $oldVariantsToDelete = $product->variants()->whereNotIn('id', $keepVariantIds)->get();
             foreach ($oldVariantsToDelete as $oldVar) {
-                if ($oldVar->getRawOriginal('photo_url')) {
-                    Storage::disk('public')->delete($oldVar->getRawOriginal('photo_url'));
+                if ((int) $oldVar->stock > 0) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'variants' => ["No se puede eliminar la variante '{$oldVar->attribute_value}' porque aún posee {$oldVar->stock} unidades en inventario."],
+                    ]);
                 }
-                $oldVar->delete();
+
+                $hasHistory = \App\Models\ProductLot::where('product_variant_id', $oldVar->id)->exists()
+                    || \App\Models\EcommerceOrderItem::where('product_variant_id', $oldVar->id)->exists()
+                    || (\Illuminate\Support\Facades\Schema::hasColumn('order_details', 'product_variant_id')
+                        && \App\Models\OrderDetail::where('product_variant_id', $oldVar->id)->exists())
+                    || (\Illuminate\Support\Facades\Schema::hasColumn('invoice_details', 'product_variant_id')
+                        && \App\Models\InvoiceDetail::where('product_variant_id', $oldVar->id)->exists());
+
+                if ($hasHistory) {
+                    $oldVar->update(['is_active' => false]);
+                    $oldVar->delete();
+                } else {
+                    if ($oldVar->getRawOriginal('photo_url')) {
+                        Storage::disk('public')->delete($oldVar->getRawOriginal('photo_url'));
+                    }
+                    $oldVar->forceDelete();
+                }
             }
         }
 

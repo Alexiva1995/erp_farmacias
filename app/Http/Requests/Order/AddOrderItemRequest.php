@@ -26,6 +26,8 @@ class AddOrderItemRequest extends FormRequest
         return [
             'order_detail_id' => ['nullable', 'integer', 'exists:order_details,id'],
             'product_id' => ['nullable', 'required_without_all:dish_id,court_id', 'exists:products,id'],
+            'product_variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
+            'variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
             'dish_id' => ['nullable', 'required_without_all:product_id,court_id', 'exists:dishes,id'],
             'court_id' => ['nullable', 'required_without_all:product_id,dish_id', 'exists:courts,id'],
             'quantity' => ['required', 'numeric', 'min:0'],

@@ -19,6 +19,7 @@ class ReturnEntry extends Model
         'generated_by_id',
         'approved_by_id',
         'product_id',
+        'product_variant_id',
         'quantity',
         'amount_refunded',
         'refund_method',
@@ -48,6 +49,11 @@ class ReturnEntry extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id');
     }
 
     public function generatedBy(): BelongsTo

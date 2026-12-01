@@ -121,10 +121,14 @@ class OrderActionService
 
             $detailsWith = [
                 'product' => function ($q) {
-                    $q->with('laboratory')
+                    $q->with(['laboratory', 'variants'])
                         ->withSum('lots', 'quantity');
                 },
             ];
+
+            if (\Illuminate\Support\Facades\Schema::hasColumn('order_details', 'product_variant_id')) {
+                $detailsWith[] = 'variant';
+            }
 
             if (\Illuminate\Support\Facades\Schema::hasTable('dishes')) {
                 $detailsWith['dish'] = function ($q) {
@@ -417,8 +421,22 @@ class OrderActionService
             }
 
             $product = Product::findOrFail($validatedData['product_id']);
-            $product->loadSum('lots', 'quantity');
-            $availableStock = (int) $product->lots_sum_quantity ?? 0;
+            $hasOrderDetailVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('order_details', 'product_variant_id');
+            $hasLotVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id');
+            $variantId = $validatedData['product_variant_id'] ?? $validatedData['variant_id'] ?? null;
+            $variant = null;
+
+            if ($variantId) {
+                $variant = \App\Models\ProductVariant::where('id', $variantId)
+                    ->where('product_id', $product->id)
+                    ->firstOrFail();
+                $availableStock = $hasLotVariantCol
+                    ? (int) $product->lots()->where('product_variant_id', $variant->id)->sum('quantity')
+                    : (int) $variant->stock;
+            } else {
+                $product->loadSum('lots', 'quantity');
+                $availableStock = (int) $product->lots_sum_quantity ?? 0;
+            }
 
             $requestedQuantity = $validatedData['quantity'];
             $unitPriceAtOrder = $validatedData['price_at_product'];
@@ -490,8 +508,14 @@ class OrderActionService
 
 
 
-            // 1. Remove existing non-pack items for this product
-            $order->details()->where('product_id', $validatedData['product_id'])->whereNull('pack_id')->delete();
+            // 1. Remove existing non-pack items for this product (and variant if applicable)
+            $deleteQuery = $order->details()->where('product_id', $validatedData['product_id'])->whereNull('pack_id');
+            if ($hasOrderDetailVariantCol) {
+                $variantId
+                    ? $deleteQuery->where('product_variant_id', $variantId)
+                    : $deleteQuery->whereNull('product_variant_id');
+            }
+            $deleteQuery->delete();
 
             if ($requestedQuantity === 0) {
                 DB::commit();
@@ -562,7 +586,11 @@ class OrderActionService
             // 2. Fetch Rules and Lots (respetando productos excluidos de ofertas por vencimiento)
             $expirationOffers = $promoResolver->getActiveExpirationOffersForProduct((int) $product->id);
 
-            $lots = $product->lots()->where('quantity', '>', 0)->orderBy('expiration_date', 'asc')->get();
+            $lotsQuery = $product->lots()->where('quantity', '>', 0);
+            if ($variant && $hasLotVariantCol) {
+                $lotsQuery->where('product_variant_id', $variant->id);
+            }
+            $lots = $lotsQuery->orderBy('expiration_date', 'asc')->get();
 
             // 3. Distribute
             $remainingQty = $requestedQuantity;
@@ -677,7 +705,7 @@ class OrderActionService
                 // Compute Unit Price Explicitly
                 $calculatedUnitPrice = (float) $finalUnitPrice;
 
-                $newItem = $order->details()->create([
+                $detailCreateData = [
                     'product_id' => $validatedData['product_id'],
                     'quantity' => $qty,
                     'price' => $calculatedUnitPrice,
@@ -688,7 +716,11 @@ class OrderActionService
                     'discount_percentage' => $discountPct > 0 ? $discountPct : null,
                     'discount_type' => $discountType,
                     'discount_source_id' => $discountSource,
-                ]);
+                ];
+                if ($hasOrderDetailVariantCol) {
+                    $detailCreateData['product_variant_id'] = $variantId;
+                }
+                $newItem = $order->details()->create($detailCreateData);
 
                 if (!$mainItem || $qty > $mainItem->quantity) {
                     $mainItem = $newItem;
@@ -1714,6 +1746,9 @@ class OrderActionService
                     $quantityToReduce = (int) $detail->quantity;
                     $quantityExpiration = 0;
                     $lots = $lotsByProduct->get($detail->product_id, collect())->sortBy('expiration_date')->values();
+                    if (!empty($detail->product_variant_id) && \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id')) {
+                        $lots = $lots->where('product_variant_id', (int) $detail->product_variant_id)->values();
+                    }
 
                     foreach ($lots as $lot) {
                         if ($quantityToReduce <= 0) {
@@ -1741,7 +1776,7 @@ class OrderActionService
                         $globalStockAfter = (float) ProductLot::where('product_id', $detail->product_id)->sum('quantity');
 
                         // Registrar el movimiento de inventario con el lote exacto vendido
-                        \App\Models\InventoryMovement::create([
+                        $saleMovementData = [
                             'product_id' => $detail->product_id,
                             'product_lot_id' => $lot->id,
                             'movement_type' => 'sale',
@@ -1753,7 +1788,11 @@ class OrderActionService
                             'stock_before' => $globalStockAfter + $taken,
                             'stock_after' => $globalStockAfter,
                             'movement_date' => \Carbon\Carbon::now(),
-                        ]);
+                        ];
+                        if (\Illuminate\Support\Facades\Schema::hasColumn('inventory_movements', 'product_variant_id')) {
+                            $saleMovementData['product_variant_id'] = $detail->product_variant_id ?? null;
+                        }
+                        \App\Models\InventoryMovement::create($saleMovementData);
 
 
                         // Check if this lot is expiring (within 6 months)
@@ -1782,6 +1821,11 @@ class OrderActionService
                     if ($quantityExpiration > 0) {
                         $detail->quantity_expiration = $quantityExpiration;
                         $detail->save();
+                    }
+
+                    if (!empty($detail->product_variant_id)) {
+                        app(\App\Services\Inventory\VariantStockService::class)
+                            ->syncVariantStockFromLots((int) $detail->product_variant_id);
                     }
                 }
             }
@@ -2408,7 +2452,10 @@ class OrderActionService
                         $order,
                         (int) $item->product_id,
                         (float) $item->quantity,
-                        $item->product
+                        $item->product,
+                        null,
+                        null,
+                        !empty($item->product_variant_id) ? (int) $item->product_variant_id : null
                     );
                 }
 
@@ -2668,18 +2715,21 @@ class OrderActionService
         float $qty,
         ?\App\Models\Product $product = null,
         ?int $preferredLotId = null,
-        ?int $dishId = null
+        ?int $dishId = null,
+        ?int $productVariantId = null
     ): void {
         if ($qty <= 0) {
             return;
         }
 
         $product = $product ?? \App\Models\Product::find($productId);
+        $hasLotVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id');
 
         $productLot = $preferredLotId ? ProductLot::find($preferredLotId) : null;
 
         if (!$productLot) {
             $productLot = ProductLot::where('product_id', $productId)
+                ->when($productVariantId && $hasLotVariantCol, fn ($q) => $q->where('product_variant_id', $productVariantId))
                 ->where(function ($query) {
                     $query->whereNull('expiration_date')
                         ->orWhere('expiration_date', '>', Carbon::now());
@@ -2692,19 +2742,24 @@ class OrderActionService
         // Si no hay un lote activo, buscar cualquier lote previo del producto sin restringir la fecha de vencimiento
         if (!$productLot) {
             $productLot = ProductLot::where('product_id', $productId)
+                ->when($productVariantId && $hasLotVariantCol, fn ($q) => $q->where('product_variant_id', $productVariantId))
                 ->orderBy('id', 'desc')
                 ->first();
         }
 
         // Si el producto no posee ningún lote registrado en la base de datos, crear un lote genérico de devolución
         if (!$productLot) {
-            $productLot = ProductLot::create([
+            $lotData = [
                 'product_id' => $productId,
-                'lot_number' => 'LOT-RETURN-' . $productId,
+                'lot_number' => $productVariantId ? ('LOT-RETURN-' . $productId . '-V' . $productVariantId) : ('LOT-RETURN-' . $productId),
                 'quantity' => 0,
                 'expiration_date' => Carbon::now()->addYears(2),
                 'unit_cost' => $product?->cost_price ?? 0,
-            ]);
+            ];
+            if ($productVariantId && $hasLotVariantCol) {
+                $lotData['product_variant_id'] = $productVariantId;
+            }
+            $productLot = ProductLot::create($lotData);
         }
 
         $stockBefore = round((float) ProductLot::where('product_id', $productId)->sum('quantity'), 4);
@@ -2725,7 +2780,7 @@ class OrderActionService
         }
 
         // Crear el movimiento de inventario de tipo 'return' (devolución por cancelación) asociado a la orden
-        \App\Models\InventoryMovement::create([
+        $returnMovementData = [
             'product_id' => $productId,
             'product_lot_id' => $productLot->id,
             'movement_type' => 'return',
@@ -2738,7 +2793,11 @@ class OrderActionService
             'stock_before' => $stockBefore,
             'stock_after' => $stockAfter,
             'movement_date' => now(),
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('inventory_movements', 'product_variant_id')) {
+            $returnMovementData['product_variant_id'] = $productVariantId;
+        }
+        \App\Models\InventoryMovement::create($returnMovementData);
     }
 
     /**

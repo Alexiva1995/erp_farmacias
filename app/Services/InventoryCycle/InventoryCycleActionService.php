@@ -496,17 +496,22 @@ class InventoryCycleActionService
                 }
             }
 
-            // Actualizar stock individual de variaciones si el conteo incluye desglose por variantes
+            // Actualizar lotes y stock individual de variaciones si el conteo incluye desglose por variantes
             if (!empty($data['variants_breakdown']) && is_array($data['variants_breakdown'])) {
                 foreach ($data['variants_breakdown'] as $variantItem) {
                     if (!empty($variantItem['variant_id'])) {
-                        ProductVariant::where('id', $variantItem['variant_id'])
-                            ->where('product_id', $product->id)
-                            ->update(['stock' => max(0, (int) ($variantItem['quantity'] ?? 0))]);
+                        $this->syncVariantLotQuantity(
+                            $product,
+                            (int) $variantItem['variant_id'],
+                            max(0, (int) ($variantItem['quantity'] ?? 0))
+                        );
+                        $distributionsCreated = true;
                     }
                 }
             } else {
-                $this->syncVariantDistributionsIfSupported($productCount, $product);
+                if ($this->syncVariantDistributionsIfSupported($productCount, $product)) {
+                    $distributionsCreated = true;
+                }
             }
 
             // Si se crearon distribuciones manuales (por lotes actualizados o nuevos):
@@ -1484,25 +1489,70 @@ class InventoryCycleActionService
     /**
      * Sincroniza el stock por variante si la tabla de distribuciones del conteo soporta product_variant_id.
      */
-    private function syncVariantDistributionsIfSupported(\Illuminate\Database\Eloquent\Model $countRecord, Product $product): void
+    private function syncVariantDistributionsIfSupported(\Illuminate\Database\Eloquent\Model $countRecord, Product $product): bool
     {
         $relatedModel = $countRecord->distributions()->getRelated();
         if (!$relatedModel->isFillable('product_variant_id')) {
-            return;
+            return false;
         }
 
         $distributionTable = $relatedModel->getTable();
         $connectionName = $relatedModel->getConnection()->getName();
 
         if (!\Illuminate\Support\Facades\Schema::connection($connectionName)->hasColumn($distributionTable, 'product_variant_id')) {
-            return;
+            return false;
         }
 
         $variantDistributions = $countRecord->distributions()->whereNotNull('product_variant_id')->get();
+        if ($variantDistributions->isEmpty()) {
+            return false;
+        }
+
         foreach ($variantDistributions as $dist) {
-            ProductVariant::where('id', $dist->product_variant_id)
+            $this->syncVariantLotQuantity($product, (int) $dist->product_variant_id, max(0, (int) $dist->quantity));
+        }
+
+        return true;
+    }
+
+    /**
+     * Ajusta los lotes vinculados a una variante para que su suma coincida con la cantidad contada.
+     */
+    private function syncVariantLotQuantity(Product $product, int $variantId, int $targetQuantity): void
+    {
+        $hasLotVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id');
+
+        if (!$hasLotVariantCol) {
+            ProductVariant::where('id', $variantId)
                 ->where('product_id', $product->id)
-                ->update(['stock' => max(0, (int) $dist->quantity)]);
+                ->update(['stock' => $targetQuantity]);
+            return;
+        }
+
+        $variantLots = ProductLot::where('product_id', $product->id)
+            ->where('product_variant_id', $variantId)
+            ->orderBy('expiration_date', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        if ($variantLots->isEmpty()) {
+            ProductLot::create([
+                'product_id' => $product->id,
+                'product_variant_id' => $variantId,
+                'lot_number' => 'LOTE-VAR-' . $variantId,
+                'quantity' => $targetQuantity,
+                'unit_cost' => $product->unit_cost ?? 0,
+                'expiration_date' => now()->addYears(5)->format('Y-m-d'),
+                'location' => 'PRINCIPAL',
+            ]);
+            return;
+        }
+
+        // Dejar la cantidad total contada en el lote principal de la variante y vaciar los excedentes
+        $first = true;
+        foreach ($variantLots as $lot) {
+            $lot->update(['quantity' => $first ? $targetQuantity : 0]);
+            $first = false;
         }
     }
 }

@@ -88,7 +88,10 @@ class ProductQueryService
                     $subQuery->whereRaw("name REGEXP ?", [$pattern])
                         ->orWhereRaw("active_ingredient REGEXP ?", [$pattern])
                         ->orWhere('barcode', '=', $searchTerm)
-                        ->orWhere('id', '=', $searchTerm);
+                        ->orWhere('id', '=', $searchTerm)
+                        ->orWhereHas('variants', function ($vQuery) use ($searchTerm) {
+                            $vQuery->where('barcode', '=', $searchTerm);
+                        });
                 } else {
                     // Búsqueda normal: permite coincidencias parciales por nombre e ID exacto
                     // Si el término completo es numérico: priorizar búsqueda por ID exacto
@@ -99,6 +102,10 @@ class ProductQueryService
                             ->orWhere('name', 'like', "%{$searchTerm}%")
                             ->orWhere('active_ingredient', 'like', "%{$searchTerm}%")
                             ->orWhere('barcode', 'like', "%{$searchTerm}%")
+                            ->orWhereHas('variants', function ($vQuery) use ($searchTerm) {
+                                $vQuery->where('barcode', 'like', "%{$searchTerm}%")
+                                    ->orWhere('sku', 'like', "%{$searchTerm}%");
+                            })
                             ->orWhereHas('laboratory', function ($labQuery) use ($searchTerm) {
                                 $labQuery->where('name', 'like', "%{$searchTerm}%");
                             });

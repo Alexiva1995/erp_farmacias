@@ -11,6 +11,7 @@ class InventoryMovement extends Model
     protected $fillable = [
         'product_id',
         'product_lot_id',
+        'product_variant_id',
         'movement_type',
         'quantity',
         'invoice_id',
@@ -54,6 +55,11 @@ class InventoryMovement extends Model
     public function productLot(): BelongsTo
     {
         return $this->belongsTo(ProductLot::class);
+    }
+
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id');
     }
 
     public function invoice(): BelongsTo

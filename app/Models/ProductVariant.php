@@ -5,27 +5,32 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class ProductVariant extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $table = 'product_variants';
 
     protected $fillable = [
         'product_id',
         'sku',
+        'barcode',
         'attribute_type',
         'attribute_value',
         'color_hex',
         'photo_url',
         'price_modifier',
         'stock',
+        'is_active',
     ];
 
     protected $casts = [
         'price_modifier' => 'decimal:2',
         'stock' => 'integer',
+        'is_active' => 'boolean',
     ];
 
     protected $appends = ['photo_url', 'image_url'];
@@ -75,5 +80,13 @@ class ProductVariant extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /**
+     * Obtener los lotes asociados a esta variante.
+     */
+    public function lots(): HasMany
+    {
+        return $this->hasMany(ProductLot::class, 'product_variant_id');
     }
 }

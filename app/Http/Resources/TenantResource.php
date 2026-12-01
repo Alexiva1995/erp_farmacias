@@ -112,6 +112,8 @@ class TenantResource extends JsonResource
             'notes' => $subscription?->notes,
             'max_users' => (int) ($subscription?->max_users ?? 5),
             'parent_tenant_id' => $this->parent_tenant_id,
+            'parent_company_name' => $this->whenLoaded('parentTenant', fn() => $this->parentTenant?->company_name ?? $this->parentTenant?->id),
+            'branches_count' => $this->whenCounted('branches', fn() => (int) $this->branches_count, 0),
             'branch_code' => $this->branch_code,
             'can_create_branches' => (bool) ($this->can_create_branches ?? false),
             'max_branches' => (int) ($this->max_branches ?? $subscription?->max_branches ?? 5),

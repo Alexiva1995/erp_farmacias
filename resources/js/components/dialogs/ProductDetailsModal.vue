@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
   modelValue: {
@@ -16,10 +16,17 @@ const emit = defineEmits(['update:modelValue', 'add-to-cart'])
 
 const selectedVariant = ref(null)
 
-// Sincronizar variante seleccionada por defecto al abrir el modal
+const availableStock = computed(() => {
+  if (selectedVariant.value) {
+    return Number(selectedVariant.value.stock) || 0
+  }
+  return Number(props.product?.stock) || 0
+})
+
+// Sincronizar variante seleccionada por defecto al abrir el modal (primera con stock)
 watch(() => props.product, (newVal) => {
   if (newVal && newVal.variants && newVal.variants.length > 0) {
-    selectedVariant.value = newVal.variants[0]
+    selectedVariant.value = newVal.variants.find(v => Number(v.stock) > 0) || newVal.variants[0]
   } else {
     selectedVariant.value = null;
   }
@@ -75,7 +82,11 @@ const handleAddToCart = () => {
                 rounded="lg"
               >
                 <template #item="{ props: itemProps, item }">
-                  <VListItem v-bind="itemProps" :subtitle="item.raw.price_modifier != 0 ? 'Modifica: $' + Number(item.raw.price_modifier).toLocaleString() : ''" />
+                  <VListItem
+                    v-bind="itemProps"
+                    :disabled="Number(item.raw.stock) <= 0"
+                    :subtitle="`Stock: ${item.raw.stock ?? 0} u.` + (item.raw.price_modifier != 0 ? ' | Modifica: $' + Number(item.raw.price_modifier).toLocaleString() : '')"
+                  />
                 </template>
               </VSelect>
             </div>
@@ -95,10 +106,10 @@ const handleAddToCart = () => {
               size="large" 
               rounded="pill" 
               class="font-weight-bold shadow-md"
-              :disabled="props.product.stock <= 0"
+              :disabled="availableStock <= 0"
               @click="handleAddToCart"
             >
-              Añadir al Carrito
+              {{ availableStock <= 0 ? 'Agotado' : 'Añadir al Carrito' }}
             </VBtn>
           </div>
         </VCol>

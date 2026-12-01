@@ -16,6 +16,7 @@ class OrderDetail extends Model
         'court_id',
         'product_type',
         'product_id',
+        'product_variant_id',
         'quantity',
         'quantity_expiration',
         'price',
@@ -64,6 +65,11 @@ class OrderDetail extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id');
     }
 
     public function dish(): BelongsTo

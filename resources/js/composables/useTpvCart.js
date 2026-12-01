@@ -69,6 +69,7 @@ export function useTpvCart({
           .filter(
             (item) =>
               item.product_id === productId &&
+              (item.product_variant_id || null) === (currentItem.product_variant_id || null) &&
               !item.pack_id &&
               item.order_detail_id !== orderDetailId
           )
@@ -83,6 +84,7 @@ export function useTpvCart({
       const payload = {
         order_detail_id: currentItem.is_dish ? currentItem.order_detail_id : undefined,
         product_id: currentItem.is_dish ? null : productId,
+        product_variant_id: currentItem.is_dish ? null : (currentItem.product_variant_id || null),
         dish_id: currentItem.is_dish ? currentItem.dish_id : null,
         quantity: computedTotalQuantity,
         price_usd_unit: basePriceForPayload,
@@ -223,8 +225,12 @@ export function useTpvCart({
         priceInSelectedCurrency = getItemPriceByCurrency(productDetails, selectedDisplayCurrency.value)
       }
 
+      const selectedVariantId = productDetails.selected_variant_id
+        || (productDetails.variants?.length ? (productDetails.variants.find(v => Number(v.stock) > 0)?.id || productDetails.variants[0].id) : null)
+
       const payload = {
         product_id: productDetails.id,
+        product_variant_id: selectedVariantId,
         quantity: newTotalQuantity,
         price_usd_unit: customPrice !== null ? parseFloat(customPrice) : productDetails.sale_price,
         price_at_product: priceInSelectedCurrency,

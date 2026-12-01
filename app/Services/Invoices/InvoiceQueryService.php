@@ -90,13 +90,13 @@ class InvoiceQueryService
     {
         // 1. Cargar detalles normales y devoluciones con relaciones esenciales
         $normalDetails = $invoice->details()
-            ->with(['product.laboratory:id,name'])
+            ->with(['product.laboratory:id,name', 'product.variants', 'variant'])
             ->orderBy('display_order', 'asc')
             ->orderBy('id', 'asc')
             ->get();
 
         $returnDetails = $invoice->returns()
-            ->with(['product.laboratory:id,name'])
+            ->with(['product.laboratory:id,name', 'product.variants', 'variant'])
             ->get()
             ->map(function ($returnItem) {
                 $unitCostUSD = ($returnItem->quantity > 0)

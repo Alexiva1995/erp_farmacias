@@ -216,11 +216,14 @@ export function formatOrderItemForFrontend(backendItem, getEffectiveRate) {
   const taxMultiplier = !isNaN(rawTaxRate) ? rawTaxRate : (product.iva == 1 ? 0.16 : 0)
 
   const rawNotes = backendItem.notes || backendItem.observation || null
-  const displayTitle = isZoomItem && rawNotes ? rawNotes : product.name
+  const variantLabel = backendItem.variant?.attribute_value ? ` (${backendItem.variant.attribute_value})` : ''
+  const displayTitle = (isZoomItem && rawNotes ? rawNotes : product.name) + variantLabel
 
   return {
     order_detail_id: backendItem.id,
     product_id: product.id,
+    product_variant_id: backendItem.product_variant_id || backendItem.variant?.id || null,
+    variant: backendItem.variant || null,
     dish_id: null,
     title: displayTitle,
     active_ingredient: product.active_ingredient,

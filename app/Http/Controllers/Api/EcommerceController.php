@@ -540,14 +540,18 @@ class EcommerceController extends Controller
                 $productType = 'App\Models\Product';
             }
 
-            \App\Models\OrderDetail::create([
+            $orderDetailData = [
                 'order_id' => $order->id,
                 'product_id' => $item->product_id,
                 'quantity' => $item->quantity,
                 'price' => $item->price,
                 'unit_cost' => $unitCost,
                 'product_type' => $productType,
-            ]);
+            ];
+            if (\Illuminate\Support\Facades\Schema::hasColumn('order_details', 'product_variant_id')) {
+                $orderDetailData['product_variant_id'] = $item->product_variant_id ?? null;
+            }
+            \App\Models\OrderDetail::create($orderDetailData);
         }
 
         return $order->id;

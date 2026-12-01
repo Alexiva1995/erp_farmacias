@@ -1372,6 +1372,22 @@ onMounted(() => {
                   >
                     Externa
                   </VChip>
+                  <VChip
+                    v-if="item.parent_tenant_id ?? item.raw?.parent_tenant_id"
+                    size="x-small"
+                    color="info"
+                    variant="tonal"
+                  >
+                    Sucursal de: {{ item.parent_company_name ?? item.raw?.parent_company_name ?? item.parent_tenant_id ?? item.raw?.parent_tenant_id }}
+                  </VChip>
+                  <VChip
+                    v-else-if="(item.branches_count ?? item.raw?.branches_count ?? 0) > 0 || (item.can_create_branches ?? item.raw?.can_create_branches)"
+                    size="x-small"
+                    color="primary"
+                    variant="tonal"
+                  >
+                    Casa Matriz{{ (item.branches_count ?? item.raw?.branches_count ?? 0) > 0 ? ` (${item.branches_count ?? item.raw?.branches_count})` : '' }}
+                  </VChip>
                 </div>
                 <div class="text-caption text-medium-emphasis">
                   {{ getTenantDomain(item) }}
@@ -1397,22 +1413,17 @@ onMounted(() => {
 
             <!-- Plan y Costo -->
             <template #item.plan="{ item }">
-              <div v-if="!(item.is_orphan ?? item.raw?.is_orphan)" class="d-flex flex-column">
-                <div class="d-flex align-center ga-2">
-                  <VChip
-                    size="x-small"
-                    variant="tonal"
-                    color="primary"
-                    class="font-weight-bold text-uppercase"
-                  >
-                    {{ item.plan ?? item.raw?.plan ?? 'basic' }}
-                  </VChip>
-                  <span class="font-weight-bold text-high-emphasis">
-                    ${{ Number(item.monthly_price ?? item.raw?.monthly_price ?? 29).toFixed(2) }}
-                  </span>
-                </div>
-                <span class="text-caption text-medium-emphasis">
-                  Máx: {{ item.max_branches ?? item.raw?.max_branches ?? 1 }} sede(s) · {{ item.max_users ?? item.raw?.max_users ?? 5 }} usu.
+              <div v-if="!(item.is_orphan ?? item.raw?.is_orphan)" class="d-flex align-center ga-2">
+                <VChip
+                  size="x-small"
+                  variant="tonal"
+                  color="primary"
+                  class="font-weight-bold text-uppercase"
+                >
+                  {{ item.plan ?? item.raw?.plan ?? 'basic' }}
+                </VChip>
+                <span class="font-weight-bold text-high-emphasis">
+                  ${{ Number(item.monthly_price ?? item.raw?.monthly_price ?? 29).toFixed(2) }}
                 </span>
               </div>
               <span v-else class="text-caption text-medium-emphasis">—</span>
@@ -1560,7 +1571,7 @@ onMounted(() => {
                   Catálogo Comercial de Planes y Licencias
                 </h3>
                 <p class="text-caption text-medium-emphasis mb-0">
-                  Define las tarifas recurrentes, días de gracia y límites operativos de sedes y usuarios por nivel de licencia.
+                  Define las tarifas recurrentes, días de gracia y beneficios por nivel de licencia (1 tenant = 1 sede).
                 </p>
               </div>
               <VBtn
@@ -1618,14 +1629,6 @@ onMounted(() => {
                     <VDivider class="my-3" />
 
                     <div class="d-flex flex-column ga-1 text-body-2 mb-3">
-                      <div>
-                        <VIcon icon="tabler-building" size="16" color="primary" class="me-2" />
-                        Hasta <strong>{{ plan.max_branches }}</strong> sede(s) permitidas
-                      </div>
-                      <div>
-                        <VIcon icon="tabler-users" size="16" color="primary" class="me-2" />
-                        Hasta <strong>{{ plan.max_users }}</strong> usuarios activos
-                      </div>
                       <div>
                         <VIcon icon="tabler-clock" size="16" color="primary" class="me-2" />
                         Prueba: <strong>{{ plan.trial_days }}d</strong> · Gracia antes de corte: <strong>{{ plan.grace_days }}d</strong>
@@ -1862,10 +1865,6 @@ onMounted(() => {
                       <span class="text-medium-emphasis">Vencimiento:</span>
                       <strong>{{ verifiedLicenseResult.current_period_ends_at }}</strong>
                     </div>
-                    <div class="d-flex justify-space-between">
-                      <span class="text-medium-emphasis">Límite Sedes / Usuarios:</span>
-                      <strong>{{ verifiedLicenseResult.max_branches }} sede(s) · {{ verifiedLicenseResult.max_users }} usuarios</strong>
-                    </div>
                   </div>
                   <div v-else class="text-body-2 text-error">
                     {{ verifiedLicenseResult.message }}
@@ -2052,27 +2051,7 @@ onMounted(() => {
                 density="compact"
               />
             </VCol>
-            <VCol cols="12" sm="3">
-              <VTextField
-                v-model.number="planForm.max_branches"
-                type="number"
-                min="1"
-                label="Máx. Sedes"
-                variant="outlined"
-                density="compact"
-              />
-            </VCol>
-            <VCol cols="12" sm="3">
-              <VTextField
-                v-model.number="planForm.max_users"
-                type="number"
-                min="1"
-                label="Máx. Usuarios"
-                variant="outlined"
-                density="compact"
-              />
-            </VCol>
-            <VCol cols="12" sm="3">
+            <VCol cols="12" sm="6">
               <VTextField
                 v-model.number="planForm.trial_days"
                 type="number"
@@ -2082,7 +2061,7 @@ onMounted(() => {
                 density="compact"
               />
             </VCol>
-            <VCol cols="12" sm="3">
+            <VCol cols="12" sm="6">
               <VTextField
                 v-model.number="planForm.grace_days"
                 type="number"
@@ -2908,27 +2887,7 @@ onMounted(() => {
                 density="compact"
               />
             </VCol>
-            <VCol cols="12" sm="4">
-              <VTextField
-                v-model.number="billingForm.max_branches"
-                label="Máx. Sedes"
-                type="number"
-                min="1"
-                variant="outlined"
-                density="compact"
-              />
-            </VCol>
-            <VCol cols="12" sm="4">
-              <VTextField
-                v-model.number="billingForm.max_users"
-                label="Máx. Usuarios"
-                type="number"
-                min="1"
-                variant="outlined"
-                density="compact"
-              />
-            </VCol>
-            <VCol cols="12" sm="4">
+            <VCol cols="12" sm="6">
               <VTextField
                 v-model="billingForm.created_at"
                 label="Fecha de Ingreso"

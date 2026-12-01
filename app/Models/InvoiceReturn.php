@@ -12,6 +12,7 @@ class InvoiceReturn extends Model
     protected $fillable = [
         'invoice_id',
         'product_id',
+        'product_variant_id',
         'supplier_discount_percentage',
         'quantity',
         'amount_refunded',
@@ -43,5 +44,13 @@ class InvoiceReturn extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /**
+     * Relación con la variante del producto
+     */
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ProductVariant::class, 'product_variant_id');
     }
 }

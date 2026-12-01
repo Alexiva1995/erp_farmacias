@@ -596,6 +596,7 @@ const handleSaveProgress = async () => {
       .filter((d) => d.product && d.product.id)
       .map((d, index) => ({
         product: { id: d.product.id },
+        product_variant_id: d.product_variant_id || null,
         quantity: d.quantity,
         unit_cost: d.unit_cost,
         lot_number: d.lot_number,
@@ -749,8 +750,9 @@ const toggleEditMode = (enable) => {
 };
 
 const addProductToInvoice = (product) => {
+  const selectedVariantId = product.selected_variant_id || (product.variants?.length ? product.variants[0].id : null);
   const existingDetail = invoiceDetails.value.find(
-    (detail) => detail.product?.id === product.id,
+    (detail) => detail.product?.id === product.id && (detail.product_variant_id || null) === selectedVariantId,
   );
 
   if (existingDetail) {
@@ -764,7 +766,9 @@ const addProductToInvoice = (product) => {
         name: product.name,
         iva: product.iva,
         unit_cost: product.unit_cost,
+        variants: product.variants || [],
       },
+      product_variant_id: selectedVariantId,
       quantity: 1,
       unit_cost: 0,
       lot_number: "",

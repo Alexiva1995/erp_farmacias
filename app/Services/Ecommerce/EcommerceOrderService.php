@@ -73,24 +73,20 @@ class EcommerceOrderService
 
                         // Ajustar precio según el modificador de la variante (asegurar que no sea negativo)
                         $unitPrice = max(0, $basePrice + (float) $variant->price_modifier);
+                    } elseif ($product->variants()->where('is_active', true)->exists()) {
+                        throw new Exception("Debe seleccionar una variante para el producto '{$product->name}'.");
                     }
 
-                    // Validar y descontar stock
-                    if ($variant) {
-                        if ($variant->stock < $item['quantity']) {
-                            throw new Exception("Stock insuficiente para la variante del producto '{$product->name}'.");
-                        }
-                        $variant->decrement('stock', $item['quantity']);
-                    } else {
-                        $availableStock = (float) ($product->lots()->where(function ($sub) {
-                            $sub->whereNull('expiration_date')->orWhere('expiration_date', '>=', now()->format('Y-m-d'));
-                        })->sum('quantity') ?? 0);
-
-                        if ($availableStock < $item['quantity']) {
-                            throw new Exception("Stock insuficiente para el producto '{$product->name}'.");
-                        }
-                        $product->decrement('stock', $item['quantity']);
-                    }
+                    // Validar y descontar stock en orden FEFO desde product_lots (sincroniza product y variant)
+                    app(\App\Services\Inventory\VariantStockService::class)->consumeStockFefo(
+                        $product,
+                        $variant,
+                        (float) $item['quantity'],
+                        [
+                            'movement_type' => 'sale',
+                            'create_movement' => true,
+                        ]
+                    );
 
                     $subtotal    = $unitPrice * $item['quantity'];
                     $totalAmount += $subtotal;
@@ -318,78 +314,27 @@ class EcommerceOrderService
             // Si existe orden vinculada en el TPV y no está cancelada, cancelar mediante OrderActionService
             if ($tpvOrder && !in_array(strtolower($tpvOrder->status), ['cancelled', 'abandoned'])) {
                 app(\App\Services\Order\OrderActionService::class)->cancelledOrder($tpvOrder);
-
-                // Devolver stock de variantes específicas si aplica
-                $items = DB::table('ecommerce_order_items')->where('ecommerce_order_id', $id)->get();
-                foreach ($items as $item) {
-                    if (!empty($item->product_variant_id)) {
-                        DB::table('product_variants')
-                            ->where('id', $item->product_variant_id)
-                            ->increment('stock', $item->quantity);
-                    }
-                }
             } else {
-                // Si no hay orden TPV asociada, devolver inventario a lotes y registrar trazabilidad directamente
+                // Si no hay orden TPV asociada, devolver inventario a lotes por variante y registrar trazabilidad
                 $items = DB::table('ecommerce_order_items')
                     ->where('ecommerce_order_id', $id)
                     ->get();
 
+                $variantStockService = app(\App\Services\Inventory\VariantStockService::class);
                 foreach ($items as $item) {
-                    if (!empty($item->product_variant_id)) {
-                        DB::table('product_variants')
-                            ->where('id', $item->product_variant_id)
-                            ->increment('stock', $item->quantity);
-                    }
-
                     if (!empty($item->product_id)) {
                         $product = \App\Models\Product::find($item->product_id);
+                        $variant = !empty($item->product_variant_id)
+                            ? ProductVariant::find($item->product_variant_id)
+                            : null;
+
                         if ($product) {
-                            $productLot = \App\Models\ProductLot::where('product_id', $product->id)
-                                ->where(function ($q) {
-                                    $q->whereNull('expiration_date')
-                                        ->orWhere('expiration_date', '>', now());
-                                })
-                                ->orderBy('expiration_date', 'asc')
-                                ->orderBy('id', 'asc')
-                                ->first()
-                                ?? \App\Models\ProductLot::where('product_id', $product->id)->orderBy('id', 'desc')->first();
-
-                            if (!$productLot) {
-                                $productLot = \App\Models\ProductLot::create([
-                                    'product_id' => $product->id,
-                                    'lot_number' => 'LOT-RETURN-' . $product->id,
-                                    'quantity' => 0,
-                                    'expiration_date' => now()->addYears(2),
-                                    'cost_price' => $product->cost_price ?? 0,
-                                ]);
-                            }
-
-                            $stockBefore = (float) ($product->lots()->sum('quantity') ?? 0);
-
-                            \App\Observers\ProductLotObserver::$isReturningLot = true;
-                            try {
-                                $productLot->increment('quantity', $item->quantity);
-                            } finally {
-                                \App\Observers\ProductLotObserver::$isReturningLot = false;
-                            }
-
-                            $totalStock = (float) ($product->lots()->sum('quantity') ?? 0);
-                            $product->updateQuietly(['stock' => $totalStock]);
-                            \App\Services\Inventory\StockoutService::syncStockout($product, $totalStock);
-
-                            \App\Models\InventoryMovement::create([
-                                'product_id' => $product->id,
-                                'product_lot_id' => $productLot->id,
-                                'movement_type' => 'return',
-                                'quantity' => $item->quantity,
-                                'invoice_id' => null,
-                                'supplier_id' => null,
-                                'order_id' => $tpvOrder?->id,
-                                'user_id' => \Illuminate\Support\Facades\Auth::id() ?? 1,
-                                'stock_before' => $stockBefore,
-                                'stock_after' => $totalStock,
-                                'movement_date' => now(),
-                            ]);
+                            $variantStockService->restoreStock(
+                                $product,
+                                $variant,
+                                (float) $item->quantity,
+                                ['movement_type' => 'return']
+                            );
                         }
                     }
                 }

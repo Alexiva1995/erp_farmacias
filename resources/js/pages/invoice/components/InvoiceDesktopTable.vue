@@ -164,6 +164,28 @@ const emit = defineEmits([
           <span class="text-caption text-medium-emphasis">
             {{ item.product?.laboratory?.name || 'Sin Laboratorio' }}
           </span>
+          <div v-if="item.product?.variants?.length > 0" class="mt-1" style="min-width: 170px;">
+            <VSelect
+              v-if="isEditableMode && isEditMode"
+              v-model="item.product_variant_id"
+              :items="item.product.variants"
+              item-title="attribute_value"
+              item-value="id"
+              density="compact"
+              variant="outlined"
+              hide-details
+              placeholder="Seleccionar variante"
+            />
+            <VChip
+              v-else-if="item.product_variant_id"
+              size="x-small"
+              color="primary"
+              variant="tonal"
+              class="font-weight-bold"
+            >
+              {{ item.product.variants.find(v => v.id === item.product_variant_id)?.attribute_value || item.variant?.attribute_value || 'Variante' }}
+            </VChip>
+          </div>
         </div>
       </div>
     </template>

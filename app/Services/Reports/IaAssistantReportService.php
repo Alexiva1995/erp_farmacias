@@ -10,6 +10,9 @@ use Illuminate\Support\Collection;
 
 class IaAssistantReportService
 {
+    /** Estados de orden que representan ventas efectivas reflejadas en Kardex. */
+    private const VALID_SALE_ORDER_STATUSES = ['Completed', 'closed', 'Closed', 'paid'];
+
     public function __construct(
         protected \App\Contracts\Product $productRepository,
         protected \App\Contracts\ProductSupplier $productSupplierRepository
@@ -485,13 +488,13 @@ class IaAssistantReportService
             ->join('orders', 'orders.id', '=', 'order_details.order_id')
             ->select(
                 'order_details.product_id',
-                \Illuminate\Support\Facades\DB::raw('YEAR(orders.created_at) as year'),
-                \Illuminate\Support\Facades\DB::raw('MONTH(orders.created_at) as month'),
+                \Illuminate\Support\Facades\DB::raw('YEAR(COALESCE(orders.order_date, orders.created_at)) as year'),
+                \Illuminate\Support\Facades\DB::raw('MONTH(COALESCE(orders.order_date, orders.created_at)) as month'),
                 \Illuminate\Support\Facades\DB::raw('SUM(order_details.quantity) as total')
             )
             ->whereIn('order_details.product_id', $productIds)
-            ->where('orders.status', 'Completed')
-            ->where('orders.created_at', '>=', $sixMonthsAgo->format('Y-m-d'))
+            ->whereIn('orders.status', self::VALID_SALE_ORDER_STATUSES)
+            ->whereRaw('COALESCE(orders.order_date, orders.created_at) >= ?', [$sixMonthsAgo->format('Y-m-d')])
             ->groupBy('order_details.product_id', 'year', 'month')
             ->get();
 
@@ -728,8 +731,8 @@ class IaAssistantReportService
         $ventasMap = \Illuminate\Support\Facades\DB::table('order_details')
             ->join('orders', 'orders.id', '=', 'order_details.order_id')
             ->whereIn('order_details.product_id', $productIds)
-            ->whereBetween('orders.created_at', [$filtros["previousDate"], $filtros["dateToday"]])
-            ->where('orders.status', 'Completed')
+            ->whereRaw('COALESCE(orders.order_date, orders.created_at) BETWEEN ? AND ?', [$filtros["previousDate"], $filtros["dateToday"]])
+            ->whereIn('orders.status', self::VALID_SALE_ORDER_STATUSES)
             ->select('order_details.product_id', \Illuminate\Support\Facades\DB::raw('COALESCE(SUM(order_details.quantity), 0) as total_sold'))
             ->groupBy('order_details.product_id')
             ->pluck('total_sold', 'product_id');
@@ -810,16 +813,16 @@ class IaAssistantReportService
         $dailySales = \Illuminate\Support\Facades\DB::table('order_details')
             ->join('orders', 'order_details.order_id', '=', 'orders.id')
             ->whereIn('order_details.product_id', $allProductIds)
-            ->where('orders.status', 'Completed')
-            ->where('orders.created_at', '>=', $date90Days)
+            ->whereIn('orders.status', self::VALID_SALE_ORDER_STATUSES)
+            ->whereRaw('COALESCE(orders.order_date, orders.created_at) >= ?', [$date90Days])
             ->select(
                 'order_details.product_id',
-                \Illuminate\Support\Facades\DB::raw('DATE(orders.created_at) as sale_date'),
+                \Illuminate\Support\Facades\DB::raw('DATE(COALESCE(orders.order_date, orders.created_at)) as sale_date'),
                 \Illuminate\Support\Facades\DB::raw('SUM(order_details.quantity) as total_qty'),
                 \Illuminate\Support\Facades\DB::raw('SUM(order_details.price * order_details.quantity) as total_revenue'),
                 \Illuminate\Support\Facades\DB::raw('SUM(order_details.unit_cost * order_details.quantity) as total_cost')
             )
-            ->groupBy('order_details.product_id', \Illuminate\Support\Facades\DB::raw('DATE(orders.created_at)'))
+            ->groupBy('order_details.product_id', \Illuminate\Support\Facades\DB::raw('DATE(COALESCE(orders.order_date, orders.created_at))'))
             ->get();
 
         // Mapear ventas diarias en memoria O(1)
@@ -1109,15 +1112,15 @@ class IaAssistantReportService
         $dailySales = \Illuminate\Support\Facades\DB::table('order_details')
             ->join('orders', 'order_details.order_id', '=', 'orders.id')
             ->whereIn('order_details.product_id', $allProductIds)
-            ->where('orders.status', 'Completed')
-            ->where('orders.created_at', '>=', $date90Days)
+            ->whereIn('orders.status', self::VALID_SALE_ORDER_STATUSES)
+            ->whereRaw('COALESCE(orders.order_date, orders.created_at) >= ?', [$date90Days])
             ->select(
                 'order_details.product_id',
-                \Illuminate\Support\Facades\DB::raw('DATE(orders.created_at) as sale_date'),
+                \Illuminate\Support\Facades\DB::raw('DATE(COALESCE(orders.order_date, orders.created_at)) as sale_date'),
                 \Illuminate\Support\Facades\DB::raw('SUM(order_details.quantity) as total_qty'),
                 \Illuminate\Support\Facades\DB::raw('SUM(order_details.price * order_details.quantity) as total_revenue')
             )
-            ->groupBy('order_details.product_id', \Illuminate\Support\Facades\DB::raw('DATE(orders.created_at)'))
+            ->groupBy('order_details.product_id', \Illuminate\Support\Facades\DB::raw('DATE(COALESCE(orders.order_date, orders.created_at))'))
             ->get();
 
         $salesByProductAndDate = [];
@@ -1626,14 +1629,14 @@ class IaAssistantReportService
         $salesByMonth = \Illuminate\Support\Facades\DB::table('order_details')
             ->join('orders', 'order_details.order_id', '=', 'orders.id')
             ->whereIn('order_details.product_id', $productIds)
-            ->where('orders.status', 'Completed')
-            ->where('orders.created_at', '>=', $dateM3)
+            ->whereIn('orders.status', self::VALID_SALE_ORDER_STATUSES)
+            ->whereRaw('COALESCE(orders.order_date, orders.created_at) >= ?', [$dateM3])
             ->select(
                 'order_details.product_id',
-                \Illuminate\Support\Facades\DB::raw('SUM(CASE WHEN orders.created_at >= "' . $dateM1 . '" THEN order_details.quantity ELSE 0 END) as v1'),
-                \Illuminate\Support\Facades\DB::raw('SUM(CASE WHEN orders.created_at >= "' . $dateM2 . '" AND orders.created_at < "' . $dateM1 . '" THEN order_details.quantity ELSE 0 END) as v2'),
-                \Illuminate\Support\Facades\DB::raw('SUM(CASE WHEN orders.created_at >= "' . $dateM3 . '" AND orders.created_at < "' . $dateM2 . '" THEN order_details.quantity ELSE 0 END) as v3'),
-                \Illuminate\Support\Facades\DB::raw('MAX(orders.created_at) as last_sale_date')
+                \Illuminate\Support\Facades\DB::raw('SUM(CASE WHEN COALESCE(orders.order_date, orders.created_at) >= "' . $dateM1 . '" THEN order_details.quantity ELSE 0 END) as v1'),
+                \Illuminate\Support\Facades\DB::raw('SUM(CASE WHEN COALESCE(orders.order_date, orders.created_at) >= "' . $dateM2 . '" AND COALESCE(orders.order_date, orders.created_at) < "' . $dateM1 . '" THEN order_details.quantity ELSE 0 END) as v2'),
+                \Illuminate\Support\Facades\DB::raw('SUM(CASE WHEN COALESCE(orders.order_date, orders.created_at) >= "' . $dateM3 . '" AND COALESCE(orders.order_date, orders.created_at) < "' . $dateM2 . '" THEN order_details.quantity ELSE 0 END) as v3'),
+                \Illuminate\Support\Facades\DB::raw('MAX(COALESCE(orders.order_date, orders.created_at)) as last_sale_date')
             )
             ->groupBy('order_details.product_id')
             ->get()
@@ -2329,8 +2332,8 @@ class IaAssistantReportService
             ->where('products.is_unified_group', 1)
             ->where('products.is_deleted', 0)
             ->where('products.is_scarce', 0)
-            ->where('orders.status', 'Completed')
-            ->whereBetween('orders.created_at', [$filtros['previousDate'], $filtros['dateToday']])
+            ->whereIn('orders.status', self::VALID_SALE_ORDER_STATUSES)
+            ->whereRaw('COALESCE(orders.order_date, orders.created_at) BETWEEN ? AND ?', [$filtros['previousDate'], $filtros['dateToday']])
             ->groupBy('products.group_id')
             ->pluck('total_quantity', 'group_id');
 
@@ -2541,8 +2544,8 @@ class IaAssistantReportService
             ->where('products.is_unified_group', 1)
             ->where('products.is_deleted', 0)
             ->where('products.is_scarce', 0)
-            ->where('orders.status', 'Completed')
-            ->whereBetween('orders.created_at', [$filtros['previousDate'], $filtros['dateToday']])
+            ->whereIn('orders.status', self::VALID_SALE_ORDER_STATUSES)
+            ->whereRaw('COALESCE(orders.order_date, orders.created_at) BETWEEN ? AND ?', [$filtros['previousDate'], $filtros['dateToday']])
             ->groupBy('products.group_id')
             ->pluck('total_quantity', 'group_id');
 

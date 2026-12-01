@@ -254,6 +254,7 @@ class InvoiceActionService
                     InvoiceReturn::create([
                         'invoice_id' => $invoice->id,
                         'product_id' => $productId,
+                        'product_variant_id' => $detail['product_variant_id'] ?? null,
                         'quantity' => $quantity,
                         'amount_refunded' => $refundAmount,
                         'return_date' => Carbon::today(),
@@ -265,6 +266,7 @@ class InvoiceActionService
                 } else {
                     $invoice->details()->create([
                         'product_id' => $productId,
+                        'product_variant_id' => $detail['product_variant_id'] ?? null,
                         'quantity' => $quantity,
                         'unit_cost' => $unitCostInInvoiceCurrency,
                         'total_cost' => $totalCostInInvoiceCurrency,
@@ -438,10 +440,20 @@ class InvoiceActionService
     private function createProductLot($detail, float $finalUnitCost, Invoice $invoice): ProductLot
     {
         $enableLots = \App\Models\GeneralSetting::first()?->enable_lots ?? true;
+        $hasVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id');
+        $variantId = $detail->product_variant_id ?? null;
+
         if (!$enableLots) {
-            $uniqueLot = ProductLot::where('product_id', $detail->product_id)
-                ->where('lot_number', 'LOTE-UNICO')
-                ->first();
+            $uniqueLotQuery = ProductLot::where('product_id', $detail->product_id)
+                ->where('lot_number', 'LOTE-UNICO');
+
+            if ($hasVariantCol) {
+                $variantId
+                    ? $uniqueLotQuery->where('product_variant_id', $variantId)
+                    : $uniqueLotQuery->whereNull('product_variant_id');
+            }
+
+            $uniqueLot = $uniqueLotQuery->first();
 
             if ($uniqueLot) {
                 $uniqueLot->update([
@@ -451,7 +463,7 @@ class InvoiceActionService
                 return $uniqueLot;
             }
 
-            return ProductLot::create([
+            $lotData = [
                 'product_id' => $detail->product_id,
                 'supplier_id' => $invoice->supplier_id,
                 'lot_number' => 'LOTE-UNICO',
@@ -459,20 +471,30 @@ class InvoiceActionService
                 'quantity' => $detail->quantity,
                 'location' => 'PRINCIPAL',
                 'unit_cost' => $finalUnitCost,
-            ]);
+            ];
+            if ($hasVariantCol) {
+                $lotData['product_variant_id'] = $variantId;
+            }
+
+            return ProductLot::create($lotData);
         }
 
         $lotNumber = !empty(trim($detail->lot_number ?? '')) ? trim($detail->lot_number) : 'S/L';
 
-        return ProductLot::create([
+        $lotData = [
             'product_id' => $detail->product_id,
             'supplier_id' => $invoice->supplier_id,
             'lot_number' => $lotNumber,
             'expiration_date' => $detail->expiration_date,
             'quantity' => $detail->quantity,
-            'location' => $detail->location ?? null, // Puede ser null, se actualizará después
+            'location' => $detail->location ?? null,
             'unit_cost' => $finalUnitCost,
-        ]);
+        ];
+        if ($hasVariantCol) {
+            $lotData['product_variant_id'] = $variantId;
+        }
+
+        return ProductLot::create($lotData);
     }
 
     private function createInvoiceReturn($detail, Invoice $invoice): InvoiceReturn

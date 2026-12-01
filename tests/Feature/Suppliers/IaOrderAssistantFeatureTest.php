@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Suppliers;
 
+use App\Models\CashClosing;
+use App\Models\Client;
 use App\Models\ExchangeRate;
 use App\Models\Product;
 use App\Models\ProductLot;
@@ -13,6 +15,7 @@ use App\Models\Supplier;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class IaOrderAssistantFeatureTest extends TestCase
@@ -143,5 +146,66 @@ class IaOrderAssistantFeatureTest extends TestCase
 
         $clearResponse = $this->postJson('/api/suppliers-ia-order-assistant/clear-ignored');
         $clearResponse->assertStatus(200);
+    }
+
+    public function test_counts_closed_and_order_date_sales_in_total_sold_completed(): void
+    {
+        $client = Client::create([
+            'identification' => '12345678',
+            'identification_type' => Client::IDENTIFICATION_TYPE_VENEZOLANO,
+            'name' => 'Cliente',
+            'last_name' => 'Prueba',
+            'phone' => '04120000000',
+            'address' => 'Centro',
+            'is_spe' => false,
+        ]);
+
+        $cash = CashClosing::create([
+            'seller_id' => $this->admin->id,
+            'status' => CashClosing::OPEN,
+            'closing_date' => now(),
+        ]);
+
+        // Orden creada hace 45 días pero cobrada/cerrada hace 3 días con estado 'closed'
+        $orderId = DB::table('orders')->insertGetId([
+            'client_id' => $client->id,
+            'seller_id' => $this->admin->id,
+            'cash_closing_id' => $cash->id,
+            'total_amount' => 3.00,
+            'money_returns' => 0.00,
+            'currency' => 'USD',
+            'order_date' => now()->subDays(3)->format('Y-m-d H:i:s'),
+            'status' => 'closed',
+            'payment_methods' => json_encode([['method' => 'USD_CASH', 'amount' => 3.00]]),
+            'created_at' => now()->subDays(45)->format('Y-m-d H:i:s'),
+            'updated_at' => now()->subDays(3)->format('Y-m-d H:i:s'),
+        ]);
+
+        DB::table('order_details')->insert([
+            'order_id' => $orderId,
+            'product_type' => 'normal',
+            'product_id' => $this->product->id,
+            'quantity' => 2,
+            'price' => 3.00,
+            'unit_cost' => 1.50,
+            'created_at' => now()->subDays(45)->format('Y-m-d H:i:s'),
+            'updated_at' => now()->subDays(3)->format('Y-m-d H:i:s'),
+        ]);
+
+        Cache::flush();
+
+        $response = $this->postJson('/api/suppliers-ia-order-assistant/filtrar-paginate', [
+            'page' => 1,
+            'itemsPerPage' => 10,
+            'tipo_filtracion' => 'stockout_adjusted_rop_hiperplus',
+            'tipo_vista' => false,
+            'lapso_de_tiempo' => '1 month',
+            'stock' => 'all',
+        ]);
+
+        $response->assertStatus(200);
+        $items = $response->json('data.paginate.data');
+        $this->assertNotEmpty($items);
+        $this->assertEquals(2, (float) $items[0]['total_sold_completed']);
     }
 }

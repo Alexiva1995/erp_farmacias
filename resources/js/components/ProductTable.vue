@@ -621,10 +621,32 @@ const getMergedLots = (lots) => {
                 </template>
                 <template v-if="item.variants && item.variants.length > 0">
                   <span class="text-disabled mx-1">|</span>
-                  <VChip size="x-small" variant="tonal" color="primary" class="font-weight-black px-1.5" density="compact">
-                    <VIcon icon="tabler-palette" size="12" class="me-1" />
-                    {{ item.variants.length }} {{ item.variants.length === 1 ? 'tono' : 'tonos' }}
-                  </VChip>
+                  <VMenu open-on-hover location="bottom start" offset="6px">
+                    <template #activator="{ props: vMenuProps }">
+                      <VChip v-bind="vMenuProps" size="x-small" variant="tonal" color="primary" class="font-weight-black px-1.5 cursor-pointer" density="compact">
+                        <VIcon icon="tabler-palette" size="12" class="me-1" />
+                        {{ item.variants.length }} {{ item.variants.length === 1 ? 'variante' : 'variantes' }}
+                      </VChip>
+                    </template>
+                    <VCard min-width="220" max-width="300" class="pa-2 rounded-lg border shadow-md">
+                      <div class="text-caption font-weight-bold text-disabled text-uppercase px-2 py-1 border-b mb-1">
+                        Stock por Variante
+                      </div>
+                      <div v-for="v in item.variants" :key="v.id" class="d-flex align-center justify-space-between px-2 py-1 text-caption">
+                        <div class="d-flex align-center gap-2 text-truncate">
+                          <span
+                            v-if="v.color_hex"
+                            class="rounded-circle border d-inline-block"
+                            :style="{ width: '10px', height: '10px', backgroundColor: v.color_hex }"
+                          />
+                          <span class="font-weight-medium text-truncate">{{ v.attribute_value }}</span>
+                        </div>
+                        <VChip size="x-small" :color="(v.stock || 0) > 0 ? 'success' : 'error'" variant="tonal" class="font-weight-black">
+                          {{ v.stock ?? 0 }} u.
+                        </VChip>
+                      </div>
+                    </VCard>
+                  </VMenu>
                 </template>
               </div>
             </div>

@@ -109,7 +109,7 @@ class ProductObserver
                 self::notifyStockoutToTelegram($product);
             }
 
-            InventoryMovement::create([
+            $movementData = [
                 'product_id' => $product->id,
                 'product_lot_id' => $detail->product_lot_id ?? null,
                 'movement_type' => 'sale',
@@ -121,7 +121,11 @@ class ProductObserver
                 'stock_before' => $stockBefore,
                 'stock_after' => $stockAfter,
                 'movement_date' => now(),
-            ]);
+            ];
+            if (\Illuminate\Support\Facades\Schema::hasColumn('inventory_movements', 'product_variant_id')) {
+                $movementData['product_variant_id'] = $detail->product_variant_id ?? null;
+            }
+            InventoryMovement::create($movementData);
         }
     }
 
@@ -194,13 +198,15 @@ class ProductObserver
 
         // Buscar el lote asociado recién creado si no fue provisto
         if (!$productLotId) {
-            $productLotId = \App\Models\ProductLot::where('product_id', $product->id)
-                ->where('supplier_id', $invoice->supplier_id)
-                ->latest('id')
-                ->value('id');
+            $lotQuery = \App\Models\ProductLot::where('product_id', $product->id)
+                ->where('supplier_id', $invoice->supplier_id);
+            if (\Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id') && !empty($detail->product_variant_id)) {
+                $lotQuery->where('product_variant_id', $detail->product_variant_id);
+            }
+            $productLotId = $lotQuery->latest('id')->value('id');
         }
 
-        InventoryMovement::create([
+        $movementData = [
             'product_id' => $product->id,
             'product_lot_id' => $productLotId,
             'movement_type' => 'purchase',
@@ -212,7 +218,12 @@ class ProductObserver
             'stock_before' => $stockBefore,
             'stock_after' => $stockAfter,
             'movement_date' => now(),
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('inventory_movements', 'product_variant_id')) {
+            $movementData['product_variant_id'] = $detail->product_variant_id ?? null;
+        }
+
+        InventoryMovement::create($movementData);
     }
 
     /**

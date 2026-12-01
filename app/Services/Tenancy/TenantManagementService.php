@@ -25,7 +25,8 @@ class TenantManagementService
 
         // 1. Obtener tenants registrados
         if (Schema::hasTable('tenants')) {
-            $tenants = Tenant::with('domains')
+            $tenants = Tenant::with(['domains', 'parentTenant:id,company_name'])
+                ->withCount('branches')
                 ->orderBy('created_at', 'desc')
                 ->get();
 

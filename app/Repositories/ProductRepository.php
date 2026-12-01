@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\Schema;
 
 class ProductRepository
 {
+    /** Estados de orden que representan ventas efectivas reflejadas en Kardex. */
+    private const VALID_SALE_ORDER_STATUSES = ['Completed', 'closed', 'Closed', 'paid'];
+    private const VALID_SALE_ORDER_STATUSES_SQL = "'Completed', 'closed', 'Closed', 'paid'";
 
     private string $subConsultaParaCalcularStockPorLotes;
 
@@ -89,8 +92,8 @@ class ProductRepository
             $salesSubquery = DB::table('order_details')
                 ->join('orders', 'orders.id', '=', 'order_details.order_id')
                 ->select('order_details.product_id', DB::raw('COALESCE(SUM(order_details.quantity), 0) as total_sold'))
-                ->where('orders.status', 'Completed')
-                ->whereBetween('orders.created_at', [$previousDateStr, $dateTodayStr])
+                ->whereIn('orders.status', self::VALID_SALE_ORDER_STATUSES)
+                ->whereRaw('COALESCE(orders.order_date, orders.created_at) BETWEEN ? AND ?', [$previousDateStr, $dateTodayStr])
                 ->groupBy('order_details.product_id');
         }
 
@@ -472,8 +475,8 @@ class ProductRepository
                 FROM order_details
                 JOIN orders ON orders.id = order_details.order_id
                 WHERE order_details.product_id = products.id
-                AND orders.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
-                AND orders.status = "Completed"
+                AND COALESCE(orders.order_date, orders.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND orders.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
             )
         
         ';
@@ -545,8 +548,8 @@ class ProductRepository
                 FROM order_details
                 JOIN orders ON orders.id = order_details.order_id
                 WHERE order_details.product_id = products.id
-                AND orders.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
-                AND orders.status = "Completed"
+                AND COALESCE(orders.order_date, orders.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND orders.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
             ) AS total_sold_completed'),
             DB::raw('(
                 SELECT COALESCE(SUM(od.quantity), 0)
@@ -554,8 +557,8 @@ class ProductRepository
                 JOIN orders o ON o.id = od.order_id
                 JOIN products p ON p.id = od.product_id
                 WHERE p.group_id = products.group_id
-                AND o.status = "Completed"
-                AND p.is_scarce = 0 AND o.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND o.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
+                AND p.is_scarce = 0 AND COALESCE(o.order_date, o.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
             ) AS total_group_sales'),
             //  para calcular la preferencia del producto veta del producto / ventas totales del grupo que pertenece el producto * 100
             DB::raw(' NULLIF((
@@ -564,16 +567,16 @@ class ProductRepository
                 FROM order_details
                 JOIN orders ON orders.id = order_details.order_id
                 WHERE order_details.product_id = products.id
-                AND orders.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
-                AND orders.status = "Completed"
+                AND COALESCE(orders.order_date, orders.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND orders.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
             ) / (
                 SELECT COALESCE(SUM(od.quantity), 0)
                 FROM order_details od
                 JOIN orders o ON o.id = od.order_id
                 JOIN products p ON p.id = od.product_id
                 WHERE p.group_id = products.group_id
-                AND o.status = "Completed"
-                AND o.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND o.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
+                AND COALESCE(o.order_date, o.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
             ) 
             ),0)* 100 AS preferencia_product'),
             DB::raw('(
@@ -846,8 +849,8 @@ class ProductRepository
                 FROM order_details
                 JOIN orders ON orders.id = order_details.order_id
                 WHERE order_details.product_id = products.id
-                AND orders.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
-                AND orders.status = "Completed"
+                AND COALESCE(orders.order_date, orders.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND orders.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
             ) AS total_sold_completed'),
             DB::raw('(
                 SELECT COALESCE(SUM(od.quantity), 0)
@@ -855,9 +858,9 @@ class ProductRepository
                 JOIN orders o ON o.id = od.order_id
                 JOIN products p ON p.id = od.product_id
                 WHERE p.group_id = products.group_id
-                AND o.status = "Completed"
+                AND o.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
                 AND p.is_scarce = 0
-                AND o.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND COALESCE(o.order_date, o.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
             ) AS total_group_sales'),
             // Agregar esta línea para sumar los sales_average por group_id
             DB::raw('SUM(CASE WHEN is_scarce = 0 THEN sales_average ELSE 0 END) OVER (PARTITION BY group_id) AS group_sales_average_sum'),
@@ -1201,8 +1204,8 @@ class ProductRepository
                     FROM order_details
                     JOIN orders ON orders.id = order_details.order_id
                     WHERE order_details.product_id = products.id
-                    AND orders.created_at BETWEEN '{$filtros["previousDate"]}' AND '{$filtros["dateToday"]}'
-                    AND orders.status = 'Completed'
+                    AND COALESCE(orders.order_date, orders.created_at) BETWEEN '{$filtros["previousDate"]}' AND '{$filtros["dateToday"]}'
+                    AND orders.status IN (" . self::VALID_SALE_ORDER_STATUSES_SQL . ")
                 ) $sortDir");
             } elseif ($sortCol === 'promedio_calculado') {
                 $consulta->orderByRaw("($promedio_calculado) $sortDir");
@@ -1257,8 +1260,8 @@ class ProductRepository
                 FROM order_details
                 JOIN orders ON orders.id = order_details.order_id
                 WHERE order_details.product_id = products.id
-                AND orders.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
-                AND orders.status = "Completed"
+                AND COALESCE(orders.order_date, orders.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND orders.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
             )
 
         ';
@@ -1331,8 +1334,8 @@ class ProductRepository
                 FROM order_details
                 JOIN orders ON orders.id = order_details.order_id
                 WHERE order_details.product_id = products.id
-                AND orders.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
-                AND orders.status = "Completed"
+                AND COALESCE(orders.order_date, orders.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND orders.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
             ) AS total_sold_completed'),
             DB::raw('(
                 SELECT COALESCE(SUM(od.quantity), 0)
@@ -1340,8 +1343,8 @@ class ProductRepository
                 JOIN orders o ON o.id = od.order_id
                 JOIN products p ON p.id = od.product_id
                 WHERE p.group_id = products.group_id
-                AND o.status = "Completed"
-                AND p.is_scarce = 0 AND o.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND o.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
+                AND p.is_scarce = 0 AND COALESCE(o.order_date, o.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
             ) AS total_group_sales'),
             //  para calcular la preferencia del producto veta del producto / ventas totales del grupo que pertenece el producto * 100
             DB::raw(' NULLIF((
@@ -1350,16 +1353,16 @@ class ProductRepository
                 FROM order_details
                 JOIN orders ON orders.id = order_details.order_id
                 WHERE order_details.product_id = products.id
-                AND orders.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
-                AND orders.status = "Completed"
+                AND COALESCE(orders.order_date, orders.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND orders.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
             ) / (
                 SELECT COALESCE(SUM(od.quantity), 0)
                 FROM order_details od
                 JOIN orders o ON o.id = od.order_id
                 JOIN products p ON p.id = od.product_id
                 WHERE p.group_id = products.group_id
-                AND o.status = "Completed"
-                AND p.is_scarce = 0 AND o.created_at BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
+                AND o.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
+                AND p.is_scarce = 0 AND COALESCE(o.order_date, o.created_at) BETWEEN \'' . $filtros["previousDate"] . '\' AND \'' . $filtros["dateToday"] . '\'
             ) 
             ),0)* 100 AS preferencia_product'),
             DB::raw('(' . $subqueryAO . ') AS totalQuantityInAutoOrder'),
@@ -1783,16 +1786,16 @@ class ProductRepository
                 AND u_p.is_unified_group = 1
                 AND u_p.is_deleted = 0 
                 AND u_p.is_scarce = 0
-                AND orders.created_at BETWEEN \'' . ($filtros["previousDate"] ?? date('Y-m-d', strtotime('-30 days'))) . '\' AND \'' . ($filtros["dateToday"] ?? date('Y-m-d H:i:s')) . '\'
-                AND orders.status = "Completed"
+                AND COALESCE(orders.order_date, orders.created_at) BETWEEN \'' . ($filtros["previousDate"] ?? date('Y-m-d', strtotime('-30 days'))) . '\' AND \'' . ($filtros["dateToday"] ?? date('Y-m-d H:i:s')) . '\'
+                AND orders.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
             )
             ELSE (
                 SELECT COALESCE(SUM(order_details.quantity), 0)
                 FROM order_details
                 JOIN orders ON orders.id = order_details.order_id
                 WHERE order_details.product_id = products.id
-                AND orders.created_at BETWEEN \'' . ($filtros["previousDate"] ?? date('Y-m-d', strtotime('-30 days'))) . '\' AND \'' . ($filtros["dateToday"] ?? date('Y-m-d H:i:s')) . '\'
-                AND orders.status = "Completed"
+                AND COALESCE(orders.order_date, orders.created_at) BETWEEN \'' . ($filtros["previousDate"] ?? date('Y-m-d', strtotime('-30 days'))) . '\' AND \'' . ($filtros["dateToday"] ?? date('Y-m-d H:i:s')) . '\'
+                AND orders.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
             )
         END';
 

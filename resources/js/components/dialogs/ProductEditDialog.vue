@@ -333,8 +333,13 @@ const addVariantRow = () => {
   formData.value.variants.push({
     attribute_type: "shade",
     attribute_value: "",
+    sku: "",
+    barcode: "",
     color_hex: "#E20074",
     price_modifier: 0,
+    initial_stock: 0,
+    stock: 0,
+    is_active: true,
     photo_url: null,
     imageFile: null,
     preview_url: null,
@@ -438,10 +443,14 @@ const submitForm = () => {
       }
       return {
         id: v.id || null,
+        sku: v.sku || null,
+        barcode: v.barcode || null,
         attribute_type: v.attribute_type || "shade",
         attribute_value: v.attribute_value,
         color_hex: v.color_hex,
         price_modifier: v.price_modifier,
+        initial_stock: v.id ? undefined : Math.max(0, Number(v.initial_stock || 0)),
+        is_active: v.is_active !== false,
         photo_url: v.photo_url,
         remove_photo: Boolean(v.remove_photo),
       };
