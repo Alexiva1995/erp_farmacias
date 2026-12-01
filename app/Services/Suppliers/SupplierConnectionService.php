@@ -24,6 +24,8 @@ class SupplierConnectionService
 {
     public function fetchData(SupplierConnection $connection)
     {
+        $this->resolveEffectiveConnection($connection);
+
         switch ($connection->type) {
             case "ftp":
                 return $this->fetchFromFtp($connection);
@@ -55,7 +57,7 @@ class SupplierConnectionService
 
     public function fetchFromFtp(SupplierConnection $connection)
     {
-        $this->hydrateTechnicalFieldsFromMaster($connection);
+        $this->resolveEffectiveConnection($connection);
 
         $host = trim((string) ($connection->host ?? ''));
         // Limpiar protocolos (https://, http://, ftp://, ftps://) y barras finales si fueron ingresados en la URL
@@ -377,6 +379,8 @@ class SupplierConnectionService
 
     public function fetchFromHttp(SupplierConnection $connection)
     {
+        $this->resolveEffectiveConnection($connection);
+
         try {
             $connector = new Connector(['timeout' => 1800]);
             $client = (new Browser($connector))->withTimeout(1800.0);
@@ -1991,24 +1995,33 @@ class SupplierConnectionService
     }
 
     /**
-     * Completa en memoria los campos técnicos (host, port, path, invoice_path, estructuras)
-     * desde la plantilla oficial del proveedor en tovaerp_master cuando faltan en el tenant.
+     * Resuelve en vivo la configuración efectiva de la conexión:
+     * - Campos técnicos (host, port, path, invoice_path base, pasv, has_header, estructuras) SIEMPRE mandan desde tovaerp_master (salvo proveedores externos).
+     * - Credenciales privadas (username, password, client_code, credit_days_email) permanecen exclusivas del tenant.
      */
-    private function hydrateTechnicalFieldsFromMaster(SupplierConnection $connection): void
+    public function resolveEffectiveConnection(SupplierConnection $connection): SupplierConnection
     {
         if (!function_exists('tenancy') || !tenancy()->initialized) {
-            return;
+            return $connection;
         }
 
         try {
-            $masterConn = 'master_catalog';
-            if (!\Illuminate\Support\Facades\Schema::connection($masterConn)->hasTable('supplier_connections')) {
-                return;
-            }
-
             $supplier = $connection->relationLoaded('supplier')
                 ? $connection->supplier
                 : $connection->supplier()->first();
+
+            $typeVal = $supplier?->type instanceof \App\Enums\SupplierType
+                ? $supplier->type->value
+                : (string) ($supplier?->type ?? 'drogueria');
+
+            if ($typeVal === 'externo') {
+                return $connection;
+            }
+
+            $masterConn = 'master_catalog';
+            if (!\Illuminate\Support\Facades\Schema::connection($masterConn)->hasTable('supplier_connections')) {
+                return $connection;
+            }
 
             $masterSupplierId = $connection->supplier_id;
             if ($supplier && !empty($supplier->rif) && \Illuminate\Support\Facades\Schema::connection($masterConn)->hasTable('suppliers')) {
@@ -2024,44 +2037,99 @@ class SupplierConnectionService
                 }
             }
 
+            $connType = strtolower(trim((string) $connection->type));
+            $typeCandidates = match ($connType) {
+                'api', 'http' => ['api', 'http'],
+                'file', 'email' => ['file', 'email'],
+                default => [$connType],
+            };
+
             $masterTemplate = \Illuminate\Support\Facades\DB::connection($masterConn)
                 ->table('supplier_connections')
                 ->where('supplier_id', $masterSupplierId)
-                ->where('type', $connection->type)
+                ->whereIn('type', $typeCandidates)
                 ->first();
 
             if (!$masterTemplate) {
-                return;
+                return $connection;
             }
 
-            foreach (['host', 'port', 'path', 'invoice_path'] as $field) {
-                $current = $connection->getAttribute($field);
+            // Extraer client_code local antes de aplicar la plantilla del Master
+            $clientCode = trim((string) ($connection->getAttribute('client_code') ?? ''));
+            if ($clientCode === '') {
+                $localInvoicePath = trim((string) str_replace('\\', '/', (string) $connection->getRawOriginal('invoice_path')), '/');
+                if ($localInvoicePath !== '') {
+                    $parts = explode('/', $localInvoicePath);
+                    $lastPart = trim((string) end($parts));
+                    if ($lastPart !== '' && ctype_digit($lastPart) && strlen($lastPart) <= 6) {
+                        $clientCode = $lastPart;
+                    }
+                }
+            }
+            if ($clientCode === '') {
+                $localUser = trim((string) ($connection->username ?? ''));
+                if ($localUser !== '' && ctype_digit($localUser) && strlen($localUser) <= 6) {
+                    $clientCode = $localUser;
+                }
+            }
+            if ($clientCode !== '') {
+                $connection->setAttribute('client_code', $clientCode);
+            }
+
+            // Sobrescribir campos técnicos desde Master (el Master siempre manda)
+            foreach (['host', 'port', 'path', 'parse_using', 'credit_days_cod_col', 'credit_days_col'] as $field) {
                 $masterVal = $masterTemplate->$field ?? null;
-                if (($current === null || trim((string) $current) === '') && $masterVal !== null && trim((string) $masterVal) !== '') {
+                if ($masterVal !== null && trim((string) $masterVal) !== '') {
                     $connection->setAttribute($field, $masterVal);
                 }
             }
 
+            // Resolver invoice_path combinando la ruta base del Master con el client_code del tenant
+            $masterInvoicePath = trim((string) ($masterTemplate->invoice_path ?? ''));
+            if ($masterInvoicePath !== '') {
+                if (str_contains($masterInvoicePath, '{client_code}')) {
+                    if ($clientCode !== '') {
+                        $connection->setAttribute('invoice_path', str_replace('{client_code}', $clientCode, $masterInvoicePath));
+                    }
+                } elseif (preg_match('#^(/?Facturas)/(\d{1,6})$#i', $masterInvoicePath, $m)) {
+                    $resolvedPath = $clientCode !== '' ? ($m[1] . '/' . $clientCode) : $masterInvoicePath;
+                    $connection->setAttribute('invoice_path', $resolvedPath);
+                } elseif (preg_match('#^/?Facturas/?$#i', $masterInvoicePath)) {
+                    $resolvedPath = $clientCode !== '' ? (rtrim($masterInvoicePath, '/') . '/' . $clientCode) : $masterInvoicePath;
+                    $connection->setAttribute('invoice_path', $resolvedPath);
+                } else {
+                    $connection->setAttribute('invoice_path', $masterInvoicePath);
+                }
+            }
+
+            // Preservar session_token local si existe dentro de structure
+            $localStruct = $connection->getAttribute('structure');
+            $localSessionToken = is_array($localStruct) ? ($localStruct['session_token'] ?? null) : null;
+
             foreach (['structure', 'secondary_structure', 'tertiary_structure', 'invoice_structure'] as $jsonField) {
-                $current = $connection->getAttribute($jsonField);
                 $masterVal = $masterTemplate->$jsonField ?? null;
-                if (empty($current) && !empty($masterVal)) {
+                if (!empty($masterVal)) {
                     $decoded = is_string($masterVal) ? json_decode($masterVal, true) : $masterVal;
                     if (!empty($decoded)) {
+                        if ($jsonField === 'structure' && !empty($localSessionToken) && is_array($decoded)) {
+                            $decoded['session_token'] = $localSessionToken;
+                        }
                         $connection->setAttribute($jsonField, $decoded);
                     }
                 }
             }
 
-            if ($connection->getAttribute('pasv') === null && isset($masterTemplate->pasv)) {
+            if (isset($masterTemplate->pasv)) {
                 $connection->setAttribute('pasv', (bool) $masterTemplate->pasv);
             }
-            if ($connection->getAttribute('has_header') === null && isset($masterTemplate->has_header)) {
+            if (isset($masterTemplate->has_header)) {
                 $connection->setAttribute('has_header', (bool) $masterTemplate->has_header);
             }
         } catch (\Throwable $e) {
-            Log::debug('No se pudo hidratar plantilla técnica desde Master para conexión #' . $connection->id . ': ' . $e->getMessage());
+            Log::debug('No se pudo resolver plantilla técnica desde Master para conexión #' . $connection->id . ': ' . $e->getMessage());
         }
+
+        return $connection;
     }
 }
 

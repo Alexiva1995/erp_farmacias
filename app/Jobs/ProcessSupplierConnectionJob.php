@@ -102,6 +102,9 @@ class ProcessSupplierConnectionJob implements ShouldQueue
         }
 
         $supplierConnection = $this->supplier->getPriorityConnection();
+        if ($supplierConnection) {
+            app(\App\Services\Suppliers\SupplierConnectionService::class)->resolveEffectiveConnection($supplierConnection);
+        }
         $status = $this->statusId ? SupplierConnectionStatus::find($this->statusId) : null;
         if (!$status) {
             $status = SupplierConnectionStatus::create([

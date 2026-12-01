@@ -85,6 +85,9 @@ class VitalclinicFtpService implements VitalclinicFtpServiceInterface
             throw new Exception("No se encontró una conexión FTP configurada para el proveedor {$supplier->name}");
         }
 
+        // Resolver campos técnicos desde tovaerp_master manteniendo credenciales y client_code del tenant
+        app(SupplierConnectionService::class)->resolveEffectiveConnection($connection);
+
         $host = $connection->host ?: 'ftp3.vitalclinicdrogueria.com';
         $port = (int) ($connection->port ?? 21);
         $user = trim((string) ($connection->username ?? ''));
@@ -94,9 +97,14 @@ class VitalclinicFtpService implements VitalclinicFtpServiceInterface
             throw new Exception("Faltan las credenciales FTP de Vitalclinic (usuario o contraseña vacíos).");
         }
 
-        // Extraer código de cliente de 4 dígitos desde invoice_path (ej. Facturas/0001) o username numérico
+        // Extraer código de cliente de 4 dígitos desde client_code, invoice_path o username numérico
         $clientCode = null;
-        if (!empty($connection->invoice_path)) {
+        $rawClientCode = trim((string) ($connection->client_code ?? ''));
+        if ($rawClientCode !== '' && ctype_digit($rawClientCode)) {
+            $clientCode = str_pad(substr($rawClientCode, -4), 4, '0', STR_PAD_LEFT);
+        }
+
+        if ($clientCode === null && !empty($connection->invoice_path)) {
             $parts = explode('/', trim($connection->invoice_path, '/'));
             $lastPart = trim((string) end($parts));
             if ($lastPart !== '' && ctype_digit($lastPart)) {

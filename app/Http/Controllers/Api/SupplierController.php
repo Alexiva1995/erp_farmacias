@@ -642,22 +642,24 @@ class SupplierController extends Controller
 
         $connectionsMap = [];
         foreach ($connections as $conn) {
+            $tpl = (!$governance['is_master']) ? ($governance['master_templates'][$conn->type] ?? null) : null;
             $connectionsMap[$conn->type] = [
                 'id'                  => $conn->id,
                 'type'                => $conn->type,
-                'host'                => $conn->host,
-                'port'                => $conn->port,
+                'host'                => ($tpl['host'] ?? null) ?: $conn->host,
+                'port'                => ($tpl['port'] ?? null) ?: $conn->port,
                 'username'            => $conn->username,
+                'client_code'         => $conn->client_code ?? null,
                 'has_password'        => !empty($conn->password),
                 'session_token'       => $conn->structure['session_token'] ?? null,
                 'has_session_token'   => !empty($conn->structure['session_token']),
-                'path'                => $conn->path,
-                'pasv'                => (bool) $conn->pasv,
-                'has_header'          => (bool) $conn->has_header,
-                'invoice_path'        => $conn->invoice_path,
+                'path'                => ($tpl['path'] ?? null) ?: $conn->path,
+                'pasv'                => isset($tpl['pasv']) ? (bool) $tpl['pasv'] : (bool) $conn->pasv,
+                'has_header'          => isset($tpl['has_header']) ? (bool) $tpl['has_header'] : (bool) $conn->has_header,
+                'invoice_path'        => $conn->invoice_path ?: ($tpl['invoice_path'] ?? null),
                 'credit_days_email'   => $conn->credit_days_email ?? null,
-                'credit_days_cod_col' => $conn->credit_days_cod_col ?? null,
-                'credit_days_col'     => $conn->credit_days_col ?? null,
+                'credit_days_cod_col' => ($tpl['credit_days_cod_col'] ?? null) ?: ($conn->credit_days_cod_col ?? null),
+                'credit_days_col'     => ($tpl['credit_days_col'] ?? null) ?: ($conn->credit_days_col ?? null),
                 'last_connection'     => $conn->last_connection,
             ];
         }
@@ -682,22 +684,25 @@ class SupplierController extends Controller
             }
         }
 
+        $activeMap = $connectionsMap[$connection->type] ?? [];
+
         return response()->json([
             'is_master'           => $governance['is_master'],
             'allowed_types'       => $allowedTypes,
             'master_templates'    => $governance['master_templates'],
             'id'                  => $connection->id,
             'type'                => $connection->type,
-            'host'                => $connection->host,
-            'port'                => $connection->port,
+            'host'                => $activeMap['host'] ?? $connection->host,
+            'port'                => $activeMap['port'] ?? $connection->port,
             'username'            => $connection->username,
+            'client_code'         => $connection->client_code ?? null,
             'has_password'        => !empty($connection->password),
             'session_token'       => $connection->structure['session_token'] ?? null,
             'has_session_token'   => !empty($connection->structure['session_token']),
-            'path'                => $connection->path,
-            'pasv'                => (bool) $connection->pasv,
-            'has_header'          => (bool) $connection->has_header,
-            'invoice_path'        => $connection->invoice_path,
+            'path'                => $activeMap['path'] ?? $connection->path,
+            'pasv'                => $activeMap['pasv'] ?? (bool) $connection->pasv,
+            'has_header'          => $activeMap['has_header'] ?? (bool) $connection->has_header,
+            'invoice_path'        => $activeMap['invoice_path'] ?? $connection->invoice_path,
             'credit_days_email'   => $connection->credit_days_email ?? null,
             'credit_days_cod_col' => $connection->credit_days_cod_col ?? null,
             'credit_days_col'     => $connection->credit_days_col ?? null,
@@ -755,18 +760,44 @@ class SupplierController extends Controller
                 ? null
                 : (!empty($validated['username']) ? $validated['username'] : $existingConn?->username);
 
-            // Construir el payload que se persiste usando respaldo de plantilla Master
+            $resolvedClientCode = $governance['is_master']
+                ? null
+                : (array_key_exists('client_code', $validated)
+                    ? (!empty($validated['client_code']) ? trim((string) $validated['client_code']) : null)
+                    : ($existingConn?->client_code ?? null));
+
+            $masterHost = (!$governance['is_master'] && !empty($masterTemplate['host'])) ? $masterTemplate['host'] : null;
+            $masterPort = (!$governance['is_master'] && !empty($masterTemplate['port'])) ? (int) $masterTemplate['port'] : null;
+            $masterPath = (!$governance['is_master'] && !empty($masterTemplate['path'])) ? $masterTemplate['path'] : null;
+
+            $resolvedInvoicePath = $validated['invoice_path'] ?? $existingConn?->invoice_path ?? ($masterTemplate['invoice_path'] ?? null);
+            if (!$governance['is_master'] && !empty($masterTemplate['invoice_path'])) {
+                $tplInv = trim((string) $masterTemplate['invoice_path']);
+                if ($resolvedClientCode && preg_match('#^/?Facturas(?:/\d{1,6})?$#i', $tplInv)) {
+                    $resolvedInvoicePath = 'Facturas/' . $resolvedClientCode;
+                } elseif ($resolvedClientCode && str_contains($tplInv, '{client_code}')) {
+                    $resolvedInvoicePath = str_replace('{client_code}', $resolvedClientCode, $tplInv);
+                } else {
+                    $resolvedInvoicePath = $tplInv;
+                }
+            }
+
+            // Construir el payload: en tenant los campos técnicos heredados del Master tienen prioridad
             $data = [
                 'supplier_id'  => $supplier->id,
                 'type'         => $requestedType,
-                'host'         => $validated['host'] ?? $existingConn?->host ?? ($masterTemplate['host'] ?? null),
-                'port'         => !empty($validated['port']) ? (int) $validated['port'] : ($existingConn?->port ?? ($masterTemplate['port'] ?? null)),
+                'host'         => $masterHost ?? $validated['host'] ?? $existingConn?->host ?? null,
+                'port'         => $masterPort ?? (!empty($validated['port']) ? (int) $validated['port'] : ($existingConn?->port ?? null)),
                 'username'     => $resolvedUsername,
-                'path'         => $validated['path'] ?? $existingConn?->path ?? ($masterTemplate['path'] ?? null),
-                'pasv'         => isset($validated['pasv']) ? (bool) $validated['pasv'] : (bool) ($existingConn?->pasv ?? ($masterTemplate['pasv'] ?? true)),
-                'has_header'   => isset($validated['has_header']) ? (bool) $validated['has_header'] : (bool) ($existingConn?->has_header ?? ($masterTemplate['has_header'] ?? false)),
-                'invoice_path' => $validated['invoice_path'] ?? $existingConn?->invoice_path ?? ($masterTemplate['invoice_path'] ?? null),
+                'path'         => $masterPath ?? $validated['path'] ?? $existingConn?->path ?? null,
+                'pasv'         => (!$governance['is_master'] && isset($masterTemplate['pasv'])) ? (bool) $masterTemplate['pasv'] : (isset($validated['pasv']) ? (bool) $validated['pasv'] : (bool) ($existingConn?->pasv ?? true)),
+                'has_header'   => (!$governance['is_master'] && isset($masterTemplate['has_header'])) ? (bool) $masterTemplate['has_header'] : (isset($validated['has_header']) ? (bool) $validated['has_header'] : (bool) ($existingConn?->has_header ?? false)),
+                'invoice_path' => $resolvedInvoicePath,
             ];
+
+            if (\Illuminate\Support\Facades\Schema::hasColumn('supplier_connections', 'client_code')) {
+                $data['client_code'] = $resolvedClientCode;
+            }
 
             if (\Illuminate\Support\Facades\Schema::hasColumn('supplier_connections', 'credit_days_email')) {
                 $data['credit_days_email'] = array_key_exists('credit_days_email', $validated)
@@ -785,10 +816,28 @@ class SupplierController extends Controller
                 $data['password'] = \App\Helpers\FtpCrypt::encrypt($validated['password']);
             }
 
-            // Preservar o asignar estructura por defecto para evitar errores de BD
+            // Preservar o heredar estructura técnica desde Master
             $isContinental = stripos($supplier->name, 'CONTIN') !== false || $supplier->id === 1032;
+            $masterStructureRow = null;
+            if (!$governance['is_master'] && !empty($governance['master_supplier_id'])) {
+                try {
+                    $masterStructureRow = \Illuminate\Support\Facades\DB::connection('master_catalog')
+                        ->table('supplier_connections')
+                        ->where('supplier_id', $governance['master_supplier_id'])
+                        ->where('type', $requestedType)
+                        ->first(['structure', 'secondary_structure', 'tertiary_structure', 'invoice_structure', 'parse_using']);
+                } catch (\Throwable) {
+                    $masterStructureRow = null;
+                }
+            }
 
-            if ($existingConn && !empty($existingConn->structure) && !($isContinental && empty($existingConn->invoice_structure))) {
+            if ($masterStructureRow && !empty($masterStructureRow->structure)) {
+                $data['structure'] = is_string($masterStructureRow->structure) ? json_decode($masterStructureRow->structure, true) : $masterStructureRow->structure;
+                $data['secondary_structure'] = is_string($masterStructureRow->secondary_structure) ? json_decode($masterStructureRow->secondary_structure, true) : $masterStructureRow->secondary_structure;
+                $data['tertiary_structure'] = is_string($masterStructureRow->tertiary_structure) ? json_decode($masterStructureRow->tertiary_structure, true) : $masterStructureRow->tertiary_structure;
+                $data['invoice_structure'] = is_string($masterStructureRow->invoice_structure) ? json_decode($masterStructureRow->invoice_structure, true) : $masterStructureRow->invoice_structure;
+                $data['parse_using'] = $masterStructureRow->parse_using;
+            } elseif ($existingConn && !empty($existingConn->structure) && !($isContinental && empty($existingConn->invoice_structure))) {
                 $data['structure'] = $existingConn->structure;
                 $data['invoice_structure'] = $existingConn->invoice_structure;
                 $data['parse_using'] = $existingConn->parse_using;
@@ -1046,12 +1095,20 @@ class SupplierController extends Controller
                 }
             }
 
-            if (!$governance['is_master']) {
-                try {
-                    app(\App\Services\Suppliers\SupplierMasterSyncService::class)->promoteLocalConnectionToMaster($supplier, $connection);
-                } catch (\Throwable) {
-                    // No interrumpir al usuario si falla la promoción al Master
-                }
+            if ($governance['is_master']) {
+                \App\Jobs\PropagateSupplierStructureJob::dispatch(
+                    $supplier->id,
+                    $requestedType,
+                    array_filter([
+                        'host' => $connection->host,
+                        'port' => $connection->port,
+                        'path' => $connection->path,
+                        'pasv' => $connection->pasv,
+                        'has_header' => $connection->has_header,
+                        'credit_days_cod_col' => $connection->credit_days_cod_col ?? null,
+                        'credit_days_col' => $connection->credit_days_col ?? null,
+                    ], fn ($v) => $v !== null)
+                );
             }
 
             $responseMessage = 'Configuración guardada correctamente.';
@@ -1070,6 +1127,7 @@ class SupplierController extends Controller
                     'host'                => $connection->host,
                     'port'                => $connection->port,
                     'username'            => $connection->username,
+                    'client_code'         => $connection->client_code ?? null,
                     'path'                => $connection->path,
                     'pasv'                => (bool) $connection->pasv,
                     'has_header'          => (bool) $connection->has_header,

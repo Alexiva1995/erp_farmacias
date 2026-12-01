@@ -159,6 +159,9 @@ class DronenaEdiService implements DronenaEdiServiceInterface
             throw new Exception("No se encontró una conexión FTP configurada para el proveedor {$supplier->name}");
         }
 
+        // Resolver host/port/path desde tovaerp_master manteniendo credenciales del tenant
+        app(SupplierConnectionService::class)->resolveEffectiveConnection($connection);
+
         $host = $connection->host ?: 'ftp.dronena.com';
         $port = (int) ($connection->port ?? 21);
         $user = trim((string) ($connection->username ?? ''));

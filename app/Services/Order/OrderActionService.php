@@ -119,9 +119,14 @@ class OrderActionService
                 ]);
             }
 
+            $productWith = ['laboratory'];
+            if (\Illuminate\Support\Facades\Schema::hasTable('product_variants')) {
+                $productWith[] = 'variants';
+            }
+
             $detailsWith = [
-                'product' => function ($q) {
-                    $q->with(['laboratory', 'variants'])
+                'product' => function ($q) use ($productWith) {
+                    $q->with($productWith)
                         ->withSum('lots', 'quantity');
                 },
             ];

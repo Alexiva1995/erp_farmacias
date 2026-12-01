@@ -156,7 +156,7 @@ const loadFormForType = (type) => {
     hasExistingPassword.value = existing.has_password ?? false;
     isEditingPassword.value = !hasExistingPassword.value;
     lastConnection.value = existing.last_connection ?? null;
-    vitalclinicClientCode.value = extractClientCodeFromInvoicePath(form.value.invoice_path);
+    vitalclinicClientCode.value = existing.client_code || extractClientCodeFromInvoicePath(form.value.invoice_path);
   } else {
     form.value = getDefaultFormForType(type);
     hasExistingPassword.value = false;
@@ -316,7 +316,14 @@ const saveConfig = async () => {
     }
     const paddedCode = cleanCode.padStart(4, "0");
     vitalclinicClientCode.value = paddedCode;
+    form.value.client_code = paddedCode;
     form.value.invoice_path = `Facturas/${paddedCode}`;
+    if (!form.value.host || form.value.host === "ftp1.vitalclinicdrogueria.com" || form.value.host === "195.35.33.28") {
+      form.value.host = "ftp3.vitalclinicdrogueria.com";
+    }
+    if (!form.value.path || form.value.path === "Articulos.txt") {
+      form.value.path = "Existencia/inventario.txt";
+    }
   }
 
   saving.value = true;
@@ -324,9 +331,11 @@ const saveConfig = async () => {
     const payload = { ...form.value };
 
     if (payload.type === "file") {
-      payload.host = isMasterContext.value
-        ? `${props.supplier?.name || "Proveedor"} (Excel)`
-        : (payload.username || payload.host);
+      if (isMasterContext.value) {
+        payload.host = `${props.supplier?.name || "Proveedor"} (Excel)`;
+      } else if (!hasInheritedTechnicalConfig.value) {
+        payload.host = payload.username || payload.host;
+      }
       payload.port = null;
       payload.path = null;
       payload.invoice_path = null;

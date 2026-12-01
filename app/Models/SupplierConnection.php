@@ -13,6 +13,7 @@ class SupplierConnection extends Model
         "host",
         "port",
         "username",
+        "client_code",
         "password",
         "path",
         "pasv",

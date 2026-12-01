@@ -18,6 +18,7 @@ class SaveConnectionConfigRequest extends FormRequest
             'host'                => 'nullable|string|max:500',
             'port'                => 'nullable|numeric|min:1|max:65535',
             'username'            => 'nullable|string|max:255',
+            'client_code'         => 'nullable|string|max:50',
             'password'            => 'nullable|string',
             'path'                => 'nullable|string|max:500',
             'pasv'                => 'boolean',

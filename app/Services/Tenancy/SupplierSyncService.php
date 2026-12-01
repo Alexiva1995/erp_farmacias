@@ -123,6 +123,7 @@ class SupplierSyncService
                         'type',
                         'host',
                         'port',
+                        'path',
                         'pasv',
                         'has_header',
                         'structure',
@@ -149,9 +150,12 @@ class SupplierSyncService
                             ->first();
 
                         if ($existing) {
-                            // Actualizar únicamente datos de mapeo y estructura técnica. NUNCA tocar username/password/path
+                            // Actualizar campos técnicos desde Master sin tocar credenciales ni client_code del tenant
                             $updatePayload = [];
                             foreach ($allowedUpdateCols as $col) {
+                                if ($col === 'invoice_path') {
+                                    continue;
+                                }
                                 if (array_key_exists($col, $masterConn)) {
                                     $updatePayload[$col] = $masterConn[$col];
                                 }
@@ -165,9 +169,10 @@ class SupplierSyncService
                             // Crear la conexión nueva en el tenant con estructura limpia (credenciales vacías para configurar)
                             $newPayload = array_intersect_key($masterConn, array_flip($connColumns));
                             $newPayload['username'] = null;
+                            if (in_array('client_code', $connColumns, true)) {
+                                $newPayload['client_code'] = null;
+                            }
                             $newPayload['password'] = null;
-                            $newPayload['path'] = null;
-                            $newPayload['invoice_path'] = null;
                             $newPayload['created_at'] = now();
                             $newPayload['updated_at'] = now();
                             unset($newPayload['id']); // Dejar que el tenant asigne su ID local o mantenga auto_increment
@@ -315,8 +320,12 @@ class SupplierSyncService
 
         $supplierRif = $masterSupplier?->rif;
 
-        // Filtrar columnas estrictamente estructurales permitidas para propagación
+        // Filtrar columnas estrictamente técnicas/estructurales permitidas para propagación desde Master
         $allowedColumns = [
+            'host',
+            'port',
+            'path',
+            'invoice_path',
             'has_header',
             'pasv',
             'structure',
