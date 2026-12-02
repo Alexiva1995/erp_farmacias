@@ -270,15 +270,21 @@ class DishServices implements DishContract
             });
         }
 
-        if (isset($filters['status']) && $filters['status'] !== '') {
-            $statusVal = (int) $filters['status'];
-            if ($statusVal === 3 && $this->schema()->hasColumn('dishes', 'output_product_id')) {
+        if (isset($filters['status']) && $filters['status'] !== '' && $filters['status'] !== []) {
+            $rawStatus = $filters['status'];
+            $statuses = is_array($rawStatus)
+                ? array_map('intval', $rawStatus)
+                : (str_contains((string) $rawStatus, ',')
+                    ? array_map('intval', explode(',', (string) $rawStatus))
+                    : [(int) $rawStatus]);
+
+            if (count($statuses) === 1 && $statuses[0] === 3 && $this->schema()->hasColumn('dishes', 'output_product_id')) {
                 $query->where(function ($q) {
                     $q->where('status', 3)
                       ->orWhereNotNull('output_product_id');
                 });
             } else {
-                $query->where('status', $filters['status']);
+                $query->whereIn('status', $statuses);
             }
         }
 

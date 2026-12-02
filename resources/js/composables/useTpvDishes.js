@@ -124,7 +124,7 @@ export function useTpvDishes() {
     dishesLoading.value = true
     try {
       const [dishesResp, catsResp] = await Promise.all([
-        axios.get('/dishes', { params: { status: 1, itemsPerPage: -1 } }),
+        axios.get('/dishes', { params: { status: '1,2', itemsPerPage: -1 } }),
         axios.get('/categories', { params: { type: 'dishes' } }).catch(() => ({ data: [] })),
       ])
       dishes.value = Array.isArray(dishesResp.data?.data) ? dishesResp.data.data : (dishesResp.data || [])
