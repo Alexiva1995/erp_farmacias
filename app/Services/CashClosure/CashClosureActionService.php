@@ -749,7 +749,41 @@ class CashClosureActionService
                 ->orderByDesc('id')
                 ->first();
 
-            $newDailyId = $targetDaily?->id;
+            // Si no existe cierre diario consolidado para la fecha destino, crearlo automáticamente
+            if (!$targetDaily) {
+                $targetDaily = DailyCashClosure::create([
+                    'total_sales' => 0,
+                    'total_usd' => 0,
+                    'total_cop' => 0,
+                    'total_bs' => 0,
+                    'bs_card' => 0,
+                    'bs_cash' => 0,
+                    'bs_card_debito' => 0,
+                    'bs_card_credit' => 0,
+                    'bs_transfer' => 0,
+                    'bs_mobile' => 0,
+                    'usd_cash' => 0,
+                    'usd_transfer' => 0,
+                    'usd_paypal' => 0,
+                    'usd_binance' => 0,
+                    'cop_cash' => 0,
+                    'cop_transfer' => 0,
+                    'cop_spare' => 0,
+                    'usd_delivered' => 0,
+                    'usd_third_party_cash' => 0,
+                    'cop_delivered' => 0,
+                    'cop_third_party_cash' => 0,
+                    'bs_delivered' => 0,
+                    'bs_third_party_cash' => 0,
+                    'total_credits' => 0,
+                    'total_payment_credit' => 0,
+                    'total_delivery' => 0,
+                    'created_at' => $newClosingDateTime,
+                    'updated_at' => $newClosingDateTime,
+                ]);
+            }
+
+            $newDailyId = $targetDaily->id;
 
             $cashClosing->update([
                 'closing_date' => $newClosingDateTime,

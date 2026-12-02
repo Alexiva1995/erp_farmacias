@@ -343,7 +343,7 @@ const submitAssignDate = async () => {
     await Promise.all([
       fetchSellerCashData(),
       fetchDailyCashData(),
-      fetchSummarySales(),
+      fetchSummaryData(),
     ]);
   } catch (error) {
     const msg = error?.response?.data?.errors?.closing_date?.[0]
