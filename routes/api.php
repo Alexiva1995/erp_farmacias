@@ -1183,6 +1183,9 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
             Route::patch('/confirm-reference', [CashClosureController::class, 'confirmReference']);
             Route::patch('/update-blind-amounts', [CashClosureController::class, 'updateBlindAmounts']);
             Route::post('/mismatches/accept', [\App\Http\Controllers\Api\Finance\MismatchManagementController::class, 'acceptMismatch']);
+            Route::get('/third-party-collections', [CashClosureController::class, 'getThirdPartyCollections']);
+            Route::post('/third-party-collections', [CashClosureController::class, 'storeThirdPartyCollection']);
+            Route::delete('/third-party-collections/{id}', [CashClosureController::class, 'deleteThirdPartyCollection']);
             Route::get('/download-pdf/{id}', [CashClosureController::class, 'downloadDirectPdf']);
             Route::get('/{id}', [CashClosureController::class, 'show']);
         });

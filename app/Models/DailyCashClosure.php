@@ -35,8 +35,11 @@ class DailyCashClosure extends Model
         'cop_spare',
         // Totales consolidados
         'usd_delivered',
+        'usd_third_party_cash',
         'cop_delivered',
+        'cop_third_party_cash',
         'bs_delivered',
+        'bs_third_party_cash',
         'total_credits',
         'total_payment_credit',
         'total_delivery',
@@ -118,7 +121,7 @@ class DailyCashClosure extends Model
 
         public function getTotalBsDeliveryInUsd(Collection $cashClosings): float
     {
-        $totalBs = $cashClosings->sum('bs_mobile') + $cashClosings->sum('bs_transfer') + $cashClosings->sum('bs_card') + $cashClosings->sum('bs_cash');
+        $totalBs = $cashClosings->sum('bs_mobile') + $cashClosings->sum('bs_transfer') + $cashClosings->sum('bs_card') + $cashClosings->sum('bs_cash') + $cashClosings->sum('bs_third_party_cash');
         $exchangeRate = $this->getServiceExchangeRate('BS');
         if ($exchangeRate > 0) {
             return round($totalBs / $exchangeRate, 2);

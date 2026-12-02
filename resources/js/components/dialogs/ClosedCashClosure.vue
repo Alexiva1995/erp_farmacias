@@ -88,6 +88,13 @@ const totalUsd = computed(() => parseFloat(props.cashClosureData?.total_usd) || 
 const totalBs  = computed(() => parseFloat(props.cashClosureData?.total_bs)  || 0);
 const totalCredits = computed(() => parseFloat(props.cashClosureData?.usd_credit) || 0);
 
+const thirdPartyUsd = computed(() => parseFloat(props.cashClosureData?.usd_third_party_cash) || 0);
+const thirdPartyCop = computed(() => parseFloat(props.cashClosureData?.cop_third_party_cash) || 0);
+const thirdPartyBs = computed(() => parseFloat(props.cashClosureData?.bs_third_party_cash) || 0);
+const hasThirdParty = computed(() => thirdPartyUsd.value > 0 || thirdPartyCop.value > 0 || thirdPartyBs.value > 0);
+const usdDeliveredTotal = computed(() => parseFloat(props.cashClosureData?.usd_delivered) || 0);
+const bsDeliveredTotal = computed(() => parseFloat(props.cashClosureData?.bs_delivered) || 0);
+
 // Total de abonos recibidos (pagos a crédito)
 const totalGlobalDebt = computed(() => parseFloat(props.cashClosureData?.total_global_debt) || 0);
 
@@ -544,6 +551,45 @@ const completeClosure = async () => {
             </VCardText>
           </VCard>
 
+          <!-- Sección Recaudos Terceros (No suma a ventas) -->
+          <VCard v-if="hasThirdParty" variant="outlined" class="mb-4 rounded-lg">
+            <VCardItem class="pa-4 pb-2">
+              <template #prepend>
+                <VAvatar color="primary" variant="tonal" size="32" rounded>
+                  <VIcon icon="tabler-package-import" size="16" />
+                </VAvatar>
+              </template>
+              <VCardTitle class="text-body-1 font-weight-bold">Recaudos de Terceros (En gaveta)</VCardTitle>
+              <template #append>
+                <VChip color="primary" size="x-small" variant="tonal" class="font-weight-bold">
+                  No suma a ventas
+                </VChip>
+              </template>
+            </VCardItem>
+            <VCardText class="pa-0 px-4 pb-3">
+              <VRow dense>
+                <VCol v-if="thirdPartyUsd > 0" cols="6" sm="4">
+                  <div class="d-flex flex-column py-1">
+                    <span class="text-caption text-medium-emphasis">Efectivo USD</span>
+                    <span class="text-body-2 font-weight-medium">{{ formatCurrency(thirdPartyUsd, 'USD') }}</span>
+                  </div>
+                </VCol>
+                <VCol v-if="thirdPartyCop > 0" cols="6" sm="4">
+                  <div class="d-flex flex-column py-1">
+                    <span class="text-caption text-medium-emphasis">Efectivo COP</span>
+                    <span class="text-body-2 font-weight-medium">{{ formatCurrency(thirdPartyCop, 'COP') }}</span>
+                  </div>
+                </VCol>
+                <VCol v-if="thirdPartyBs > 0" cols="6" sm="4">
+                  <div class="d-flex flex-column py-1">
+                    <span class="text-caption text-medium-emphasis">Efectivo Bs</span>
+                    <span class="text-body-2 font-weight-medium">{{ formatCurrency(thirdPartyBs, 'BS') }}</span>
+                  </div>
+                </VCol>
+              </VRow>
+            </VCardText>
+          </VCard>
+
           <!-- Resumen final a entregar -->
           <VCard variant="flat" color="primary" class="rounded-lg">
             <VCardText class="pa-4">
@@ -552,16 +598,22 @@ const completeClosure = async () => {
                 <span class="text-body-2 font-weight-bold text-white">RESUMEN A ENTREGAR</span>
               </div>
               <VRow dense>
-                <VCol cols="12" sm="4" v-if="totalUsd > 0">
+                <VCol cols="12" sm="4" v-if="totalUsd > 0 || usdDeliveredTotal > 0">
                   <div class="d-flex flex-column">
                     <span class="text-caption text-white opacity-70">Efectivo USD</span>
-                    <span class="text-h6 font-weight-bold text-white">{{ formatCurrency(parseFloat(cashClosureData?.usd_delivered) || 0, 'USD') }}</span>
+                    <span class="text-h6 font-weight-bold text-white">{{ formatCurrency(usdDeliveredTotal, 'USD') }}</span>
                   </div>
                 </VCol>
                 <VCol cols="12" sm="4">
                   <div class="d-flex flex-column">
                     <span class="text-caption text-white opacity-70">Efectivo COP</span>
                     <span class="text-h6 font-weight-bold text-white">{{ formatCurrency(totalEfectivoCopConSobrante, 'COP') }}</span>
+                  </div>
+                </VCol>
+                <VCol cols="12" sm="4" v-if="bsDeliveredTotal > 0">
+                  <div class="d-flex flex-column">
+                    <span class="text-caption text-white opacity-70">Efectivo Bs</span>
+                    <span class="text-h6 font-weight-bold text-white">{{ formatCurrency(bsDeliveredTotal, 'BS') }}</span>
                   </div>
                 </VCol>
                 <VCol cols="12" sm="4" v-if="totalCredits > 0">

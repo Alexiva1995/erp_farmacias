@@ -12,11 +12,13 @@ use App\Exports\CashClosureExport;
 use App\Http\Requests\CashClosure\CloseCashClosureRequest;
 use App\Http\Requests\CashClosure\ConfirmReferenceRequest;
 use App\Http\Requests\CashClosure\GeneratePdfReportRequest;
+use App\Http\Requests\CashClosure\StoreThirdPartyCollectionRequest;
 use App\Http\Requests\CashClosure\UpdateBlindAmountsRequest;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use App\Models\Order;
 use App\Http\Resources\Finances\CashClosingResource;
+use App\Http\Resources\Finances\CashThirdPartyCollectionResource;
 use App\Http\Resources\Finances\DailyCashClosureResource;
 
 class CashClosureController extends Controller
@@ -178,6 +180,56 @@ class CashClosureController extends Controller
         return response()->json(['data' => CashClosingResource::collection($paginatedResult->items()), 'total' => $paginatedResult->total()]);
     }
 
+    public function getThirdPartyCollections(Request $request)
+    {
+        $query = $this->cashClosureQueryService->getThirdPartyCollectionsQuery();
+        if (is_null($query)) {
+            return response()->json(['data' => [], 'total' => 0]);
+        }
+
+        $items = $query->get();
+
+        return response()->json([
+            'data' => CashThirdPartyCollectionResource::collection($items),
+            'total' => $items->count(),
+        ]);
+    }
+
+    public function storeThirdPartyCollection(StoreThirdPartyCollectionRequest $request)
+    {
+        try {
+            $collection = $this->cashClosureActionService->storeThirdPartyCollection($request);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Recaudo registrado en caja correctamente.',
+                'data' => new CashThirdPartyCollectionResource($collection),
+            ], 201);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    public function deleteThirdPartyCollection(int $id)
+    {
+        try {
+            $this->cashClosureActionService->deleteThirdPartyCollection($id);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Recaudo eliminado de la caja.',
+            ]);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
     public function show(int $id)
     {
         $cashClosing = \App\Models\CashClosing::with([
@@ -186,6 +238,7 @@ class CashClosureController extends Controller
                 $query->where('status', 'Completed')->with(['client', 'details.product']);
             },
             'creditPayments.client',
+            'thirdPartyCollections.user',
         ])->findOrFail($id);
 
         return new CashClosingResource($cashClosing);

@@ -78,6 +78,20 @@ const isBlind = computed(() => {
 });
 
 const hasData = computed(() => grandTotal.value > 0);
+
+const thirdPartySummary = computed(() => {
+  const rawData = props.cashClosureData;
+  const data = (Array.isArray(rawData) ? rawData[0] : rawData) || {};
+  const usd = parseFloat(data.usd_third_party_cash) || 0;
+  const cop = parseFloat(data.cop_third_party_cash) || 0;
+  const bs = parseFloat(data.bs_third_party_cash) || 0;
+  return {
+    usd,
+    cop,
+    bs,
+    hasAny: usd > 0 || cop > 0 || bs > 0,
+  };
+});
 </script>
 
 <template>
@@ -196,6 +210,20 @@ const hasData = computed(() => grandTotal.value > 0);
             </span>
           </VCardText>
         </VCard>
+
+        <!-- Nota informativa de recaudos de terceros en gaveta -->
+        <VAlert
+          v-if="thirdPartySummary.hasAny"
+          type="info"
+          variant="tonal"
+          density="compact"
+          class="mt-4 rounded-lg mb-0"
+        >
+          <span class="font-weight-bold">Recaudos de terceros en gaveta (no suman a ventas):</span>
+          <span v-if="thirdPartySummary.usd > 0" class="ms-2">USD {{ formatCurrency(thirdPartySummary.usd, 'USD') }}</span>
+          <span v-if="thirdPartySummary.cop > 0" class="ms-2">COP {{ formatCurrency(thirdPartySummary.cop, 'COP') }}</span>
+          <span v-if="thirdPartySummary.bs > 0" class="ms-2">Bs {{ formatCurrency(thirdPartySummary.bs, 'BS') }}</span>
+        </VAlert>
       </template>
     </VCardText>
   </VCard>

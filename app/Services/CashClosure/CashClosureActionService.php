@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Auth;
 use Exception;
 use Illuminate\Support\Collection;
 use App\Http\Requests\CashClosure\CloseCashClosureRequest;
+use App\Http\Requests\CashClosure\StoreThirdPartyCollectionRequest;
+use App\Models\CashThirdPartyCollection;
 use App\Models\Order;
 use Illuminate\Support\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -39,7 +41,8 @@ class CashClosureActionService
         // Idempotencia: Eliminar transacciones previas asociadas a este cierre de caja
         Transaction::where(function ($q) use ($cashClosure) {
             $q->where('description', "Cierre de caja #" . $cashClosure->id)
-              ->orWhere('description', "Abono a crédito en Cierre de caja #" . $cashClosure->id);
+              ->orWhere('description', "Abono a crédito en Cierre de caja #" . $cashClosure->id)
+              ->orWhere('description', 'like', "Recaudación Terceros%Cierre de caja #" . $cashClosure->id);
         })->delete();
 
         // Determinar fecha real de la caja
@@ -138,6 +141,37 @@ class CashClosureActionService
                 }
             }
         }
+
+        // Registrar recaudos de terceros (ej. guías Zoom) en un asiento separado de las ventas
+        $thirdPartyGroups = $cashClosure->thirdPartyCollections()
+            ->select('provider', 'currency', DB::raw('SUM(amount) as total_amount'))
+            ->groupBy('provider', 'currency')
+            ->get();
+
+        foreach ($thirdPartyGroups as $group) {
+            $tpAmount = (float) $group->total_amount;
+            if ($tpAmount <= 0) {
+                continue;
+            }
+
+            $tpRate = match ($group->currency) {
+                'BS' => (float) $bsRate,
+                'COP' => (float) $copRate,
+                default => 1.0000,
+            };
+
+            Transaction::create([
+                'user_id' => $cashClosure->seller_id,
+                'category_id' => null,
+                'description' => "Recaudación Terceros ({$group->provider}) - Cierre de caja #" . $cashClosure->id,
+                'currency' => $group->currency,
+                'type' => 'CASH',
+                'amount' => $tpAmount,
+                'movement_type' => 'IN',
+                'transaction_date' => $transactionDate,
+                'exchange_rate' => $tpRate,
+            ]);
+        }
     }
 
     public function allCashClosing(): ?CashClosing
@@ -184,10 +218,10 @@ class CashClosureActionService
             $decBsMobile = (float) ($validatedData['declared_bs_mobile'] ?? 0);
             $decBsCard = (float) ($validatedData['declared_bs_card'] ?? 0);
 
-            // Calcular el efectivo teórico neto real esperado en gaveta (Ventas Cash + Abonos - Vueltos/Ajustes)
-            $sysCop = (float) ($cashClosure->cop_cash + ($cashClosure->cop_cash_payment_credit ?? 0));
+            // Calcular el efectivo teórico neto real esperado en gaveta (Ventas Cash + Abonos + Recaudos Terceros - Vueltos/Ajustes)
+            $sysCop = (float) ($cashClosure->cop_cash + ($cashClosure->cop_cash_payment_credit ?? 0) + ($cashClosure->cop_third_party_cash ?? 0));
             $sysCopTransfer = (float) $cashClosure->cop_transfer;
-            $sysUsd = (float) ($cashClosure->usd_cash + ($cashClosure->usd_cash_payment_credit ?? 0));
+            $sysUsd = (float) ($cashClosure->usd_cash + ($cashClosure->usd_cash_payment_credit ?? 0) + ($cashClosure->usd_third_party_cash ?? 0));
             $sysCredit = (float) $cashClosure->usd_credit;
             $sysBsMobile = (float) ($cashClosure->bs_transfer + $cashClosure->bs_mobile);
             $sysBsCard = (float) ($cashClosure->bs_card_debito + $cashClosure->bs_card_credit);
@@ -341,7 +375,10 @@ class CashClosureActionService
                   ->orWhere('bs_cash_payment_credit', '>', 0.0)
                   ->orWhere('total_usd', '>', 0.0)
                   ->orWhere('total_cop', '>', 0.0)
-                  ->orWhere('total_bs', '>', 0.0);
+                  ->orWhere('total_bs', '>', 0.0)
+                  ->orWhere('usd_third_party_cash', '>', 0.0)
+                  ->orWhere('cop_third_party_cash', '>', 0.0)
+                  ->orWhere('bs_third_party_cash', '>', 0.0);
             })
             ->whereNull('daily_closure_id')
             ->get();
@@ -388,8 +425,11 @@ class CashClosureActionService
                 'cop_spare'            => $cashClosings->sum('cop_spare'),
                 // Totales consolidados
                 'usd_delivered'        => $cashClosings->sum('usd_delivered'),
+                'usd_third_party_cash' => $cashClosings->sum('usd_third_party_cash'),
                 'cop_delivered'        => $cashClosings->sum('cop_delivered'),
+                'cop_third_party_cash' => $cashClosings->sum('cop_third_party_cash'),
                 'bs_delivered'         => $cashClosings->sum('bs_delivered'),
+                'bs_third_party_cash'  => $cashClosings->sum('bs_third_party_cash'),
                 'total_credits'        => $cashClosings->sum('usd_credit'),
                 'total_payment_credit' => $cashClosings->sum('usd_transfer_payment_credit') + $cashClosings->sum('usd_cash_payment_credit') + $cashClosings->sum('usd_paypal_payment_credit') + $cashClosings->sum('usd_binance_payment_credit') + $TotalCopPaymentInUsd + $TotalBsPaymentInUsd,
                 'total_delivery'       => $TotalCopDeliveryInUsd + $cashClosings->sum('usd_delivered') + $cashClosings->sum('usd_transfer') + $cashClosings->sum('usd_paypal') + $cashClosings->sum('usd_binance') + $TotalBsDeliveryInUsd,
@@ -610,6 +650,83 @@ class CashClosureActionService
 
         $groupedBySeller = $cashClosings->groupBy('seller_id');
         return $groupedBySeller;
+    }
+
+    /**
+     * Registra un ingreso de efectivo por cuenta de terceros (ej. guía Zoom) en el turno abierto.
+     */
+    public function storeThirdPartyCollection(StoreThirdPartyCollectionRequest $request): CashThirdPartyCollection
+    {
+        $validated = $request->validated();
+        $userId = Auth::id();
+
+        $cashClosing = CashClosing::where('seller_id', $userId)
+            ->where('status', CashClosing::OPEN)
+            ->orderByDesc('id')
+            ->first();
+
+        if (!$cashClosing) {
+            throw new Exception('No tienes una caja abierta para registrar recaudos de terceros.');
+        }
+
+        return DB::transaction(function () use ($cashClosing, $userId, $validated) {
+            $collection = CashThirdPartyCollection::create([
+                'cash_closing_id' => $cashClosing->id,
+                'user_id' => $userId,
+                'provider' => $validated['provider'],
+                'reference' => trim($validated['reference']),
+                'currency' => $validated['currency'],
+                'payment_method' => $validated['payment_method'] ?? 'CASH',
+                'amount' => $validated['amount'],
+                'notes' => $validated['notes'] ?? null,
+                'collected_at' => Carbon::now(),
+            ]);
+
+            $this->syncThirdPartyTotals($cashClosing->fresh());
+
+            return $collection->load('user');
+        });
+    }
+
+    /**
+     * Elimina un recaudo de terceros del turno abierto actual.
+     */
+    public function deleteThirdPartyCollection(int $id): void
+    {
+        $userId = Auth::id();
+
+        $collection = CashThirdPartyCollection::with('cashClosing')->findOrFail($id);
+        $cashClosing = $collection->cashClosing;
+
+        if (!$cashClosing || $cashClosing->status !== CashClosing::OPEN) {
+            throw new Exception('No se puede eliminar un recaudo de una caja ya cerrada.');
+        }
+
+        if ((int) $cashClosing->seller_id !== (int) $userId) {
+            throw new Exception('No tienes permiso para eliminar este recaudo.');
+        }
+
+        DB::transaction(function () use ($collection, $cashClosing) {
+            $collection->delete();
+            $this->syncThirdPartyTotals($cashClosing->fresh());
+        });
+    }
+
+    /**
+     * Recalcula los totales de efectivo de terceros en CashClosing y actualiza el efectivo a entregar.
+     */
+    protected function syncThirdPartyTotals(CashClosing $cashClosing): void
+    {
+        $sums = CashThirdPartyCollection::where('cash_closing_id', $cashClosing->id)
+            ->where('payment_method', 'CASH')
+            ->select('currency', DB::raw('SUM(amount) as total'))
+            ->groupBy('currency')
+            ->pluck('total', 'currency');
+
+        $cashClosing->usd_third_party_cash = (float) ($sums['USD'] ?? 0);
+        $cashClosing->cop_third_party_cash = (float) ($sums['COP'] ?? 0);
+        $cashClosing->bs_third_party_cash = (float) ($sums['BS'] ?? 0);
+        $cashClosing->recalculateTotals();
     }
 
 }

@@ -7,6 +7,7 @@ namespace App\Services\CashClosure;
 use Illuminate\Http\Request;
 use Illuminate\Database\Eloquent\Builder;
 use App\Models\CashClosing;
+use App\Models\CashThirdPartyCollection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use App\Models\Order;
@@ -125,6 +126,22 @@ class CashClosureQueryService
         return $ordersQuery;
     }
 
+
+    /**
+     * Obtiene los recaudos de terceros registrados en la caja abierta del vendedor actual.
+     */
+    public function getThirdPartyCollectionsQuery(): ?Builder
+    {
+        $cashClosing = $this->getBaseQueryOrder();
+        if (is_null($cashClosing)) {
+            return null;
+        }
+
+        return CashThirdPartyCollection::query()
+            ->where('cash_closing_id', $cashClosing->id)
+            ->with('user:id,username')
+            ->orderByDesc('id');
+    }
 
     private function getBaseQueryDaily(): Builder
     {

@@ -42,8 +42,11 @@ class CashClosing extends Model
         'usd_cashea_credit',
         'usd_balance',
         'usd_delivered',
+        'usd_third_party_cash',
         'cop_delivered',
+        'cop_third_party_cash',
         'bs_delivered',
+        'bs_third_party_cash',
         'bs_card_payment_credit',
         'bs_cash_payment_credit',
         'bs_transfer_payment_credit',
@@ -108,6 +111,11 @@ class CashClosing extends Model
         return $this->hasMany(CreditPayment::class, 'cash_closing_id');
     }
 
+    public function thirdPartyCollections()
+    {
+        return $this->hasMany(CashThirdPartyCollection::class, 'cash_closing_id');
+    }
+
       public function dailyClosure()
     {
         return $this->belongsTo(DailyCashClosure::class);
@@ -138,9 +146,9 @@ class CashClosing extends Model
             : (float) $this->orders()->where('currency', 'BS')->where('status', 'Completed')->sum('total_amount');
 
         // 2. Efectivo Neto Real a Entregar (Físico: Ventas Cash + Abonos Cash - Vueltos - Ajustes)
-        $this->cop_delivered = $this->cop_cash + $this->cop_cash_payment_credit + ($this->cop_spare ?? 0);
-        $this->usd_delivered = $this->usd_cash + $this->usd_cash_payment_credit;
-        $this->bs_delivered  = $this->bs_cash + $this->bs_cash_payment_credit;
+        $this->cop_delivered = $this->cop_cash + $this->cop_cash_payment_credit + ($this->cop_spare ?? 0) + ($this->cop_third_party_cash ?? 0);
+        $this->usd_delivered = $this->usd_cash + $this->usd_cash_payment_credit + ($this->usd_third_party_cash ?? 0);
+        $this->bs_delivered  = $this->bs_cash + $this->bs_cash_payment_credit + ($this->bs_third_party_cash ?? 0);
 
         // 3. Venta Bruta (USD equivalente) - Basada en la sumatoria histórica real en USD de los pedidos completados
         $ordersUsd = (float) $this->orders()->where('status', 'Completed')->sum('total_amount_usd');

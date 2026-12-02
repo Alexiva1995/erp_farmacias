@@ -52,8 +52,11 @@ class CashClosingResource extends JsonResource
             'usd_credit' => (float)$this->usd_credit,
             'usd_balance' => (float)$this->usd_balance,
             'usd_delivered' => (float)$this->usd_delivered,
+            'usd_third_party_cash' => (float)($this->usd_third_party_cash ?? 0),
             'cop_delivered' => (float)$this->cop_delivered,
+            'cop_third_party_cash' => (float)($this->cop_third_party_cash ?? 0),
             'bs_delivered' => (float)$this->bs_delivered,
+            'bs_third_party_cash' => (float)($this->bs_third_party_cash ?? 0),
             'declared_cop' => (float)($this->declared_cop ?? 0),
             'declared_cop_transfer' => (float)($this->declared_cop_transfer ?? 0),
             'declared_usd' => (float)($this->declared_usd ?? 0),
@@ -115,6 +118,7 @@ class CashClosingResource extends JsonResource
                     ] : null,
                 ];
             }) : [],
+            'third_party_collections' => CashThirdPartyCollectionResource::collection($this->whenLoaded('thirdPartyCollections')),
         ];
     }
 }

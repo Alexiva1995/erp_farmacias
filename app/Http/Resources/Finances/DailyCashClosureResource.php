@@ -38,11 +38,13 @@ class DailyCashClosureResource extends JsonResource
             'usd_paypal'           => (float)$this->usd_paypal,
             'usd_binance'          => (float)$this->usd_binance,
             'usd_delivered'        => (float)$this->usd_delivered,
+            'usd_third_party_cash' => (float)($this->usd_third_party_cash ?? 0),
             'total_credits'        => (float)$this->total_credits,
             // COP por método
             'cop_cash'             => (float)$this->cop_cash,
             'cop_transfer'         => (float)$this->cop_transfer,
             'cop_delivered'        => (float)$this->cop_delivered,
+            'cop_third_party_cash' => (float)($this->cop_third_party_cash ?? 0),
             'cop_spare'            => (float)($this->cop_spare > 0 ? $this->cop_spare : ($this->relationLoaded('cashClosings') ? $this->cashClosings->sum('cop_spare') : 0)),
             // Bs por método
             'bs_cash'              => (float)$this->bs_cash,
@@ -52,6 +54,7 @@ class DailyCashClosureResource extends JsonResource
             'bs_mobile'            => (float)$this->bs_mobile,
             'bs_card'              => (float)$this->bs_card,
             'bs_delivered'         => (float)$this->bs_delivered,
+            'bs_third_party_cash'  => (float)($this->bs_third_party_cash ?? 0),
             // Totales
             'total_payment_credit' => (float)$this->total_payment_credit,
             'total_delivery'       => (float)$this->total_delivery,

@@ -3,6 +3,7 @@ import CashSummary from "@/components/CashSummary.vue";
 import ClosingHistoryTable from "@/components/ClosingHistoryTable.vue";
 import OrderCashCloseTable from "@/components/OrderCashCloseTable.vue";
 import ClosedCashClosure from "@/components/dialogs/ClosedCashClosure.vue";
+import ThirdPartyCollectionDialog from "@/components/dialogs/ThirdPartyCollectionDialog.vue";
 import OrderViewModal from "@/components/dialogs/OrderViewModal.vue";
 import CashClosurePrintContainers from "@/components/CashClosurePrintContainers.vue";
 import UserCashFilters from "@/components/UserCashFilters.vue";
@@ -15,6 +16,9 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 const loading = ref(false);
 const cashClosure = ref(null);
 const isCloseCashModalVisible = ref(false);
+const isThirdPartyDialogVisible = ref(false);
+const thirdPartyCollections = ref([]);
+const loadingThirdParty = ref(false);
 
 // Parámetros y datos del Historial de Cierres (Agrupados en reactivos estructurados)
 const closingState = reactive({
@@ -143,6 +147,48 @@ const fetchOrders = async () => {
 
 const handleRequestCloseCash = () => {
   isCloseCashModalVisible.value = true;
+};
+
+const fetchThirdPartyCollections = async () => {
+  loadingThirdParty.value = true;
+  try {
+    const response = await axios.get("/finances/cash-closure/third-party-collections");
+    thirdPartyCollections.value = response.data?.data || [];
+  } catch (error) {
+    console.error("Error al cargar recaudos de terceros:", error);
+  } finally {
+    loadingThirdParty.value = false;
+  }
+};
+
+const handleThirdPartySaved = () => {
+  fetchCashClosure();
+  fetchThirdPartyCollections();
+};
+
+const deleteThirdPartyCollection = async (item) => {
+  const result = await Swal.fire({
+    title: "¿Eliminar ingreso?",
+    text: `Se quitará la guía ${item.reference} (${item.currency} ${item.amount}) de la gaveta.`,
+    icon: "warning",
+    showCancelButton: true,
+    confirmButtonColor: "#d33",
+    cancelButtonColor: "#6e7881",
+    confirmButtonText: "Sí, eliminar",
+    cancelButtonText: "Cancelar",
+  });
+
+  if (!result.isConfirmed) return;
+
+  try {
+    await axios.delete(`/finances/cash-closure/third-party-collections/${item.id}`);
+    toast.success("Recaudo eliminado de la caja.");
+    fetchCashClosure();
+    fetchThirdPartyCollections();
+  } catch (error) {
+    const msg = error.response?.data?.message || "No se pudo eliminar el recaudo.";
+    toast.error(msg);
+  }
 };
 
 const updateTableOptions = (options) => {
@@ -523,6 +569,7 @@ onMounted(() => {
   fetchCashClosure();
   fetchClosingHistory();
   fetchOrders();
+  fetchThirdPartyCollections();
 });
 </script>
 
@@ -556,6 +603,85 @@ onMounted(() => {
         </VAlert>
 
         <template v-if="cashClosure && Object.keys(cashClosure).length > 0">
+          <!-- Recaudos de Terceros (Guías Zoom) -->
+          <VCard class="rounded-lg border shadow-sm mb-3 bg-surface">
+            <VCardText class="pa-4">
+              <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-3">
+                <div class="d-flex align-center gap-2">
+                  <VAvatar color="primary" variant="tonal" size="34" class="rounded-lg">
+                    <VIcon icon="tabler-package-import" size="18" />
+                  </VAvatar>
+                  <div>
+                    <div class="text-subtitle-2 font-weight-black uppercase">
+                      Recaudos de Terceros (Guías Zoom)
+                    </div>
+                    <div class="text-caption text-medium-emphasis">
+                      Efectivo recibido por cuentas externas. Suma al arqueo de caja sin alterar tus ventas.
+                    </div>
+                  </div>
+                </div>
+                <VBtn
+                  color="primary"
+                  variant="outlined"
+                  size="small"
+                  prepend-icon="tabler-plus"
+                  @click="isThirdPartyDialogVisible = true"
+                >
+                  Ingreso Guía / Terceros
+                </VBtn>
+              </div>
+
+              <div v-if="loadingThirdParty" class="py-4 text-center">
+                <VProgressCircular indeterminate color="primary" size="24" />
+              </div>
+
+              <VAlert
+                v-else-if="thirdPartyCollections.length === 0"
+                type="info"
+                variant="tonal"
+                density="compact"
+                class="rounded-lg mb-0"
+              >
+                No hay ingresos por guías de terceros registrados en este turno.
+              </VAlert>
+
+              <VTable v-else density="compact" class="rounded-lg border">
+                <thead>
+                  <tr>
+                    <th>Aliado</th>
+                    <th>Guía / Referencia</th>
+                    <th>Moneda</th>
+                    <th class="text-end">Monto</th>
+                    <th>Observación</th>
+                    <th class="text-center">Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="item in thirdPartyCollections" :key="item.id">
+                    <td>
+                      <VChip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
+                        {{ item.provider }}
+                      </VChip>
+                    </td>
+                    <td class="font-weight-medium">{{ item.reference }}</td>
+                    <td>{{ item.currency }}</td>
+                    <td class="text-end font-weight-bold">{{ Number(item.amount).toFixed(2) }}</td>
+                    <td class="text-caption text-medium-emphasis">{{ item.notes || "—" }}</td>
+                    <td class="text-center">
+                      <VBtn
+                        icon="tabler-trash"
+                        size="x-small"
+                        color="error"
+                        variant="text"
+                        @click="deleteThirdPartyCollection(item)"
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </VTable>
+            </VCardText>
+          </VCard>
+
           <!-- Filtros -->
           <div>
             <UserCashFilters
@@ -566,6 +692,7 @@ onMounted(() => {
                   fetchCashClosure();
                   fetchClosingHistory();
                   fetchOrders();
+                  fetchThirdPartyCollections();
                 }
               "
             />
@@ -644,6 +771,11 @@ onMounted(() => {
       v-model:isDialogVisible="isCloseCashModalVisible"
       :cash-closure-data="cashClosure"
       @complete-cash-closure="handleCompleteClosure"
+    />
+
+    <ThirdPartyCollectionDialog
+      v-model:isDialogVisible="isThirdPartyDialogVisible"
+      @saved="handleThirdPartySaved"
     />
 
     <OrderViewModal
