@@ -8,6 +8,7 @@ use App\Models\Product;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class ProductQueryService
 {
@@ -16,22 +17,27 @@ class ProductQueryService
      */
     private function getBaseQuery(): Builder
     {
+        $with = [
+            'category:id,name',
+            'laboratory:id,name',
+            'origin:id,name',
+            'group:id,name',
+            'profitability:id,product_id,profitability_percentage,is_locked',
+            'lots' => function ($query) {
+                $query->select(['id', 'product_id', 'lot_number', 'expiration_date', 'quantity', 'location'])
+                      ->where('quantity', '>', 0)
+                      ->orderBy('expiration_date', 'asc');
+            },
+        ];
+
+        if (Schema::hasTable('product_variants')) {
+            $with[] = 'variants';
+        }
+
         return Product::query()
             ->select('products.*')
             ->selectRaw("COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) AS stock_calculado")
-            ->with([
-                'category:id,name',
-                'laboratory:id,name',
-                'origin:id,name',
-                'group:id,name',
-                'profitability:id,product_id,profitability_percentage,is_locked',
-                'variants',
-                'lots' => function ($query) {
-                    $query->select(['id', 'product_id', 'lot_number', 'expiration_date', 'quantity', 'location'])
-                          ->where('quantity', '>', 0)
-                          ->orderBy('expiration_date', 'asc');
-                },
-            ]);
+            ->with($with);
     }
 
     /**
@@ -78,7 +84,10 @@ class ProductQueryService
             $searchTerm = trim($filters['q']);
             $isStrictSearch = $filters['isStrictSearch'] ?? false;
 
-            $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch) {
+            $hasVariantsTable = Schema::hasTable('product_variants');
+            $hasVariantsSkuCol = $hasVariantsTable && Schema::hasColumn('product_variants', 'sku');
+
+            $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch, $hasVariantsTable, $hasVariantsSkuCol) {
 
                 if ($isStrictSearch) {
                     // Búsqueda estricta: usar REGEXP con límites de palabra para coincidencias exactas
@@ -88,10 +97,12 @@ class ProductQueryService
                     $subQuery->whereRaw("name REGEXP ?", [$pattern])
                         ->orWhereRaw("active_ingredient REGEXP ?", [$pattern])
                         ->orWhere('barcode', '=', $searchTerm)
-                        ->orWhere('id', '=', $searchTerm)
-                        ->orWhereHas('variants', function ($vQuery) use ($searchTerm) {
+                        ->orWhere('id', '=', $searchTerm);
+                    if ($hasVariantsTable) {
+                        $subQuery->orWhereHas('variants', function ($vQuery) use ($searchTerm) {
                             $vQuery->where('barcode', '=', $searchTerm);
                         });
+                    }
                 } else {
                     // Búsqueda normal: permite coincidencias parciales por nombre e ID exacto
                     // Si el término completo es numérico: priorizar búsqueda por ID exacto
@@ -101,14 +112,18 @@ class ProductQueryService
                         $subQuery->where('id', '=', $productId)
                             ->orWhere('name', 'like', "%{$searchTerm}%")
                             ->orWhere('active_ingredient', 'like', "%{$searchTerm}%")
-                            ->orWhere('barcode', 'like', "%{$searchTerm}%")
-                            ->orWhereHas('variants', function ($vQuery) use ($searchTerm) {
-                                $vQuery->where('barcode', 'like', "%{$searchTerm}%")
-                                    ->orWhere('sku', 'like', "%{$searchTerm}%");
-                            })
-                            ->orWhereHas('laboratory', function ($labQuery) use ($searchTerm) {
-                                $labQuery->where('name', 'like', "%{$searchTerm}%");
+                            ->orWhere('barcode', 'like', "%{$searchTerm}%");
+                        if ($hasVariantsTable) {
+                            $subQuery->orWhereHas('variants', function ($vQuery) use ($searchTerm, $hasVariantsSkuCol) {
+                                $vQuery->where('barcode', 'like', "%{$searchTerm}%");
+                                if ($hasVariantsSkuCol) {
+                                    $vQuery->orWhere('sku', 'like', "%{$searchTerm}%");
+                                }
                             });
+                        }
+                        $subQuery->orWhereHas('laboratory', function ($labQuery) use ($searchTerm) {
+                            $labQuery->where('name', 'like', "%{$searchTerm}%");
+                        });
                     } else {
                         $words = explode(' ', $searchTerm);
                         $words = array_filter(array_map('trim', $words));
