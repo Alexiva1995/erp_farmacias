@@ -29,13 +29,16 @@ class SupplierEmailCatalogService
     }
 
     /**
-     * Indica si existen credenciales IMAP configuradas en GeneralSetting del tenant.
+     * Indica si existen credenciales IMAP configuradas en GeneralSetting del tenant o en config/mail_sync.
      */
     public function hasConfiguredCredentials(): bool
     {
         $settings = \App\Models\GeneralSetting::first();
-        $email = trim((string) ($settings?->gmail_sync_email ?? ''));
-        $password = trim((string) ($settings?->gmail_sync_password ?? ''));
+        $email = trim((string) ($settings?->gmail_sync_email ?: config('mail_sync.email', '')));
+        $rawPassword = $settings?->gmail_sync_password;
+        $password = !empty($rawPassword)
+            ? trim((string) $rawPassword)
+            : trim((string) config('mail_sync.password', ''));
 
         return $email !== '' && $password !== '';
     }

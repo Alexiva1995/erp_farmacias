@@ -920,6 +920,10 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::get('/{supplier}/connection-history', [SupplierController::class, 'getConnectionHistory']);
         Route::post('/merge', [SupplierController::class, 'merge']);
         Route::post('/propagate-merge', [SupplierController::class, 'propagateMergeToTenants']);
+        Route::get('/structure-requests', [\App\Http\Controllers\Api\SupplierStructureRequestController::class, 'index']);
+        Route::get('/structure-requests/pending-count', [\App\Http\Controllers\Api\SupplierStructureRequestController::class, 'pendingCount']);
+        Route::post('/structure-requests/{id}/approve', [\App\Http\Controllers\Api\SupplierStructureRequestController::class, 'approve']);
+        Route::post('/structure-requests/{id}/reject', [\App\Http\Controllers\Api\SupplierStructureRequestController::class, 'reject']);
     });
 
     // Scrapers financieros de proveedores (completamente separados de conexiones de catálogo)

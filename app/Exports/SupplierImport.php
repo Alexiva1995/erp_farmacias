@@ -194,12 +194,7 @@ class SupplierImport implements ToCollection, WithStartRow, WithCalculatedFormul
                     return null;
                 }
 
-                $expiration = $row[$this->colIndex($this->expirationCol)] ?? null;
-                if ($expiration) {
-                    $date = \DateTime::createFromFormat('d/m/Y', $expiration)
-                        ?: \DateTime::createFromFormat('Y-m-d', $expiration);
-                    $expiration = $date ? $date->format('Y-m-d') : null;
-                }
+                $expiration = $this->parseExpirationDate($row[$this->colIndex($this->expirationCol)] ?? null);
 
                 $creditDays = null;
                 if (!empty($this->creditDaysCol)) {
@@ -311,5 +306,49 @@ class SupplierImport implements ToCollection, WithStartRow, WithCalculatedFormul
         }
 
         return null;
+    }
+
+    /**
+     * Convierte fechas de vencimiento en múltiples formatos (serial Excel, Y-m-d, d/m/Y, etc.) a Y-m-d.
+     */
+    private function parseExpirationDate(mixed $rawValue): ?string
+    {
+        if ($rawValue === null || $rawValue === '') {
+            return null;
+        }
+
+        if ($rawValue instanceof \DateTimeInterface) {
+            return $rawValue->format('Y-m-d');
+        }
+
+        if (is_numeric($rawValue)) {
+            $num = (float) $rawValue;
+            if ($num >= 20000 && $num <= 100000) {
+                try {
+                    return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($num)->format('Y-m-d');
+                } catch (\Throwable) {
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        $str = trim((string) $rawValue);
+        if ($str === '') {
+            return null;
+        }
+
+        foreach (['Y-m-d', 'd/m/Y', 'd-m-Y', 'Y/m/d', 'm/d/Y', 'Y-m-d H:i:s', 'd/m/Y H:i:s'] as $format) {
+            $dt = \DateTime::createFromFormat($format, $str);
+            if ($dt instanceof \DateTimeInterface) {
+                return $dt->format('Y-m-d');
+            }
+        }
+
+        try {
+            return \Carbon\Carbon::parse($str)->format('Y-m-d');
+        } catch (\Throwable) {
+            return null;
+        }
     }
 }

@@ -1563,7 +1563,11 @@ class SupplierQueryService
 
     public function getSupplierFirstConnection(Supplier $supplier)
     {
-        return $supplier->connections()->first();
+        return $supplier->connections()
+            ->whereIn('type', ['file', 'email'])
+            ->orderByRaw("CASE WHEN type = 'file' THEN 0 ELSE 1 END")
+            ->first()
+            ?? $supplier->connections()->where('type', 'NOT LIKE', '%bot%')->first();
     }
 
     /**

@@ -49,7 +49,7 @@ class SupplierConnectionService
                     $errMsg = $syncResult['errors'][0]['error'] ?? ($syncResult['skipped'][0]['reason'] ?? "No se encontraron correos con catálogo Excel para este proveedor en la bandeja de entrada.");
                     throw new Exception($errMsg);
                 }
-                throw new Exception("Esta conexión es de tipo 'Archivo Excel'. Configure las credenciales de correo o suba el archivo manualmente.");
+                throw new Exception("No hay una cuenta Gmail IMAP configurada en Configuración > Sincronizaciones para leer correos automáticamente. Configúrala allí o sube el archivo Excel manualmente.");
             default:
                 throw new Exception("Tipo de conexión no soportado: {$connection->type}");
         }

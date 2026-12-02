@@ -15,6 +15,7 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
   isMaster: { type: Boolean, default: false },
   isSyncingMaster: { type: Boolean, default: false },
+  pendingStructureRequests: { type: Number, default: 0 },
 });
 
 const emit = defineEmits([
@@ -29,6 +30,7 @@ const emit = defineEmits([
   "open-master-catalog",
   "sync-tenants-to-master",
   "open-propagate-merge",
+  "open-structure-requests",
 ]);
 
 const sortOptions = [
@@ -146,6 +148,26 @@ const hasAdvancedFilters = computed(
         <VIcon icon="tabler-arrows-join-2" />
         <VTooltip activator="parent" location="top">Reparar Fusión de ID en Tenants</VTooltip>
       </VBtn>
+
+      <!-- Botón para revisar solicitudes de actualización de plantillas Excel desde Tenants -->
+      <VBadge
+        :model-value="props.pendingStructureRequests > 0"
+        :content="props.pendingStructureRequests"
+        color="error"
+        overlap
+      >
+        <VBtn
+          icon
+          color="info"
+          variant="tonal"
+          size="38"
+          class="rounded-circle shadow-sm"
+          @click="emit('open-structure-requests')"
+        >
+          <VIcon icon="tabler-git-pull-request" />
+          <VTooltip activator="parent" location="top">Solicitudes de Plantilla Excel</VTooltip>
+        </VBtn>
+      </VBadge>
     </template>
 
     <template #advanced-filters v-if="!props.isMaster">

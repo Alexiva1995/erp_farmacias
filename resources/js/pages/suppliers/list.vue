@@ -5,6 +5,7 @@ import SupplierConnectionHistoryDialog from "@/components/dialogs/SupplierConnec
 import SupplierEditDialog from "@/components/dialogs/SupplierEditDialog.vue";
 import SupplierMergeDialog from "@/components/dialogs/SupplierMergeDialog.vue";
 import SupplierPropagateMergeDialog from "@/components/dialogs/SupplierPropagateMergeDialog.vue";
+import SupplierStructureRequestsDialog from "@/components/dialogs/SupplierStructureRequestsDialog.vue";
 import MasterSupplierDirectoryDialog from "@/components/dialogs/MasterSupplierDirectoryDialog.vue";
 import ShowSupplierProductsDialog from "@/components/dialogs/ShowSupplierProductsDialog.vue";
 import SupplierFilters from "@/components/SupplierFilters.vue";
@@ -69,6 +70,8 @@ const productsDialogSupplier = ref({});
 // Estado para fusión y directorio maestro
 const isMergeDialogVisible = ref(false);
 const isPropagateMergeDialogVisible = ref(false);
+const isStructureRequestsDialogVisible = ref(false);
+const pendingStructureRequests = ref(0);
 const isMasterDirectoryDialogVisible = ref(false);
 const mergeSupplierTarget = ref({});
 
@@ -180,10 +183,21 @@ const fetchSupplierDiscount = async () => {
   }
 };
 
+const fetchPendingStructureRequestsCount = async () => {
+  if (!isMasterMode.value) return;
+  try {
+    const { data } = await axios.get("/suppliers/structure-requests/pending-count", masterRequestConfig.value);
+    pendingStructureRequests.value = Number(data?.pending_count ?? 0);
+  } catch (error) {
+    console.warn("No se pudo obtener conteo de solicitudes de plantilla:", error);
+  }
+};
+
 onMounted(() => {
   fetchStats();
   fetchSelectOptions();
   fetchSuppliers();
+  fetchPendingStructureRequestsCount();
 });
 
 const handleClearFilters = () => {
@@ -627,9 +641,11 @@ defineExpose({ fetchSuppliers, fetchStats });
         @add-supplier="handleAddSupplier"
         :is-master="isMasterMode"
         :is-syncing-master="isSyncingAll"
+        :pending-structure-requests="pendingStructureRequests"
         @open-master-catalog="isMasterDirectoryDialogVisible = true"
         @sync-tenants-to-master="handleSyncFromAllTenants"
         @open-propagate-merge="isPropagateMergeDialogVisible = true"
+        @open-structure-requests="isStructureRequestsDialogVisible = true"
       />
 
       <SupplierStatsCards
@@ -728,6 +744,13 @@ defineExpose({ fetchSuppliers, fetchStats });
         v-if="isMasterMode"
         v-model="isPropagateMergeDialogVisible"
         @merged="handleSupplierMerged"
+      />
+
+      <!-- Diálogo de Solicitudes de Actualización de Plantilla Excel (Exclusivo Master) -->
+      <SupplierStructureRequestsDialog
+        v-if="isMasterMode"
+        v-model="isStructureRequestsDialogVisible"
+        @reviewed="() => { fetchPendingStructureRequestsCount(); fetchSuppliers(); }"
       />
     </div>
   </div>

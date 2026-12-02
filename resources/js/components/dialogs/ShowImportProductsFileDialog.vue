@@ -70,6 +70,7 @@ const formats = reactive({
 });
 
 const file = ref(null);
+const loading = ref(false);
 const isSavingStructure = ref(false);
 
 const formatDate = (dateString) => {
@@ -125,10 +126,11 @@ const submitForm = async () => {
 
   form.append("file", fileToUpload);
 
+  loading.value = true;
   try {
     const uploadUrl = `/suppliers/${props.selectedSupplier.id}/import`;
 
-    await axios.post(uploadUrl, form, {
+    const { data } = await axios.post(uploadUrl, form, {
       transformRequest: (data, headers) => {
         delete headers["Content-Type"];
         return data;
@@ -136,7 +138,11 @@ const submitForm = async () => {
     });
 
     const formatLabel = activeFormat.value === 'tertiary' ? 'Formato 3' : (activeFormat.value === 'secondary' ? 'Formato 2' : 'Formato 1');
-    toast.success(`Datos cargados correctamente para ${props.selectedSupplier.name} (${formatLabel})`);
+    if (data?.master_sync_status === 'request_created') {
+      toast.info(`Datos cargados (${formatLabel}). Se envió solicitud al Master para aprobar el cambio de plantilla.`);
+    } else {
+      toast.success(`Datos cargados correctamente para ${props.selectedSupplier.name} (${formatLabel})`);
+    }
 
     file.value = null;
     emit("close-dialog");
@@ -150,6 +156,8 @@ const submitForm = async () => {
     if (error.response && error.response.status === 422) {
       errors.value = error.response.data.errors || {};
     }
+  } finally {
+    loading.value = false;
   }
 };
 
@@ -201,62 +209,84 @@ const saveOnlyStructure = async () => {
   }
 };
 
+const normalizeStructure = (raw) => {
+  if (!raw) return {};
+  if (Array.isArray(raw)) {
+    const mapped = {};
+    for (const item of raw) {
+      if (item && item.target && item.file_field) {
+        mapped[item.target] = item.file_field;
+      }
+    }
+    return mapped;
+  }
+  return typeof raw === "object" ? raw : {};
+};
+
+const cleanCol = (val, fallback = "") => {
+  if (val === undefined || val === null || val === "null") return fallback;
+  return val;
+};
+
 const fetchSupplierConnection = async (id) => {
   try {
     const { data } = await axios.get(`suppliers/${id}/first-connection`);
-    const structure = data.data?.structure || {};
-    const secondaryStructure = data.data?.secondary_structure || {};
-    const tertiaryStructure = data.data?.tertiary_structure || {};
+    const structure = normalizeStructure(data.data?.structure);
+    const secondaryStructure = normalizeStructure(data.data?.secondary_structure);
+    const tertiaryStructure = normalizeStructure(data.data?.tertiary_structure);
 
     formats.primary = {
       start_row: structure.start_row ?? 1,
-      cod_supplier: structure.cod_supplier ?? "",
-      name: structure.name ?? "",
-      barcode_match: structure.barcode_match ?? null,
-      unit_cost: structure.unit_cost ?? "",
-      unit_cost_usd: structure.unit_cost_usd ?? "",
-      unit_cost_usd_with_discount: structure.unit_cost_usd_with_discount ?? "",
-      active_ingredient: structure.active_ingredient ?? "",
-      laboratory: structure.laboratory ?? "",
-      expiration: structure.expiration != "null" ? structure.expiration : null,
-      quantity: structure.quantity != "null" ? structure.quantity : null,
-      credit_days: structure.credit_days != "null" ? (structure.credit_days ?? "") : "",
+      cod_supplier: cleanCol(structure.cod_supplier),
+      name: cleanCol(structure.name),
+      barcode_match: cleanCol(structure.barcode_match, null),
+      unit_cost: cleanCol(structure.unit_cost),
+      unit_cost_usd: cleanCol(structure.unit_cost_usd),
+      unit_cost_usd_with_discount: cleanCol(structure.unit_cost_usd_with_discount),
+      active_ingredient: cleanCol(structure.active_ingredient),
+      laboratory: cleanCol(structure.laboratory),
+      expiration: cleanCol(structure.expiration, null),
+      quantity: cleanCol(structure.quantity, null),
+      credit_days: cleanCol(structure.credit_days),
+      fixed_credit_days: structure.fixed_credit_days ?? "",
       currency: structure.currency ?? null,
-      file_keyword: structure.file_keyword ?? "",
+      file_keyword: cleanCol(structure.file_keyword),
     };
 
     formats.secondary = {
       start_row: secondaryStructure.start_row ?? structure.start_row ?? 1,
-      cod_supplier: secondaryStructure.cod_supplier ?? "",
-      name: secondaryStructure.name ?? "",
-      barcode_match: secondaryStructure.barcode_match ?? null,
-      unit_cost: secondaryStructure.unit_cost ?? "",
-      unit_cost_usd: secondaryStructure.unit_cost_usd ?? "",
-      unit_cost_usd_with_discount: secondaryStructure.unit_cost_usd_with_discount ?? "",
-      active_ingredient: secondaryStructure.active_ingredient ?? "",
-      laboratory: secondaryStructure.laboratory ?? structure.laboratory ?? "",
-      expiration: secondaryStructure.expiration != "null" ? secondaryStructure.expiration : null,
-      quantity: secondaryStructure.quantity != "null" ? secondaryStructure.quantity : null,
-      credit_days: secondaryStructure.credit_days != "null" ? (secondaryStructure.credit_days ?? "") : "",
+      cod_supplier: cleanCol(secondaryStructure.cod_supplier),
+      name: cleanCol(secondaryStructure.name),
+      barcode_match: cleanCol(secondaryStructure.barcode_match, null),
+      unit_cost: cleanCol(secondaryStructure.unit_cost),
+      unit_cost_usd: cleanCol(secondaryStructure.unit_cost_usd),
+      unit_cost_usd_with_discount: cleanCol(secondaryStructure.unit_cost_usd_with_discount),
+      active_ingredient: cleanCol(secondaryStructure.active_ingredient),
+      laboratory: cleanCol(secondaryStructure.laboratory, cleanCol(structure.laboratory)),
+      expiration: cleanCol(secondaryStructure.expiration, null),
+      quantity: cleanCol(secondaryStructure.quantity, null),
+      credit_days: cleanCol(secondaryStructure.credit_days),
+      fixed_credit_days: secondaryStructure.fixed_credit_days ?? "",
       currency: secondaryStructure.currency ?? null,
-      file_keyword: secondaryStructure.file_keyword ?? "",
+      file_keyword: cleanCol(secondaryStructure.file_keyword),
     };
 
     formats.tertiary = {
       start_row: tertiaryStructure.start_row ?? structure.start_row ?? 1,
-      cod_supplier: tertiaryStructure.cod_supplier ?? "",
-      name: tertiaryStructure.name ?? "",
-      barcode_match: tertiaryStructure.barcode_match ?? null,
-      unit_cost: tertiaryStructure.unit_cost ?? "",
-      unit_cost_usd: tertiaryStructure.unit_cost_usd ?? "",
-      unit_cost_usd_with_discount: tertiaryStructure.unit_cost_usd_with_discount ?? "",
-      active_ingredient: tertiaryStructure.active_ingredient ?? "",
-      laboratory: tertiaryStructure.laboratory ?? structure.laboratory ?? "",
-      expiration: tertiaryStructure.expiration != "null" ? tertiaryStructure.expiration : null,
-      quantity: tertiaryStructure.quantity != "null" ? tertiaryStructure.quantity : null,
-      credit_days: tertiaryStructure.credit_days != "null" ? (tertiaryStructure.credit_days ?? "") : "",
+      cod_supplier: cleanCol(tertiaryStructure.cod_supplier),
+      name: cleanCol(tertiaryStructure.name),
+      barcode_match: cleanCol(tertiaryStructure.barcode_match, null),
+      unit_cost: cleanCol(tertiaryStructure.unit_cost),
+      unit_cost_usd: cleanCol(tertiaryStructure.unit_cost_usd),
+      unit_cost_usd_with_discount: cleanCol(tertiaryStructure.unit_cost_usd_with_discount),
+      active_ingredient: cleanCol(tertiaryStructure.active_ingredient),
+      laboratory: cleanCol(tertiaryStructure.laboratory, cleanCol(structure.laboratory)),
+      expiration: cleanCol(tertiaryStructure.expiration, null),
+      quantity: cleanCol(tertiaryStructure.quantity, null),
+      credit_days: cleanCol(tertiaryStructure.credit_days),
+      fixed_credit_days: tertiaryStructure.fixed_credit_days ?? "",
       currency: tertiaryStructure.currency ?? null,
-      file_keyword: tertiaryStructure.file_keyword ?? "",
+      file_keyword: cleanCol(tertiaryStructure.file_keyword),
     };
   } catch (error) {
     console.error("Error al obtener estructura de conexión:", error);

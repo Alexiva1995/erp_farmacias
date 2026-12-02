@@ -477,15 +477,26 @@ class SupplierController extends Controller
 
         if ($saveAsTertiary) {
             $fileConnection->update(['tertiary_structure' => $validated]);
+            $formatKey = 'tertiary';
         } elseif ($saveAsSecondary) {
             $fileConnection->update(['secondary_structure' => $validated]);
+            $formatKey = 'secondary';
         } else {
             $fileConnection->update(['structure' => $validated]);
+            $formatKey = 'primary';
         }
 
-        // Promover estructura hacia el Master si aún no existía allí (efecto red colaborativo)
-        app(\App\Services\Suppliers\SupplierMasterSyncService::class)
-            ->promoteLocalConnectionToMaster($supplier, $fileConnection->fresh());
+        // Promover al Master si no existe plantilla allí, o crear solicitud de actualización si difiere
+        $user = auth()->user();
+        $masterSyncResult = app(\App\Services\Suppliers\SupplierStructureRequestService::class)
+            ->submitIfChangedFromTenant(
+                supplier: $supplier,
+                connection: $fileConnection->fresh(),
+                formatType: $formatKey,
+                proposedStructure: $validated,
+                userId: $user?->id,
+                userName: $user?->name ?? $user?->username
+            );
 
         // Si el proveedor tiene múltiples formatos configurados (secundario o terciario),
         // conservar los productos existentes al importar para no borrar los del otro formato.
@@ -501,7 +512,10 @@ class SupplierController extends Controller
             $hasMultipleFormats
         );
 
-        return response()->json(["status" => "completed"]);
+        return response()->json([
+            "status" => "completed",
+            "master_sync_status" => $masterSyncResult['status'] ?? 'unchanged',
+        ]);
     }
 
     /**
@@ -532,8 +546,11 @@ class SupplierController extends Controller
         $fileConnection->update([$structureColumn => $validated]);
 
         // Si se actualiza en el catálogo Master (contexto central), propagar a todos los tenants;
-        // si se actualiza en un tenant, promover la estructura al Master si aún no tenía plantilla.
+        // si se actualiza en un tenant, promover al Master si está vacío o generar solicitud de aprobación si difiere.
         $isTenant = function_exists('tenancy') && tenancy()->initialized;
+        $masterSyncStatus = 'central';
+        $message = 'Configuración de columnas guardada correctamente.';
+
         if (!$isTenant) {
             \App\Jobs\PropagateSupplierStructureJob::dispatch(
                 $supplier->id,
@@ -541,13 +558,29 @@ class SupplierController extends Controller
                 [$structureColumn => $validated]
             );
         } else {
-            app(\App\Services\Suppliers\SupplierMasterSyncService::class)
-                ->promoteLocalConnectionToMaster($supplier, $fileConnection->fresh());
+            $user = auth()->user();
+            $syncRes = app(\App\Services\Suppliers\SupplierStructureRequestService::class)
+                ->submitIfChangedFromTenant(
+                    supplier: $supplier,
+                    connection: $fileConnection->fresh(),
+                    formatType: $formatType,
+                    proposedStructure: $validated,
+                    userId: $user?->id,
+                    userName: $user?->name ?? $user?->username
+                );
+            $masterSyncStatus = $syncRes['status'] ?? 'unchanged';
+
+            if ($masterSyncStatus === 'request_created') {
+                $message = 'Configuración guardada localmente. Se envió una solicitud al Master para aprobar y propagar la plantilla.';
+            } elseif ($masterSyncStatus === 'promoted') {
+                $message = 'Configuración guardada y registrada en el Catálogo Maestro.';
+            }
         }
 
         return response()->json([
-            'message' => 'Configuración de columnas guardada correctamente.',
+            'message' => $message,
             'structure' => $validated,
+            'master_sync_status' => $masterSyncStatus,
         ]);
     }
 

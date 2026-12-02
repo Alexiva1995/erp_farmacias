@@ -625,6 +625,15 @@ watch(
                     prepend-inner-icon="tabler-mail"
                     :error-messages="errors.username"
                   />
+                  <VAlert
+                    type="info"
+                    variant="tonal"
+                    density="compact"
+                    icon="tabler-info-circle"
+                    class="mt-3 text-xs rounded-lg"
+                  >
+                    Este es el correo <strong>desde donde envía</strong> la droguería. Para la lectura automática, asegúrate de tener configurada tu cuenta Gmail receptora en <strong>Configuración → Sincronizaciones</strong>.
+                  </VAlert>
                 </VCol>
               </VRow>
             </VCard>
