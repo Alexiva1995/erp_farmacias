@@ -45,10 +45,15 @@ const fetchStatuses = async () => {
       }
 
       if (!isRecentlyNotified(status) && ["completed", "failed"].includes(status.status)) {
-        const msg =
-          status.status === "completed"
+        let msg;
+        if (status.status === "completed") {
+          const hasCounts = Number(status.count_product || 0) > 0 || Number(status.count_invoice || 0) > 0;
+          msg = hasCounts
             ? `✅ ${status.supplier.name}: ${status.count_product} productos y ${status.count_invoice} facturas procesadas`
-            : `❌ ${status.supplier.name}: ${status.message}`;
+            : `✅ ${status.supplier.name}: ${status.message || "Sincronización completada sin nuevos registros."}`;
+        } else {
+          msg = `❌ ${status.supplier.name}: ${status.message}`;
+        }
 
         toast[status.status === "completed" ? "success" : "error"](msg);
 

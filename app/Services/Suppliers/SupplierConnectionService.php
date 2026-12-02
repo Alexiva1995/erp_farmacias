@@ -40,10 +40,17 @@ class SupplierConnectionService
                 if ($emailService->hasConfiguredCredentials()) {
                     $syncResult = $emailService->syncEmailCatalogs(false, $connection->supplier);
                     if (!empty($syncResult['processed'])) {
+                        $totalProducts = array_sum(array_map(
+                            fn ($p) => (int) ($p['products_count'] ?? 0),
+                            $syncResult['processed']
+                        ));
+
                         return [
+                            'already_synced' => true,
+                            'synced_products_count' => $totalProducts,
                             'products' => [],
                             'invoices' => [],
-                            'message' => 'Catálogo recibido por correo procesado correctamente.'
+                            'message' => "Catálogo recibido por correo procesado correctamente ({$totalProducts} productos).",
                         ];
                     }
                     $errMsg = $syncResult['errors'][0]['error'] ?? ($syncResult['skipped'][0]['reason'] ?? "No se encontraron correos con catálogo Excel para este proveedor en la bandeja de entrada.");

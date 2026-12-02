@@ -583,23 +583,43 @@ class SupplierController extends Controller
     }
 
     /**
-     * Obtiene la conexión 'file' o 'email' existente del proveedor (priorizando 'file'),
-     * o crea una conexión 'file' si no existe ninguna.
+     * Obtiene la conexión única de Excel/Correo ('file' o 'email') del proveedor,
+     * fusionando cualquier duplicado previo entre ambas variantes o creando una si no existe.
      */
     private function resolveExcelConnection(Supplier $supplier): \App\Models\SupplierConnection
     {
-        $connection = $supplier->connections()
+        $excelConnections = $supplier->connections()
             ->whereIn('type', ['file', 'email'])
-            ->orderByRaw("CASE WHEN type = 'file' THEN 0 ELSE 1 END")
-            ->first();
+            ->orderBy('id')
+            ->get();
+
+        $connection = $excelConnections->first();
 
         if (!$connection) {
-            $connection = $supplier->connections()->create([
+            return $supplier->connections()->create([
                 'type' => 'file',
                 'host' => $supplier->name . ' (Excel)',
                 'pasv' => 0,
                 'has_header' => 0,
             ]);
+        }
+
+        // Si existían filas duplicadas (file y email), consolidar datos en la única fila y eliminar sobrantes
+        if ($excelConnections->count() > 1) {
+            $updates = [];
+            foreach ($excelConnections->slice(1) as $dupConn) {
+                foreach (['username', 'host', 'structure', 'secondary_structure', 'tertiary_structure'] as $field) {
+                    if (empty($connection->$field) && empty($updates[$field]) && !empty($dupConn->$field)) {
+                        $updates[$field] = $dupConn->$field;
+                    }
+                }
+                $dupConn->delete();
+            }
+
+            if (!empty($updates)) {
+                $connection->update($updates);
+                $connection->refresh();
+            }
         }
 
         return $connection;

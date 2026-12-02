@@ -267,6 +267,23 @@ class ProcessSupplierConnectionJob implements ShouldQueue
                 }
             }
 
+            if (!empty($results['already_synced'])) {
+                $syncedCount = (int) ($results['synced_products_count'] ?? 0);
+                $status->update([
+                    "status" => "completed",
+                    "message" => $results['message'] ?? "Catálogo sincronizado por correo ({$syncedCount} productos).",
+                    "count_product" => $syncedCount,
+                    "count_invoice" => 0,
+                    "details" => [
+                        "invoices" => [],
+                        "inserted_products" => $syncedCount,
+                        "total_products" => $syncedCount,
+                        "processed_invoices" => 0,
+                    ],
+                ]);
+                return;
+            }
+
             if (isset($results['invoices']) && is_array($results['invoices'])) {
                 foreach ($results['invoices'] as &$invoice) {
                     $invoice['status'] = 'pending';
