@@ -102,7 +102,10 @@ class ProcessSupplierConnectionJob implements ShouldQueue
         }
 
         $supplierConnection = $hasFiles
-            ? ($this->supplier->connections()->whereIn('type', ['file', 'email'])->first() ?? $this->supplier->getPriorityConnection())
+            ? ($this->supplier->connections()
+                ->whereIn('type', ['file', 'email'])
+                ->orderByRaw("CASE WHEN type = 'file' THEN 0 ELSE 1 END")
+                ->first() ?? $this->supplier->getPriorityConnection())
             : $this->supplier->getPriorityConnection();
         if ($supplierConnection && !$hasFiles) {
             app(\App\Services\Suppliers\SupplierConnectionService::class)->resolveEffectiveConnection($supplierConnection);

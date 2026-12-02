@@ -464,16 +464,8 @@ class SupplierController extends Controller
             return response()->json(['error' => 'Failed to store file'], 500);
         }
 
-        // Actualizar la estructura correspondiente en la conexión de tipo Excel ('file') del proveedor
-        $fileConnection = $supplier->connections()->where('type', 'file')->first();
-        if (!$fileConnection) {
-            $fileConnection = $supplier->connections()->create([
-                'type' => 'file',
-                'host' => $supplier->name . ' (Excel)',
-                'pasv' => 0,
-                'has_header' => 0,
-            ]);
-        }
+        // Actualizar la estructura correspondiente en la conexión de tipo Excel ('file' o 'email') del proveedor
+        $fileConnection = $this->resolveExcelConnection($supplier);
 
         if ($saveAsTertiary) {
             $fileConnection->update(['tertiary_structure' => $validated]);
@@ -527,15 +519,7 @@ class SupplierController extends Controller
         $formatType = $validated['format_type'] ?? 'primary';
         unset($validated['format_type']);
 
-        $fileConnection = $supplier->connections()->where('type', 'file')->first();
-        if (!$fileConnection) {
-            $fileConnection = $supplier->connections()->create([
-                'type' => 'file',
-                'host' => $supplier->name . ' (Excel)',
-                'pasv' => 0,
-                'has_header' => 0,
-            ]);
-        }
+        $fileConnection = $this->resolveExcelConnection($supplier);
 
         $structureColumn = match ($formatType) {
             'tertiary' => 'tertiary_structure',
@@ -596,6 +580,29 @@ class SupplierController extends Controller
         return response()->json([
             'data' => $result
         ]);
+    }
+
+    /**
+     * Obtiene la conexión 'file' o 'email' existente del proveedor (priorizando 'file'),
+     * o crea una conexión 'file' si no existe ninguna.
+     */
+    private function resolveExcelConnection(Supplier $supplier): \App\Models\SupplierConnection
+    {
+        $connection = $supplier->connections()
+            ->whereIn('type', ['file', 'email'])
+            ->orderByRaw("CASE WHEN type = 'file' THEN 0 ELSE 1 END")
+            ->first();
+
+        if (!$connection) {
+            $connection = $supplier->connections()->create([
+                'type' => 'file',
+                'host' => $supplier->name . ' (Excel)',
+                'pasv' => 0,
+                'has_header' => 0,
+            ]);
+        }
+
+        return $connection;
     }
     public function applyGlobalDiscount(ApplyGlobalDiscountRequest $request, Supplier $supplier)
     {
@@ -865,13 +872,19 @@ class SupplierController extends Controller
             }
 
             if ($masterStructureRow && !empty($masterStructureRow->structure)) {
+                $masterSec = is_string($masterStructureRow->secondary_structure) ? json_decode($masterStructureRow->secondary_structure, true) : $masterStructureRow->secondary_structure;
+                $masterTert = is_string($masterStructureRow->tertiary_structure) ? json_decode($masterStructureRow->tertiary_structure, true) : $masterStructureRow->tertiary_structure;
+
                 $data['structure'] = is_string($masterStructureRow->structure) ? json_decode($masterStructureRow->structure, true) : $masterStructureRow->structure;
-                $data['secondary_structure'] = is_string($masterStructureRow->secondary_structure) ? json_decode($masterStructureRow->secondary_structure, true) : $masterStructureRow->secondary_structure;
-                $data['tertiary_structure'] = is_string($masterStructureRow->tertiary_structure) ? json_decode($masterStructureRow->tertiary_structure, true) : $masterStructureRow->tertiary_structure;
+                // Preservar formatos secundario y terciario locales si el Master no los tiene definidos
+                $data['secondary_structure'] = !empty($masterSec) ? $masterSec : $existingConn?->secondary_structure;
+                $data['tertiary_structure'] = !empty($masterTert) ? $masterTert : $existingConn?->tertiary_structure;
                 $data['invoice_structure'] = is_string($masterStructureRow->invoice_structure) ? json_decode($masterStructureRow->invoice_structure, true) : $masterStructureRow->invoice_structure;
                 $data['parse_using'] = $masterStructureRow->parse_using;
             } elseif ($existingConn && !empty($existingConn->structure) && !($isContinental && empty($existingConn->invoice_structure))) {
                 $data['structure'] = $existingConn->structure;
+                $data['secondary_structure'] = $existingConn->secondary_structure;
+                $data['tertiary_structure'] = $existingConn->tertiary_structure;
                 $data['invoice_structure'] = $existingConn->invoice_structure;
                 $data['parse_using'] = $existingConn->parse_using;
             } elseif (stripos($supplier->name, 'DROCERCA') !== false || $supplier->id === 1001 || $supplier->id === 1) {

@@ -184,6 +184,7 @@ const saveOnlyStructure = async () => {
     laboratory: current.laboratory || "",
     expiration: current.expiration || "",
     credit_days: current.credit_days || "",
+    fixed_credit_days: current.fixed_credit_days ?? "",
     file_keyword: current.file_keyword || "",
     format_type: activeFormat.value,
   };
@@ -228,66 +229,34 @@ const cleanCol = (val, fallback = "") => {
   return val;
 };
 
+const mapFormatStructure = (raw) => {
+  const s = normalizeStructure(raw);
+  return {
+    start_row: s.start_row ?? 1,
+    cod_supplier: cleanCol(s.cod_supplier),
+    name: cleanCol(s.name),
+    barcode_match: cleanCol(s.barcode_match, null),
+    unit_cost: cleanCol(s.unit_cost),
+    unit_cost_usd: cleanCol(s.unit_cost_usd),
+    unit_cost_usd_with_discount: cleanCol(s.unit_cost_usd_with_discount),
+    active_ingredient: cleanCol(s.active_ingredient),
+    laboratory: cleanCol(s.laboratory),
+    expiration: cleanCol(s.expiration, null),
+    quantity: cleanCol(s.quantity, null),
+    credit_days: cleanCol(s.credit_days),
+    fixed_credit_days: s.fixed_credit_days ?? "",
+    currency: s.currency ?? null,
+    file_keyword: cleanCol(s.file_keyword),
+  };
+};
+
 const fetchSupplierConnection = async (id) => {
   try {
     const { data } = await axios.get(`suppliers/${id}/first-connection`);
-    const structure = normalizeStructure(data.data?.structure);
-    const secondaryStructure = normalizeStructure(data.data?.secondary_structure);
-    const tertiaryStructure = normalizeStructure(data.data?.tertiary_structure);
-
-    formats.primary = {
-      start_row: structure.start_row ?? 1,
-      cod_supplier: cleanCol(structure.cod_supplier),
-      name: cleanCol(structure.name),
-      barcode_match: cleanCol(structure.barcode_match, null),
-      unit_cost: cleanCol(structure.unit_cost),
-      unit_cost_usd: cleanCol(structure.unit_cost_usd),
-      unit_cost_usd_with_discount: cleanCol(structure.unit_cost_usd_with_discount),
-      active_ingredient: cleanCol(structure.active_ingredient),
-      laboratory: cleanCol(structure.laboratory),
-      expiration: cleanCol(structure.expiration, null),
-      quantity: cleanCol(structure.quantity, null),
-      credit_days: cleanCol(structure.credit_days),
-      fixed_credit_days: structure.fixed_credit_days ?? "",
-      currency: structure.currency ?? null,
-      file_keyword: cleanCol(structure.file_keyword),
-    };
-
-    formats.secondary = {
-      start_row: secondaryStructure.start_row ?? structure.start_row ?? 1,
-      cod_supplier: cleanCol(secondaryStructure.cod_supplier),
-      name: cleanCol(secondaryStructure.name),
-      barcode_match: cleanCol(secondaryStructure.barcode_match, null),
-      unit_cost: cleanCol(secondaryStructure.unit_cost),
-      unit_cost_usd: cleanCol(secondaryStructure.unit_cost_usd),
-      unit_cost_usd_with_discount: cleanCol(secondaryStructure.unit_cost_usd_with_discount),
-      active_ingredient: cleanCol(secondaryStructure.active_ingredient),
-      laboratory: cleanCol(secondaryStructure.laboratory, cleanCol(structure.laboratory)),
-      expiration: cleanCol(secondaryStructure.expiration, null),
-      quantity: cleanCol(secondaryStructure.quantity, null),
-      credit_days: cleanCol(secondaryStructure.credit_days),
-      fixed_credit_days: secondaryStructure.fixed_credit_days ?? "",
-      currency: secondaryStructure.currency ?? null,
-      file_keyword: cleanCol(secondaryStructure.file_keyword),
-    };
-
-    formats.tertiary = {
-      start_row: tertiaryStructure.start_row ?? structure.start_row ?? 1,
-      cod_supplier: cleanCol(tertiaryStructure.cod_supplier),
-      name: cleanCol(tertiaryStructure.name),
-      barcode_match: cleanCol(tertiaryStructure.barcode_match, null),
-      unit_cost: cleanCol(tertiaryStructure.unit_cost),
-      unit_cost_usd: cleanCol(tertiaryStructure.unit_cost_usd),
-      unit_cost_usd_with_discount: cleanCol(tertiaryStructure.unit_cost_usd_with_discount),
-      active_ingredient: cleanCol(tertiaryStructure.active_ingredient),
-      laboratory: cleanCol(tertiaryStructure.laboratory, cleanCol(structure.laboratory)),
-      expiration: cleanCol(tertiaryStructure.expiration, null),
-      quantity: cleanCol(tertiaryStructure.quantity, null),
-      credit_days: cleanCol(tertiaryStructure.credit_days),
-      fixed_credit_days: tertiaryStructure.fixed_credit_days ?? "",
-      currency: tertiaryStructure.currency ?? null,
-      file_keyword: cleanCol(tertiaryStructure.file_keyword),
-    };
+    // Cada formato se mapea de forma independiente sin heredar columnas de otro formato
+    formats.primary = mapFormatStructure(data.data?.structure);
+    formats.secondary = mapFormatStructure(data.data?.secondary_structure);
+    formats.tertiary = mapFormatStructure(data.data?.tertiary_structure);
   } catch (error) {
     console.error("Error al obtener estructura de conexión:", error);
   }
