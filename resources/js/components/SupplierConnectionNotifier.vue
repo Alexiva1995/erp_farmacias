@@ -59,6 +59,7 @@ const fetchStatuses = async () => {
 
         notifiedMap.value[status.id] = status.created_at;
         saveNotifiedMap();
+        store.notifyCompletion(status.supplier_id);
       }
     });
   } catch (error) {

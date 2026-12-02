@@ -383,6 +383,16 @@ const handleDeleteSupplier = async (id) => {
 
 const supplierConnectionStore = useSupplierConnectionStore();
 
+watch(
+  () => supplierConnectionStore.lastCompletedAt,
+  (val) => {
+    if (val) {
+      fetchSuppliers();
+      fetchStats();
+    }
+  },
+);
+
 const handleCheckSupplierApi = async (supplier) => {
   checkingApiSupplierId.value = supplier.id;
 

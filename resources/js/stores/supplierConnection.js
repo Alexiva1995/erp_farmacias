@@ -7,6 +7,7 @@ export const useSupplierConnectionStore = defineStore("supplierConnection", () =
   const hasPendingConnectionJob = ref(false);
   const connectionStartedAt = ref(null);
   const pendingSupplierIds = ref([]);
+  const lastCompletedAt = ref(0);
 
   function startConnection(supplierId = null) {
     hasPendingConnectionJob.value = true;
@@ -25,6 +26,10 @@ export const useSupplierConnectionStore = defineStore("supplierConnection", () =
     }
   }
 
+  function notifyCompletion() {
+    lastCompletedAt.value = Date.now();
+  }
+
   function resetConnection() {
     hasPendingConnectionJob.value = false;
     connectionStartedAt.value = null;
@@ -41,7 +46,9 @@ export const useSupplierConnectionStore = defineStore("supplierConnection", () =
     hasPendingConnectionJob,
     connectionStartedAt,
     pendingSupplierIds,
+    lastCompletedAt,
     startConnection,
+    notifyCompletion,
     resetConnection,
     shouldStopPolling,
   };
