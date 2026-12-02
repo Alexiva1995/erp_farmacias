@@ -36,6 +36,9 @@ class ProfitabilityProductEditRequest extends FormRequest
             "expense_margin"           =>    "nullable|numeric",
             "profit_margin"            =>    "nullable|numeric",
             "tax_usa"                  =>    "nullable|numeric",
+            "designated_price"         =>    "nullable|numeric|min:0",
+            "designated_price_cop"     =>    "nullable|numeric|min:0",
+            "use_designated_price"     =>    "nullable|boolean",
         ];
     }
 
@@ -73,6 +76,9 @@ class ProfitabilityProductEditRequest extends FormRequest
             "expense_margin"           => $this->expense_margin,
             "profit_margin"            => $this->profit_margin,
             "tax_usa"                  => $this->tax_usa,
+            "designated_price"         => $this->designated_price !== null ? (float) $this->designated_price : null,
+            "designated_price_cop"     => $this->designated_price_cop !== null ? (float) $this->designated_price_cop : null,
+            "use_designated_price"     => $this->has('use_designated_price') ? $this->boolean('use_designated_price') : null,
         ]);
     }
 }

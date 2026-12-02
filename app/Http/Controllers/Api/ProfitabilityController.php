@@ -71,8 +71,11 @@ class ProfitabilityController extends Controller
 
         $product = Product::with(['laboratory:id,name', 'category:id,name', 'category.profitability', 'profitability'])->find($productId);
 
-        // Si se desbloquea el producto, recalcular su precio según la cascada (Categoría -> Global)
+        // Si se desbloquea el producto, limpiar precio designado y recalcular según la cascada (Categoría -> Global)
         if ($product && $newLock === 0) {
+            Product::ensureDesignatedPriceSchema();
+            $product->designated_price = null;
+            $product->designated_price_cop = null;
             $product->sale_price = $this->profitabilityServices->calculateSalePriceForProduct($product);
             $product->save();
         }

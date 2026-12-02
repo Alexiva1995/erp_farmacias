@@ -38,9 +38,12 @@ const getDishDisplayPrice = (dish) => {
 
 const getProductDisplayPrice = (product) => {
   const curr = String(props.selectedDisplayCurrency || 'USD').toUpperCase()
-  if (curr === 'COP') return Number(product?.price_cop ?? 0)
+  if (curr === 'COP') {
+    if (Number(product?.designated_price_cop) > 0) return Number(product.designated_price_cop)
+    return Number(product?.price_cop ?? 0)
+  }
   if (curr === 'BS') return Number(product?.price_bs ?? 0)
-  return Number(product?.sale_price ?? product?.price ?? 0)
+  return Number(product?.designated_price ?? product?.sale_price ?? product?.price ?? 0)
 }
 
 // Productos comerciales vendibles (excluyendo insumos/sub-recetas internas)

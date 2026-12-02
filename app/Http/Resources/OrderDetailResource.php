@@ -163,6 +163,8 @@ class OrderDetailResource extends JsonResource
                             'active_ingredient' => $detail->product->active_ingredient ?? null,
                             'iva' => (int) ($detail->product->iva ?? 0),
                             'psychotropic' => (bool) ($detail->product->psychotropic ?? false),
+                            'designated_price' => $detail->product->designated_price !== null ? (float) $detail->product->designated_price : null,
+                            'designated_price_cop' => $detail->product->designated_price_cop !== null ? (float) $detail->product->designated_price_cop : null,
                             'laboratory' => $detail->product->relationLoaded('laboratory') && $detail->product->laboratory ? [
                                 'id' => $detail->product->laboratory->id,
                                 'name' => $detail->product->laboratory->name,

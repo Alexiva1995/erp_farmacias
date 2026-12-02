@@ -221,6 +221,8 @@ export function useTpvCart({
         } else {
           priceInSelectedCurrency = customPriceUSD
         }
+      } else if (selectedDisplayCurrency.value === 'COP' && Number(productDetails?.designated_price_cop) > 0) {
+        priceInSelectedCurrency = Math.round(Number(productDetails.designated_price_cop))
       } else {
         priceInSelectedCurrency = getItemPriceByCurrency(productDetails, selectedDisplayCurrency.value)
       }
@@ -232,7 +234,7 @@ export function useTpvCart({
         product_id: productDetails.id,
         product_variant_id: selectedVariantId,
         quantity: newTotalQuantity,
-        price_usd_unit: customPrice !== null ? parseFloat(customPrice) : productDetails.sale_price,
+        price_usd_unit: customPrice !== null ? parseFloat(customPrice) : (productDetails.designated_price ?? productDetails.sale_price),
         price_at_product: priceInSelectedCurrency,
         tax_rate_at_order: productDetails.iva === 1 ? 0.16 : 0,
         currency_at_order: selectedDisplayCurrency.value,
@@ -253,7 +255,9 @@ export function useTpvCart({
           name: productDetails.name,
           active_ingredient: productDetails.active_ingredient,
           barcode: productDetails.barcode,
-          price: productDetails.price ?? productDetails.sale_price,
+          price: productDetails.designated_price ?? productDetails.price ?? productDetails.sale_price,
+          designated_price: productDetails.designated_price ?? null,
+          designated_price_cop: productDetails.designated_price_cop ?? null,
           price_bs: productDetails.price_bs,
           price_cop: productDetails.price_cop,
           unit_cost: productDetails.unit_cost,

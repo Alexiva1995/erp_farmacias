@@ -6,7 +6,10 @@ import addProfitabilityDialog from "@/components/dialogs/addProfitabilityDialog.
 import profitabilityFilters from "@/components/profitabilityFilters.vue";
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
+import { useBrandingStore } from "@/stores/useBrandingStore";
 import { computed, onMounted, ref, watch } from "vue";
+
+const brandingStore = useBrandingStore();
 
 // State
 const products = ref([]);
@@ -136,6 +139,8 @@ const editProductProfitability = (item) => {
     name: item.name,
     unit_cost: item.unit_cost,
     sale_price: item.sale_price,
+    designated_price: item.designated_price ?? null,
+    designated_price_cop: item.designated_price_cop ?? null,
     iva: item.iva,
     shipping_cost: isLocked
       ? (item.profitability?.shipping_cost ?? effective.shipping_cost ?? 0)
@@ -229,6 +234,7 @@ watch(
 
 // Lifecycle
 onMounted(() => {
+  brandingStore.fetchSettings();
   fetchFiltersOptions();
   reloadTable();
 });

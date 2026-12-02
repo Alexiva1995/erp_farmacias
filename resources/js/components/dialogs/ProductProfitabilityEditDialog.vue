@@ -3,6 +3,7 @@ import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import { ref, watch, computed } from "vue";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { formatCurrency as formatRawCurrency, formatAmountOnly } from "@/utils/currencyFormatter";
 
 const props = defineProps({
   dialog: { type: Boolean, required: true },
@@ -13,7 +14,11 @@ const props = defineProps({
 const emit = defineEmits(["refresh", "close-modal", "productUpdated"]);
 
 const percentage = ref(0);
-const targetPrice = ref("0.00");
+const inputTargetPrice = ref("");
+const isInputFocused = ref(false);
+const useDesignatedPrice = ref(false);
+const designatedUsd = ref(0);
+const designatedCop = ref(null);
 const includeIvaInTargetPrice = ref(false);
 const shippingCost = ref(0);
 const packagingCost = ref(0);
@@ -25,91 +30,346 @@ const loading = ref(false);
 const brandingStore = useBrandingStore();
 const isRestaurant = computed(() => brandingStore.isRestaurant);
 const priceDecimals = computed(() => (isRestaurant.value ? 4 : 2));
-const priceStep = computed(() => (isRestaurant.value ? "0.0001" : "0.01"));
-const hasValidBaseCost = computed(() => Number(props.product.unit_cost || 0) > 0);
 const isTaxable = computed(() => props.product.iva == 1 || props.product.iva === true);
 const IVA_MULTIPLIER = 1.16;
+
 const isMinimarket = computed(() => {
-  return brandingStore.settings?.business_type === 'minimarket' || props.settings?.profitability_calculation_type === 'compound';
+  return brandingStore.settings?.business_type === "minimarket" || props.settings?.profitability_calculation_type === "compound";
 });
 
-const previewSalePrice = computed(() => {
+// Moneda activa del sistema y tasa de conversión vigente
+const defaultCurrency = computed(() => brandingStore.settings?.default_currency || "USD");
+
+const activeExchangeRate = computed(() => {
+  const currency = defaultCurrency.value;
+  if (currency === "USD") return 1;
+
+  const rates = Array.isArray(brandingStore.exchangeRates) ? brandingStore.exchangeRates : [];
+
+  if (currency === "COP") {
+    const copObj =
+      rates.find((r) => r && r.currency_code === "COP") ||
+      rates.find((r) => r && r.currency_code === "COPC");
+    return Number(copObj?.rate || 4000);
+  }
+
+  if (currency === "BS" || currency === "Bs") {
+    const bsObj = rates.find((r) => r && r.currency_code === "BS");
+    return Number(bsObj?.rate || 1);
+  }
+
+  return 1;
+});
+
+const currencySuffix = computed(() => {
+  if (defaultCurrency.value === "COP") return "COP";
+  if (defaultCurrency.value === "BS" || defaultCurrency.value === "Bs") return "Bs";
+  return "USD";
+});
+
+const currencyPrefix = computed(() => {
+  if (defaultCurrency.value === "USD") return "$";
+  return "";
+});
+
+// Formatea montos USD a la moneda activa respetando precios designados en COP y costos exactos
+const formatDisplayCurrency = (usdAmount, { isCost = false, fixedCop = null } = {}) => {
+  const numUsd = Number(usdAmount || 0);
+  const currency = defaultCurrency.value;
+
+  if (currency === "USD") {
+    return `$${numUsd.toFixed(priceDecimals.value)} USD`;
+  }
+
+  const rate = activeExchangeRate.value || 1;
+
+  if (currency === "COP") {
+    if (!isCost && fixedCop !== null && fixedCop !== undefined && Number(fixedCop) > 0) {
+      return formatRawCurrency(Math.round(Number(fixedCop)), "COP");
+    }
+
+    const rawCop = numUsd * rate;
+    const cleanInt = Math.round(rawCop);
+
+    if (isCost) {
+      return formatRawCurrency(cleanInt, "COP");
+    }
+
+    if (rawCop > 0 && rawCop < 100) {
+      return formatRawCurrency(cleanInt, "COP");
+    }
+
+    const rounded = cleanInt % 100 === 0 ? cleanInt : Math.ceil(cleanInt / 100) * 100;
+    return formatRawCurrency(rounded, "COP");
+  }
+
+  if (currency === "BS" || currency === "Bs") {
+    return formatRawCurrency(numUsd * rate, "BS");
+  }
+
+  return formatRawCurrency(numUsd, currency);
+};
+
+// Precio base en USD calculado según margen
+const marginCalculatedUsd = computed(() => {
   const cost = Number(props.product.unit_cost || 0);
   const roundUp = !!(brandingStore.settings?.round_usd_up || props.settings?.round_usd_up);
   const decimals = priceDecimals.value;
   let price = 0;
+
   if (isMinimarket.value) {
     const costWithTax = cost * (1 + Number(taxUsa.value) / 100);
     const fixedExpenseAmount = costWithTax * (Number(expenseMargin.value) / 100);
-    const profitDenominator = 1 - (Number(profitMargin.value) / 100);
-    if (profitDenominator <= 0) return decimals === 4 ? "9999.9999" : "9999.99";
+    const profitDenominator = 1 - Number(profitMargin.value) / 100;
+    if (profitDenominator <= 0) return Number(decimals === 4 ? 9999.9999 : 9999.99);
     price = (costWithTax + Number(shippingCost.value) + Number(packagingCost.value) + fixedExpenseAmount) / profitDenominator;
   } else {
     price = cost * (1 + Number(percentage.value) / 100);
   }
-  return roundUp ? Math.ceil(price).toFixed(decimals) : price.toFixed(decimals);
+
+  return roundUp ? Math.ceil(price) : Number(price.toFixed(decimals));
 });
 
-const previewSalePriceWithIva = computed(() => {
-  const base = Number(previewSalePrice.value || 0);
-  return (base * IVA_MULTIPLIER).toFixed(priceDecimals.value);
+// Precio base efectivo en USD (designado fijo o proyectado por margen)
+const effectiveBaseUsd = computed(() => {
+  if (useDesignatedPrice.value && designatedUsd.value > 0) {
+    return designatedUsd.value;
+  }
+  return marginCalculatedUsd.value;
 });
 
-const displayedProjectedPrice = computed(() => {
-  return isTaxable.value && includeIvaInTargetPrice.value
-    ? previewSalePriceWithIva.value
-    : previewSalePrice.value;
+// Texto principal de PVP Proyectado / Designado en el encabezado financiero
+const displayedProjectedFormatted = computed(() => {
+  const applyIva = isTaxable.value && includeIvaInTargetPrice.value;
+
+  if (useDesignatedPrice.value) {
+    if (defaultCurrency.value === "COP" && designatedCop.value !== null && Number(designatedCop.value) > 0) {
+      const copAmount = applyIva ? Math.round(Number(designatedCop.value) * IVA_MULTIPLIER) : Math.round(Number(designatedCop.value));
+      return formatRawCurrency(copAmount, "COP");
+    }
+    const usdAmount = applyIva ? designatedUsd.value * IVA_MULTIPLIER : designatedUsd.value;
+    if (defaultCurrency.value === "USD") {
+      return `$${usdAmount.toFixed(priceDecimals.value)} USD`;
+    }
+    return formatRawCurrency(usdAmount * activeExchangeRate.value, defaultCurrency.value);
+  }
+
+  const usdVal = applyIva ? marginCalculatedUsd.value * IVA_MULTIPLIER : marginCalculatedUsd.value;
+  return formatDisplayCurrency(usdVal);
 });
 
 const quickPercentages = [15, 20, 25, 30, 35];
 
-const adjustPercentage = (delta) => {
-  const current = Number(percentage.value) || 0;
-  percentage.value = Math.max(0, current + delta);
-  syncTargetPriceFromMargin();
+// Convierte un monto USD (o COP fijo) a cadena para mostrar en el campo de Precio Designado
+const buildFormattedInputValue = () => {
+  const applyIva = isTaxable.value && includeIvaInTargetPrice.value;
+  const currency = defaultCurrency.value;
+  const rate = activeExchangeRate.value || 1;
+
+  if (useDesignatedPrice.value) {
+    if (currency === "COP") {
+      const baseCop = designatedCop.value !== null && Number(designatedCop.value) > 0
+        ? Math.round(Number(designatedCop.value))
+        : Math.round(designatedUsd.value * rate);
+      const finalCop = applyIva ? Math.round(baseCop * IVA_MULTIPLIER) : baseCop;
+      return formatAmountOnly(finalCop, "COP");
+    }
+    if (currency === "USD") {
+      const finalUsd = applyIva ? designatedUsd.value * IVA_MULTIPLIER : designatedUsd.value;
+      return finalUsd.toFixed(priceDecimals.value);
+    }
+    const finalOther = (applyIva ? designatedUsd.value * IVA_MULTIPLIER : designatedUsd.value) * rate;
+    return formatAmountOnly(finalOther, currency);
+  }
+
+  const baseUsd = applyIva ? marginCalculatedUsd.value * IVA_MULTIPLIER : marginCalculatedUsd.value;
+  if (currency === "COP") {
+    const rawCop = baseUsd * rate;
+    const cleanInt = Math.round(rawCop);
+    const rounded = rawCop > 0 && rawCop >= 100 && cleanInt % 100 !== 0
+      ? Math.ceil(cleanInt / 100) * 100
+      : cleanInt;
+    return formatAmountOnly(rounded, "COP");
+  }
+  if (currency === "USD") {
+    return baseUsd.toFixed(priceDecimals.value);
+  }
+  return formatAmountOnly(baseUsd * rate, currency);
 };
 
-const setQuickPercentage = (val) => {
-  percentage.value = val;
-  syncTargetPriceFromMargin();
-};
-
-// Sincroniza el campo de PVP proyectado cuando cambia el margen manualmente
+// Sincroniza el campo de precio desde el cálculo por margen (desactiva precio fijo)
 const syncTargetPriceFromMargin = () => {
-  targetPrice.value = displayedProjectedPrice.value;
+  if (!isInputFocused.value) {
+    inputTargetPrice.value = buildFormattedInputValue();
+  }
 };
 
-// Calcula el margen equivalente cuando el usuario escribe un PVP proyectado deseado
-const handleTargetPriceChange = (val) => {
-  targetPrice.value = val;
-  const numericPrice = Number(val);
-  if (!Number.isFinite(numericPrice) || numericPrice < 0) return;
+// Extrae el valor numérico ingresado soportando separadores de miles '.' o decimales ','
+const parsePriceInput = (val) => {
+  if (val === null || val === undefined || val === "") return 0;
+  let str = String(val).trim();
+  str = str.replace(/[A-Za-z$\s]/g, "");
 
-  // Si el producto tiene IVA y la casilla está marcada, descontamos el 16% para obtener la base de venta
-  const baseSalePrice =
-    isTaxable.value && includeIvaInTargetPrice.value
-      ? numericPrice / IVA_MULTIPLIER
-      : numericPrice;
+  if (defaultCurrency.value === "COP") {
+    const clean = str.replace(/\./g, "").replace(",", ".");
+    const num = parseFloat(clean);
+    return Number.isFinite(num) ? Math.max(0, num) : 0;
+  }
 
+  if (str.includes(".") && str.includes(",")) {
+    if (str.lastIndexOf(",") > str.lastIndexOf(".")) {
+      str = str.replace(/\./g, "").replace(",", ".");
+    } else {
+      str = str.replace(/,/g, "");
+    }
+  } else if (str.includes(",")) {
+    str = str.replace(",", ".");
+  }
+
+  const num = parseFloat(str);
+  return Number.isFinite(num) ? Math.max(0, num) : 0;
+};
+
+// Recalcula el porcentaje informativo equivalente según el precio base en USD
+const updateInformativeMarginFromUsd = (baseSaleUsd) => {
   const cost = Number(props.product.unit_cost || 0);
   if (isMinimarket.value) {
-    if (baseSalePrice <= 0) return;
+    if (baseSaleUsd <= 0) return;
     const costWithTax = cost * (1 + Number(taxUsa.value) / 100);
     const fixedExpenseAmount = costWithTax * (Number(expenseMargin.value) / 100);
     const totalBase = costWithTax + Number(shippingCost.value) + Number(packagingCost.value) + fixedExpenseAmount;
-    const calculatedMargin = (1 - (totalBase / baseSalePrice)) * 100;
+    const calculatedMargin = (1 - totalBase / baseSaleUsd) * 100;
     profitMargin.value = Math.max(0, Math.min(99.99, Number(calculatedMargin.toFixed(2))));
     return;
   }
 
   if (cost <= 0) return;
-  const calculatedPercentage = ((baseSalePrice / cost) - 1) * 100;
-  percentage.value = Math.max(0, Math.min(999.99, Number(calculatedPercentage.toFixed(2))));
+  const calculatedPercentage = (baseSaleUsd / cost - 1) * 100;
+  percentage.value = Math.max(0, Math.min(9999.99, Number(calculatedPercentage.toFixed(2))));
+};
+
+// Al enfocar el campo: mostrar número limpio para edición directa igual que en Platos
+const onPriceFocus = (e) => {
+  isInputFocused.value = true;
+  const applyIva = isTaxable.value && includeIvaInTargetPrice.value;
+  const currency = defaultCurrency.value;
+  const rate = activeExchangeRate.value || 1;
+
+  if (currency === "COP") {
+    let rawCop = 0;
+    if (useDesignatedPrice.value && designatedCop.value !== null && Number(designatedCop.value) > 0) {
+      rawCop = Math.round(Number(designatedCop.value));
+    } else {
+      const currentUsd = effectiveBaseUsd.value;
+      const calcCop = Math.round(currentUsd * rate);
+      rawCop = !useDesignatedPrice.value && calcCop >= 100 && calcCop % 100 !== 0
+        ? Math.ceil(calcCop / 100) * 100
+        : calcCop;
+    }
+    const finalCop = applyIva ? Math.round(rawCop * IVA_MULTIPLIER) : rawCop;
+    inputTargetPrice.value = finalCop > 0 ? String(finalCop) : "";
+  } else if (currency === "USD") {
+    const usdVal = applyIva ? effectiveBaseUsd.value * IVA_MULTIPLIER : effectiveBaseUsd.value;
+    inputTargetPrice.value = usdVal > 0 ? String(Number(usdVal.toFixed(priceDecimals.value))) : "";
+  } else {
+    const otherVal = (applyIva ? effectiveBaseUsd.value * IVA_MULTIPLIER : effectiveBaseUsd.value) * rate;
+    inputTargetPrice.value = otherVal > 0 ? String(Number(otherVal.toFixed(2))) : "";
+  }
+
+  setTimeout(() => {
+    e?.target?.select?.();
+  }, 50);
+};
+
+// Mientras escribe en Precio Designado: activar modo Precio Fijo y calcular equivalencias sin redondear en vivo
+const onPriceInput = (val) => {
+  inputTargetPrice.value = val;
+  const numericVal = parsePriceInput(val);
+
+  if (numericVal <= 0) {
+    useDesignatedPrice.value = false;
+    designatedUsd.value = 0;
+    designatedCop.value = null;
+    return;
+  }
+
+  useDesignatedPrice.value = true;
+  const applyIva = isTaxable.value && includeIvaInTargetPrice.value;
+  const baseInActiveCurrency = applyIva ? numericVal / IVA_MULTIPLIER : numericVal;
+  const rate = activeExchangeRate.value || 1;
+
+  if (defaultCurrency.value === "COP") {
+    const exactCop = Math.round(baseInActiveCurrency);
+    designatedCop.value = exactCop;
+    designatedUsd.value = Number((exactCop / rate).toFixed(4));
+  } else if (defaultCurrency.value === "USD") {
+    designatedCop.value = null;
+    designatedUsd.value = Number(baseInActiveCurrency.toFixed(4));
+  } else {
+    designatedCop.value = null;
+    designatedUsd.value = Number((baseInActiveCurrency / rate).toFixed(4));
+  }
+
+  updateInformativeMarginFromUsd(designatedUsd.value);
+};
+
+// Al salir del campo: aplicar formato visual conservando el precio designado exacto
+const onPriceBlur = () => {
+  isInputFocused.value = false;
+  const numericVal = parsePriceInput(inputTargetPrice.value);
+
+  if (useDesignatedPrice.value && numericVal > 0) {
+    const applyIva = isTaxable.value && includeIvaInTargetPrice.value;
+    const baseInActiveCurrency = applyIva ? numericVal / IVA_MULTIPLIER : numericVal;
+    const rate = activeExchangeRate.value || 1;
+
+    if (defaultCurrency.value === "COP") {
+      const exactCop = Math.round(baseInActiveCurrency);
+      designatedCop.value = exactCop;
+      designatedUsd.value = Number((exactCop / rate).toFixed(4));
+    } else if (defaultCurrency.value === "USD") {
+      designatedCop.value = null;
+      designatedUsd.value = Number(baseInActiveCurrency.toFixed(4));
+    } else {
+      designatedCop.value = null;
+      designatedUsd.value = Number((baseInActiveCurrency / rate).toFixed(4));
+    }
+    updateInformativeMarginFromUsd(designatedUsd.value);
+  }
+
+  inputTargetPrice.value = buildFormattedInputValue();
+};
+
+// Cambia explícitamente a cálculo dinámico por margen limpiando el precio designado fijo
+const switchToMarginMode = () => {
+  useDesignatedPrice.value = false;
+  designatedUsd.value = 0;
+  designatedCop.value = null;
+  syncTargetPriceFromMargin();
+};
+
+const adjustPercentage = (delta) => {
+  const current = Number(percentage.value) || 0;
+  percentage.value = Math.max(0, Number((current + delta).toFixed(2)));
+  switchToMarginMode();
+};
+
+const setQuickPercentage = (val) => {
+  percentage.value = val;
+  switchToMarginMode();
+};
+
+const onMarginManualInput = () => {
+  switchToMarginMode();
 };
 
 const onIncludeIvaToggle = (checked) => {
   includeIvaInTargetPrice.value = !!checked;
-  handleTargetPriceChange(targetPrice.value);
+  if (useDesignatedPrice.value) {
+    inputTargetPrice.value = buildFormattedInputValue();
+  } else {
+    syncTargetPriceFromMargin();
+  }
 };
 
 watch(
@@ -123,22 +383,50 @@ watch(
       profitMargin.value = val.profit_margin || 0;
       taxUsa.value = val.tax_usa || 0;
       includeIvaInTargetPrice.value = false;
-      syncTargetPriceFromMargin();
+      isInputFocused.value = false;
+
+      const hasFixedCop = val.designated_price_cop !== null && val.designated_price_cop !== undefined && Number(val.designated_price_cop) > 0;
+      const hasFixedUsd = val.designated_price !== null && val.designated_price !== undefined && Number(val.designated_price) > 0;
+
+      if (hasFixedCop || hasFixedUsd) {
+        useDesignatedPrice.value = true;
+        const rate = activeExchangeRate.value || 1;
+        designatedCop.value = hasFixedCop ? Math.round(Number(val.designated_price_cop)) : null;
+        designatedUsd.value = hasFixedUsd
+          ? Number(val.designated_price)
+          : (hasFixedCop ? Number((Number(val.designated_price_cop) / rate).toFixed(4)) : Number(val.sale_price || 0));
+      } else {
+        useDesignatedPrice.value = false;
+        designatedUsd.value = 0;
+        designatedCop.value = null;
+      }
+
+      inputTargetPrice.value = buildFormattedInputValue();
     }
   },
   { immediate: true, deep: true }
 );
 
+watch([defaultCurrency, activeExchangeRate], () => {
+  if (!isInputFocused.value) {
+    inputTargetPrice.value = buildFormattedInputValue();
+  }
+});
+
 async function saveProfitability() {
+  onPriceBlur();
   loading.value = true;
+
   const isUpdate = !!props.product.id;
-  const url = isUpdate 
-    ? "/finances/profitability/product/update" 
+  const url = isUpdate
+    ? "/finances/profitability/product/update"
     : "/finances/profitability/product/store";
-  
-  const percentageValue = isMinimarket.value 
-    ? (Number(expenseMargin.value) + Number(profitMargin.value)) 
-    : Number(percentage.value);
+
+  const percentageValue = isMinimarket.value
+    ? Number(expenseMargin.value) + Number(profitMargin.value)
+    : Number(percentage.value || 0);
+
+  const isFixedPriceActive = Boolean(useDesignatedPrice.value && designatedUsd.value > 0);
 
   const data = {
     id: props.product.id,
@@ -150,11 +438,21 @@ async function saveProfitability() {
     expense_margin: expenseMargin.value,
     profit_margin: profitMargin.value,
     tax_usa: taxUsa.value,
+    use_designated_price: isFixedPriceActive,
+    designated_price: isFixedPriceActive ? designatedUsd.value : null,
+    designated_price_cop:
+      isFixedPriceActive && defaultCurrency.value === "COP"
+        ? designatedCop.value
+        : null,
   };
 
   try {
     const response = await axios.post(url, data);
-    toast.success("Rentabilidad del producto actualizada correctamente.");
+    toast.success(
+      isFixedPriceActive
+        ? "Precio designado guardado correctamente."
+        : "Rentabilidad del producto actualizada correctamente."
+    );
     emit("close-modal");
     if (response.data?.data) {
       emit("productUpdated", response.data.data);
@@ -163,7 +461,7 @@ async function saveProfitability() {
     }
   } catch (error) {
     console.error("Error al guardar rentabilidad:", error);
-    toast.error("Error al guardar la rentabilidad del producto.");
+    toast.error(error.response?.data?.message || "Error al guardar la rentabilidad del producto.");
   } finally {
     loading.value = false;
   }
@@ -187,8 +485,8 @@ const checkExistenceAndSave = async () => {
 </script>
 
 <template>
-  <VDialog 
-    :model-value="props.dialog" 
+  <VDialog
+    :model-value="props.dialog"
     max-width="520px"
     persistent
     :fullscreen="$vuetify.display.smAndDown"
@@ -219,7 +517,7 @@ const checkExistenceAndSave = async () => {
                 class="text-white opacity-75 uppercase font-weight-bold"
                 style="font-size: 0.6rem; letter-spacing: 0.05em;"
               >
-                Configuración de Margen Individual • {{ brandingStore.settings?.branch_name || 'Sucursal Principal' }}
+                Configuración Individual • {{ brandingStore.settings?.branch_name || 'Sucursal Principal' }}
               </span>
             </div>
           </div>
@@ -229,8 +527,8 @@ const checkExistenceAndSave = async () => {
             variant="tonal"
             size="small"
             class="rounded-lg"
-            @click="emit('close-modal')"
             :disabled="loading"
+            @click="emit('close-modal')"
           >
             <VIcon icon="tabler-x" size="20" />
             <VTooltip activator="parent" location="top">Cerrar</VTooltip>
@@ -258,7 +556,7 @@ const checkExistenceAndSave = async () => {
                 icon="tabler-barcode"
                 size="15"
               />
-              <span class="text-super-xs font-weight-bold uppercase">Producto TPV</span>
+              <span class="text-super-xs font-weight-bold uppercase">Producto TPV • {{ currencySuffix }}</span>
             </div>
           </div>
           <h3 class="text-subtitle-1 font-weight-black text-high-emphasis leading-snug uppercase mb-0">
@@ -266,70 +564,96 @@ const checkExistenceAndSave = async () => {
           </h3>
         </VCard>
 
-        <!-- Resumen Financiero en Vivo -->
+        <!-- Resumen Financiero en Vivo (en moneda activa del sistema) -->
         <VCard variant="flat" class="pa-3 bg-surface rounded-lg border">
           <div class="d-flex align-center justify-space-between">
             <div class="d-flex flex-column">
               <span class="text-super-xs font-weight-bold text-medium-emphasis uppercase">Costo Base</span>
               <span class="text-sm font-weight-bold text-high-emphasis">
-                ${{ Number(props.product.unit_cost || 0).toFixed(priceDecimals) }} USD
+                {{ formatDisplayCurrency(props.product.unit_cost, { isCost: true }) }}
               </span>
             </div>
-            <VDivider vertical class="mx-2" style="height: 32px;" />
+            <VDivider vertical class="mx-2" style="block-size: 32px;" />
             <div class="d-flex flex-column">
               <span class="text-super-xs font-weight-bold text-medium-emphasis uppercase">PVP Actual</span>
               <span class="text-sm font-weight-bold text-medium-emphasis">
-                ${{ Number(props.product.sale_price || 0).toFixed(priceDecimals) }} USD
+                {{ formatDisplayCurrency(props.product.sale_price, { fixedCop: props.product.designated_price_cop }) }}
               </span>
             </div>
-            <VDivider vertical class="mx-2" style="height: 32px;" />
+            <VDivider vertical class="mx-2" style="block-size: 32px;" />
             <div class="d-flex flex-column align-end">
-              <span class="text-super-xs font-weight-bold text-primary uppercase">PVP Proyectado</span>
+              <span class="text-super-xs font-weight-bold text-primary uppercase">
+                {{ useDesignatedPrice ? "PVP Designado" : "PVP Proyectado" }}
+              </span>
               <span class="text-base font-weight-black text-success">
-                ${{ displayedProjectedPrice }} USD
+                {{ displayedProjectedFormatted }}
               </span>
               <span
                 v-if="isTaxable && includeIvaInTargetPrice"
                 class="text-super-xs text-medium-emphasis font-weight-medium"
               >
-                Base s/IVA: ${{ previewSalePrice }}
+                Base s/IVA: {{ formatDisplayCurrency(effectiveBaseUsd, { fixedCop: useDesignatedPrice ? designatedCop : null }) }}
               </span>
             </div>
           </div>
         </VCard>
 
-        <!-- Precio de Venta Deseado (Cálculo inverso automático de margen) -->
+        <!-- Precio Designado (Precio exacto a cobrar en TPV igual que en Platos) -->
         <VCard variant="flat" class="pa-4 bg-surface rounded-lg border">
-          <div class="d-flex align-center justify-space-between mb-2">
+          <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
             <span class="text-xs font-weight-bold text-disabled uppercase letter-spacing-1">
-              PVP Proyectado (Precio Deseado)
+              Precio Designado (Precio a Cobrar)
             </span>
-            <VChip
-              v-if="isTaxable"
-              size="x-small"
-              color="success"
-              variant="tonal"
-              class="font-weight-bold"
-            >
-              IVA 16%
-            </VChip>
+            <div class="d-flex align-center gap-1">
+              <VChip
+                :color="useDesignatedPrice ? 'success' : 'primary'"
+                size="x-small"
+                variant="tonal"
+                class="font-weight-bold"
+              >
+                {{ useDesignatedPrice ? "Precio Fijo Exacto" : "Calculado por Margen" }}
+              </VChip>
+              <VBtn
+                v-if="useDesignatedPrice"
+                variant="text"
+                color="secondary"
+                size="x-small"
+                class="px-1 font-weight-bold"
+                @click="switchToMarginMode"
+              >
+                Usar % margen
+              </VBtn>
+              <VChip
+                v-if="isTaxable"
+                size="x-small"
+                color="warning"
+                variant="tonal"
+                class="font-weight-bold"
+              >
+                IVA 16%
+              </VChip>
+            </div>
           </div>
+
           <VTextField
-            :model-value="targetPrice"
-            type="number"
-            prefix="$"
-            suffix="USD"
-            :step="priceStep"
-            min="0"
+            :model-value="inputTargetPrice"
+            type="text"
+            inputmode="decimal"
+            :prefix="currencyPrefix"
+            :suffix="currencySuffix"
             variant="outlined"
             density="comfortable"
             class="font-weight-bold"
-            :disabled="!isMinimarket && !hasValidBaseCost"
-            :hint="!isMinimarket && !hasValidBaseCost ? 'El costo base debe ser mayor a 0 para calcular el margen desde el precio.' : 'Ingresa el precio al que deseas vender para calcular el porcentaje automáticamente.'"
+            :hint="useDesignatedPrice
+              ? 'Este monto fijo se cobrará tal cual en el TPV sin variaciones por tasa ni redondeos.'
+              : 'Escribe el precio exacto que deseas cobrar (como en Platos) o ajusta el porcentaje abajo.'"
             persistent-hint
-            @update:model-value="handleTargetPriceChange"
+            @focus="onPriceFocus"
+            @update:model-value="onPriceInput"
+            @blur="onPriceBlur"
             @keyup.enter="checkExistenceAndSave"
           />
+
           <VCheckbox
             v-if="isTaxable"
             :model-value="includeIvaInTargetPrice"
@@ -362,7 +686,7 @@ const checkExistenceAndSave = async () => {
                 prepend-inner-icon="tabler-receipt-tax"
                 density="compact"
                 hide-details="auto"
-                @update:model-value="syncTargetPriceFromMargin"
+                @update:model-value="onMarginManualInput"
               />
             </VCol>
             <VCol cols="12" sm="6">
@@ -374,7 +698,7 @@ const checkExistenceAndSave = async () => {
                 prepend-inner-icon="tabler-truck-delivery"
                 density="compact"
                 hide-details="auto"
-                @update:model-value="syncTargetPriceFromMargin"
+                @update:model-value="onMarginManualInput"
               />
             </VCol>
             <VCol cols="12" sm="6">
@@ -386,7 +710,7 @@ const checkExistenceAndSave = async () => {
                 prepend-inner-icon="tabler-box"
                 density="compact"
                 hide-details="auto"
-                @update:model-value="syncTargetPriceFromMargin"
+                @update:model-value="onMarginManualInput"
               />
             </VCol>
             <VCol cols="12" sm="6">
@@ -399,7 +723,7 @@ const checkExistenceAndSave = async () => {
                 prepend-inner-icon="tabler-percentage"
                 density="compact"
                 hide-details="auto"
-                @update:model-value="syncTargetPriceFromMargin"
+                @update:model-value="onMarginManualInput"
               />
             </VCol>
             <VCol cols="12" sm="6">
@@ -412,13 +736,13 @@ const checkExistenceAndSave = async () => {
                 prepend-inner-icon="tabler-trending-up"
                 density="compact"
                 hide-details="auto"
-                @update:model-value="syncTargetPriceFromMargin"
+                @update:model-value="onMarginManualInput"
               />
             </VCol>
           </VRow>
         </VCard>
 
-        <!-- Sección Farmacia/Estándar (Input Numérico Robusto con Sugerencias) -->
+        <!-- Sección Estándar / Restaurante / Farmacia -->
         <VCard
           v-else
           variant="flat"
@@ -437,8 +761,8 @@ const checkExistenceAndSave = async () => {
               color="secondary"
               size="40"
               class="rounded-lg"
-              @click="adjustPercentage(-5)"
               :disabled="Number(percentage) <= 0"
+              @click="adjustPercentage(-5)"
             >
               <VIcon icon="tabler-minus" size="20" />
               <VTooltip activator="parent" location="top">-5%</VTooltip>
@@ -453,8 +777,7 @@ const checkExistenceAndSave = async () => {
               density="comfortable"
               class="text-center font-weight-bold"
               hide-details
-              autofocus
-              @update:model-value="syncTargetPriceFromMargin"
+              @update:model-value="onMarginManualInput"
               @keyup.enter="checkExistenceAndSave"
             />
 
@@ -480,7 +803,7 @@ const checkExistenceAndSave = async () => {
                 :key="p"
                 size="small"
                 variant="tonal"
-                :color="Number(percentage) === p ? 'primary' : 'secondary'"
+                :color="!useDesignatedPrice && Number(percentage) === p ? 'primary' : 'secondary'"
                 class="font-weight-black cursor-pointer"
                 @click="setQuickPercentage(p)"
               >
@@ -506,7 +829,7 @@ const checkExistenceAndSave = async () => {
 
       <VDivider />
 
-      <!-- Acciones del Modal (Botones al 50% de ancho) -->
+      <!-- Acciones del Modal -->
       <VCardActions class="pa-4 bg-surface px-6">
         <VRow dense class="w-100 ma-0">
           <VCol cols="6" class="pa-1">
@@ -516,8 +839,8 @@ const checkExistenceAndSave = async () => {
               height="44"
               block
               class="font-weight-black rounded-lg text-button uppercase"
-              @click="emit('close-modal')"
               :disabled="loading"
+              @click="emit('close-modal')"
             >
               Cancelar
             </VBtn>
@@ -530,7 +853,7 @@ const checkExistenceAndSave = async () => {
               block
               class="font-weight-black rounded-lg shadow-primary text-button uppercase"
               :loading="loading"
-              :disabled="loading || (!isMinimarket && (percentage === null || percentage === ''))"
+              :disabled="loading || (!isMinimarket && !useDesignatedPrice && (percentage === null || percentage === ''))"
               @click="checkExistenceAndSave"
             >
               <VIcon
@@ -548,6 +871,18 @@ const checkExistenceAndSave = async () => {
 </template>
 
 <style scoped>
+.header-gradient {
+  background: linear-gradient(
+    135deg,
+    rgb(var(--v-theme-primary)) 0%,
+    rgb(var(--v-theme-gradient-end)) 100%
+  );
+}
+
+.detail-dialog-card {
+  border-radius: 12px !important;
+}
+
 .text-super-xs {
   font-size: 0.65rem !important;
   line-height: normal;
@@ -565,8 +900,11 @@ const checkExistenceAndSave = async () => {
   line-height: 1.35 !important;
 }
 
+.leading-none {
+  line-height: 1 !important;
+}
+
 .border-b {
   border-block-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 </style>
-

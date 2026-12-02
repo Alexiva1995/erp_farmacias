@@ -8,6 +8,7 @@ import { faLock, faUnlock } from "@fortawesome/free-solid-svg-icons";
 library.add(faLock, faUnlock);
 
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { formatCurrency as formatRawCurrency } from "@/utils/currencyFormatter";
 import { toast } from "@/plugins/sweetalert";
 
 const props = defineProps({
@@ -83,19 +84,80 @@ async function toggleLock(productId, percentage) {
   }
 }
 
-const formatPrice = (price) => {
-  const decimals = brandingStore.isRestaurant ? 4 : 2;
-  return new Intl.NumberFormat("es-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(price);
+const defaultCurrency = computed(() => brandingStore.settings?.default_currency || "USD");
+
+const activeExchangeRate = computed(() => {
+  const currency = defaultCurrency.value;
+  if (currency === "USD") return 1;
+
+  const rates = Array.isArray(brandingStore.exchangeRates) ? brandingStore.exchangeRates : [];
+
+  if (currency === "COP") {
+    const copObj =
+      rates.find((r) => r && r.currency_code === "COP") ||
+      rates.find((r) => r && r.currency_code === "COPC");
+    return Number(copObj?.rate || 4000);
+  }
+
+  if (currency === "BS" || currency === "Bs") {
+    const bsObj = rates.find((r) => r && r.currency_code === "BS");
+    return Number(bsObj?.rate || 1);
+  }
+
+  return 1;
+});
+
+const hasDesignatedPrice = (item) => {
+  if (item?.profitability?.is_locked != "1") return false;
+  return Number(item?.designated_price_cop) > 0 || Number(item?.designated_price) > 0 || Boolean(item?.effective_profitability?.has_designated_price);
+};
+
+const formatPrice = (price, { isCost = false, designatedPriceCop = null } = {}) => {
+  const numPrice = Number(price || 0);
+  const currency = defaultCurrency.value;
+
+  if (currency === "USD") {
+    const decimals = brandingStore.isRestaurant ? 4 : 2;
+    return new Intl.NumberFormat("es-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    }).format(numPrice);
+  }
+
+  const rate = activeExchangeRate.value || 1;
+
+  if (currency === "COP") {
+    if (!isCost && designatedPriceCop !== null && designatedPriceCop !== undefined && Number(designatedPriceCop) > 0) {
+      return formatRawCurrency(Math.round(Number(designatedPriceCop)), "COP");
+    }
+
+    const rawCop = numPrice * rate;
+    const cleanInt = Math.round(rawCop);
+
+    if (isCost) {
+      return formatRawCurrency(cleanInt, "COP");
+    }
+
+    if (rawCop > 0 && rawCop < 100) {
+      return formatRawCurrency(cleanInt, "COP");
+    }
+
+    const rounded = cleanInt % 100 === 0 ? cleanInt : Math.ceil(cleanInt / 100) * 100;
+    return formatRawCurrency(rounded, "COP");
+  }
+
+  if (currency === "BS" || currency === "Bs") {
+    return formatRawCurrency(numPrice * rate, "BS");
+  }
+
+  return formatRawCurrency(numPrice, currency);
 };
 
 const getProfitabilityPercentage = (item) => {
   if (item.effective_profitability?.profitability_percentage !== undefined) {
-    return Number(item.effective_profitability.profitability_percentage);
+    return Number(Number(item.effective_profitability.profitability_percentage).toFixed(2));
   }
   return item.profitability?.is_locked == "1"
     ? parseInt(item.profitability.profitability_percentage)
@@ -114,6 +176,7 @@ const getEffectiveField = (item, field, fallback = 0) => {
 
 const getSourceChip = (item) => {
   const source = item.effective_profitability?.source || (item.profitability?.is_locked == "1" ? "locked" : "global");
+  if (source === "designated" || hasDesignatedPrice(item)) return { label: "Precio Fijo", color: "success" };
   if (source === "locked") return { label: "Bloqueado", color: "error" };
   if (source === "category") return { label: "Categoría", color: "info" };
   return { label: "Global", color: "primary" };
@@ -203,7 +266,7 @@ const getSourceChip = (item) => {
 
         <template #item.unit_cost="{ item }">
           <span class="text-sm font-weight-medium text-high-emphasis">
-            {{ formatPrice(item.unit_cost) }}
+            {{ formatPrice(item.unit_cost, { isCost: true }) }}
           </span>
         </template>
 
@@ -212,12 +275,20 @@ const getSourceChip = (item) => {
             <span
               :class="[
                 'text-sm font-weight-black',
-                item.profitability?.is_locked == '1'
-                  ? 'text-error'
-                  : 'text-primary',
+                hasDesignatedPrice(item)
+                  ? 'text-success'
+                  : item.profitability?.is_locked == '1'
+                    ? 'text-error'
+                    : 'text-primary',
               ]"
             >
-              {{ formatPrice(item.sale_price) }}
+              {{ formatPrice(item.sale_price, { designatedPriceCop: item.designated_price_cop }) }}
+            </span>
+            <span
+              v-if="hasDesignatedPrice(item)"
+              class="text-super-xs text-success font-weight-bold"
+            >
+              PRECIO FIJO
             </span>
             <span
               v-if="item.iva == 1"
@@ -236,7 +307,7 @@ const getSourceChip = (item) => {
         <template #item.shipping_cost="{ item }">
           <div class="d-flex flex-column align-end">
             <span class="text-sm font-weight-medium">
-              {{ formatPrice(getEffectiveField(item, "shipping_cost")) }}
+              {{ formatPrice(getEffectiveField(item, "shipping_cost"), { isCost: true }) }}
             </span>
             <VChip
               v-if="getSourceChip(item).label !== 'Global'"
@@ -252,7 +323,7 @@ const getSourceChip = (item) => {
 
         <template #item.packaging_cost="{ item }">
           <span class="text-sm font-weight-medium">
-            {{ formatPrice(getEffectiveField(item, "packaging_cost")) }}
+            {{ formatPrice(getEffectiveField(item, "packaging_cost"), { isCost: true }) }}
           </span>
         </template>
 
@@ -362,7 +433,7 @@ const getSourceChip = (item) => {
             </div>
 
             <VChip
-              :color="item.profitability?.is_locked == '1' ? 'error' : 'primary'"
+              :color="getSourceChip(item).color"
               variant="tonal"
               size="small"
               class="font-weight-black px-2 rounded"
@@ -377,7 +448,7 @@ const getSourceChip = (item) => {
             <div class="d-flex flex-column">
               <span class="text-super-xs text-disabled font-weight-medium uppercase">Costo Base</span>
               <span class="text-sm font-weight-medium text-high-emphasis">
-                {{ formatPrice(item.unit_cost) }}
+                {{ formatPrice(item.unit_cost, { isCost: true }) }}
               </span>
             </div>
             <div class="d-flex flex-column align-end">
@@ -385,10 +456,20 @@ const getSourceChip = (item) => {
               <span
                 :class="[
                   'text-base font-weight-black',
-                  item.profitability?.is_locked == '1' ? 'text-error' : 'text-primary',
+                  hasDesignatedPrice(item)
+                    ? 'text-success'
+                    : item.profitability?.is_locked == '1'
+                      ? 'text-error'
+                      : 'text-primary',
                 ]"
               >
-                {{ formatPrice(item.sale_price) }}
+                {{ formatPrice(item.sale_price, { designatedPriceCop: item.designated_price_cop }) }}
+              </span>
+              <span
+                v-if="hasDesignatedPrice(item)"
+                class="text-super-xs text-success font-weight-bold"
+              >
+                PRECIO FIJO
               </span>
             </div>
           </div>

@@ -109,14 +109,14 @@ export function useTpvCalculations({
     const globalDiscount = companyDiscount + doctorDiscount + recipeDiscount
     let finalOrderTotal = baseAmount - globalDiscount
 
-    const onlyDishesWithDesignatedCop =
+    const hasAnyDesignatedCopItem =
       items.length > 0 &&
-      items.every((item) => item.is_dish && item.has_designated_cop) &&
+      items.some((item) => Boolean(item.has_designated_cop)) &&
       globalDiscount === 0 &&
       ivaAmt === 0
 
     if (currency === 'COP') {
-      finalOrderTotal = onlyDishesWithDesignatedCop
+      finalOrderTotal = hasAnyDesignatedCopItem
         ? Math.round(finalOrderTotal)
         : roundUpToNearestHundred(finalOrderTotal)
     } else {
@@ -207,7 +207,7 @@ export function useTpvCalculations({
     if (!openOrderData?.value || !openOrderData.value.id) return
     let total =
       selectedDisplayCurrency.value === 'COP'
-        ? roundUpToNearestHundred(totalOrderAmountWithspecialTaxAmount.value)
+        ? Math.round(totalOrderAmountWithspecialTaxAmount.value)
         : (Math.round((totalOrderAmountWithspecialTaxAmount.value + Number.EPSILON) * 100) / 100).toFixed(2)
 
     try {

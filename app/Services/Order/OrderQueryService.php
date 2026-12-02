@@ -395,6 +395,12 @@ class OrderQueryService
             ->groupBy('pl.product_id');
 
         // 1. Consulta de PRODUCTOS
+        \App\Models\Product::ensureDesignatedPriceSchema();
+        $hasProdDesignatedUsd = Schema::hasColumn('products', 'designated_price');
+        $hasProdDesignatedCop = Schema::hasColumn('products', 'designated_price_cop');
+        $prodSalePriceExpr = $hasProdDesignatedUsd ? 'COALESCE(products.designated_price, products.sale_price)' : 'products.sale_price';
+        $prodPriceCopExpr = $hasProdDesignatedCop ? "COALESCE(products.designated_price_cop, ROUND({$prodSalePriceExpr} * {$tasaCop}, 2))" : "ROUND({$prodSalePriceExpr} * {$tasaCop}, 2)";
+
         $productsQuery = DB::table('products')
             ->leftJoin('laboratories', 'products.laboratory_id', '=', 'laboratories.id')
             ->leftJoinSub($lotsAggregate, 'lots_agg', function ($join) {
@@ -413,9 +419,9 @@ class OrderQueryService
                 'products.id',
                 'products.name',
                 'products.photo_url',
-                'products.sale_price',
-                DB::raw("ROUND(products.sale_price * {$tasaBs}, 2) as price_bs"),
-                DB::raw("ROUND(products.sale_price * {$tasaCop}, 2) as price_cop"),
+                DB::raw("{$prodSalePriceExpr} as sale_price"),
+                DB::raw("ROUND({$prodSalePriceExpr} * {$tasaBs}, 2) as price_bs"),
+                DB::raw("{$prodPriceCopExpr} as price_cop"),
                 'products.active_ingredient',
                 'products.laboratory_id',
                 'products.category_id',
@@ -433,6 +439,7 @@ class OrderQueryService
                 DB::raw('lots_agg.lot_locations_str as location'),
                 DB::raw("GREATEST(COALESCE(exp_offers.max_discount, 0), COALESCE(ind_offers.max_discount, 0), COALESCE(cat_offers.max_discount, 0)) as discount_percentage"),
                 DB::raw("(CASE WHEN COALESCE(exp_offers.max_discount, 0) >= GREATEST(COALESCE(ind_offers.max_discount, 0), COALESCE(cat_offers.max_discount, 0)) AND COALESCE(exp_offers.max_discount, 0) > 0 THEN 'expiration' WHEN COALESCE(ind_offers.max_discount, 0) >= COALESCE(cat_offers.max_discount, 0) AND COALESCE(ind_offers.max_discount, 0) > 0 THEN 'individual' WHEN COALESCE(cat_offers.max_discount, 0) > 0 THEN 'category' ELSE NULL END) as discount_type"),
+                $hasProdDesignatedCop ? 'products.designated_price_cop' : DB::raw('NULL as designated_price_cop'),
             ])
             ->where(function ($q) {
                 $q->whereNull('products.is_deleted')->orWhere('products.is_deleted', 0);
@@ -469,6 +476,7 @@ class OrderQueryService
                 DB::raw('NULL as location'),
                 DB::raw('NULL as discount_percentage'),
                 DB::raw('NULL as discount_type'),
+                DB::raw('NULL as designated_price_cop'),
             ])->where('product_packs.is_active', true);
         if (\Illuminate\Support\Facades\Schema::hasColumn('product_packs', 'deleted_at')) {
             $packsQuery->whereNull('product_packs.deleted_at');
@@ -513,6 +521,7 @@ class OrderQueryService
                     DB::raw('NULL as location'),
                     DB::raw('NULL as discount_percentage'),
                     DB::raw('NULL as discount_type'),
+                    $hasDesignatedCop ? 'dishes.designated_price_cop' : DB::raw('NULL as designated_price_cop'),
                 ])->whereIn('dishes.status', ['1', '2']);
         }
 

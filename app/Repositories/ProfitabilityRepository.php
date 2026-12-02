@@ -30,12 +30,37 @@ class ProfitabilityRepository implements \App\Contracts\Profitability
 
     public function storeProduct(array $data): Model
     {
-        return ProductProfitability::create($data);
+        $payload = collect($data)->only([
+            'product_id',
+            'profitability_percentage',
+            'is_locked',
+            'shipping_cost',
+            'packaging_cost',
+            'expense_margin',
+            'profit_margin',
+            'tax_usa',
+        ])->toArray();
+
+        return ProductProfitability::updateOrCreate(
+            ['product_id' => $payload['product_id']],
+            $payload
+        );
     }
 
     public function editProduct(array $data): Model
     {
-        ProductProfitability::where('id', '=', $data['id'])->update($data);
+        $payload = collect($data)->only([
+            'product_id',
+            'profitability_percentage',
+            'is_locked',
+            'shipping_cost',
+            'packaging_cost',
+            'expense_margin',
+            'profit_margin',
+            'tax_usa',
+        ])->toArray();
+
+        ProductProfitability::where('id', '=', $data['id'])->update($payload);
 
         return ProductProfitability::find($data['id']);
     }

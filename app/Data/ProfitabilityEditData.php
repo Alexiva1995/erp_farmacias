@@ -18,5 +18,8 @@ class ProfitabilityEditData extends Data
         public ?float $expense_margin = null,
         public ?float $profit_margin = null,
         public ?float $tax_usa = null,
+        public ?float $designated_price = null,
+        public ?float $designated_price_cop = null,
+        public ?bool $use_designated_price = null,
     ) {}
 }

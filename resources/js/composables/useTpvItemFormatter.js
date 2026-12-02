@@ -186,12 +186,16 @@ export function formatOrderItemForFrontend(backendItem, getEffectiveRate) {
     }
   } else {
     originalPrice = parseFloat(
-      product.price ?? product.sale_price ?? backendItem.price_usd_unit ?? backendItem.price_at_product ?? 0
+      product.designated_price ?? product.price ?? product.sale_price ?? backendItem.price_usd_unit ?? backendItem.price_at_product ?? 0
     )
     originalPriceBs = parseFloat(product.price_bs ?? backendItem.price_bs ?? 0)
+    const designatedProductCop = parseFloat(product.designated_price_cop ?? backendItem.designated_price_cop ?? 0)
     const rawCop = parseFloat(product.price_cop ?? backendItem.price_cop ?? 0)
-    if (rawCop > 0) {
-      // Producto individual en COP siempre redondeado hacia arriba a la centena (100)
+    if (designatedProductCop > 0) {
+      // Si el producto tiene Precio Designado en COP, cobrar exactamente ese monto sin redondear a centena
+      originalPriceCop = Math.round(designatedProductCop)
+    } else if (rawCop > 0) {
+      // Producto individual en COP calculado por margen redondeado hacia arriba a la centena (100)
       originalPriceCop = roundUpToNearestHundred(rawCop)
     } else if (originalPrice > 0) {
       const rateCop = (typeof getEffectiveRate === 'function' ? getEffectiveRate('USD', 'COP') : 0) || 4000
@@ -200,6 +204,8 @@ export function formatOrderItemForFrontend(backendItem, getEffectiveRate) {
       originalPriceCop = 0
     }
   }
+
+  const hasProductDesignatedCop = !isZoomItem && parseFloat(product.designated_price_cop ?? backendItem.designated_price_cop ?? 0) > 0
 
   const backendDiscount = parseFloat(backendItem.discount_percentage) || 0
   const hasPackDiscount = !!(backendItem.pack_id || backendItem.pack_config)
@@ -253,6 +259,7 @@ export function formatOrderItemForFrontend(backendItem, getEffectiveRate) {
       backendItem.pack_config || backendItem.product?.pack_config || null,
     has_pack_discount: hasPackDiscount,
     is_dish: false,
+    has_designated_cop: hasProductDesignatedCop,
     is_zoom: isZoomItem,
     notes: isZoomItem ? null : rawNotes,
   }

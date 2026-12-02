@@ -17,6 +17,49 @@ class Product extends Model
 {
     use HasFactory, SoftDeletes;
 
+    protected static array $designatedPriceSchemaEnsured = [];
+
+    /**
+     * Asegura que las columnas de precio designado existan en la conexión activa (soporte multi-tenant).
+     */
+    public static function ensureDesignatedPriceSchema($connection = null): void
+    {
+        try {
+            $conn = $connection ?? (new static())->getConnection();
+            $connName = $conn->getName() . ':' . (function_exists('tenancy') && tenancy()->initialized ? (string) tenancy()->tenant?->id : 'central');
+
+            if (!empty(static::$designatedPriceSchemaEnsured[$connName])) {
+                return;
+            }
+
+            if ($conn->transactionLevel() > 0) {
+                return;
+            }
+
+            static::$designatedPriceSchemaEnsured[$connName] = true;
+            $schema = $conn->getSchemaBuilder();
+
+            if ($schema->hasTable('products')) {
+                $missingDesignatedUsd = !$schema->hasColumn('products', 'designated_price');
+                $missingDesignatedCop = !$schema->hasColumn('products', 'designated_price_cop');
+
+                if ($missingDesignatedUsd || $missingDesignatedCop) {
+                    $schema->table('products', function (\Illuminate\Database\Schema\Blueprint $table) use ($missingDesignatedUsd, $missingDesignatedCop) {
+                        if ($missingDesignatedUsd) {
+                            $table->decimal('designated_price', 15, 4)->nullable()->after('sale_price');
+                        }
+                        if ($missingDesignatedCop) {
+                            $afterCol = $missingDesignatedUsd ? 'designated_price' : 'sale_price';
+                            $table->decimal('designated_price_cop', 14, 2)->nullable()->after($afterCol);
+                        }
+                    });
+                }
+            }
+        } catch (\Throwable $e) {
+            // Ignorar errores de concurrencia o permisos DDL restringidos
+        }
+    }
+
     /**
      * El "booted" método del modelo.
      */
@@ -27,7 +70,7 @@ class Product extends Model
         });
 
         static::saving(function ($product) {
-            $checkColumns = ['is_chronic', 'treatment_duration_days', 'consumption_type', 'purchase_unit_name', 'pack_unit_name', 'purchase_cost'];
+            $checkColumns = ['is_chronic', 'treatment_duration_days', 'consumption_type', 'purchase_unit_name', 'pack_unit_name', 'purchase_cost', 'designated_price', 'designated_price_cop'];
             foreach ($checkColumns as $col) {
                 if (array_key_exists($col, $product->attributes) && !\Illuminate\Support\Facades\Schema::hasColumn('products', $col)) {
                     unset($product->attributes[$col]);
@@ -60,6 +103,8 @@ class Product extends Model
         'unit_cost',
         'lotification_completed',
         'sale_price',
+        'designated_price',
+        'designated_price_cop',
         'iva',
         'is_colombian_origin',
         'psychotropic',
@@ -130,6 +175,8 @@ class Product extends Model
         'psychotropic' => 'boolean',
         'is_deleted' => 'boolean',
         'sale_price' => 'float',
+        'designated_price' => 'float',
+        'designated_price_cop' => 'float',
         'is_ordered' => 'boolean',
         'is_scarce' => 'boolean',
         'ignore_until' => 'datetime',
@@ -518,19 +565,33 @@ class Product extends Model
 
     /**
      * Accesor para el precio en Pesos Colombianos (COP).
-     * Calcula el precio de venta multiplicando por la tasa de cambio de COP.
+     * Si existe un precio designado exacto en COP, lo retorna directamente sin redondeos; de lo contrario calcula con la tasa activa.
      */
     protected function priceCop(): Attribute
     {
         return Attribute::make(
-            get: fn() => ceil($this->sale_price * $this->getServiceExchangeRate('COP') / 100) * 100,
+            get: function () {
+                $designatedCop = $this->attributes['designated_price_cop'] ?? null;
+                if ($designatedCop !== null && (float) $designatedCop > 0) {
+                    return (float) round((float) $designatedCop);
+                }
+
+                return ceil($this->sale_price * $this->getServiceExchangeRate('COP') / 100) * 100;
+            },
         );
     }
 
     protected function salePriceCop(): Attribute
     {
         return Attribute::make(
-            get: fn() => ceil($this->sale_price * $this->getServiceExchangeRate('COP') / 100) * 100,
+            get: function () {
+                $designatedCop = $this->attributes['designated_price_cop'] ?? null;
+                if ($designatedCop !== null && (float) $designatedCop > 0) {
+                    return (float) round((float) $designatedCop);
+                }
+
+                return ceil($this->sale_price * $this->getServiceExchangeRate('COP') / 100) * 100;
+            },
         );
     }
 

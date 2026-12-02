@@ -42,16 +42,18 @@ class ProfitabilityServices implements Profitability
 
     public function storeProduct(array $data): Model
     {
+        Product::ensureDesignatedPriceSchema();
         $profitability = $this->profitabilityRepository->storeProduct($data);
-        $this->updateProductPrice((int) $data['product_id']);
+        $this->updateProductPrice((int) $data['product_id'], $data);
 
         return $profitability;
     }
 
     public function editProduct(array $data): Model
     {
+        Product::ensureDesignatedPriceSchema();
         $profitability = $this->profitabilityRepository->editProduct($data);
-        $this->updateProductPrice((int) $data['product_id']);
+        $this->updateProductPrice((int) $data['product_id'], $data);
 
         return $profitability;
     }
@@ -191,16 +193,26 @@ class ProfitabilityServices implements Profitability
             }
         }
 
-        $resolved['source'] = $isLocked
-            ? 'locked'
-            : ($usedCategory ? 'category' : 'global');
+        $hasDesignatedPrice = $isLocked && (
+            ($product->designated_price !== null && (float) $product->designated_price > 0)
+            || ($product->designated_price_cop !== null && (float) $product->designated_price_cop > 0)
+        );
+
+        if ($hasDesignatedPrice && (float) ($product->unit_cost ?? 0) > 0 && (float) ($product->sale_price ?? 0) > 0) {
+            $resolved['profitability_percentage'] = round((((float) $product->sale_price / (float) $product->unit_cost) - 1.0) * 100.0, 2);
+        }
+
+        $resolved['has_designated_price'] = $hasDesignatedPrice;
+        $resolved['source'] = $hasDesignatedPrice
+            ? 'designated'
+            : ($isLocked ? 'locked' : ($usedCategory ? 'category' : 'global'));
 
         return $resolved;
     }
 
     /**
-     * Calcula el precio de venta efectivo de un producto respetando la fórmula global (simple o compuesta)
-     * y la cascada de parámetros (Producto bloqueado -> Categoría -> Global).
+     * Calcula el precio de venta efectivo de un producto respetando la fórmula global (simple o compuesta),
+     * el precio designado fijo si está activo y la cascada de parámetros (Producto bloqueado -> Categoría -> Global).
      */
     public function calculateSalePriceForProduct(
         Product $product,
@@ -209,6 +221,24 @@ class ProfitabilityServices implements Profitability
         ?CategoryProfitability $categoryProfitability = null,
         ?object $generalSettings = null
     ): float {
+        $productProf = $product->relationLoaded('profitability')
+            ? $product->profitability
+            : $product->profitability()->first();
+
+        $isLocked = $productProf && (int) $productProf->is_locked === 1;
+        if ($isLocked) {
+            $designatedUsd = (float) ($product->designated_price ?? 0);
+            $designatedCop = (float) ($product->designated_price_cop ?? 0);
+
+            if ($designatedUsd > 0) {
+                return $designatedUsd;
+            }
+            if ($designatedCop > 0) {
+                $rateCop = app(\App\Services\Resources\ResourceService::class)->getExchangeRate('COP') ?: 4000.0;
+                return round($designatedCop / ($rateCop > 0 ? $rateCop : 4000.0), 4);
+            }
+        }
+
         $unitCost = $unitCostOverride ?? (float) ($product->unit_cost ?? 0);
         if ($unitCost <= 0) {
             return 0.0;
@@ -297,11 +327,40 @@ class ProfitabilityServices implements Profitability
         });
     }
 
-    private function updateProductPrice(int $productId): void
+    private function updateProductPrice(int $productId, array $data = []): void
     {
         $product = Product::with('profitability')->find($productId);
         if (!$product) {
             return;
+        }
+
+        if (!empty($data['use_designated_price'])) {
+            $rateCop = app(\App\Services\Resources\ResourceService::class)->getExchangeRate('COP') ?: 4000.0;
+            $safeRateCop = $rateCop > 0 ? $rateCop : 4000.0;
+
+            $designatedCop = isset($data['designated_price_cop']) && (float) $data['designated_price_cop'] > 0
+                ? round((float) $data['designated_price_cop'], 2)
+                : null;
+            $designatedUsd = isset($data['designated_price']) && (float) $data['designated_price'] > 0
+                ? round((float) $data['designated_price'], 4)
+                : null;
+
+            if ($designatedCop !== null && $designatedUsd === null) {
+                $designatedUsd = round($designatedCop / $safeRateCop, 4);
+            }
+
+            if ($designatedUsd !== null) {
+                $product->designated_price = $designatedUsd;
+                $product->designated_price_cop = $designatedCop;
+                $product->sale_price = $designatedUsd;
+                $product->save();
+                return;
+            }
+        }
+
+        if (array_key_exists('use_designated_price', $data) && !$data['use_designated_price']) {
+            $product->designated_price = null;
+            $product->designated_price_cop = null;
         }
 
         $product->sale_price = $this->calculateSalePriceForProduct($product);

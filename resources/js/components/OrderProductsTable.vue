@@ -162,11 +162,19 @@ const calculatePriceWithIVA = (basePrice, product, currency = 'USD') => {
 
 const calculateAndFormatCopPriceWithIVAAndDiscount = (basePrice, product) => {
   const priceWithIVA = calculatePriceWithIVAAndDiscount(basePrice, product, 'COP');
+  const designatedCop = Number(product?.designated_price_cop || 0);
+  if (designatedCop > 0 && Math.abs(priceWithIVA - designatedCop) < 0.01) {
+    return formatCurrency(Math.round(priceWithIVA), "COP");
+  }
   return formatCurrency(roundUpToNearestHundred(priceWithIVA), "COP");
 };
 
 const calculateAndFormatCopPriceWithIVA = (basePrice, product) => {
   const priceWithIVA = calculatePriceWithIVA(basePrice, product, 'COP');
+  const designatedCop = Number(product?.designated_price_cop || 0);
+  if (designatedCop > 0 && Math.abs(priceWithIVA - designatedCop) < 0.01) {
+    return formatCurrency(Math.round(priceWithIVA), "COP");
+  }
   return formatCurrency(roundUpToNearestHundred(priceWithIVA), "COP");
 };
 
