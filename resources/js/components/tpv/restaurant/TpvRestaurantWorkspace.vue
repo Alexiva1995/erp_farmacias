@@ -1,10 +1,15 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useDisplay } from 'vuetify'
 import axios from '@/plugins/axios'
 import { toast } from '@/plugins/sweetalert'
+import { formatCurrency } from '@/utils/currencyFormatter'
 import RestaurantMenuGrid from './RestaurantMenuGrid.vue'
 import RestaurantTicketPanel from './RestaurantTicketPanel.vue'
 import RestaurantFloorQuickDialog from './RestaurantFloorQuickDialog.vue'
+
+const { smAndDown } = useDisplay()
+const showMobileTicketDialog = ref(false)
 
 const props = defineProps({
   dishes: { type: Array, default: () => [] },
@@ -77,6 +82,10 @@ const handleGeneratePreBill = async () => {
   }
 }
 
+const totalItemsCount = computed(() => {
+  return (props.orderItems || []).reduce((acc, item) => acc + (Number(item.selectedQuantity) || 0), 0)
+})
+
 const handleSplitCheck = async (parts) => {
   if (!props.openOrderData?.id) return
   splitLoading.value = true
@@ -96,7 +105,7 @@ const handleSplitCheck = async (parts) => {
 </script>
 
 <template>
-  <div>
+  <div :class="{ 'pb-16': smAndDown }">
     <VRow>
       <VCol cols="12" md="7" lg="8">
         <RestaurantMenuGrid
@@ -107,13 +116,15 @@ const handleSplitCheck = async (parts) => {
           :products-loading="productsLoading"
           :selected-display-currency="selectedDisplayCurrency"
           :exchange-rates="exchangeRates"
+          :order-items="orderItems"
+          :is-mobile="smAndDown"
           @add-dish="(payload) => emit('add-dish', payload)"
           @add-product="(payload) => emit('add-product', payload)"
           @search-products="(q) => emit('search-products', q)"
         />
       </VCol>
 
-      <VCol cols="12" md="5" lg="4">
+      <VCol v-if="!smAndDown" cols="12" md="5" lg="4">
         <RestaurantTicketPanel
           :is-loading-initial-order="isLoadingInitialOrder"
           :has-open-order="hasOpenOrder"
@@ -147,6 +158,87 @@ const handleSplitCheck = async (parts) => {
         />
       </VCol>
     </VRow>
+
+    <!-- Barra inferior fija en móvil para abrir la comanda o cobrar directo -->
+    <VSheet
+      v-if="smAndDown"
+      elevation="8"
+      border="t"
+      class="position-fixed bottom-0 left-0 right-0 pa-2 bg-surface d-flex align-center gap-2"
+      style="z-index: 1005;"
+    >
+      <VBtn
+        color="primary"
+        variant="flat"
+        height="46"
+        class="flex-grow-1 font-weight-bold justify-space-between px-3"
+        @click="showMobileTicketDialog = true"
+      >
+        <div class="d-flex align-center gap-2">
+          <VIcon icon="tabler-receipt" size="20" />
+          <span>Comanda ({{ totalItemsCount }})</span>
+        </div>
+        <span class="font-weight-black">
+          {{ formatCurrency(totalOrderAmount, selectedDisplayCurrency) }}
+        </span>
+      </VBtn>
+
+      <VBtn
+        v-if="hasOpenOrder && totalItemsCount > 0"
+        color="success"
+        variant="flat"
+        height="46"
+        prepend-icon="tabler-cash"
+        class="font-weight-bold px-4"
+        :disabled="isFlashSubmitting"
+        @click="emit('open-buys-modal')"
+      >
+        Cobrar
+      </VBtn>
+    </VSheet>
+
+    <!-- Comanda en pantalla completa para móvil -->
+    <VDialog
+      v-if="smAndDown"
+      v-model="showMobileTicketDialog"
+      fullscreen
+      transition="dialog-bottom-transition"
+    >
+      <RestaurantTicketPanel
+        :is-loading-initial-order="isLoadingInitialOrder"
+        :has-open-order="hasOpenOrder"
+        :open-order-data="openOrderData"
+        :order-items="orderItems"
+        :selected-client="selectedClient"
+        :selected-display-currency="selectedDisplayCurrency"
+        :total-products-amount="totalProductsAmount"
+        :total-iva-amount="totalIvaAmount"
+        :total-order-amount="totalOrderAmount"
+        :kds-loading="kdsLoading"
+        :pre-bill-loading="preBillLoading"
+        :split-loading="splitLoading"
+        :is-flash-submitting="isFlashSubmitting"
+        :is-mobile="true"
+        :show-close-button="true"
+        @close="showMobileTicketDialog = false"
+        @currency-changed="(c) => emit('currency-changed', c)"
+        @update-quantity="(p) => emit('update-quantity', p)"
+        @remove-item="(item) => emit('remove-item', item)"
+        @edit-dish-modifiers="(item) => emit('edit-dish-modifiers', item)"
+        @open-buys-modal="showMobileTicketDialog = false; emit('open-buys-modal')"
+        @flash-checkout="(payload) => { showMobileTicketDialog = false; emit('flash-checkout', payload); }"
+        @reserver-order="showMobileTicketDialog = false; emit('reserver-order')"
+        @cancelar-order="showMobileTicketDialog = false; emit('cancelar-order')"
+        @open-pedidos-modal="showMobileTicketDialog = false; emit('open-pedidos-modal')"
+        @open-floor-modal="showMobileTicketDialog = false; showFloorModal = true"
+        @start-quick-order="emit('start-quick-order')"
+        @edit-client="(c) => emit('edit-client', c)"
+        @assign-client="(id) => emit('assign-client', id)"
+        @send-to-kds="handleSendToKds"
+        @generate-pre-bill="handleGeneratePreBill"
+        @split-check="handleSplitCheck"
+      />
+    </VDialog>
 
     <RestaurantFloorQuickDialog
       v-model="showFloorModal"

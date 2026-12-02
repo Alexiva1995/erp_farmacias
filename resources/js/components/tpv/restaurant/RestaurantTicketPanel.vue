@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import Swal from 'sweetalert2'
 import { formatCurrency } from '@/utils/currencyFormatter'
 import { useBrandingStore } from '@/stores/useBrandingStore'
 
@@ -20,9 +21,12 @@ const props = defineProps({
   preBillLoading: { type: Boolean, default: false },
   splitLoading: { type: Boolean, default: false },
   isFlashSubmitting: { type: Boolean, default: false },
+  isMobile: { type: Boolean, default: false },
+  showCloseButton: { type: Boolean, default: false },
 })
 
 const emit = defineEmits([
+  'close',
   'currency-changed',
   'update-quantity',
   'remove-item',
@@ -104,6 +108,22 @@ const handleConfirmSplit = () => {
   emit('split-check', Math.max(2, Number(splitParts.value) || 2))
   showSplitDialog.value = false
 }
+
+const handleConfirmCancelOrder = async () => {
+  const result = await Swal.fire({
+    title: '¿Cancelar comanda?',
+    text: 'Se descartará la comanda actual y sus ítems.',
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonColor: '#d33',
+    cancelButtonColor: '#6e7881',
+    confirmButtonText: 'Sí, cancelar',
+    cancelButtonText: 'Volver',
+  })
+  if (result.isConfirmed) {
+    emit('cancelar-order')
+  }
+}
 </script>
 
 <template>
@@ -126,29 +146,40 @@ const handleConfirmSplit = () => {
           </VChip>
         </div>
 
-        <VMenu location="bottom end">
-          <template #activator="{ props: menuProps }">
-            <VBtn
-              v-bind="menuProps"
-              size="small"
-              color="primary"
-              variant="flat"
-              append-icon="tabler-chevron-down"
-            >
-              {{ selectedDisplayCurrency }}
-            </VBtn>
-          </template>
-          <VList density="compact">
-            <VListItem
-              v-for="curr in availableCurrencies"
-              :key="curr"
-              :active="curr === selectedDisplayCurrency"
-              @click="emit('currency-changed', curr)"
-            >
-              <VListItemTitle class="font-weight-bold">{{ curr }}</VListItemTitle>
-            </VListItem>
-          </VList>
-        </VMenu>
+        <div class="d-flex align-center gap-2">
+          <VMenu location="bottom end">
+            <template #activator="{ props: menuProps }">
+              <VBtn
+                v-bind="menuProps"
+                size="small"
+                color="primary"
+                variant="flat"
+                append-icon="tabler-chevron-down"
+              >
+                {{ selectedDisplayCurrency }}
+              </VBtn>
+            </template>
+            <VList density="compact">
+              <VListItem
+                v-for="curr in availableCurrencies"
+                :key="curr"
+                :active="curr === selectedDisplayCurrency"
+                @click="emit('currency-changed', curr)"
+              >
+                <VListItemTitle class="font-weight-bold">{{ curr }}</VListItemTitle>
+              </VListItem>
+            </VList>
+          </VMenu>
+
+          <VBtn
+            v-if="showCloseButton"
+            icon="tabler-x"
+            size="small"
+            variant="text"
+            color="secondary"
+            @click="emit('close')"
+          />
+        </div>
       </div>
 
       <!-- Accesos rápidos de Salón, Pedidos y Cliente -->
@@ -250,7 +281,7 @@ const handleConfirmSplit = () => {
     <VDivider />
 
     <!-- Cuerpo: Ítems de la Comanda -->
-    <VCardText class="pa-3 flex-grow-1" style="max-height: 44vh; overflow-y: auto;">
+    <VCardText class="pa-3 flex-grow-1" :style="isMobile ? 'overflow-y: auto;' : 'max-height: 44vh; overflow-y: auto;'">
       <div v-if="isLoadingInitialOrder" class="py-8 d-flex justify-center">
         <VProgressCircular indeterminate color="primary" />
       </div>
@@ -332,7 +363,7 @@ const handleConfirmSplit = () => {
             <div class="d-flex align-center gap-1">
               <VBtn
                 icon="tabler-minus"
-                size="x-small"
+                :size="isMobile ? 'small' : 'x-small'"
                 variant="tonal"
                 :disabled="item.selectedQuantity <= 1"
                 @click="emit('update-quantity', { productId: item.product_id, quantity: item.selectedQuantity - 1, orderDetailId: item.order_detail_id })"
@@ -340,7 +371,7 @@ const handleConfirmSplit = () => {
               <span class="text-body-2 font-weight-bold px-2">{{ item.selectedQuantity }}</span>
               <VBtn
                 icon="tabler-plus"
-                size="x-small"
+                :size="isMobile ? 'small' : 'x-small'"
                 variant="tonal"
                 :disabled="!item.is_dish && item.selectedQuantity >= item.availableQuantity"
                 @click="emit('update-quantity', { productId: item.product_id, quantity: item.selectedQuantity + 1, orderDetailId: item.order_detail_id })"
@@ -350,7 +381,7 @@ const handleConfirmSplit = () => {
             <div class="d-flex align-center gap-1">
               <VBtn
                 v-if="item.is_dish"
-                size="x-small"
+                :size="isMobile ? 'small' : 'x-small'"
                 variant="text"
                 color="primary"
                 prepend-icon="tabler-adjustments"
@@ -360,7 +391,7 @@ const handleConfirmSplit = () => {
               </VBtn>
               <VBtn
                 icon="tabler-trash"
-                size="x-small"
+                :size="isMobile ? 'small' : 'x-small'"
                 variant="text"
                 color="error"
                 title="Eliminar ítem"
@@ -429,19 +460,21 @@ const handleConfirmSplit = () => {
       </div>
 
       <!-- Acciones Principales -->
-      <div class="d-flex gap-2">
+      <div class="d-flex gap-2 flex-wrap">
         <VBtn
           v-if="hasOpenOrder"
           variant="outlined"
           color="error"
           icon="tabler-x"
+          :height="isMobile ? 44 : 36"
           title="Cancelar Orden"
-          @click="emit('cancelar-order')"
+          @click="handleConfirmCancelOrder"
         />
         <VBtn
           variant="outlined"
           color="primary"
           prepend-icon="tabler-device-floppy"
+          :height="isMobile ? 44 : 36"
           :disabled="!hasOpenOrder || !hasItems"
           class="flex-grow-1"
           @click="emit('reserver-order')"
@@ -452,6 +485,7 @@ const handleConfirmSplit = () => {
           variant="flat"
           color="success"
           prepend-icon="tabler-cash"
+          :height="isMobile ? 44 : 36"
           :disabled="!hasOpenOrder || !hasItems || isFlashSubmitting"
           class="flex-grow-1 font-weight-bold"
           @click="emit('open-buys-modal')"
@@ -464,13 +498,14 @@ const handleConfirmSplit = () => {
               v-bind="tooltipProps"
               variant="flat"
               color="warning"
+              :height="isMobile ? 44 : 36"
               :loading="isFlashSubmitting"
               :disabled="!hasOpenOrder || !hasItems || isFlashSubmitting"
-              class="font-weight-black px-3"
-              @click="emit('flash-checkout', { method: 'cash', currency: 'COP' })"
+              :class="isMobile ? 'font-weight-black px-3 flex-grow-1' : 'font-weight-black px-3'"
+              @click="emit('flash-checkout', { method: 'cash_cop', currency: 'COP' })"
             >
               <VIcon icon="tabler-bolt" size="18" class="me-1" />
-              <span>COP</span>
+              <span>{{ isMobile ? 'Flash COP' : 'COP' }}</span>
             </VBtn>
           </template>
         </VTooltip>

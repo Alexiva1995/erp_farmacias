@@ -2138,6 +2138,19 @@ class OrderActionService
 
                 if (isset($method)) {
                     switch ($method) {
+                        case 'cash':
+                            $payCurr = strtoupper($payment['currency'] ?? $orderCurrency);
+                            if ($payCurr === 'COP') {
+                                $copPortion = ($orderCurrency === 'COP' && (count($request->payments) === 1 || $amount >= $orderTotal))
+                                    ? $orderTotal
+                                    : ($orderCurrency === 'COP' ? min($amount, $orderTotal) : $amount);
+                                $current_cash->cop_cash += $copPortion;
+                            } elseif ($payCurr === 'BS') {
+                                $current_cash->bs_cash += $amount;
+                            } else {
+                                $current_cash->usd_cash += $amount;
+                            }
+                            break;
                         case 'cash_usd':
                             $current_cash->usd_cash += $amount;
                             break;
@@ -2473,6 +2486,20 @@ class OrderActionService
                     $amount = (float) ($payment['amount'] ?? 0);
                     $method = $payment['method'] ?? '';
                     switch ($method) {
+                        case 'cash':
+                            $payCurr = strtoupper($payment['currency'] ?? $order->currency ?? 'USD');
+                            if ($payCurr === 'COP') {
+                                $orderCurr = strtoupper($order->currency ?? '');
+                                $copPortion = ($orderCurr === 'COP' && (count($order->payment_methods ?? []) === 1 || $amount >= (float) $order->total_amount))
+                                    ? (float) $order->total_amount
+                                    : ($orderCurr === 'COP' ? min($amount, (float) $order->total_amount) : $amount);
+                                $cashClosing->cop_cash -= $copPortion;
+                            } elseif ($payCurr === 'BS') {
+                                $cashClosing->bs_cash -= $amount;
+                            } else {
+                                $cashClosing->usd_cash -= $amount;
+                            }
+                            break;
                         case 'cash_usd':
                             if (isset($order->usd_conversion) && $order->usd_conversion > 0.0) {
                                 $montoDesc = $amount - $order->usd_conversion;

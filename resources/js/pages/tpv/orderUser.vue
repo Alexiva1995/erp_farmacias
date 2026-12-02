@@ -7,6 +7,7 @@ import TpvDialogsContainer from "@/components/tpv/TpvDialogsContainer.vue";
 import TpvRestaurantWorkspace from "@/components/tpv/restaurant/TpvRestaurantWorkspace.vue";
 import DishModifiersSelectDialog from "@/components/dialogs/DishModifiersSelectDialog.vue";
 import axios from "@/plugins/axios";
+import { toast } from "@/plugins/sweetalert";
 import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { roundUpToNearestHundred } from "@/utils/roundUpToNearesHundred.js";
@@ -454,7 +455,7 @@ const closeBuysModal = () => {
   skipFiscalForCheckout.value = false;
 };
 const isFlashSubmitting = ref(false);
-const handleFlashCheckout = async ({ method = 'cash', currency = 'COP' } = {}) => {
+const handleFlashCheckout = async ({ method = 'cash_cop', currency = 'COP' } = {}) => {
   if (isFlashSubmitting.value || isFinishingOrder.value) return;
   if (!openOrderData.value?.id || !orderItems.value?.length) {
     toast.error('Agrega al menos un producto o plato antes de cobrar.');
@@ -465,6 +466,10 @@ const handleFlashCheckout = async ({ method = 'cash', currency = 'COP' } = {}) =
   isFinishingOrder.value = true;
   try {
     const targetCurrency = String(currency || 'COP').toUpperCase();
+    // Normalizar método específico de efectivo por moneda para cuadrar el cierre de caja
+    const resolvedMethod = (!method || method === 'cash')
+      ? (targetCurrency === 'BS' ? 'cash_bs' : targetCurrency === 'USD' ? 'cash_usd' : 'cash_cop')
+      : method;
     // Si el comercio NO es Contribuyente Especial, IGTF es false y 0.
     const foreignTaxApplies = Boolean(
       (isSpecialTaxpayer.value || allForeignSalesSpe.value) &&
@@ -533,7 +538,7 @@ const handleFlashCheckout = async ({ method = 'cash', currency = 'COP' } = {}) =
 
     const validPayments = [
       {
-        method: method || 'cash',
+        method: resolvedMethod,
         amount: flashTotal,
         reference: null,
         currency: targetCurrency,
@@ -558,14 +563,29 @@ const handleFlashCheckout = async ({ method = 'cash', currency = 'COP' } = {}) =
       skip_fiscal: false,
     };
 
-    const response = await axios.post(`/tpv/orders/${openOrderData.value.id}/complete`, payload);
+    const completedOrderId = openOrderData.value.id;
+    const response = await axios.post(`/tpv/orders/${completedOrderId}/complete`, payload);
     const isSuccess = response.data?.status === 'success' || response.data?.success === true || response.status === 200;
 
     if (isSuccess) {
-      toast.success(`Cobro Flash (${targetCurrency}) completado exitosamente.`);
       const resData = response.data?.data || response.data;
       const completedOrder = resData.orderCompletada || resData.order || openOrderData.value;
-      await printTickeCompletion(completedOrder);
+
+      // Preparar datos del ticket y cerrar la comanda de inmediato sin depender de pop-ups de impresión
+      TotalToPrint.value = flashTotal;
+      paymentsForPrint.value = validPayments;
+      changeAmountForPrint.value = 0;
+      changeAmountOriginForPrint.value = 0;
+      creditForPrint.value = false;
+      creditAmountForPrint.value = 0;
+
+      finalizeAndCheckPending();
+      toast.success(`Cobro rápido (${targetCurrency}) completado. Orden #${completedOrderId} cerrada.`);
+
+      // Imprimir en segundo plano sin bloquear ni revertir el cierre si el navegador bloquea el pop-up
+      printTickeCompletion(completedOrder).catch((err) => {
+        console.warn('[TPV] Impresión omitida en cobro rápido:', err);
+      });
     } else {
       toast.error(response.data?.message || 'Error al procesar el cobro Flash.');
     }

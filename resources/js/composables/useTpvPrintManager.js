@@ -110,6 +110,14 @@ export function useTpvPrintManager({
       // Nombre del negocio tomado del brandingStore para no tener hardcodes
       const businessName = brandingStore?.settings?.name || 'TPV'
       const printWindow = window.open('', '', 'height=600,width=800')
+      if (!printWindow) {
+        isPrinting.value = false
+        toast.warning('El navegador bloqueó la ventana emergente de impresión.')
+        if (typeof finalizeAndCheckPending === 'function') {
+          finalizeAndCheckPending()
+        }
+        return
+      }
       printWindow.document.write(`<html><head><title>Ticket 54mm - ${businessName}</title>`)
       printWindow.document.write('<style>' + THERMAL_54MM_CSS + '</style>')
       printWindow.document.write('</head><body>')
@@ -126,7 +134,7 @@ export function useTpvPrintManager({
         }
       }, 500)
     } else {
-      alert('Error: El ticket está vacío. Intente de nuevo.')
+      toast.error('El ticket está vacío. Intente de nuevo.')
       isPrinting.value = false
     }
   }

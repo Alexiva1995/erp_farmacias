@@ -196,7 +196,7 @@ watch(paymentMethodsByCurrency, (newVal) => {
 
 const handleFlashCheckout = () => {
   emit('flash-checkout', {
-    method: 'cash',
+    method: 'cash_cop',
     currency: 'COP'
   });
 };

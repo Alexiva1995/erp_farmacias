@@ -10,6 +10,8 @@ const props = defineProps({
   productsLoading: { type: Boolean, default: false },
   selectedDisplayCurrency: { type: String, default: 'USD' },
   exchangeRates: { type: Object, default: () => ({}) },
+  orderItems: { type: Array, default: () => [] },
+  isMobile: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['add-dish', 'add-product', 'search-products'])
@@ -185,6 +187,15 @@ const handleSearchInput = (val) => {
   emit('search-products', searchQuery.value)
 }
 
+const cartQuantityByUid = computed(() => {
+  const map = new Map()
+  ;(props.orderItems || []).forEach((item) => {
+    const uid = item.dish_id ? `dish-${item.dish_id}` : `prod-${item.product_id}`
+    map.set(uid, (map.get(uid) || 0) + (Number(item.selectedQuantity) || 0))
+  })
+  return map
+})
+
 const handleItemClick = (item) => {
   if (item.outOfStock) return
   if (item.itemType === 'dish') {
@@ -215,12 +226,12 @@ const handleItemClick = (item) => {
             color="primary"
             variant="outlined"
           >
-            <VBtn :value="true" size="x-small" prepend-icon="tabler-layout-grid">
+            <VBtn :value="true" :size="isMobile ? 'small' : 'x-small'" prepend-icon="tabler-layout-grid">
               Categorías
             </VBtn>
             <VBtn
               :value="false"
-              size="x-small"
+              :size="isMobile ? 'small' : 'x-small'"
               prepend-icon="tabler-list"
               @click="selectedCategory = null"
             >
@@ -229,7 +240,7 @@ const handleItemClick = (item) => {
           </VBtnToggle>
 
           <VBtn
-            size="x-small"
+            :size="isMobile ? 'small' : 'x-small'"
             :color="showImages ? 'primary' : 'secondary'"
             :variant="showImages ? 'tonal' : 'outlined'"
             :prepend-icon="showImages ? 'tabler-photo' : 'tabler-photo-off'"
@@ -275,13 +286,13 @@ const handleItemClick = (item) => {
       <!-- Barra de chips rápida cuando está en modo Todos -->
       <div
         v-else-if="!viewByCategories"
-        class="d-flex align-center gap-2 flex-wrap mb-3"
+        :class="isMobile ? 'd-flex align-center gap-2 flex-nowrap overflow-x-auto pb-1 mb-3' : 'd-flex align-center gap-2 flex-wrap mb-3'"
       >
         <VChip
           size="small"
           :color="selectedCategory === null ? 'primary' : 'default'"
           :variant="selectedCategory === null ? 'flat' : 'tonal'"
-          class="cursor-pointer font-weight-bold"
+          class="cursor-pointer font-weight-bold flex-shrink-0"
           @click="selectedCategory = null"
         >
           Todos ({{ unifiedMenuItems.length }})
@@ -292,7 +303,7 @@ const handleItemClick = (item) => {
           size="small"
           :color="selectedCategory === cat.name ? 'primary' : 'default'"
           :variant="selectedCategory === cat.name ? 'flat' : 'tonal'"
-          class="cursor-pointer font-weight-bold"
+          class="cursor-pointer font-weight-bold flex-shrink-0"
           @click="selectedCategory = selectedCategory === cat.name ? null : cat.name"
         >
           {{ cat.name }} ({{ cat.count }})
@@ -302,7 +313,7 @@ const handleItemClick = (item) => {
 
     <VDivider />
 
-    <VCardText class="pa-3 flex-grow-1" style="max-height: 68vh; overflow-y: auto;">
+    <VCardText class="pa-3 flex-grow-1" :style="isMobile ? undefined : 'max-height: 68vh; overflow-y: auto;'">
       <VRow v-if="isLoading" dense>
         <VCol v-for="n in 8" :key="n" cols="6" sm="4" lg="3">
           <VSkeletonLoader type="card" />
@@ -442,13 +453,24 @@ const handleItemClick = (item) => {
               <span class="text-subtitle-1 font-weight-black text-primary">
                 {{ formatCurrency(item.displayPrice, selectedDisplayCurrency) }}
               </span>
-              <VBtn
-                icon="tabler-plus"
-                size="x-small"
-                color="primary"
-                variant="tonal"
-                :disabled="item.outOfStock"
-              />
+              <div class="d-flex align-center gap-1">
+                <VChip
+                  v-if="cartQuantityByUid.get(item.uid)"
+                  size="x-small"
+                  color="success"
+                  variant="flat"
+                  class="font-weight-black"
+                >
+                  {{ cartQuantityByUid.get(item.uid) }}
+                </VChip>
+                <VBtn
+                  icon="tabler-plus"
+                  :size="isMobile ? 'small' : 'x-small'"
+                  color="primary"
+                  variant="tonal"
+                  :disabled="item.outOfStock"
+                />
+              </div>
             </VCardActions>
           </VCard>
         </VCol>
