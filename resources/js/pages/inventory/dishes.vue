@@ -119,7 +119,7 @@ const dishStatus = ref(1);
 // Diálogo de edición / creación
 const isEditDialogVisible = ref(false);
 const kitchenStations = ref([]);
-const modifierGroups = ref([]);
+const isMultiStationKds = computed(() => brandingStore.settings?.kds_multi_station !== false);
 const currentDish = ref({
   id: null,
   name: "",
@@ -134,7 +134,6 @@ const currentDish = ref({
   tax_rate: 16.0,
   preparation_time_minutes: 15,
   kitchen_station_id: null,
-  modifier_group_ids: [],
   ingredients: [],
 });
 
@@ -315,20 +314,12 @@ const handleQuickCreateCategory = async () => {
 };
 
 const fetchKitchenStations = async () => {
+  if (!isMultiStationKds.value) return;
   try {
     const { data } = await axios.get("/kitchen-stations");
     kitchenStations.value = data.data || [];
   } catch (error) {
     console.error("Error al obtener estaciones de cocina:", error);
-  }
-};
-
-const fetchModifierGroups = async () => {
-  try {
-    const { data } = await axios.get("/modifier-groups");
-    modifierGroups.value = data.data || [];
-  } catch (error) {
-    console.error("Error al obtener grupos de modificadores:", error);
   }
 };
 
@@ -567,7 +558,6 @@ const handleAddDish = () => {
     tax_rate: 16.0,
     preparation_time_minutes: 15,
     kitchen_station_id: null,
-    modifier_group_ids: [],
     ingredients: [],
   };
   dishStatus.value = 1;
@@ -599,7 +589,6 @@ const handleEditDish = async (dish) => {
       tax_rate: details.tax_rate !== null && details.tax_rate !== undefined ? details.tax_rate : 16.0,
       preparation_time_minutes: details.preparation_time_minutes || 15,
       kitchen_station_id: details.kitchen_station_id || null,
-      modifier_group_ids: (details.modifier_groups || []).map((g) => g.id),
       expected_yield_quantity: details.expected_yield_quantity || 1,
       shelf_life_days: details.shelf_life_days || 7,
       ingredients: details.ingredients.map((ing) => {
@@ -658,7 +647,6 @@ const handleDuplicateDish = async (dish) => {
       tax_rate: details.tax_rate !== null && details.tax_rate !== undefined ? details.tax_rate : 16.0,
       preparation_time_minutes: details.preparation_time_minutes || 15,
       kitchen_station_id: details.kitchen_station_id || null,
-      modifier_group_ids: (details.modifier_groups || []).map((g) => g.id),
       expected_yield_quantity: details.expected_yield_quantity || 1,
       shelf_life_days: details.shelf_life_days || 7,
       ingredients: details.ingredients.map((ing) => {
@@ -719,7 +707,7 @@ const handleSaveDish = async () => {
 
       Object.entries(currentDish.value).forEach(([key, val]) => {
         if (val === undefined) return;
-        if (key === "ingredients" || key === "modifier_group_ids") {
+        if (key === "ingredients") {
           formData.append(key, JSON.stringify(val || []));
         } else if (typeof val === "boolean") {
           formData.append(key, val ? "1" : "0");
@@ -884,7 +872,6 @@ onMounted(() => {
   brandingStore.fetchSettings();
   fetchCategories();
   fetchKitchenStations();
-  fetchModifierGroups();
   fetchDishes();
 });
 
@@ -1309,56 +1296,50 @@ onUnmounted(() => {
                   />
                 </div>
 
-                <VRow dense>
-                  <VCol cols="12" sm="6">
-                    <VTextField
-                      v-model="currentDish.preparation_time_minutes"
-                      label="Tiempo Cocina"
-                      type="number"
-                      step="1"
-                      min="1"
-                      suffix="min"
-                      prepend-inner-icon="tabler-clock-hour-4"
-                      placeholder="15"
-                      density="compact"
-                      hide-details="auto"
-                      :error-messages="formErrors.preparation_time_minutes"
-                    />
-                  </VCol>
-                  <VCol cols="12" sm="6">
-                    <VSelect
-                      v-model="currentDish.kitchen_station_id"
-                      :items="kitchenStations"
-                      item-title="name"
-                      item-value="id"
-                      label="Estación KDS"
-                      placeholder="Estación"
-                      density="compact"
-                      clearable
-                      hide-details
-                      prepend-inner-icon="tabler-flame"
-                    />
-                  </VCol>
-
-                  <!-- Grupos de Modificadores (Sabores / Opciones) -->
-                  <VCol cols="12" class="mt-1">
-                    <VSelect
-                      v-model="currentDish.modifier_group_ids"
-                      :items="modifierGroups"
-                      item-title="name"
-                      item-value="id"
-                      label="Grupos de Modificadores (Sabores / Opciones)"
-                      placeholder="Seleccionar grupos (ej: Sabor de helado)"
-                      density="compact"
-                      multiple
-                      chips
-                      closable-chips
-                      clearable
-                      hide-details
-                      prepend-inner-icon="tabler-adjustments-alt"
-                    />
-                  </VCol>
-                </VRow>
+                <!-- Opciones avanzadas de cocina (KDS) -->
+                <VExpansionPanels v-if="isMultiStationKds" variant="accordion" class="mt-1">
+                  <VExpansionPanel elevation="0" class="border rounded-lg bg-light">
+                    <VExpansionPanelTitle class="text-xs font-weight-bold text-medium-emphasis py-2 px-3 min-h-0">
+                      <div class="d-flex align-center gap-2">
+                        <VIcon icon="tabler-tools-kitchen" size="16" />
+                        <span>Opciones avanzadas de cocina (KDS)</span>
+                      </div>
+                    </VExpansionPanelTitle>
+                    <VExpansionPanelText class="pt-2">
+                      <VRow dense>
+                        <VCol cols="12" sm="6">
+                          <VTextField
+                            v-model="currentDish.preparation_time_minutes"
+                            label="Tiempo Cocina"
+                            type="number"
+                            step="1"
+                            min="1"
+                            suffix="min"
+                            prepend-inner-icon="tabler-clock-hour-4"
+                            placeholder="15"
+                            density="compact"
+                            hide-details="auto"
+                            :error-messages="formErrors.preparation_time_minutes"
+                          />
+                        </VCol>
+                        <VCol cols="12" sm="6">
+                          <VSelect
+                            v-model="currentDish.kitchen_station_id"
+                            :items="kitchenStations"
+                            item-title="name"
+                            item-value="id"
+                            label="Estación KDS"
+                            placeholder="Estación"
+                            density="compact"
+                            clearable
+                            hide-details
+                            prepend-inner-icon="tabler-flame"
+                          />
+                        </VCol>
+                      </VRow>
+                    </VExpansionPanelText>
+                  </VExpansionPanel>
+                </VExpansionPanels>
               </VCard>
 
               <!-- Tarjeta 2: Rentabilidad y Precios -->
