@@ -140,7 +140,7 @@ const fetchLocations = async () => {
 };
 
 const handleApprovePending = async (item) => {
-  const needsLotModal = enableLots.value && item.restock_inventory !== false;
+  const needsLotModal = enableLots.value && item.restock_inventory !== false && Boolean(item.product_id);
   if (needsLotModal) {
     try {
       const { data: lotsData } = await axios.get(`/tpv/returns/product/${item.product_id}/lots`);
@@ -535,7 +535,7 @@ onMounted(async () => {
             </template>
 
             <template #item.product="{ item }">
-              <div class="font-weight-medium">{{ item.product?.name || '—' }}</div>
+              <div class="font-weight-medium">{{ item.product?.name || item.dish?.name || item.court?.name || '—' }}</div>
               <div v-if="item.reason" class="text-caption text-medium-emphasis">
                 Motivo: {{ item.reason }}
               </div>
@@ -641,7 +641,7 @@ onMounted(async () => {
 
             <template #item.product="{ item }">
               <div class="font-weight-medium">
-                {{ item.product?.name || '—' }} (x{{ item.quantity }})
+                {{ item.product?.name || item.dish?.name || item.court?.name || '—' }} (x{{ item.quantity }})
               </div>
               <div class="text-caption text-medium-emphasis">
                 {{ String(item.return_date || '').slice(0, 10) }}

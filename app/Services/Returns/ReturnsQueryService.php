@@ -18,6 +18,8 @@ class ReturnsQueryService
                 'order.seller',
                 'order.fiscalHistory',
                 'product.laboratory',
+                'dish',
+                'court',
                 'generatedBy:id,username,email',
                 'approvedBy:id,username,email',
             ]);
@@ -57,7 +59,9 @@ class ReturnsQueryService
                         ->orWhere('name', 'like', "%{$term}%")
                         ->orWhereRaw('CONCAT(COALESCE(identification_type,""), COALESCE(identification,"")) LIKE ?', ["%{$term}%"]);
                 })
-                ->orWhereHas('product', fn ($p) => $p->where('name', 'like', "%{$term}%"));
+                ->orWhereHas('product', fn ($p) => $p->where('name', 'like', "%{$term}%"))
+                ->orWhereHas('dish', fn ($d) => $d->where('name', 'like', "%{$term}%"))
+                ->orWhereHas('court', fn ($c) => $c->where('name', 'like', "%{$term}%"));
         });
     }
 
@@ -123,7 +127,7 @@ class ReturnsQueryService
                     ->orderBy('clients.name', $orderBy);
                 break;
             case 'product.name':
-                $query->join('products', 'returns.product_id', '=', 'products.id')
+                $query->leftJoin('products', 'returns.product_id', '=', 'products.id')
                     ->select('returns.*')
                     ->orderBy('products.name', $orderBy);
                 break;

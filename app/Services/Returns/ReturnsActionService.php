@@ -37,7 +37,7 @@ class ReturnsActionService
 
         $query = Order::query()
             ->where('status', Order::COMPLETED)
-            ->with(['client', 'details.product.laboratory', 'returns', 'fiscalHistory']);
+            ->with(['client', 'details.product.laboratory', 'details.dish', 'details.court', 'returns', 'fiscalHistory']);
 
         if ($orderId !== null && $orderId > 0) {
             return $query->where('id', $orderId);
@@ -118,7 +118,7 @@ class ReturnsActionService
             $windowDays = max(1, (int) ($settings?->return_window_days ?? 2));
 
             /** @var Order $order */
-            $order = Order::with(['client', 'details.product', 'fiscalHistory', 'returns'])
+            $order = Order::with(['client', 'details.product', 'details.dish', 'details.court', 'fiscalHistory', 'returns'])
                 ->lockForUpdate()
                 ->findOrFail((int) $validated['order_id']);
 
@@ -146,7 +146,8 @@ class ReturnsActionService
             $createdReturns = collect();
 
             foreach ($validated['items'] as $item) {
-                $productId = (int) $item['product_id'];
+                $detailId = !empty($item['order_detail_id']) ? (int) $item['order_detail_id'] : null;
+                $productId = !empty($item['product_id']) ? (int) $item['product_id'] : null;
                 $qty = (int) $item['quantity'];
 
                 if ($qty <= 0) {
@@ -154,13 +155,25 @@ class ReturnsActionService
                 }
 
                 /** @var OrderDetail|null $detail */
-                $detail = $order->details->firstWhere('product_id', $productId);
+                $detail = $detailId
+                    ? $order->details->firstWhere('id', $detailId)
+                    : $order->details->firstWhere('product_id', $productId);
+
                 if (!$detail) {
-                    throw new Exception("El producto #{$productId} no pertenece a la orden #{$order->id}.");
+                    $refLabel = $detailId ? "detalle #{$detailId}" : "producto #{$productId}";
+                    throw new Exception("El {$refLabel} no pertenece a la orden #{$order->id}.");
                 }
 
                 $alreadyReturned = (int) ReturnEntry::where('order_id', $order->id)
-                    ->where('product_id', $productId)
+                    ->where(function ($q) use ($detail) {
+                        $q->where('order_detail_id', $detail->id);
+                        if ($detail->product_id) {
+                            $q->orWhere(function ($legacy) use ($detail) {
+                                $legacy->whereNull('order_detail_id')
+                                    ->where('product_id', $detail->product_id);
+                            });
+                        }
+                    })
                     ->where(function ($q) {
                         $q->whereNull('status')->orWhere('status', ReturnEntry::APPROVED);
                     })
@@ -170,9 +183,12 @@ class ReturnsActionService
                 $availableQty = max(0, $soldQty - $alreadyReturned);
 
                 if ($qty > $availableQty) {
-                    $productName = $detail->product?->name ?? "Producto #{$productId}";
+                    $itemName = $detail->product?->name
+                        ?? $detail->dish?->name
+                        ?? $detail->court?->name
+                        ?? "Ítem #{$detail->id}";
                     throw new Exception(
-                        "No puede devolver {$qty} unidades de {$productName}. Disponible para devolver: {$availableQty}."
+                        "No puede devolver {$qty} unidades de {$itemName}. Disponible para devolver: {$availableQty}."
                     );
                 }
 
@@ -184,8 +200,11 @@ class ReturnsActionService
 
                 $returnEntry = ReturnEntry::create([
                     'order_id' => $order->id,
+                    'order_detail_id' => $detail->id,
                     'generated_by_id' => Auth::id(),
-                    'product_id' => $productId,
+                    'product_id' => $detail->product_id,
+                    'dish_id' => $detail->dish_id,
+                    'court_id' => $detail->court_id,
                     'quantity' => $qty,
                     'amount_refunded' => $refundAmountUsd,
                     'refund_method' => $refundMethod,
@@ -240,7 +259,7 @@ class ReturnsActionService
         }
 
         return DB::transaction(function () use ($returnEntry, $updatedLots, $newLots, $restockOverride) {
-            $order = Order::with(['client', 'details.product', 'fiscalHistory'])
+            $order = Order::with(['client', 'details.product', 'details.dish', 'details.court', 'fiscalHistory'])
                 ->lockForUpdate()
                 ->findOrFail($returnEntry->order_id);
 
@@ -254,6 +273,8 @@ class ReturnsActionService
                 'order.seller',
                 'order.fiscalHistory',
                 'product.laboratory',
+                'dish',
+                'court',
                 'generatedBy',
                 'approvedBy',
             ]);
@@ -358,6 +379,11 @@ class ReturnsActionService
         array $newLots,
         bool $restock
     ): void {
+        // Ítems sin product_id directo (platos de restaurante o reservas de cancha) no reingresan lotes de producto
+        if (!$returnEntry->product_id) {
+            return;
+        }
+
         $product = Product::lockForUpdate()->findOrFail($returnEntry->product_id);
         $stockBefore = (int) ($product->stock ?? 0);
 
@@ -550,8 +576,10 @@ class ReturnsActionService
         $taxableAmount = 0.0;
 
         foreach ($returnEntries as $entry) {
-            $detail = $order->details->firstWhere('product_id', $entry->product_id);
-            $isTaxable = (bool) ($detail?->product?->iva ?? false);
+            $detail = $entry->order_detail_id
+                ? $order->details->firstWhere('id', $entry->order_detail_id)
+                : $order->details->firstWhere('product_id', $entry->product_id);
+            $isTaxable = (bool) ($detail?->product?->iva ?? $detail?->dish?->iva ?? false);
             $amountFiscal = round((float) $entry->amount_refunded * $exchangeRate, 2);
 
             if ($isTaxable) {

@@ -40,7 +40,10 @@ class StoreReturnRequest extends FormRequest
         return [
             'order_id' => 'required|integer|exists:orders,id',
             'items' => 'required|array|min:1',
-            'items.*.product_id' => 'required|integer|exists:products,id',
+            'items.*.order_detail_id' => 'nullable|integer|exists:order_details,id',
+            'items.*.product_id' => 'nullable|required_without:items.*.order_detail_id|integer|exists:products,id',
+            'items.*.dish_id' => 'nullable|integer|exists:dishes,id',
+            'items.*.court_id' => 'nullable|integer|exists:courts,id',
             'items.*.quantity' => 'required|integer|min:1',
             'refund_method' => ['nullable', 'string', Rule::in(array_column(ReturnRefundMethodEnum::cases(), 'value'))],
             'restock_inventory' => 'nullable|boolean',

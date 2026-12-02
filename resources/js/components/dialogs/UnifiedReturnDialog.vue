@@ -102,6 +102,12 @@ const closeDialog = () => {
   emit("update:modelValue", false);
 };
 
+const getDetailName = (detail) =>
+  detail.product?.name || detail.dish?.name || detail.court?.name || `Ítem #${detail.id}`;
+
+const isDetailTaxable = (detail) =>
+  Boolean(detail.product?.iva ?? detail.dish?.iva ?? false);
+
 const handleSubmit = () => {
   if (!props.order) return;
   if (selectedIds.value.length === 0) {
@@ -115,18 +121,22 @@ const handleSubmit = () => {
 
     const qty = Number(quantities.value[detail.id] || 0);
     const maxQty = Number(detail.available_quantity ?? detail.quantity ?? 0);
+    const itemName = getDetailName(detail);
 
     if (!Number.isInteger(qty) || qty <= 0) {
-      toast.warning(`Ingrese una cantidad válida para ${detail.product?.name || "el producto"}.`);
+      toast.warning(`Ingrese una cantidad válida para ${itemName}.`);
       return;
     }
     if (qty > maxQty) {
-      toast.warning(`La cantidad de ${detail.product?.name || "producto"} supera el máximo disponible (${maxQty}).`);
+      toast.warning(`La cantidad de ${itemName} supera el máximo disponible (${maxQty}).`);
       return;
     }
 
     items.push({
-      product_id: detail.product_id,
+      order_detail_id: detail.id,
+      product_id: detail.product_id ?? null,
+      dish_id: detail.dish_id ?? null,
+      court_id: detail.court_id ?? null,
       quantity: qty,
     });
   }
@@ -217,15 +227,15 @@ const handleSubmit = () => {
               </td>
               <td>
                 <div class="font-weight-medium">
-                  {{ detail.product?.name || `Producto #${detail.product_id}` }}
+                  {{ getDetailName(detail) }}
                 </div>
                 <div class="d-flex align-center gap-2 text-caption text-medium-emphasis">
                   <VChip
                     size="x-small"
-                    :color="detail.product?.iva ? 'warning' : 'secondary'"
+                    :color="isDetailTaxable(detail) ? 'warning' : 'secondary'"
                     variant="tonal"
                   >
-                    {{ detail.product?.iva ? 'IVA 16%' : 'Exento' }}
+                    {{ isDetailTaxable(detail) ? 'IVA 16%' : 'Exento' }}
                   </VChip>
                   <span v-if="detail.already_returned > 0">
                     Ya devuelto: {{ detail.already_returned }}

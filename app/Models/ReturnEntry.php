@@ -16,9 +16,12 @@ class ReturnEntry extends Model
 
     protected $fillable = [
         'order_id',
+        'order_detail_id',
         'generated_by_id',
         'approved_by_id',
         'product_id',
+        'dish_id',
+        'court_id',
         'product_variant_id',
         'quantity',
         'amount_refunded',
@@ -69,5 +72,20 @@ class ReturnEntry extends Model
     public function fiscalCommand(): BelongsTo
     {
         return $this->belongsTo(FiscalCommand::class, 'fiscal_command_id');
+    }
+
+    public function orderDetail(): BelongsTo
+    {
+        return $this->belongsTo(OrderDetail::class, 'order_detail_id');
+    }
+
+    public function dish(): BelongsTo
+    {
+        return $this->belongsTo(Dish::class, 'dish_id');
+    }
+
+    public function court(): BelongsTo
+    {
+        return $this->belongsTo(Court::class, 'court_id');
     }
 }
