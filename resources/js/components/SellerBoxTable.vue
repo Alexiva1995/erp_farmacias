@@ -10,9 +10,10 @@ const props = defineProps({
   page: { type: Number, required: true },
   tpvPaymentMethods: { type: Object, default: () => ({ COP: [], USD: [], BS: [] }) },
   downloadingCashId: { type: [Number, String], default: null },
+  isAdmin: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["update:options", "print-cash", "download-cash"]);
+const emit = defineEmits(["update:options", "print-cash", "download-cash", "assign-date"]);
 
 const { mobile } = useDisplay();
 
@@ -365,6 +366,19 @@ const getAvatarColor = (id) => {
                 />
               </template>
             </VTooltip>
+            <VTooltip v-if="props.isAdmin" text="Asignar fecha de cierre" location="top">
+              <template #activator="{ props: tip }">
+                <VBtn
+                  v-bind="tip"
+                  icon="tabler-calendar-event"
+                  size="32"
+                  variant="text"
+                  color="warning"
+                  class="rounded-lg"
+                  @click="emit('assign-date', item)"
+                />
+              </template>
+            </VTooltip>
           </div>
         </template>
       </VDataTableServer>
@@ -521,6 +535,16 @@ const getAvatarColor = (id) => {
               :loading="props.downloadingCashId === item.id"
               :disabled="props.downloadingCashId !== null"
               @click="emit('download-cash', item)"
+            />
+            <VBtn
+              v-if="props.isAdmin"
+              icon="tabler-calendar-event"
+              color="warning"
+              variant="tonal"
+              class="rounded-lg"
+              size="40"
+              min-width="40"
+              @click="emit('assign-date', item)"
             />
           </div>
         </VCardText>

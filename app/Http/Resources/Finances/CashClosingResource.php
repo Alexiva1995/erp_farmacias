@@ -92,11 +92,21 @@ class CashClosingResource extends JsonResource
                         return [
                             'id' => $detail->id,
                             'product_id' => $detail->product_id,
+                            'dish_id' => $detail->dish_id,
+                            'court_id' => $detail->court_id,
                             'quantity' => $detail->quantity,
                             'price' => (float)$detail->price,
                             'product' => $detail->relationLoaded('product') && $detail->product ? [
                                 'id' => $detail->product->id,
                                 'name' => $detail->product->name,
+                            ] : null,
+                            'dish' => $detail->relationLoaded('dish') && $detail->dish ? [
+                                'id' => $detail->dish->id,
+                                'name' => $detail->dish->name,
+                            ] : null,
+                            'court' => $detail->relationLoaded('court') && $detail->court ? [
+                                'id' => $detail->court->id,
+                                'name' => $detail->court->name,
                             ] : null,
                         ];
                     }) : [],

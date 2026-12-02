@@ -1191,6 +1191,8 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
             Route::post('/third-party-collections', [CashClosureController::class, 'storeThirdPartyCollection']);
             Route::delete('/third-party-collections/{id}', [CashClosureController::class, 'deleteThirdPartyCollection']);
             Route::get('/download-pdf/{id}', [CashClosureController::class, 'downloadDirectPdf']);
+            Route::patch('/{id}/closing-date', [CashClosureController::class, 'updateClosingDate']);
+            Route::delete('/daily/{id}', [CashClosureController::class, 'deleteDailyClosure']);
             Route::get('/{id}', [CashClosureController::class, 'show']);
         });
 

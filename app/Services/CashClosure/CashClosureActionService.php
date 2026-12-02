@@ -729,4 +729,120 @@ class CashClosureActionService
         $cashClosing->recalculateTotals();
     }
 
+    /**
+     * Reasigna la fecha de un cierre de caja (para cierres atrasados) y reajusta su vínculo diario.
+     */
+    public function updateClosingDate(int $cashClosingId, string $closingDate): CashClosing
+    {
+        return DB::transaction(function () use ($cashClosingId, $closingDate) {
+            /** @var CashClosing $cashClosing */
+            $cashClosing = CashClosing::lockForUpdate()->findOrFail($cashClosingId);
+
+            $timePart = $cashClosing->closing_date
+                ? Carbon::parse($cashClosing->closing_date)->format('H:i:s')
+                : '12:00:00';
+            $targetDay = Carbon::parse($closingDate)->format('Y-m-d');
+            $newClosingDateTime = Carbon::parse("{$targetDay} {$timePart}");
+
+            $previousDailyId = $cashClosing->daily_closure_id;
+            $targetDaily = DailyCashClosure::whereDate('created_at', $targetDay)
+                ->orderByDesc('id')
+                ->first();
+
+            $newDailyId = $targetDaily?->id;
+
+            $cashClosing->update([
+                'closing_date' => $newClosingDateTime,
+                'daily_closure_id' => $newDailyId,
+            ]);
+
+            if ($previousDailyId && (int) $previousDailyId !== (int) $newDailyId) {
+                $prevDaily = DailyCashClosure::find($previousDailyId);
+                if ($prevDaily) {
+                    $this->recalculateDailyClosureTotals($prevDaily);
+                }
+            }
+
+            if ($targetDaily) {
+                $this->recalculateDailyClosureTotals($targetDaily);
+            }
+
+            return $cashClosing->fresh(['seller']);
+        });
+    }
+
+    /**
+     * Recalcula los totales consolidados de un cierre diario a partir de sus cierres de vendedor asociados.
+     */
+    protected function recalculateDailyClosureTotals(DailyCashClosure $dailyClosure): void
+    {
+        $cashClosings = CashClosing::where('daily_closure_id', $dailyClosure->id)->get();
+
+        $dailyInstance = new DailyCashClosure();
+        $totalCopPayUsd = $dailyInstance->getTotalCopPaymentInUsd($cashClosings);
+        $totalBsPayUsd = $dailyInstance->getTotalBsPaymentInUsd($cashClosings);
+        $totalCopDelUsd = $dailyInstance->getTotalCopDeliveryInUsd($cashClosings);
+        $totalBsDelUsd = $dailyInstance->getTotalBsDeliveryInUsd($cashClosings);
+
+        $dailyBsSum = (float) $cashClosings->sum('bs_cash')
+            + (float) $cashClosings->sum('bs_card_debito')
+            + (float) $cashClosings->sum('bs_card_credit')
+            + (float) $cashClosings->sum('bs_transfer')
+            + (float) $cashClosings->sum('bs_mobile');
+
+        $dailyClosure->update([
+            'total_sales' => $cashClosings->sum('total_sales'),
+            'total_usd' => $cashClosings->sum('total_usd'),
+            'total_cop' => $cashClosings->sum('total_cop'),
+            'total_bs' => $dailyBsSum > 0 ? $dailyBsSum : $cashClosings->sum('total_bs'),
+            'bs_card' => $cashClosings->sum('bs_card_debito') + $cashClosings->sum('bs_card_credit'),
+            'bs_cash' => $cashClosings->sum('bs_cash'),
+            'bs_card_debito' => $cashClosings->sum('bs_card_debito'),
+            'bs_card_credit' => $cashClosings->sum('bs_card_credit'),
+            'bs_transfer' => $cashClosings->sum('bs_transfer'),
+            'bs_mobile' => $cashClosings->sum('bs_mobile'),
+            'usd_cash' => $cashClosings->sum('usd_cash'),
+            'usd_transfer' => $cashClosings->sum('usd_transfer'),
+            'usd_paypal' => $cashClosings->sum('usd_paypal'),
+            'usd_binance' => $cashClosings->sum('usd_binance'),
+            'cop_cash' => $cashClosings->sum('cop_cash'),
+            'cop_transfer' => $cashClosings->sum('cop_transfer'),
+            'cop_spare' => $cashClosings->sum('cop_spare'),
+            'usd_delivered' => $cashClosings->sum('usd_delivered'),
+            'usd_third_party_cash' => $cashClosings->sum('usd_third_party_cash'),
+            'cop_delivered' => $cashClosings->sum('cop_delivered'),
+            'cop_third_party_cash' => $cashClosings->sum('cop_third_party_cash'),
+            'bs_delivered' => $cashClosings->sum('bs_delivered'),
+            'bs_third_party_cash' => $cashClosings->sum('bs_third_party_cash'),
+            'total_credits' => $cashClosings->sum('usd_credit'),
+            'total_payment_credit' => $cashClosings->sum('usd_transfer_payment_credit')
+                + $cashClosings->sum('usd_cash_payment_credit')
+                + $cashClosings->sum('usd_paypal_payment_credit')
+                + $cashClosings->sum('usd_binance_payment_credit')
+                + $totalCopPayUsd
+                + $totalBsPayUsd,
+            'total_delivery' => $totalCopDelUsd
+                + $cashClosings->sum('usd_delivered')
+                + $cashClosings->sum('usd_transfer')
+                + $cashClosings->sum('usd_paypal')
+                + $cashClosings->sum('usd_binance')
+                + $totalBsDelUsd,
+        ]);
+    }
+
+    /**
+     * Elimina un cierre diario consolidado desvinculando primero sus cierres de vendedor.
+     */
+    public function deleteDailyClosure(int $dailyClosureId): void
+    {
+        DB::transaction(function () use ($dailyClosureId) {
+            $dailyClosure = DailyCashClosure::lockForUpdate()->findOrFail($dailyClosureId);
+
+            CashClosing::where('daily_closure_id', $dailyClosure->id)
+                ->update(['daily_closure_id' => null]);
+
+            $dailyClosure->delete();
+        });
+    }
+
 }

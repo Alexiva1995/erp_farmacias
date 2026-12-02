@@ -9,6 +9,7 @@ const props = defineProps({
   itemsPerPage: { type: Number, required: true },
   page: { type: Number, required: true },
   tpvPaymentMethods: { type: Object, default: () => ({ COP: [], USD: [], BS: [] }) },
+  isAdmin: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -17,6 +18,7 @@ const emit = defineEmits([
   "reference",
   "closing-daily",
   "mismatch",
+  "delete-daily",
 ]);
 
 const { mobile } = useDisplay();
@@ -365,6 +367,19 @@ const hasMismatch = (item) => {
                 />
               </template>
             </VTooltip>
+            <VTooltip v-if="props.isAdmin" text="Eliminar cierre diario" location="top">
+              <template #activator="{ props: tip }">
+                <VBtn
+                  v-bind="tip"
+                  icon="tabler-trash"
+                  size="32"
+                  variant="text"
+                  color="error"
+                  class="rounded-lg"
+                  @click="emit('delete-daily', item)"
+                />
+              </template>
+            </VTooltip>
           </div>
         </template>
       </VDataTableServer>
@@ -526,6 +541,16 @@ const hasMismatch = (item) => {
               size="40"
               min-width="40"
               @click="emit('mismatch', item)"
+            />
+            <VBtn
+              v-if="props.isAdmin"
+              icon="tabler-trash"
+              color="error"
+              variant="tonal"
+              class="rounded-lg"
+              size="40"
+              min-width="40"
+              @click="emit('delete-daily', item)"
             />
           </div>
         </VCardText>

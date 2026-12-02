@@ -156,13 +156,22 @@
                     <td>
                         @if($order->details && $order->details->count() > 0)
                             @foreach($order->details as $detail)
+                                @php
+                                    $itemName = $detail->product?->name
+                                        ?? $detail->dish?->name
+                                        ?? $detail->court?->name
+                                        ?? 'Ítem';
+                                    $itemTypeLabel = $detail->dish_id
+                                        ? 'Plato #' . $detail->dish_id
+                                        : ($detail->court_id ? 'Cancha #' . $detail->court_id : 'ID: ' . $detail->product_id);
+                                @endphp
                                 <div class="item-detail">
                                     <span class="font-bold">{{ $detail->quantity }}x</span>
-                                    <span>{{ $detail->product->name ?? 'Producto' }}</span>
+                                    <span>{{ $itemName }}</span>
                                     <span class="font-bold" style="color: #4a5568;">
                                         - {{ number_format($detail->price, 2, ',', '.') }} {{ strtoupper($order->currency ?? 'USD') }}
                                     </span>
-                                    <span class="text-muted">(ID: {{ $detail->product_id }})</span>
+                                    <span class="text-muted">({{ $itemTypeLabel }})</span>
                                 </div>
                             @endforeach
                         @else

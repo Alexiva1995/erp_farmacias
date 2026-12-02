@@ -14,9 +14,9 @@ import MonthlyCashModal from "@/components/dialogs/MonthlyCashModal.vue";
 import ConsolidationReferenceModal from "@/components/dialogs/ReferenceModal.vue";
 import { useCashClosurePrint } from "@/composables/useCashClosurePrint";
 import axios from "@/plugins/axios";
-import { toast } from "@/plugins/sweetalert";
+import { confirmDialog, toast } from "@/plugins/sweetalert";
 import { useAuthStore } from "@/stores/auth";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useDisplay } from "vuetify";
 
 const authStore = useAuthStore();
@@ -307,6 +307,78 @@ const viewMonthlyCash = async (cash) => {
   }
 };
 
+const assignDateModal = reactive({
+  visible: false,
+  loading: false,
+  closingId: null,
+  sellerName: "",
+  date: "",
+  error: "",
+});
+
+const openAssignDateModal = (item) => {
+  const rawDate = item.closing_date ? String(item.closing_date).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  assignDateModal.closingId = item.id;
+  assignDateModal.sellerName = item.seller?.username || `ID #${item.id}`;
+  assignDateModal.date = rawDate;
+  assignDateModal.error = "";
+  assignDateModal.visible = true;
+};
+
+const submitAssignDate = async () => {
+  if (!assignDateModal.closingId || !assignDateModal.date) {
+    assignDateModal.error = "Seleccione una fecha válida.";
+    return;
+  }
+
+  assignDateModal.loading = true;
+  assignDateModal.error = "";
+
+  try {
+    await axios.patch(`/finances/cash-closure/${assignDateModal.closingId}/closing-date`, {
+      closing_date: assignDateModal.date,
+    });
+    toast.success("Fecha de cierre actualizada correctamente.");
+    assignDateModal.visible = false;
+    await Promise.all([
+      fetchSellerCashData(),
+      fetchDailyCashData(),
+      fetchSummarySales(),
+    ]);
+  } catch (error) {
+    const msg = error?.response?.data?.errors?.closing_date?.[0]
+      || error?.response?.data?.message
+      || "No se pudo actualizar la fecha del cierre.";
+    assignDateModal.error = msg;
+    toast.error(msg);
+  } finally {
+    assignDateModal.loading = false;
+  }
+};
+
+const handleDeleteDailyClosure = async (daily) => {
+  const confirmed = await confirmDialog({
+    title: "Eliminar cierre diario",
+    text: `¿Seguro que deseas eliminar el cierre diario #${daily.id}? Los cierres de vendedor quedarán desvinculados para volver a consolidarse.`,
+    confirmButtonText: "Sí, eliminar",
+    cancelButtonText: "Cancelar",
+  });
+
+  if (!confirmed) return;
+
+  try {
+    await axios.delete(`/finances/cash-closure/daily/${daily.id}`);
+    toast.success("Cierre diario eliminado correctamente.");
+    await Promise.all([
+      fetchDailyCashData(),
+      fetchSellerCashData(),
+      fetchSummarySales(),
+    ]);
+  } catch (error) {
+    toast.error(error?.response?.data?.message || "No se pudo eliminar el cierre diario.");
+  }
+};
+
 const handleCloseViewModal = () => { viewModal.value = false; };
 const handleCloseViewModalDaily = () => { viewModalDaily.value = false; };
 const handleCloseViewModalMismatch = () => { viewModalMismatch.value = false; };
@@ -463,9 +535,11 @@ const closingDaily = async (daily) => {
             :page="pageSellerCash"
             :tpv-payment-methods="tpvPaymentMethods"
             :downloading-cash-id="downloadingCashId"
+            :is-admin="authStore.isAdmin"
             @update:options="updateTableOptionsSellerCash"
             @print-cash="printCash"
             @download-cash="downloadcash"
+            @assign-date="openAssignDateModal"
             class="mb-6"
           />
         </VWindowItem>
@@ -479,11 +553,13 @@ const closingDaily = async (daily) => {
             :page="pageDailyCash"
             :loading-id="loadingRefId"
             :tpv-payment-methods="tpvPaymentMethods"
+            :is-admin="authStore.isAdmin"
             @update:options="updateTableOptionsDailyCash"
             @view-cash="viewDailyCash"
             @reference="referenceDaily"
             @closing-daily="closingDaily"
             @mismatch="mismatchDaily"
+            @delete-daily="handleDeleteDailyClosure"
             class="mb-2"
           />
         </VWindowItem>
@@ -543,6 +619,58 @@ const closingDaily = async (daily) => {
       :cashData="dailyCashData"
       @close="handleCloseViewModalClosing"
     />
+
+    <VDialog v-model="assignDateModal.visible" max-width="440" persistent>
+      <VCard class="rounded-xl">
+        <VCardTitle class="d-flex align-center justify-space-between pa-4 border-b">
+          <div class="d-flex align-center gap-2">
+            <VIcon icon="tabler-calendar-event" color="warning" />
+            <span class="text-subtitle-1 font-weight-bold">Asignar Fecha de Cierre</span>
+          </div>
+          <VBtn
+            icon="tabler-x"
+            variant="text"
+            size="small"
+            :disabled="assignDateModal.loading"
+            @click="assignDateModal.visible = false"
+          />
+        </VCardTitle>
+        <VCardText class="pa-4">
+          <p class="text-body-2 text-medium-emphasis mb-4">
+            Cierre <strong>#{{ assignDateModal.closingId }}</strong> ({{ assignDateModal.sellerName }}). Selecciona el día al que corresponde este cierre atrasado.
+          </p>
+          <VTextField
+            v-model="assignDateModal.date"
+            type="date"
+            label="Fecha del cierre"
+            variant="outlined"
+            density="comfortable"
+            :error-messages="assignDateModal.error"
+            :disabled="assignDateModal.loading"
+            hide-details="auto"
+          />
+        </VCardText>
+        <VCardActions class="pa-4 pt-0 justify-end gap-2">
+          <VBtn
+            color="secondary"
+            variant="outlined"
+            :disabled="assignDateModal.loading"
+            @click="assignDateModal.visible = false"
+          >
+            Cancelar
+          </VBtn>
+          <VBtn
+            color="primary"
+            variant="flat"
+            :loading="assignDateModal.loading"
+            :disabled="assignDateModal.loading"
+            @click="submitAssignDate"
+          >
+            Guardar Fecha
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
   </div>
 
   <div id="CashClosurePrint" :class="{ 'd-none': !isPrinting, 'print-container': true }">

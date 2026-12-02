@@ -14,6 +14,8 @@ use App\Http\Requests\CashClosure\ConfirmReferenceRequest;
 use App\Http\Requests\CashClosure\GeneratePdfReportRequest;
 use App\Http\Requests\CashClosure\StoreThirdPartyCollectionRequest;
 use App\Http\Requests\CashClosure\UpdateBlindAmountsRequest;
+use App\Http\Requests\Finances\DeleteDailyClosureRequest;
+use App\Http\Requests\Finances\UpdateCashClosingDateRequest;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use App\Models\Order;
@@ -235,7 +237,7 @@ class CashClosureController extends Controller
         $cashClosing = \App\Models\CashClosing::with([
             'seller',
             'orders' => function ($query) {
-                $query->where('status', 'Completed')->with(['client', 'details.product']);
+                $query->where('status', 'Completed')->with(['client', 'details.product', 'details.dish', 'details.court']);
             },
             'creditPayments.client',
             'thirdPartyCollections.user',
@@ -244,12 +246,40 @@ class CashClosureController extends Controller
         return new CashClosingResource($cashClosing);
     }
 
+    /**
+     * Reasigna la fecha de cierre de un cierre de caja (acción administrativa para cierres atrasados).
+     */
+    public function updateClosingDate(UpdateCashClosingDateRequest $request, int $id)
+    {
+        $cashClosing = $this->cashClosureActionService->updateClosingDate(
+            $id,
+            $request->validated()['closing_date']
+        );
+
+        return response()->json([
+            'message' => 'Fecha de cierre actualizada correctamente.',
+            'data' => new CashClosingResource($cashClosing),
+        ]);
+    }
+
+    /**
+     * Elimina un cierre diario consolidado (solo administradores).
+     */
+    public function deleteDailyClosure(DeleteDailyClosureRequest $request, int $id)
+    {
+        $this->cashClosureActionService->deleteDailyClosure($id);
+
+        return response()->json([
+            'message' => 'Cierre diario eliminado correctamente.',
+        ]);
+    }
+
     public function downloadDirectPdf(int $id)
     {
         $cashClosing = \App\Models\CashClosing::with([
             'seller',
             'orders' => function ($query) {
-                $query->where('status', 'Completed')->with(['client', 'details.product']);
+                $query->where('status', 'Completed')->with(['client', 'details.product', 'details.dish', 'details.court']);
             },
             'creditPayments.client',
         ])->findOrFail($id);
