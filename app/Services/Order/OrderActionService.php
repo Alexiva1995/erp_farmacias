@@ -2127,6 +2127,12 @@ class OrderActionService
                 throw new \Exception('No se encontró un cierre de caja abierto para el vendedor. Debe abrir caja antes de completar la venta.');
             }
 
+            // Vincular la orden con el cierre de caja abierto donde realmente se cobró
+            if ((int) $orderId->cash_closing_id !== (int) $current_cash->id) {
+                $orderId->cash_closing_id = $current_cash->id;
+                $orderId->save();
+            }
+
             // Usar montos validados: el total de la orden (calculado en servidor) para crédito;
             // los montos por método se validaron en validatePaymentsCoverOrderTotal
             $orderTotal = (float) $orderId->total_amount;
