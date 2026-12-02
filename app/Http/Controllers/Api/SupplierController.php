@@ -792,8 +792,16 @@ class SupplierController extends Controller
 
             $masterTemplate = $governance['master_templates'][$requestedType] ?? null;
 
-            // Buscar si ya existe una conexión del mismo tipo para este proveedor
-            $existingConn = $supplier->connections()->where('type', $requestedType)->first();
+            // file y email representan la misma conexión lógica de Excel/Catálogo
+            $isExcelChannel = in_array($requestedType, ['file', 'email'], true);
+
+            // Buscar si ya existe una conexión del mismo tipo (o su equivalente file/email)
+            $existingConn = $isExcelChannel
+                ? $supplier->connections()
+                    ->whereIn('type', ['file', 'email'])
+                    ->orderByRaw("CASE WHEN type = ? THEN 0 ELSE 1 END", [$requestedType])
+                    ->first()
+                : $supplier->connections()->where('type', $requestedType)->first();
 
             // En modo Master nunca persistir credenciales privadas de terceros en plantillas
             $resolvedUsername = $governance['is_master']
@@ -861,11 +869,20 @@ class SupplierController extends Controller
             $masterStructureRow = null;
             if (!$governance['is_master'] && !empty($governance['master_supplier_id'])) {
                 try {
-                    $masterStructureRow = \Illuminate\Support\Facades\DB::connection('master_catalog')
+                    $masterStructureQuery = \Illuminate\Support\Facades\DB::connection('master_catalog')
                         ->table('supplier_connections')
-                        ->where('supplier_id', $governance['master_supplier_id'])
-                        ->where('type', $requestedType)
-                        ->first(['structure', 'secondary_structure', 'tertiary_structure', 'invoice_structure', 'parse_using']);
+                        ->where('supplier_id', $governance['master_supplier_id']);
+
+                    if ($isExcelChannel) {
+                        $masterStructureRow = $masterStructureQuery
+                            ->whereIn('type', ['file', 'email'])
+                            ->orderByRaw("CASE WHEN type = ? THEN 0 ELSE 1 END", [$requestedType])
+                            ->first(['structure', 'secondary_structure', 'tertiary_structure', 'invoice_structure', 'parse_using']);
+                    } else {
+                        $masterStructureRow = $masterStructureQuery
+                            ->where('type', $requestedType)
+                            ->first(['structure', 'secondary_structure', 'tertiary_structure', 'invoice_structure', 'parse_using']);
+                    }
                 } catch (\Throwable) {
                     $masterStructureRow = null;
                 }
@@ -1095,10 +1112,30 @@ class SupplierController extends Controller
                 $data['structure'] = $struct;
             }
 
-            $connection = $supplier->connections()->updateOrCreate(
-                ['supplier_id' => $supplier->id, 'type' => $requestedType],
-                $data
-            );
+            if ($isExcelChannel && $existingConn) {
+                // Fusionar estructuras de cualquier fila duplicada file/email previa y eliminar el duplicado
+                $duplicateExcelConns = $supplier->connections()
+                    ->whereIn('type', ['file', 'email'])
+                    ->where('id', '!=', $existingConn->id)
+                    ->get();
+
+                foreach ($duplicateExcelConns as $dupConn) {
+                    foreach (['structure', 'secondary_structure', 'tertiary_structure'] as $structCol) {
+                        if (empty($data[$structCol]) && !empty($dupConn->$structCol)) {
+                            $data[$structCol] = $dupConn->$structCol;
+                        }
+                    }
+                    $dupConn->delete();
+                }
+
+                $existingConn->update($data);
+                $connection = $existingConn->fresh();
+            } else {
+                $connection = $supplier->connections()->updateOrCreate(
+                    ['supplier_id' => $supplier->id, 'type' => $requestedType],
+                    $data
+                );
+            }
 
             // Gestionar conexión FTP secundaria para órdenes SOLO si la conexión principal NO es FTP/SFTP y el canal FTP está habilitado
             if (!$governance['is_master'] && $requestedType !== 'ftp' && $requestedType !== 'sftp' && $request->has('ftp_orders_enabled')) {
