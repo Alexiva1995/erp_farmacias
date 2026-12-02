@@ -169,7 +169,10 @@ class SupplierEmailCatalogService
                 continue;
             }
 
-            $connection = $supplier->connections()->whereIn('type', ['file', 'email'])->first()
+            $connection = $supplier->connections()
+                ->whereIn('type', ['file', 'email'])
+                ->orderByRaw("CASE WHEN type = 'file' THEN 0 ELSE 1 END")
+                ->first()
                 ?? $supplier->connections()->first();
             $supplierEmail = $this->extractSupplierEmail($connection);
 
@@ -527,14 +530,14 @@ class SupplierEmailCatalogService
             'tertiary' => false,
         ];
 
-        // FASE 1: Asignación por coincidencia explícita de palabra clave
+        // FASE 1: Asignación por coincidencia explícita de palabra clave (sin limitar a 1 archivo por formato)
         foreach ($rawAttachments as $i => $item) {
             $filename = $item['filename'];
             $subject = $item['subject'] ?? '';
             $targetText = strtoupper(Str::ascii($filename . ' ' . $subject));
 
             // 1.1 Coincidencia con Formato 3
-            if (!empty($tertiary) && is_array($tertiary) && !$usedFormats['tertiary']) {
+            if (!empty($tertiary) && is_array($tertiary)) {
                 $keywordTertiary = !empty($tertiary['file_keyword']) ? strtoupper(Str::ascii(trim((string) $tertiary['file_keyword']))) : null;
                 if ($keywordTertiary && str_contains($targetText, $keywordTertiary)) {
                     $results[$i] = ['name' => 'Formato 3 (' . $keywordTertiary . ')', 'structure' => $tertiary];
@@ -549,7 +552,7 @@ class SupplierEmailCatalogService
             }
 
             // 1.2 Coincidencia con Formato 2
-            if (!empty($secondary) && is_array($secondary) && !$usedFormats['secondary']) {
+            if (!empty($secondary) && is_array($secondary)) {
                 $keywordSecondary = !empty($secondary['file_keyword']) ? strtoupper(Str::ascii(trim((string) $secondary['file_keyword']))) : null;
                 if ($keywordSecondary && str_contains($targetText, $keywordSecondary)) {
                     $results[$i] = ['name' => 'Formato 2 (' . $keywordSecondary . ')', 'structure' => $secondary];
@@ -559,7 +562,7 @@ class SupplierEmailCatalogService
             }
 
             // 1.3 Coincidencia con Formato 1
-            if (!empty($primary) && is_array($primary) && !$usedFormats['primary']) {
+            if (!empty($primary) && is_array($primary)) {
                 $keywordPrimary = !empty($primary['file_keyword']) ? strtoupper(Str::ascii(trim((string) $primary['file_keyword']))) : null;
                 if ($keywordPrimary && str_contains($targetText, $keywordPrimary)) {
                     $results[$i] = ['name' => 'Formato 1 (' . $keywordPrimary . ')', 'structure' => $primary];
