@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { formatCurrency } from '@/utils/currencyFormatter'
+import { roundUpToNearestHundred } from '@/utils/roundUpToNearesHundred.js'
 
 const props = defineProps({
   dishes: { type: Array, default: () => [] },
@@ -40,7 +41,7 @@ const getProductDisplayPrice = (product) => {
   const curr = String(props.selectedDisplayCurrency || 'USD').toUpperCase()
   if (curr === 'COP') {
     if (Number(product?.designated_price_cop) > 0) return Number(product.designated_price_cop)
-    return Number(product?.price_cop ?? 0)
+    return roundUpToNearestHundred(Number(product?.price_cop ?? 0))
   }
   if (curr === 'BS') return Number(product?.price_bs ?? 0)
   return Number(product?.designated_price ?? product?.sale_price ?? product?.price ?? 0)

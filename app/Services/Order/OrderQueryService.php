@@ -399,7 +399,7 @@ class OrderQueryService
         $hasProdDesignatedUsd = Schema::hasColumn('products', 'designated_price');
         $hasProdDesignatedCop = Schema::hasColumn('products', 'designated_price_cop');
         $prodSalePriceExpr = $hasProdDesignatedUsd ? 'COALESCE(products.designated_price, products.sale_price)' : 'products.sale_price';
-        $prodPriceCopExpr = $hasProdDesignatedCop ? "COALESCE(products.designated_price_cop, ROUND({$prodSalePriceExpr} * {$tasaCop}, 2))" : "ROUND({$prodSalePriceExpr} * {$tasaCop}, 2)";
+        $prodPriceCopExpr = $hasProdDesignatedCop ? "COALESCE(products.designated_price_cop, CEIL(ROUND({$prodSalePriceExpr} * {$tasaCop}, 2) / 100) * 100)" : "CEIL(ROUND({$prodSalePriceExpr} * {$tasaCop}, 2) / 100) * 100";
 
         $productsQuery = DB::table('products')
             ->leftJoin('laboratories', 'products.laboratory_id', '=', 'laboratories.id')

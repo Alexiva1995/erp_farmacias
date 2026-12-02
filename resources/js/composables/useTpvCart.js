@@ -1,5 +1,6 @@
 import axios from '@/plugins/axios'
 import { toast } from '@/plugins/sweetalert'
+import { roundUpToNearestHundred } from '@/utils/roundUpToNearesHundred.js'
 
 const normalizeDishModifiersPayload = (modifiers) => {
   if (!Array.isArray(modifiers)) return []
@@ -221,8 +222,12 @@ export function useTpvCart({
         } else {
           priceInSelectedCurrency = customPriceUSD
         }
-      } else if (selectedDisplayCurrency.value === 'COP' && Number(productDetails?.designated_price_cop) > 0) {
-        priceInSelectedCurrency = Math.round(Number(productDetails.designated_price_cop))
+      } else if (selectedDisplayCurrency.value === 'COP') {
+        if (Number(productDetails?.designated_price_cop) > 0) {
+          priceInSelectedCurrency = Math.round(Number(productDetails.designated_price_cop))
+        } else {
+          priceInSelectedCurrency = roundUpToNearestHundred(getItemPriceByCurrency(productDetails, 'COP'))
+        }
       } else {
         priceInSelectedCurrency = getItemPriceByCurrency(productDetails, selectedDisplayCurrency.value)
       }
