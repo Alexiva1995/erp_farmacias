@@ -863,8 +863,8 @@ const headers = computed(() => [
                 <!-- Fila de Badges de Mercado -->
                 <div class="d-flex align-center flex-wrap gap-1 mt-1">
                   <VChip v-if="item.is_psychotropic" size="x-small" color="error" variant="flat">PSICOTRÓPICO</VChip>
-                  <VChip v-if="(item.consolidated_stock || 0) > 0" size="x-small" color="success" variant="tonal">
-                    Stock red: {{ item.consolidated_stock }}
+                  <VChip v-if="(item.consolidated_stock || 0) > 0" size="x-small" color="success" variant="tonal" class="font-weight-bold">
+                    STOCK GLOBAL: {{ item.consolidated_stock }}
                     <VTooltip activator="parent" location="top">Stock consolidado sumando todas las droguerías conectadas</VTooltip>
                   </VChip>
                   <VChip
@@ -986,7 +986,7 @@ const headers = computed(() => [
           </template>
 
           <template #item.actions="{ item }">
-            <div class="py-2" style="min-width: 280px; max-width: 320px;">
+            <div class="py-2" style="min-width: 310px; max-width: 355px;">
               <!-- Acciones cuando está Activo: Bloque PEDIR compacto -->
               <template v-if="item.is_active !== false">
                 <!-- Fila 1: Cantidad + Carrito + Tránsito + Inventario + Ojo + Tendencia -->
@@ -1007,7 +1007,7 @@ const headers = computed(() => [
                     variant="outlined"
                     color="success"
                     size="32"
-                    class="rounded-lg"
+                    class="rounded-lg flex-shrink-0"
                     :loading="isProcessing[item.id]"
                     @click="onActionClick(item)"
                   >
@@ -1018,7 +1018,7 @@ const headers = computed(() => [
                     size="small"
                     :color="(item.in_transit || 0) > 0 ? 'warning' : 'secondary'"
                     variant="tonal"
-                    class="px-2 font-weight-bold rounded-lg"
+                    class="px-2 font-weight-bold rounded-lg pedir-row-chip"
                   >
                     <VIcon icon="tabler-truck" size="14" class="me-1" />
                     {{ item.in_transit ?? 0 }}
@@ -1028,7 +1028,7 @@ const headers = computed(() => [
                     size="small"
                     :color="(item.own_stock ?? 0) === 0 ? 'error' : ((item.own_stock ?? 0) <= 3 ? 'warning' : 'secondary')"
                     variant="tonal"
-                    class="px-2 font-weight-bold rounded-lg"
+                    class="px-2 font-weight-bold rounded-lg pedir-row-chip"
                   >
                     <VIcon icon="tabler-box" size="14" class="me-1" />
                     {{ item.own_stock ?? 0 }}
@@ -1040,7 +1040,7 @@ const headers = computed(() => [
                     variant="flat"
                     color="success"
                     size="32"
-                    class="rounded-lg"
+                    class="rounded-lg flex-shrink-0"
                     @click.stop="openCompareModal(item)"
                   >
                     <VIcon icon="tabler-eye" size="17" color="white" />
@@ -1051,7 +1051,7 @@ const headers = computed(() => [
                     variant="tonal"
                     color="secondary"
                     size="32"
-                    class="rounded-lg"
+                    class="rounded-lg flex-shrink-0"
                     @click.stop="openTrendModal(item)"
                   >
                     <VIcon icon="tabler-chart-line" size="16" />
@@ -1654,14 +1654,27 @@ const headers = computed(() => [
 .text-xs { font-size: 0.75rem !important; }
 
 .compact-qty-input {
-  max-width: 60px;
+  width: 84px;
+  min-width: 80px;
+  max-width: 88px;
+}
+
+.compact-qty-input :deep(.v-field) {
+  height: 32px;
+  min-height: 32px;
 }
 
 .compact-qty-input :deep(.v-field__input) {
-  padding-block: 4px;
-  padding-inline: 4px;
+  min-height: 32px;
+  padding-block: 0;
+  padding-inline: 6px;
   text-align: center;
   font-size: 0.85rem;
+}
+
+.pedir-row-chip {
+  height: 32px !important;
+  min-height: 32px !important;
 }
 
 /* Ocultar flechas de incremento / decremento (spinners) */
