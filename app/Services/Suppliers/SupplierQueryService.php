@@ -1457,46 +1457,47 @@ class SupplierQueryService
             ->get()
             ->keyBy(fn ($p) => trim((string) $p->barcode));
 
-        $missingBarcodes = array_values(array_diff($barcodes, $localPhotos->keys()->all()));
-        $masterPhotos = collect();
+        $masterProducts = collect();
 
-        if (!empty($missingBarcodes)) {
-            try {
-                if (\Illuminate\Support\Facades\Schema::connection('master_catalog')->hasTable('products')) {
-                    $masterBaseUrl = Supplier::resolveMasterAssetBaseUrl() ?: rtrim((string) config('app.url'), '/');
+        try {
+            if (\Illuminate\Support\Facades\Schema::connection('master_catalog')->hasTable('products')) {
+                $masterBaseUrl = Supplier::resolveMasterAssetBaseUrl() ?: rtrim((string) config('app.url'), '/');
 
-                    $masterPhotos = \Illuminate\Support\Facades\DB::connection('master_catalog')
-                        ->table('products')
-                        ->select(['barcode', 'photo_url'])
-                        ->whereIn('barcode', $missingBarcodes)
-                        ->whereNotNull('photo_url')
-                        ->where('photo_url', '!=', '')
-                        ->get()
-                        ->map(function ($p) use ($masterBaseUrl) {
-                            $url = trim((string) $p->photo_url);
-                            // Evitar tenant_asset() para fotos del catálogo master: resolver contra storage central
-                            if (!str_starts_with($url, 'http://') && !str_starts_with($url, 'https://')) {
-                                $cleanPath = ltrim($url, '/');
-                                if (str_starts_with($cleanPath, 'storage/')) {
-                                    $cleanPath = substr($cleanPath, 8);
-                                }
-                                $url = $masterBaseUrl . '/storage/' . $cleanPath;
+                $masterProducts = \Illuminate\Support\Facades\DB::connection('master_catalog')
+                    ->table('products')
+                    ->select(['barcode', 'name', 'photo_url'])
+                    ->whereIn('barcode', $barcodes)
+                    ->get()
+                    ->map(function ($p) use ($masterBaseUrl) {
+                        $url = trim((string) ($p->photo_url ?? ''));
+                        if ($url !== '' && !str_starts_with($url, 'http://') && !str_starts_with($url, 'https://')) {
+                            $cleanPath = ltrim($url, '/');
+                            if (str_starts_with($cleanPath, 'storage/')) {
+                                $cleanPath = substr($cleanPath, 8);
                             }
-                            $p->photo_url = $url;
+                            $url = $masterBaseUrl . '/storage/' . $cleanPath;
+                        }
+                        $p->photo_url = $url !== '' ? $url : null;
+                        $p->name = trim((string) ($p->name ?? ''));
 
-                            return $p;
-                        })
-                        ->keyBy(fn ($p) => trim((string) $p->barcode));
-                }
-            } catch (\Throwable) {
-                // Ignorar si no existe conexión master_catalog
+                        return $p;
+                    })
+                    ->keyBy(fn ($p) => trim((string) $p->barcode));
             }
+        } catch (\Throwable) {
+            // Ignorar si no existe conexión master_catalog
         }
 
-        $collection->transform(function ($item) use ($localPhotos, $masterPhotos) {
+        $collection->transform(function ($item) use ($localPhotos, $masterProducts) {
             $bc = trim((string) ($item->barcode ?? ''));
+            $masterRow = $masterProducts->get($bc);
+
+            if ($masterRow && $masterRow->name !== '') {
+                $item->name = $masterRow->name;
+            }
+
             $item->photo_url = $localPhotos->get($bc)?->photo_url
-                ?? $masterPhotos->get($bc)?->photo_url
+                ?? $masterRow?->photo_url
                 ?? null;
 
             return $item;
