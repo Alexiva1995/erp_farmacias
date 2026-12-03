@@ -641,7 +641,7 @@ const headers = computed(() => [
           <VSpacer />
 
           <!-- Acciones Estructuradas -->
-          <div class="d-flex align-center flex-wrap gap-2">
+          <div class="d-flex align-center flex-wrap gap-1">
             <VBtnToggle
               :model-value="props.enableDiscounts ? 'discount' : 'base'"
               @update:model-value="(val) => val && emit('update:enableDiscounts', val === 'discount')"
@@ -649,14 +649,14 @@ const headers = computed(() => [
               density="compact"
               color="primary"
               variant="outlined"
-              class="rounded-lg"
+              class="rounded-lg me-1"
               style="height: 36px;"
             >
-              <VBtn value="base" size="small" class="text-xs font-weight-bold px-3">Costo 1</VBtn>
-              <VBtn value="discount" size="small" class="text-xs font-weight-bold px-3">Con Dcto</VBtn>
+              <VBtn value="base" size="small" class="text-xs font-weight-bold px-3">Full</VBtn>
+              <VBtn value="discount" size="small" class="text-xs font-weight-bold px-3">Desc.</VBtn>
             </VBtnToggle>
 
-            <div class="d-flex align-center px-3 rounded-lg border bg-var-theme-background" style="height: 36px;">
+            <div class="d-flex align-center px-3 rounded-lg border bg-var-theme-background me-1" style="height: 36px;">
               <VSwitch
                 :model-value="props.groupByProduct"
                 @update:model-value="emit('update:groupByProduct', $event)"
@@ -668,39 +668,39 @@ const headers = computed(() => [
             </div>
 
             <VBtn
+              icon
               variant="tonal"
               color="success"
-              height="36"
-              prepend-icon="tabler-file-spreadsheet"
-              class="rounded-lg font-weight-bold text-xs"
+              size="38"
+              class="rounded-circle shadow-sm"
               @click="bulkQuoteModal.show = true"
             >
-              Cotizar
+              <VIcon icon="tabler-file-spreadsheet" size="20" />
               <VTooltip activator="parent" location="top">Cotizar desde Excel o Portapapeles</VTooltip>
             </VBtn>
 
             <VBtn
+              icon
               variant="tonal"
               color="warning"
-              height="36"
-              prepend-icon="tabler-trophy"
-              class="rounded-lg font-weight-bold text-xs"
+              size="38"
+              class="rounded-circle shadow-sm"
               @click="openAuditModal"
             >
-              RNK-1
+              <VIcon icon="tabler-trophy" size="20" />
               <VTooltip activator="parent" location="top">Ranking RNK-1 y Auditoría de Desvíos</VTooltip>
             </VBtn>
 
             <VBtn
+              icon
               variant="tonal"
-              color="secondary"
-              height="36"
-              prepend-icon="tabler-wand"
-              class="rounded-lg font-weight-bold text-xs"
+              color="info"
+              size="38"
+              class="rounded-circle shadow-sm"
               :loading="auditModal.optimizing"
               @click="optimizeMinimums"
             >
-              Mínimos
+              <VIcon icon="tabler-wand" size="20" />
               <VTooltip activator="parent" location="top">Optimizar Mínimos en Órdenes Pendientes</VTooltip>
             </VBtn>
 
@@ -783,41 +783,6 @@ const headers = computed(() => [
           </div>
         </VRow>
 
-        <!-- Chips Rápidos de 1 Clic -->
-        <div class="d-flex align-center flex-wrap gap-2 mt-3 pt-2 border-t">
-          <span class="text-super-xs font-weight-bold text-medium-emphasis text-uppercase me-1">Filtros rápidos:</span>
-          <VChip
-            size="small"
-            :color="props.onlySavings ? 'success' : 'secondary'"
-            :variant="props.onlySavings ? 'flat' : 'tonal'"
-            prepend-icon="tabler-discount-2"
-            class="cursor-pointer font-weight-bold"
-            @click="emit('update:onlySavings', !props.onlySavings)"
-          >
-            Solo ahorros
-          </VChip>
-          <VChip
-            size="small"
-            :color="props.stockStatusFilter === false ? 'error' : 'secondary'"
-            :variant="props.stockStatusFilter === false ? 'flat' : 'tonal'"
-            prepend-icon="tabler-package-off"
-            class="cursor-pointer font-weight-bold"
-            @click="emit('update:stockStatusFilter', props.stockStatusFilter === false ? null : false)"
-          >
-            En quiebre (Inv = 0)
-          </VChip>
-          <VChip
-            size="small"
-            :color="props.onlyWithCredit ? 'info' : 'secondary'"
-            :variant="props.onlyWithCredit ? 'flat' : 'tonal'"
-            prepend-icon="tabler-calendar-dollar"
-            class="cursor-pointer font-weight-bold"
-            @click="emit('update:onlyWithCredit', !props.onlyWithCredit)"
-          >
-            Con crédito
-          </VChip>
-        </div>
-
         <!-- Panel de Filtros Avanzados -->
         <VExpandTransition>
           <div v-show="isAdvancedFiltersVisible" class="pt-4 mt-4 border-t">
@@ -889,21 +854,40 @@ const headers = computed(() => [
                 />
               </VCol>
 
-              <!-- Switches Principales -->
-              <VCol cols="12" class="mt-2">
-                <div class="d-flex flex-wrap ga-6 align-center">
-                  <VSwitch
-                    :model-value="props.enableDiscounts"
-                    label="Usar Costo 2"
-                    color="primary"
-                    density="compact"
-                    hide-details
-                    @update:model-value="emit('update:enableDiscounts', $event)"
-                  />
-                  <span class="text-caption text-disabled">
-                    {{ props.enableDiscounts ? 'Comparando y pidiendo con Costo 2' : 'Comparando y pidiendo con Costo 1' }}
-                  </span>
-                  <VSpacer />
+              <!-- Filtros Rápidos Integrados -->
+              <VCol cols="12" class="mt-3 pt-2 border-t">
+                <div class="d-flex flex-wrap align-center gap-2">
+                  <span class="text-super-xs font-weight-bold text-medium-emphasis text-uppercase me-1">Filtros rápidos:</span>
+                  <VBtn
+                    size="small"
+                    :color="props.onlySavings ? 'success' : 'default'"
+                    :variant="props.onlySavings ? 'flat' : 'outlined'"
+                    prepend-icon="tabler-discount-2"
+                    class="rounded-lg text-xs font-weight-bold"
+                    @click="emit('update:onlySavings', !props.onlySavings)"
+                  >
+                    Solo ahorros
+                  </VBtn>
+                  <VBtn
+                    size="small"
+                    :color="props.stockStatusFilter === false ? 'error' : 'default'"
+                    :variant="props.stockStatusFilter === false ? 'flat' : 'outlined'"
+                    prepend-icon="tabler-package-off"
+                    class="rounded-lg text-xs font-weight-bold"
+                    @click="emit('update:stockStatusFilter', props.stockStatusFilter === false ? null : false)"
+                  >
+                    En quiebre (Inv = 0)
+                  </VBtn>
+                  <VBtn
+                    size="small"
+                    :color="props.onlyWithCredit ? 'info' : 'default'"
+                    :variant="props.onlyWithCredit ? 'flat' : 'outlined'"
+                    prepend-icon="tabler-calendar-dollar"
+                    class="rounded-lg text-xs font-weight-bold"
+                    @click="emit('update:onlyWithCredit', !props.onlyWithCredit)"
+                  >
+                    Con crédito
+                  </VBtn>
                 </div>
               </VCol>
             </VRow>
@@ -930,64 +914,86 @@ const headers = computed(() => [
       </div>
     </VAlert>
 
-    <!-- Barra Viva de Carrito y Progreso de Pedidos Mínimos -->
+    <!-- Barra Compacta de Pedidos Pendientes y Mínimos -->
     <VCard
       v-if="pendingSummary.orders_count > 0"
-      class="mb-4 rounded-lg border shadow-sm bg-surface"
+      class="mb-4 rounded-xl border shadow-sm bg-surface"
     >
-      <VCardText class="pa-3">
-        <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
-          <div class="d-flex align-center gap-2">
-            <VIcon icon="tabler-shopping-cart" color="primary" size="18" />
-            <span class="text-xs font-weight-black text-uppercase text-high-emphasis">
-              Pedidos Pendientes ({{ pendingSummary.orders_count }})
-            </span>
-            <VChip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
-              {{ pendingSummary.total_items }} ítems · ${{ Number(pendingSummary.total_usd).toFixed(2) }}
-            </VChip>
+      <VCardText class="px-4 py-3">
+        <div class="d-flex align-center justify-space-between flex-wrap gap-3">
+          <!-- Resumen Izquierdo -->
+          <div class="d-flex align-center gap-3">
+            <VAvatar color="primary" variant="tonal" size="36" rounded="lg">
+              <VIcon icon="tabler-shopping-cart" size="18" />
+            </VAvatar>
+            <div class="d-flex flex-column leading-tight">
+              <span class="text-xs font-weight-black text-uppercase text-high-emphasis">
+                Pedidos Pendientes ({{ pendingSummary.orders_count }})
+              </span>
+              <span class="text-caption text-medium-emphasis">
+                {{ pendingSummary.total_items }} ítem(s) · <strong class="text-primary">${{ Number(pendingSummary.total_usd).toFixed(2) }}</strong>
+              </span>
+            </div>
           </div>
+
+          <!-- Píldoras por Droguería -->
+          <div class="d-flex align-center flex-wrap gap-2 flex-grow-1 justify-start justify-md-center">
+            <div
+              v-for="po in pendingSummary.orders"
+              :key="po.order_id"
+              class="px-3 py-2 rounded-lg border bg-surface d-flex flex-column"
+              style="min-width: 185px;"
+            >
+              <div class="d-flex align-center justify-space-between gap-2 text-xs">
+                <div class="d-flex align-center gap-1 overflow-hidden">
+                  <VIcon
+                    :icon="po.meets_minimum ? 'tabler-circle-check-filled' : 'tabler-alert-circle-filled'"
+                    :color="po.meets_minimum ? 'success' : 'warning'"
+                    size="14"
+                  />
+                  <span class="font-weight-bold text-truncate text-high-emphasis">{{ po.supplier_name }}</span>
+                </div>
+                <span class="font-weight-black" :class="po.meets_minimum ? 'text-success' : 'text-warning'">
+                  ${{ Number(po.total_amount).toFixed(2) }}
+                  <span v-if="po.min_order_amount > 0" class="text-super-xs text-medium-emphasis font-weight-medium">
+                    / ${{ Number(po.min_order_amount).toFixed(0) }}
+                  </span>
+                </span>
+              </div>
+              <VProgressLinear
+                v-if="po.min_order_amount > 0"
+                :model-value="po.progress_pct"
+                :color="po.meets_minimum ? 'success' : 'warning'"
+                height="4"
+                rounded
+                class="mt-1"
+              />
+            </div>
+          </div>
+
+          <!-- Acciones Derecha -->
           <div class="d-flex align-center gap-2">
             <VBtn
-              size="x-small"
+              size="small"
               variant="tonal"
-              color="secondary"
+              color="info"
               prepend-icon="tabler-wand"
+              class="rounded-lg text-xs font-weight-bold"
               :loading="auditModal.optimizing"
               @click="optimizeMinimums"
             >
               Optimizar Mínimos
             </VBtn>
             <VBtn
-              size="x-small"
+              size="small"
               variant="flat"
               color="primary"
               to="/suppliers/purchase-orders/list"
               prepend-icon="tabler-arrow-right"
+              class="rounded-lg text-xs font-weight-bold"
             >
               Ir a Órdenes
             </VBtn>
-          </div>
-        </div>
-        <div class="d-flex flex-wrap gap-2">
-          <div
-            v-for="po in pendingSummary.orders"
-            :key="po.order_id"
-            class="px-3 py-1 rounded-lg border bg-var-theme-background"
-            style="min-width: 195px;"
-          >
-            <div class="d-flex align-center justify-space-between gap-2 text-super-xs font-weight-bold mb-1">
-              <span class="text-truncate">{{ po.supplier_name }}</span>
-              <span :class="po.meets_minimum ? 'text-success' : 'text-warning'">
-                ${{ Number(po.total_amount).toFixed(2) }}
-                <template v-if="po.min_order_amount > 0">/ ${{ Number(po.min_order_amount).toFixed(0) }}</template>
-              </span>
-            </div>
-            <VProgressLinear
-              :model-value="po.progress_pct"
-              :color="po.meets_minimum ? 'success' : 'warning'"
-              height="5"
-              rounded
-            />
           </div>
         </div>
       </VCardText>
