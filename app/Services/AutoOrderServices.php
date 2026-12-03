@@ -22,6 +22,27 @@ class AutoOrderServices implements AutoOrder
         protected AutoOrderDetailsRepository $autoOrderDetailsRepository,
     ) {}
 
+    private function enrichDetailWithRnk1(array $detail): array
+    {
+        if (!isset($detail['best_supplier_id']) || !isset($detail['best_unit_cost_usd'])) {
+            $psId = isset($detail['product_suppliers_id']) ? (int) $detail['product_suppliers_id'] : null;
+            $productId = isset($detail['product_id']) ? (int) $detail['product_id'] : null;
+            if ($psId || $productId) {
+                $comparison = app(\App\Services\Suppliers\SupplierComparatorService::class)->compareProductOffers([
+                    'product_supplier_id' => $psId,
+                    'product_id'          => $productId,
+                ]);
+                $first = $comparison['offers'][0] ?? null;
+                if ($first) {
+                    $detail['best_supplier_id'] = $first['supplier_id'];
+                    $detail['best_unit_cost_usd'] = $first['effective_cost_usd'];
+                }
+            }
+        }
+
+        return $detail;
+    }
+
     public function create(array $order): ModelsAutoOrder
     {
         $today = new DateTime("now");
@@ -45,7 +66,7 @@ class AutoOrderServices implements AutoOrder
                     $existingDetail->increment('subtotal', $subtotal);
                 } else {
                     $detail["order_id"] = $existingOrder->id;
-                    $this->autoOrderDetailsRepository->create($detail);
+                    $this->autoOrderDetailsRepository->create($this->enrichDetailWithRnk1($detail));
                     $existingOrder->increment("total_items", 1);
                 }
                 
@@ -61,7 +82,7 @@ class AutoOrderServices implements AutoOrder
             # code...
             $detail["order_id"] = $autoOrder->id;
             // $detail["final_cost"] = 0;
-            $autoOrderDetail = $this->autoOrderDetailsRepository->create($detail);
+            $autoOrderDetail = $this->autoOrderDetailsRepository->create($this->enrichDetailWithRnk1($detail));
         }
         $autoOrder->details;
         return $autoOrder;
@@ -72,7 +93,29 @@ class AutoOrderServices implements AutoOrder
         /*$listAutoOrders = [];
 
         foreach ($orders as $key => $order) {
-            $listAutoOrders[] = $this->create($order);
+            $details = $order['details'] ?? [];
+            if (count($details) <= 1) {
+                $listAutoOrders[] = $this->create($order);
+                continue;
+            }
+            $productIds = collect($details)->pluck('product_id')->filter()->unique()->all();
+            $flags = !empty($productIds)
+                ? Product::whereIn('id', $productIds)->get(['id', 'psychotropic', 'requires_cold_chain'])->keyBy('id')
+                : collect();
+            $buckets = [];
+            foreach ($details as $d) {
+                $p = isset($d['product_id']) ? $flags->get($d['product_id']) : null;
+                $bucketKey = $p?->psychotropic ? 'psychotropic' : ($p?->requires_cold_chain ? 'cold_chain' : 'normal');
+                $buckets[$bucketKey][] = $d;
+            }
+            foreach ($buckets as $bucketDetails) {
+                $subOrder = $order;
+                $subOrder['details'] = $bucketDetails;
+                $subOrder['total_items'] = count($bucketDetails);
+                $subOrder['total_quantity'] = (int) collect($bucketDetails)->sum('quantity');
+                $subOrder['total_amount'] = round((float) collect($bucketDetails)->sum('subtotal'), 2);
+                $listAutoOrders[] = $this->create($subOrder);
+            }
         }
 
         return $listAutoOrders;*/
@@ -82,7 +125,29 @@ class AutoOrderServices implements AutoOrder
 
         // 1. Crear las órdenes normales
         foreach ($orders as $order) {
-            $listAutoOrders[] = $this->create($order);
+            $details = $order['details'] ?? [];
+            if (count($details) <= 1) {
+                $listAutoOrders[] = $this->create($order);
+                continue;
+            }
+            $productIds = collect($details)->pluck('product_id')->filter()->unique()->all();
+            $flags = !empty($productIds)
+                ? Product::whereIn('id', $productIds)->get(['id', 'psychotropic', 'requires_cold_chain'])->keyBy('id')
+                : collect();
+            $buckets = [];
+            foreach ($details as $d) {
+                $p = isset($d['product_id']) ? $flags->get($d['product_id']) : null;
+                $bucketKey = $p?->psychotropic ? 'psychotropic' : ($p?->requires_cold_chain ? 'cold_chain' : 'normal');
+                $buckets[$bucketKey][] = $d;
+            }
+            foreach ($buckets as $bucketDetails) {
+                $subOrder = $order;
+                $subOrder['details'] = $bucketDetails;
+                $subOrder['total_items'] = count($bucketDetails);
+                $subOrder['total_quantity'] = (int) collect($bucketDetails)->sum('quantity');
+                $subOrder['total_amount'] = round((float) collect($bucketDetails)->sum('subtotal'), 2);
+                $listAutoOrders[] = $this->create($subOrder);
+            }
         }
 
         // 2. MARCAR SOLO LOS QUE NO TIENEN PROVEEDOR

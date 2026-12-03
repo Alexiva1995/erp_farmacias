@@ -43,6 +43,48 @@ const isBelowMinOrder = computed(() => {
   return isPending && min > 0 && total < min;
 });
 
+// Optimización de precios en vivo ("Revisar mejor precio")
+const bestPriceLoading = ref(false);
+const applyingBestPrices = ref(false);
+const showBestPriceDialog = ref(false);
+const bestPriceData = ref({ count: 0, total_savings_usd: 0, items: [] });
+
+const checkBestPrices = async () => {
+  const isPending = props.purchaseOrder?.status === 0 || props.purchaseOrder?.status === "0";
+  if (!isPending || !props.purchaseOrder?.id) {
+    bestPriceData.value = { count: 0, total_savings_usd: 0, items: [] };
+    return;
+  }
+  bestPriceLoading.value = true;
+  try {
+    const { data } = await axios.get(`/suppliers/purchase-orders/${props.purchaseOrder.id}/check-best-prices`);
+    bestPriceData.value = data.data || { count: 0, total_savings_usd: 0, items: [] };
+  } catch {
+    bestPriceData.value = { count: 0, total_savings_usd: 0, items: [] };
+  } finally {
+    bestPriceLoading.value = false;
+  }
+};
+
+const applyBestPrices = async (detailIds) => {
+  if (!detailIds?.length) return;
+  applyingBestPrices.value = true;
+  try {
+    const { data } = await axios.post(`/suppliers/purchase-orders/${props.purchaseOrder.id}/apply-best-prices`, {
+      detail_ids: detailIds,
+    });
+    toast.success(`Se reasignaron ${data.data?.moved_count || detailIds.length} producto(s) al mejor precio.`);
+    showBestPriceDialog.value = false;
+    await fetchDetails();
+    await checkBestPrices();
+    emit("refresh");
+  } catch (error) {
+    toast.error(error.response?.data?.message || "No se pudo optimizar el pedido.");
+  } finally {
+    applyingBestPrices.value = false;
+  }
+};
+
 let searchDebounceTimer;
 watch(searchQuery, () => {
   clearTimeout(searchDebounceTimer);
@@ -327,6 +369,7 @@ watch(
   ([po, open]) => {
     if (po?.id && open) {
       fetchDetails();
+      checkBestPrices();
     }
   },
   { deep: true }
@@ -422,6 +465,40 @@ watch(
               <strong>{{ Number(purchaseOrder.min_order_amount).toLocaleString('es-ES', { minimumFractionDigits: 2 }) }}</strong>. 
               No se puede enviar la orden hasta alcanzar el monto exigido.
             </span>
+          </VAlert>
+
+          <VAlert
+            v-if="bestPriceData.count > 0"
+            color="success"
+            variant="tonal"
+            density="compact"
+            icon="tabler-discount-2"
+            class="mt-3 rounded-lg"
+          >
+            <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+              <span class="text-xs font-weight-bold">
+                {{ bestPriceData.count }} producto(s) tienen mejor precio en otra droguería (Ahorro estimado: <strong>${{ Number(bestPriceData.total_savings_usd).toFixed(2) }}</strong>).
+              </span>
+              <div class="d-flex align-center gap-2">
+                <VBtn
+                  size="x-small"
+                  variant="outlined"
+                  color="success"
+                  @click="showBestPriceDialog = true"
+                >
+                  Revisar detalle
+                </VBtn>
+                <VBtn
+                  size="x-small"
+                  variant="flat"
+                  color="success"
+                  :loading="applyingBestPrices"
+                  @click="applyBestPrices(bestPriceData.items.map(i => i.detail_id))"
+                >
+                  Cambiar todos al mejor precio
+                </VBtn>
+              </div>
+            </div>
           </VAlert>
         </div>
 
@@ -729,6 +806,60 @@ watch(
           size="large"
         >
           Cerrar
+        </VBtn>
+      </VCardActions>
+    </VCard>
+  </VDialog>
+
+  <!-- Modal Detalle Revisar Mejor Precio -->
+  <VDialog v-model="showBestPriceDialog" max-width="860">
+    <VCard class="rounded-xl">
+      <VCardTitle class="d-flex align-center justify-space-between pa-4 bg-success text-white">
+        <div class="d-flex align-center gap-2">
+          <VIcon icon="tabler-discount-2" />
+          <span class="font-weight-bold">Oportunidades de Mejor Precio en Otra Droguería</span>
+        </div>
+        <VBtn icon="tabler-x" variant="text" color="white" size="small" @click="showBestPriceDialog = false" />
+      </VCardTitle>
+      <VCardText class="pa-4">
+        <VTable density="compact" hover>
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th class="text-center">Cant.</th>
+              <th>Actual</th>
+              <th class="text-end">Precio Actual</th>
+              <th>Mejor Droguería</th>
+              <th class="text-end">Mejor Precio</th>
+              <th class="text-end">Ahorro</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="opp in bestPriceData.items" :key="opp.detail_id">
+              <td class="font-weight-bold text-xs">{{ opp.product_name }}</td>
+              <td class="text-center text-xs">{{ opp.quantity }}</td>
+              <td class="text-xs text-medium-emphasis">{{ opp.current_supplier }}</td>
+              <td class="text-end text-xs">${{ Number(opp.current_cost_usd).toFixed(2) }}</td>
+              <td class="text-xs font-weight-bold text-success">{{ opp.best_supplier }}</td>
+              <td class="text-end text-xs font-weight-bold text-success">${{ Number(opp.best_cost_usd).toFixed(2) }}</td>
+              <td class="text-end text-xs">
+                <VChip size="x-small" color="success" variant="tonal">
+                  -${{ Number(opp.savings_usd).toFixed(2) }} ({{ opp.savings_pct }}%)
+                </VChip>
+              </td>
+            </tr>
+          </tbody>
+        </VTable>
+      </VCardText>
+      <VCardActions class="pa-4 pt-0 justify-end gap-2">
+        <VBtn variant="outlined" color="secondary" @click="showBestPriceDialog = false">Cerrar</VBtn>
+        <VBtn
+          color="success"
+          variant="flat"
+          :loading="applyingBestPrices"
+          @click="applyBestPrices(bestPriceData.items.map(i => i.detail_id))"
+        >
+          Cambiar todos al mejor precio (${{ Number(bestPriceData.total_savings_usd).toFixed(2) }})
         </VBtn>
       </VCardActions>
     </VCard>

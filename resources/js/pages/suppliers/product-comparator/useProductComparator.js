@@ -25,6 +25,7 @@ export function useProductComparator() {
   const filterSearchQuery = ref("");
   const stockStatusFilter = ref(null);
   const isStrictSearch = ref(false);
+  const groupByProduct = ref(true);
 
   const searchedSupplier = ref(null);
   const searchedLaboratory = ref(null);
@@ -249,6 +250,7 @@ export function useProductComparator() {
       q: filterSearchQuery.value,
       originId: selectedOrigin.value,
       isStrictSearch: isStrictSearch.value,
+      groupByProduct: groupByProduct.value,
       enableDiscounts: enableDiscounts.value,
       ...(stockStatusFilter.value !== null && {
         hasStock: stockStatusFilter.value,
@@ -274,6 +276,11 @@ export function useProductComparator() {
       loadingProducts.value = false;
     }
   };
+
+  watch(groupByProduct, () => {
+    productsPage.value = 1;
+    fetchProducts();
+  });
 
   const handleRefreshAll = async () => {
     await Promise.all([
@@ -907,5 +914,6 @@ export function useProductComparator() {
     handleToggleProductSupplierStatus,
     handleToggleSupplierStatus,
     isUpdatingAllApi,
+    groupByProduct,
   };
 }

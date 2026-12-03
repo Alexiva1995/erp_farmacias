@@ -124,5 +124,12 @@ class UpdateAllSuppliersJob implements ShouldQueue
         } catch (\Throwable $e) {
             Log::warning("No se pudo sincronizar catálogos por correo en la actualización masiva: " . $e->getMessage());
         }
+
+        // Registrar snapshot semanal del mercado (8 semanas)
+        try {
+            app(\App\Services\Suppliers\SupplierComparatorService::class)->recordWeeklyMarketSnapshots();
+        } catch (\Throwable $e) {
+            Log::warning("No se pudo registrar snapshot semanal de mercado: " . $e->getMessage());
+        }
     }
 }

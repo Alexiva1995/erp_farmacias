@@ -898,6 +898,12 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::get("available-products", [SupplierController::class, "getProducts"]);
         Route::get("available-laboratories", [SupplierController::class, "getLaboratories"]);
         Route::get("available-suppliers", [SupplierController::class, "getSuppliers"]);
+        Route::get("compare-product", [SupplierController::class, "compareProduct"]);
+        Route::post("bulk-quote", [SupplierController::class, "bulkQuote"]);
+        Route::post("bulk-quote-text", [SupplierController::class, "bulkQuoteText"]);
+        Route::get("market-history", [SupplierController::class, "marketHistory"]);
+        Route::get("rnk1-deviations", [SupplierController::class, "rnk1Deviations"]);
+        Route::get("rnk1-ranking", [SupplierController::class, "rnk1Ranking"]);
         Route::post("add-product-to-order", [SupplierController::class, "addProductToOrder"]);
         Route::post("/{supplier}/import", [SupplierController::class, "importData"]);
         Route::post("/{supplier}/save-structure", [SupplierController::class, "saveExcelStructure"]);
@@ -935,6 +941,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
 
     Route::prefix("suppliers/purchase-orders")->group(function () {
         Route::get("/stats", [PurchaseOrderController::class, "getStats"]);
+        Route::post("/optimize-minimums", [PurchaseOrderController::class, "optimizeMinimums"]);
         Route::post("/{autoOrder}/confirm-sent", [PurchaseOrderController::class, "confirmSent"]);
         Route::post('/{autoOrder}/resend-ftp', [PurchaseOrderController::class, 'resendFtp']);
         Route::post('/{autoOrder}/finish', [PurchaseOrderController::class, 'finish']);
@@ -949,6 +956,8 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::delete("/details/{autoOrderDetail}", [PurchaseOrderDetailController::class, "destroy"]);
         Route::get("/history/{autoOrder}", [PurchaseOrderDetailController::class, "getPurchaseOrderDetailsHistory"]);
         Route::post("/{autoOrder}/reject-pending", [PurchaseOrderController::class, "rejectPendingDetails"]);
+        Route::get("/{autoOrder}/check-best-prices", [PurchaseOrderController::class, "checkBestPrices"]);
+        Route::post("/{autoOrder}/apply-best-prices", [PurchaseOrderController::class, "applyBestPrices"]);
     });
 
     Route::prefix("suppliers/purchase-orders-laboratory")->group(function () {

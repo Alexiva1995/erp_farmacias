@@ -1550,4 +1550,54 @@ class SupplierController extends Controller
             ], 500);
         }
     }
+
+    public function compareProduct(
+        \App\Http\Requests\Suppliers\CompareProductOffersRequest $request,
+        \App\Services\Suppliers\SupplierComparatorService $comparatorService
+    ) {
+        return ApiResponse::success($comparatorService->compareProductOffers($request->validated()));
+    }
+
+    public function bulkQuote(
+        \App\Http\Requests\Suppliers\BulkQuoteExcelRequest $request,
+        \App\Services\Suppliers\SupplierComparatorService $comparatorService
+    ) {
+        try {
+            $result = $comparatorService->bulkQuoteFromFile($request->file('file'));
+            return ApiResponse::success($result);
+        } catch (\Throwable $e) {
+            return ApiResponse::error('Error al procesar el archivo: ' . $e->getMessage(), [], 422);
+        }
+    }
+
+    public function bulkQuoteText(
+        \App\Http\Requests\Suppliers\BulkQuoteTextRequest $request,
+        \App\Services\Suppliers\SupplierComparatorService $comparatorService
+    ) {
+        return ApiResponse::success($comparatorService->bulkQuoteFromText($request->validated()['raw_text']));
+    }
+
+    public function marketHistory(
+        \Illuminate\Http\Request $request,
+        \App\Services\Suppliers\SupplierComparatorService $comparatorService
+    ) {
+        $barcode = trim((string) $request->query('barcode', ''));
+        if ($barcode === '') {
+            return ApiResponse::error('El parámetro barcode es requerido.', [], 422);
+        }
+        return ApiResponse::success($comparatorService->getMarketHistory($barcode));
+    }
+
+    public function rnk1Deviations(
+        \Illuminate\Http\Request $request,
+        \App\Services\Suppliers\SupplierComparatorService $comparatorService
+    ) {
+        $days = max(1, min(365, (int) $request->query('days', 30)));
+        return ApiResponse::success($comparatorService->getRnk1Deviations($days));
+    }
+
+    public function rnk1Ranking(\App\Services\Suppliers\SupplierComparatorService $comparatorService)
+    {
+        return ApiResponse::success($comparatorService->getRnk1Ranking());
+    }
 }

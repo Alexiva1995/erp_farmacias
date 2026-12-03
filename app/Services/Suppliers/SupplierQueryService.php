@@ -1127,6 +1127,9 @@ class SupplierQueryService
             "product_suppliers.expiration as expiration",
             "product_suppliers.active_ingredient as active_ingredient",
             "product_suppliers.is_active as is_active",
+            "product_suppliers.quantity as supplier_stock",
+            "product_suppliers.supplier_id as supplier_id",
+            DB::raw("COALESCE(products.psychotropic, 0) as is_psychotropic"),
         ];
 
         if ($hasCreditDaysColumn) {
@@ -1148,6 +1151,9 @@ class SupplierQueryService
             'product_suppliers.expiration',
             'product_suppliers.active_ingredient',
             'product_suppliers.is_active',
+            'product_suppliers.quantity',
+            'product_suppliers.supplier_id',
+            'products.psychotropic',
             'product_suppliers.laboratory',
             'laboratories.name',
             'products.id',
@@ -1256,8 +1262,91 @@ class SupplierQueryService
             ->paginate($perPage);
 
         $this->attachProductPhotos($results);
+        $this->attachMasterComparatorContext($results, filter_var($request->query('groupByProduct', false), FILTER_VALIDATE_BOOLEAN));
 
         return $results;
+    }
+
+    /**
+     * Adjunta stock propio, tránsito, stock consolidado y ofertas alternativas en batch (sin N+1).
+     */
+    private function attachMasterComparatorContext($paginated, bool $groupByProduct = false): void
+    {
+        $collection = $paginated->getCollection();
+        if ($collection->isEmpty()) {
+            return;
+        }
+
+        $productIds = $collection->pluck('product_id')->filter()->unique()->values()->all();
+        $barcodes = $collection->pluck('barcode')->filter()->unique()->values()->all();
+
+        // 1. Stock propio en lotes vigentes
+        $ownStocks = !empty($productIds)
+            ? DB::table('product_lots')
+                ->whereIn('product_id', $productIds)
+                ->where('quantity', '>', 0)
+                ->where(fn ($q) => $q->whereNull('expiration_date')->orWhere('expiration_date', '>=', DB::raw('CURDATE()')))
+                ->groupBy('product_id')
+                ->select('product_id', DB::raw('SUM(quantity) as total_qty'))
+                ->pluck('total_qty', 'product_id')
+            : collect();
+
+        // 2. Unidades en tránsito (AutoOrders activas)
+        $inTransit = !empty($productIds)
+            ? DB::table('auto_order_details as d')
+                ->join('auto_orders as o', 'o.id', '=', 'd.order_id')
+                ->whereIn('d.product_id', $productIds)
+                ->whereIn('o.status', [0, 1])
+                ->where('d.status', 0)
+                ->whereNull('d.deleted_at')
+                ->whereNull('o.deleted_at')
+                ->groupBy('d.product_id')
+                ->select('d.product_id', DB::raw('SUM(d.quantity) as total_qty'))
+                ->pluck('total_qty', 'd.product_id')
+            : collect();
+
+        // 3. Ofertas alternativas activas para estos códigos de barras
+        $offersByBarcode = !empty($barcodes)
+            ? ProductSupplier::query()
+                ->with('supplier:id,name')
+                ->whereIn('barcode_match', $barcodes)
+                ->where('is_active', true)
+                ->where('connection_date', '>=', now()->subDays(60))
+                ->orderByDesc('connection_date')
+                ->get()
+                ->groupBy('barcode_match')
+            : collect();
+
+        foreach ($collection as $row) {
+            $pid = $row->product_id;
+            $bc = $row->barcode;
+            $row->own_stock = $pid ? (int) ($ownStocks[$pid] ?? 0) : 0;
+            $row->in_transit = $pid ? (int) ($inTransit[$pid] ?? 0) : 0;
+
+            $altOffers = ($bc && $offersByBarcode->has($bc))
+                ? $offersByBarcode->get($bc)->unique('supplier_id')->map(function (ProductSupplier $o) {
+                    $eff = (float) ($o->unit_cost_usd_with_discount > 0 ? $o->unit_cost_usd_with_discount : $o->unit_cost_usd);
+                    return [
+                        'id'            => $o->id,
+                        'supplier_id'   => $o->supplier_id,
+                        'supplier_name' => $o->supplier?->name ?? 'Proveedor',
+                        'effective_usd' => round($eff, 2),
+                        'stock'         => (int) ($o->quantity ?? 0),
+                        'credit_days'   => (int) ($o->credit_days ?? 0),
+                    ];
+                })->filter(fn ($a) => $a['effective_usd'] > 0)->sortBy('effective_usd')->values()
+                : collect();
+
+            $row->consolidated_stock = (int) $altOffers->sum('stock');
+            $row->alternative_offers = $altOffers->all();
+        }
+
+        if ($groupByProduct) {
+            $deduped = $collection->groupBy(fn ($r) => $r->barcode ?: ('ps_' . $r->id))
+                ->map(fn ($grp) => $grp->sortBy(fn ($r) => (float) ($r->final_cost_usd > 0 ? $r->final_cost_usd : $r->unit_cost_usd))->first())
+                ->values();
+            $paginated->setCollection($deduped);
+        }
     }
 
     /**

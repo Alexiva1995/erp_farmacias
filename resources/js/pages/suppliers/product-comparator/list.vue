@@ -99,6 +99,7 @@ const {
   handleToggleProductSupplierStatus,
   handleToggleSupplierStatus,
   isUpdatingAllApi,
+  groupByProduct,
 } = useProductComparator();
 </script>
 
@@ -211,6 +212,7 @@ const {
                 v-model:enable-discount-col="enableDiscountCol"
                 v-model:search-query="filterSearchQuery"
                 v-model:is-strict-search="isStrictSearch"
+                v-model:group-by-product="groupByProduct"
                 :selected-product="selectedProductFromTop"
                 v-model:sortBy="sortOptions"
                 @update:options="updateProductsTableOptions"

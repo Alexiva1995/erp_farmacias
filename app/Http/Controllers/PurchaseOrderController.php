@@ -141,4 +141,27 @@ class PurchaseOrderController extends Controller
             ], 400);
         }
     }
+
+    public function checkBestPrices(AutoOrder $autoOrder, \App\Services\Suppliers\SupplierComparatorService $comparatorService)
+    {
+        return ApiResponse::success($comparatorService->checkBestPricesForOrder($autoOrder));
+    }
+
+    public function applyBestPrices(
+        AutoOrder $autoOrder,
+        \App\Http\Requests\Suppliers\ApplyBestPricesRequest $request,
+        \App\Services\Suppliers\SupplierComparatorService $comparatorService
+    ) {
+        try {
+            $result = $comparatorService->applyBestPricesToOrder($autoOrder, $request->validated()['detail_ids']);
+            return ApiResponse::success($result, 'Productos reasignados al mejor proveedor.');
+        } catch (\Throwable $e) {
+            return ApiResponse::error($e->getMessage(), [], 400);
+        }
+    }
+
+    public function optimizeMinimums(\App\Services\Suppliers\SupplierComparatorService $comparatorService)
+    {
+        return ApiResponse::success($comparatorService->optimizePendingOrdersMinimums());
+    }
 }

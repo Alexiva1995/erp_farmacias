@@ -389,7 +389,7 @@ async function pedirTodoAhorro() {
       tipo_exclusion: tipoExclusion.value,
       q: searchQuery.value,
       page: 1,
-      itemsPerPage: 999999,
+      itemsPerPage: 250,
       sortBy: sortBy.value,
       orderBy: orderBy.value,
       with_suppliers: true,
