@@ -1280,7 +1280,7 @@ class SupplierQueryService
             ->paginate($perPage);
 
         $this->attachProductPhotos($results);
-        $this->attachMasterComparatorContext($results, $groupByProduct);
+        $this->attachMasterComparatorContext($results, $groupByProduct, $enableDiscounts);
 
         return $results;
     }
@@ -1288,7 +1288,7 @@ class SupplierQueryService
     /**
      * Adjunta stock propio, tránsito, stock consolidado, ofertas alternativas (anti-outliers) y señales 8s en batch.
      */
-    private function attachMasterComparatorContext($paginated, bool $groupByProduct = false): void
+    private function attachMasterComparatorContext($paginated, bool $groupByProduct = false, bool $enableDiscounts = false): void
     {
         $collection = $paginated->getCollection();
         if ($collection->isEmpty()) {
@@ -1355,10 +1355,12 @@ class SupplierQueryService
             $refCost = (float) ($row->our_unit_cost_usd ?? 0);
 
             $rawAlts = ($bc && $offersByBarcode->has($bc))
-                ? $offersByBarcode->get($bc)->unique('supplier_id')->map(function (ProductSupplier $o) {
+                ? $offersByBarcode->get($bc)->unique('supplier_id')->map(function (ProductSupplier $o) use ($enableDiscounts) {
                     $base = (float) ($o->unit_cost_usd ?? 0);
                     $disc = (float) ($o->unit_cost_usd_with_discount ?? 0);
                     $eff = ($disc > 0 && $disc < $base) ? $disc : ($base > 0 ? $base : $disc);
+                    // Respetar el modo elegido en el comparador: Costo 1 (bruto) vs Costo 2 (con descuentos)
+                    $activeCost = $enableDiscounts ? $eff : ($base > 0 ? $base : $eff);
                     return [
                         'id'                  => $o->id,
                         'supplier_id'         => $o->supplier_id,
@@ -1366,23 +1368,24 @@ class SupplierQueryService
                         'supplier_logo'       => $o->supplier?->logo_url,
                         'unit_cost_usd'       => round($base, 2),
                         'effective_usd'       => round($eff, 2),
+                        'active_cost_usd'     => round($activeCost, 2),
                         'discount_percentage' => round((float) ($o->discount_percentage ?? 0), 2),
                         'stock'               => (int) ($o->quantity ?? 0),
                         'credit_days'         => (int) ($o->credit_days ?? $o->supplier?->credit_days ?? 0),
                         'expiration'          => $o->expiration,
                     ];
-                })->filter(fn ($a) => $a['effective_usd'] > 0)->values()
+                })->filter(fn ($a) => $a['active_cost_usd'] > 0)->values()
                 : collect();
 
             if ($refCost <= 0 && $rawAlts->count() >= 2) {
-                $sortedCosts = $rawAlts->pluck('effective_usd')->sort()->values();
+                $sortedCosts = $rawAlts->pluck('active_cost_usd')->sort()->values();
                 $refCost = (float) $sortedCosts[intdiv($sortedCosts->count(), 2)];
             }
 
             $altOffers = $rawAlts->map(function ($a) use ($refCost) {
-                $a['is_outlier_price'] = $refCost > 0 && $a['effective_usd'] < ($refCost * 0.15);
+                $a['is_outlier_price'] = $refCost > 0 && $a['active_cost_usd'] < ($refCost * 0.15);
                 return $a;
-            })->sortBy(fn ($a) => [$a['is_outlier_price'] ? 1 : 0, $a['effective_usd']])->values();
+            })->sortBy(fn ($a) => [$a['is_outlier_price'] ? 1 : 0, $a['active_cost_usd']])->values();
 
             $row->consolidated_stock = (int) $altOffers->sum('stock');
             $row->alternative_offers = $altOffers->all();

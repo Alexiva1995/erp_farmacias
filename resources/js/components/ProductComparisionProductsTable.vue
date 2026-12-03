@@ -449,7 +449,10 @@ const getActiveOffer = (item) => {
 
 const formatOfferSelectTitle = (offer) => {
   const flag = offer.is_outlier_price ? " [ATÍPICO]" : "";
-  return `${offer.supplier_name} — $${Number(offer.effective_usd).toFixed(2)} (${offer.stock} ud.)${flag}`;
+  const shownPrice = props.enableDiscounts
+    ? Number(offer.effective_usd ?? offer.unit_cost_usd ?? 0)
+    : Number(offer.unit_cost_usd ?? offer.effective_usd ?? 0);
+  return `${offer.supplier_name} — $${shownPrice.toFixed(2)} (${offer.stock} ud.)${flag}`;
 };
 
 const onActionClick = (item) => {
@@ -797,10 +800,10 @@ const headers = computed(() => [
               style="min-inline-size: 175px; white-space: normal !important;"
             >
               <v-avatar
-                size="52"
-                rounded="sm"
+                size="72"
+                rounded="lg"
                 color="white"
-                class="flex-shrink-0 border bg-white"
+                class="flex-shrink-0 border bg-white shadow-sm"
                 :class="{ 'cursor-pointer': Boolean(item.photo_url) }"
                 @click.stop="openPhotoPreview(item)"
               >
@@ -813,7 +816,7 @@ const headers = computed(() => [
                 <v-icon
                   v-else
                   icon="tabler-photo-off"
-                  size="22"
+                  size="28"
                   color="grey"
                 />
               </v-avatar>
@@ -850,8 +853,8 @@ const headers = computed(() => [
                   </span>
                 </div>
 
-                <!-- Selector Inline de Droguería (estilo iCompras mejorado) -->
-                <div class="d-flex align-center flex-wrap gap-2 my-1">
+                <!-- Selector Inline de Droguería + Comparativa y Tendencia -->
+                <div class="d-flex align-center flex-wrap gap-1 my-1">
                   <VSelect
                     v-if="item.alternative_offers && item.alternative_offers.length > 1"
                     :model-value="selectedOfferMap[item.id] ?? item.id"
@@ -875,19 +878,55 @@ const headers = computed(() => [
                   >
                     {{ getActiveOffer(item).supplier_name }} ({{ getActiveOffer(item).supplier_stock ?? 0 }} ud.)
                   </VChip>
+
+                  <VBtn
+                    icon="tabler-eye"
+                    variant="tonal"
+                    color="info"
+                    size="x-small"
+                    class="rounded-circle"
+                    @click.stop="openCompareModal(item)"
+                  >
+                    <VIcon icon="tabler-eye" size="15" />
+                    <VTooltip activator="parent" location="top">Comparar {{ item.alternative_offers?.length || 1 }} droguería(s) lado a lado</VTooltip>
+                  </VBtn>
+                  <VBtn
+                    icon="tabler-chart-line"
+                    variant="tonal"
+                    color="secondary"
+                    size="x-small"
+                    class="rounded-circle"
+                    @click.stop="openTrendModal(item)"
+                  >
+                    <VIcon icon="tabler-chart-line" size="15" />
+                    <VTooltip activator="parent" location="top">Tendencia de precio y stock (8 semanas)</VTooltip>
+                  </VBtn>
                 </div>
 
-                <!-- Fila de Badges de Decisión Rápida -->
+                <!-- Fila de Badges de Decisión Rápida con Semáforo -->
                 <div class="d-flex align-center flex-wrap gap-1 mt-1">
                   <VChip v-if="item.is_psychotropic" size="x-small" color="error" variant="flat">PSICOTRÓPICO</VChip>
-                  <VChip size="x-small" color="info" variant="tonal" prepend-icon="tabler-box">
+                  <VChip
+                    size="x-small"
+                    :color="(item.own_stock ?? 0) === 0 ? 'error' : ((item.own_stock ?? 0) <= 3 ? 'warning' : 'info')"
+                    variant="tonal"
+                    prepend-icon="tabler-box"
+                  >
                     Inv: {{ item.own_stock ?? 0 }}
+                    <VTooltip activator="parent" location="top">Tu inventario actual en farmacia</VTooltip>
                   </VChip>
-                  <VChip size="x-small" :color="(item.in_transit || 0) > 0 ? 'warning' : 'secondary'" variant="tonal" prepend-icon="tabler-truck">
+                  <VChip
+                    size="x-small"
+                    :color="(item.in_transit || 0) > 0 ? 'warning' : 'secondary'"
+                    :variant="(item.in_transit || 0) > 0 ? 'tonal' : 'text'"
+                    prepend-icon="tabler-truck"
+                  >
                     Tráns: {{ item.in_transit ?? 0 }}
+                    <VTooltip activator="parent" location="top">Unidades en órdenes de compra activas (por llegar)</VTooltip>
                   </VChip>
                   <VChip v-if="(item.consolidated_stock || 0) > 0" size="x-small" color="success" variant="tonal">
-                    Consol: {{ item.consolidated_stock }}
+                    Stock red: {{ item.consolidated_stock }}
+                    <VTooltip activator="parent" location="top">Stock consolidado sumando todas las droguerías conectadas</VTooltip>
                   </VChip>
                   <VChip
                     v-for="sig in (item.market_signals || [])"
@@ -913,14 +952,13 @@ const headers = computed(() => [
           <template #item.unit_cost_usd="{ item }">
             <div class="d-flex flex-column align-end ga-1">
               <span
-                class="text-sm font-weight-bold"
-                :class="!props.enableDiscounts ? 'text-primary font-weight-black' : 'text-high-emphasis'"
+                :class="!props.enableDiscounts ? 'text-body-1 font-weight-black text-primary' : 'text-xs text-medium-emphasis'"
               >
                 ${{ formatUsd(getActiveOffer(item).unit_cost_usd) }}
               </span>
 
               <VChip
-                v-if="getActiveOffer(item).is_outlier_price"
+                v-if="!props.enableDiscounts && getActiveOffer(item).is_outlier_price"
                 color="warning"
                 size="x-small"
                 variant="tonal"
@@ -952,14 +990,13 @@ const headers = computed(() => [
           <template #item.final_cost_usd="{ item }">
             <div class="d-flex flex-column align-end ga-1">
               <span
-                class="text-sm font-weight-bold"
-                :class="props.enableDiscounts ? 'text-primary font-weight-black' : 'text-high-emphasis'"
+                :class="props.enableDiscounts ? 'text-body-1 font-weight-black text-primary' : 'text-xs text-medium-emphasis'"
               >
                 ${{ formatUsd(parseFloat(getActiveOffer(item).final_cost_usd) > 0 ? getActiveOffer(item).final_cost_usd : getActiveOffer(item).unit_cost_usd) }}
               </span>
 
               <VChip
-                v-if="getActiveOffer(item).is_outlier_price"
+                v-if="props.enableDiscounts && getActiveOffer(item).is_outlier_price"
                 color="warning"
                 size="x-small"
                 variant="tonal"
@@ -1024,28 +1061,6 @@ const headers = computed(() => [
                   :error="!!quantityErrors[item.id]"
                   @keydown="onQtyKeydown($event, item)"
                 />
-                <VBtn
-                  icon="tabler-chart-line"
-                  variant="tonal"
-                  color="secondary"
-                  size="small"
-                  class="rounded-circle shadow-sm"
-                  @click="openTrendModal(item)"
-                >
-                  <VIcon icon="tabler-chart-line" size="18" />
-                  <VTooltip activator="parent" location="top">Tendencia 8 semanas</VTooltip>
-                </VBtn>
-                <VBtn
-                  icon="tabler-eye"
-                  variant="tonal"
-                  color="info"
-                  size="small"
-                  class="rounded-circle shadow-sm"
-                  @click="openCompareModal(item)"
-                >
-                  <VIcon icon="tabler-eye" size="18" />
-                  <VTooltip activator="parent" location="top">Comparar droguerías lado a lado</VTooltip>
-                </VBtn>
                 <VBtn
                   icon="tabler-shopping-cart-plus"
                   variant="flat"
