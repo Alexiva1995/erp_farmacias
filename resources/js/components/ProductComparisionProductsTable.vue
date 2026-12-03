@@ -546,52 +546,57 @@ const headers = computed(() => [
 
           <VSpacer />
 
-          <!-- Acciones (Solo Iconos) -->
-          <div class="d-flex align-center gap-1">
-            <VSwitch
-              :model-value="props.groupByProduct"
-              @update:model-value="emit('update:groupByProduct', $event)"
-              label="Vista Maestra"
-              density="compact"
-              color="primary"
-              hide-details
-              class="me-2"
-            />
+          <!-- Acciones Estructuradas -->
+          <div class="d-flex align-center flex-wrap gap-2">
+            <div class="d-flex align-center px-3 rounded-lg border bg-var-theme-background" style="height: 36px;">
+              <VSwitch
+                :model-value="props.groupByProduct"
+                @update:model-value="emit('update:groupByProduct', $event)"
+                label="Vista Maestra"
+                density="compact"
+                color="primary"
+                hide-details
+              />
+            </div>
+
             <VBtn
-              icon
+              variant="tonal"
+              color="success"
+              height="36"
+              prepend-icon="tabler-file-spreadsheet"
+              class="rounded-lg font-weight-bold text-xs"
+              @click="bulkQuoteModal.show = true"
+            >
+              Cotizar
+              <VTooltip activator="parent" location="top">Cotizar desde Excel o Portapapeles</VTooltip>
+            </VBtn>
+
+            <VBtn
               variant="tonal"
               color="warning"
-              size="38"
-              class="rounded-circle shadow-sm"
+              height="36"
+              prepend-icon="tabler-trophy"
+              class="rounded-lg font-weight-bold text-xs"
               @click="openAuditModal"
             >
-              <VIcon icon="tabler-trophy" size="20" />
+              RNK-1
               <VTooltip activator="parent" location="top">Ranking RNK-1 y Auditoría de Desvíos</VTooltip>
             </VBtn>
+
             <VBtn
-              icon
               variant="tonal"
               color="secondary"
-              size="38"
-              class="rounded-circle shadow-sm"
+              height="36"
+              prepend-icon="tabler-wand"
+              class="rounded-lg font-weight-bold text-xs"
               :loading="auditModal.optimizing"
               @click="optimizeMinimums"
             >
-              <VIcon icon="tabler-wand" size="20" />
+              Mínimos
               <VTooltip activator="parent" location="top">Optimizar Mínimos en Órdenes Pendientes</VTooltip>
             </VBtn>
-            <!-- Cotizador Masivo Excel -->
-            <VBtn
-              icon
-              variant="tonal"
-              color="success"
-              size="38"
-              class="rounded-circle shadow-sm"
-              @click="bulkQuoteModal.show = true"
-            >
-              <VIcon icon="tabler-file-spreadsheet" size="20" />
-              <VTooltip activator="parent" location="top">Cotizar desde Excel (BARRA + CANTIDAD)</VTooltip>
-            </VBtn>
+
+            <VDivider vertical class="mx-1 my-1" />
 
             <!-- Toggle Filtros -->
             <VBtn
@@ -1312,104 +1317,147 @@ const headers = computed(() => [
     </v-dialog>
 
     <!-- Modal Comparativa Lado a Lado (1 Producto -> N Droguerías) -->
-    <v-dialog v-model="compareModal.show" max-width="960">
-      <v-card class="rounded-xl overflow-hidden">
-        <v-card-title class="d-flex align-center justify-space-between px-4 py-3 bg-primary text-white">
-          <div class="d-flex flex-column">
-            <span class="text-subtitle-1 font-weight-bold text-truncate">{{ compareModal.title }}</span>
-            <span class="text-caption">Stock consolidado en droguerías: <strong>{{ compareModal.consolidatedStock }}</strong> ud(s).</span>
+    <v-dialog v-model="compareModal.show" max-width="980">
+      <v-card class="rounded-xl overflow-hidden border shadow-lg">
+        <div class="d-flex align-center justify-space-between px-5 py-4 border-b bg-surface">
+          <div class="d-flex align-center gap-3 overflow-hidden">
+            <VAvatar color="primary" variant="tonal" size="42" rounded="lg" class="flex-shrink-0">
+              <VIcon icon="tabler-scale" size="22" />
+            </VAvatar>
+            <div class="d-flex flex-column overflow-hidden">
+              <span class="text-subtitle-1 font-weight-black text-truncate text-high-emphasis">{{ compareModal.title }}</span>
+              <span class="text-caption text-medium-emphasis">Condiciones comerciales ordenadas por mejor precio vigente</span>
+            </div>
           </div>
-          <v-btn icon="tabler-x" variant="text" color="white" size="small" @click="compareModal.show = false" />
-        </v-card-title>
-        <v-card-text class="pa-4">
+          <v-btn icon="tabler-x" variant="tonal" color="secondary" size="small" class="rounded-lg" @click="compareModal.show = false" />
+        </div>
+        <v-card-text class="pa-5">
           <div v-if="compareModal.loading" class="d-flex justify-center py-8">
             <v-progress-circular indeterminate color="primary" />
           </div>
-          <div v-else-if="compareModal.offers.length === 0" class="text-center py-6 text-medium-emphasis">
+          <div v-else-if="compareModal.offers.length === 0" class="text-center py-8 text-medium-emphasis">
             No se encontraron otras ofertas vigentes para este producto.
           </div>
-          <v-table v-else density="compact" hover>
-            <thead>
-              <tr>
-                <th>Rnk</th>
-                <th>Droguería</th>
-                <th>Código</th>
-                <th>Lote / Vence</th>
-                <th class="text-center">Stock</th>
-                <th class="text-center">Crédito</th>
-                <th class="text-end">Base USD</th>
-                <th class="text-end">Neto USD</th>
-                <th class="text-end">Dif. vs #1</th>
-                <th class="text-end">Acción</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="offer in compareModal.offers"
-                :key="offer.id"
-                :class="offer.rank_index === 1 ? 'bg-light-success' : ''"
-              >
-                <td>
-                  <v-chip size="x-small" :color="offer.rank_index === 1 ? 'success' : 'secondary'" variant="flat">
-                    {{ offer.ranking }}
-                  </v-chip>
-                </td>
-                <td class="font-weight-bold text-xs">{{ offer.supplier_name }}</td>
-                <td class="text-xs text-medium-emphasis">{{ offer.cod_supplier || '—' }}</td>
-                <td class="text-xs">
-                  {{ offer.lot_number ? `${offer.lot_number} | ` : '' }}{{ offer.expiration || 'N/D' }}
-                </td>
-                <td class="text-center text-xs font-weight-bold">{{ offer.quantity }}</td>
-                <td class="text-center text-xs">{{ offer.credit_days }}d</td>
-                <td class="text-end text-xs">${{ Number(offer.unit_cost_usd).toFixed(2) }}</td>
-                <td class="text-end text-xs font-weight-bold text-primary">
-                  ${{ Number(offer.effective_cost_usd).toFixed(2) }}
-                </td>
-                <td class="text-end text-xs">
-                  <v-chip v-if="offer.rank_index === 1" size="x-small" color="success" variant="tonal">
-                    RNK-1
-                  </v-chip>
-                  <span v-else class="text-error font-weight-medium">
-                    +{{ offer.delta_pct }}%
-                  </span>
-                </td>
-                <td class="text-end">
-                  <v-btn
-                    size="x-small"
-                    color="primary"
-                    variant="tonal"
-                    :loading="compareModal.addingId === offer.id"
-                    @click="orderFromCompareOffer(offer)"
-                  >
-                    Pedir
-                  </v-btn>
-                </td>
-              </tr>
-            </tbody>
-          </v-table>
+          <template v-else>
+            <VRow dense class="mb-4">
+              <VCol cols="12" sm="4">
+                <VCard variant="tonal" color="success" class="rounded-lg pa-3">
+                  <div class="text-super-xs font-weight-bold text-uppercase">Mejor Precio RNK-1</div>
+                  <div class="text-h6 font-weight-black">
+                    ${{ Number(compareModal.offers[0]?.effective_cost_usd || 0).toFixed(2) }}
+                  </div>
+                  <div class="text-caption text-truncate">{{ compareModal.offers[0]?.supplier_name }}</div>
+                </VCard>
+              </VCol>
+              <VCol cols="6" sm="4">
+                <VCard variant="tonal" color="primary" class="rounded-lg pa-3">
+                  <div class="text-super-xs font-weight-bold text-uppercase">Droguerías Activas</div>
+                  <div class="text-h6 font-weight-black">{{ compareModal.offers.length }}</div>
+                  <div class="text-caption">Ofertas comparadas</div>
+                </VCard>
+              </VCol>
+              <VCol cols="6" sm="4">
+                <VCard variant="tonal" color="info" class="rounded-lg pa-3">
+                  <div class="text-super-xs font-weight-bold text-uppercase">STOCK GLOBAL</div>
+                  <div class="text-h6 font-weight-black">{{ compareModal.consolidatedStock }}</div>
+                  <div class="text-caption">Unidades en red</div>
+                </VCard>
+              </VCol>
+            </VRow>
+
+            <v-table density="comfortable" hover class="rounded-lg border">
+              <thead>
+                <tr>
+                  <th>Rnk</th>
+                  <th>Droguería</th>
+                  <th>Código</th>
+                  <th>Lote / Vence</th>
+                  <th class="text-center">Stock</th>
+                  <th class="text-center">Crédito</th>
+                  <th class="text-end">Base USD</th>
+                  <th class="text-end">Neto USD</th>
+                  <th class="text-end">Dif. vs #1</th>
+                  <th class="text-end">Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="offer in compareModal.offers"
+                  :key="offer.id"
+                  :class="offer.rank_index === 1 ? 'bg-light-success' : ''"
+                >
+                  <td>
+                    <v-chip size="x-small" :color="offer.rank_index === 1 ? 'success' : (offer.is_outlier_price ? 'warning' : 'secondary')" variant="flat" class="font-weight-bold">
+                      {{ offer.ranking }}
+                    </v-chip>
+                  </td>
+                  <td class="font-weight-bold text-xs">{{ offer.supplier_name }}</td>
+                  <td class="text-xs text-medium-emphasis">{{ offer.cod_supplier || '—' }}</td>
+                  <td class="text-xs">
+                    {{ offer.lot_number ? `${offer.lot_number} | ` : '' }}{{ offer.expiration || 'N/D' }}
+                  </td>
+                  <td class="text-center text-xs font-weight-bold">{{ offer.quantity }}</td>
+                  <td class="text-center text-xs">{{ offer.credit_days }}d</td>
+                  <td class="text-end text-xs text-medium-emphasis">${{ Number(offer.unit_cost_usd).toFixed(2) }}</td>
+                  <td class="text-end text-sm font-weight-black text-primary">
+                    ${{ Number(offer.effective_cost_usd).toFixed(2) }}
+                  </td>
+                  <td class="text-end text-xs">
+                    <v-chip v-if="offer.rank_index === 1" size="x-small" color="success" variant="tonal" class="font-weight-bold">
+                      RNK-1
+                    </v-chip>
+                    <v-chip v-else-if="offer.is_outlier_price" size="x-small" color="warning" variant="tonal">
+                      Atípico
+                    </v-chip>
+                    <span v-else class="text-error font-weight-bold">
+                      +{{ offer.delta_pct }}%
+                    </span>
+                  </td>
+                  <td class="text-end">
+                    <v-btn
+                      size="x-small"
+                      color="primary"
+                      variant="flat"
+                      prepend-icon="tabler-shopping-cart-plus"
+                      class="rounded-lg font-weight-bold"
+                      :loading="compareModal.addingId === offer.id"
+                      @click="orderFromCompareOffer(offer)"
+                    >
+                      Pedir
+                    </v-btn>
+                  </td>
+                </tr>
+              </tbody>
+            </v-table>
+          </template>
         </v-card-text>
       </v-card>
     </v-dialog>
 
-    <!-- Modal Cotizador Masivo Excel -->
-    <v-dialog v-model="bulkQuoteModal.show" max-width="920">
-      <v-card class="rounded-xl overflow-hidden">
-        <v-card-title class="d-flex align-center justify-space-between px-4 py-3 bg-success text-white">
-          <div class="d-flex align-center gap-2">
-            <v-icon icon="tabler-file-spreadsheet" />
-            <span class="text-subtitle-1 font-weight-bold">Cotizador Masivo desde Excel</span>
+    <!-- Modal Cotizador Masivo Excel / Portapapeles -->
+    <v-dialog v-model="bulkQuoteModal.show" max-width="940">
+      <v-card class="rounded-xl overflow-hidden border shadow-lg">
+        <div class="d-flex align-center justify-space-between px-5 py-4 border-b bg-surface">
+          <div class="d-flex align-center gap-3">
+            <VAvatar color="success" variant="tonal" size="42" rounded="lg">
+              <VIcon icon="tabler-file-spreadsheet" size="22" />
+            </VAvatar>
+            <div class="d-flex flex-column">
+              <span class="text-subtitle-1 font-weight-black text-high-emphasis">Cotizador Masivo Inteligente</span>
+              <span class="text-caption text-medium-emphasis">Asigna automáticamente el mejor precio con split por stock</span>
+            </div>
           </div>
-          <v-btn icon="tabler-x" variant="text" color="white" size="small" @click="bulkQuoteModal.show = false" />
-        </v-card-title>
-        <v-card-text class="pa-4">
-          <v-tabs v-model="bulkQuoteModal.tab" density="compact" class="mb-3">
-            <v-tab value="excel">Subir Excel / CSV</v-tab>
-            <v-tab value="text">Pegar Portapapeles</v-tab>
+          <v-btn icon="tabler-x" variant="tonal" color="secondary" size="small" class="rounded-lg" @click="bulkQuoteModal.show = false" />
+        </div>
+        <v-card-text class="pa-5">
+          <v-tabs v-model="bulkQuoteModal.tab" color="success" density="compact" class="mb-4">
+            <v-tab value="excel" prepend-icon="tabler-upload">Subir Excel / CSV</v-tab>
+            <v-tab value="text" prepend-icon="tabler-clipboard-text">Pegar Portapapeles</v-tab>
           </v-tabs>
           <v-window v-model="bulkQuoteModal.tab">
             <v-window-item value="excel">
-              <v-alert type="info" variant="tonal" density="compact" class="mb-4 text-xs">
-                Sube un archivo <strong>.xlsx, .xls o .csv</strong> con columnas <strong>BARRA</strong> y <strong>CANTIDAD</strong> en la primera fila. El sistema asignará automáticamente la droguería más económica con stock (dividiendo entre proveedores si es necesario).
+              <v-alert type="info" variant="tonal" density="compact" class="mb-4 text-xs rounded-lg">
+                Sube un archivo <strong>.xlsx, .xls o .csv</strong> con columnas <strong>BARRA</strong> y <strong>CANTIDAD</strong> en la primera fila.
               </v-alert>
               <div class="d-flex align-center gap-3 mb-4">
                 <v-file-input
@@ -1424,6 +1472,8 @@ const headers = computed(() => [
                 <v-btn
                   color="success"
                   variant="flat"
+                  height="40"
+                  class="rounded-lg font-weight-bold px-5"
                   :loading="bulkQuoteModal.loading"
                   @click="submitBulkQuote"
                 >
@@ -1432,7 +1482,7 @@ const headers = computed(() => [
               </div>
             </v-window-item>
             <v-window-item value="text">
-              <v-alert type="info" variant="tonal" density="compact" class="mb-3 text-xs">
+              <v-alert type="info" variant="tonal" density="compact" class="mb-3 text-xs rounded-lg">
                 Pega líneas desde WhatsApp o Excel con formato: <strong>CÓDIGO o NOMBRE [espacio/tab] CANTIDAD</strong> (ej: <code>759123456 5</code>).
               </v-alert>
               <v-textarea
@@ -1447,9 +1497,9 @@ const headers = computed(() => [
                 color="success"
                 variant="flat"
                 size="small"
+                class="rounded-lg font-weight-bold mb-4"
                 :loading="bulkQuoteModal.loading"
                 @click="submitBulkTextQuote"
-                class="mb-4"
               >
                 Cotizar texto pegado
               </v-btn>
@@ -1457,18 +1507,18 @@ const headers = computed(() => [
           </v-window>
 
           <div v-if="bulkQuoteModal.summary" class="mb-3 d-flex flex-wrap gap-2">
-            <v-chip color="primary" size="small" variant="tonal">
+            <v-chip color="primary" size="small" variant="tonal" class="font-weight-bold">
               Cotizados: {{ bulkQuoteModal.summary.quoted_lines }}
             </v-chip>
-            <v-chip color="success" size="small" variant="tonal">
+            <v-chip color="success" size="small" variant="tonal" class="font-weight-bold">
               Total estimado: ${{ Number(bulkQuoteModal.summary.total_usd).toFixed(2) }}
             </v-chip>
-            <v-chip v-if="bulkQuoteModal.notFound.length" color="warning" size="small" variant="tonal">
+            <v-chip v-if="bulkQuoteModal.notFound.length" color="warning" size="small" variant="tonal" class="font-weight-bold">
               Sin stock / No hallados: {{ bulkQuoteModal.notFound.length }}
             </v-chip>
           </div>
 
-          <v-table v-if="bulkQuoteModal.items.length" density="compact" hover>
+          <v-table v-if="bulkQuoteModal.items.length" density="compact" hover class="rounded-lg border">
             <thead>
               <tr>
                 <th>Barra</th>
@@ -1494,11 +1544,12 @@ const headers = computed(() => [
           </v-table>
         </v-card-text>
         <v-card-actions class="pa-4 pt-0 justify-end gap-2">
-          <v-btn variant="outlined" color="secondary" @click="bulkQuoteModal.show = false">Cerrar</v-btn>
+          <v-btn variant="outlined" color="secondary" class="rounded-lg" @click="bulkQuoteModal.show = false">Cerrar</v-btn>
           <v-btn
             v-if="bulkQuoteModal.items.length"
             color="primary"
             variant="flat"
+            class="rounded-lg font-weight-bold"
             :loading="bulkQuoteModal.addingAll"
             @click="addAllBulkQuoted"
           >
@@ -1509,47 +1560,56 @@ const headers = computed(() => [
     </v-dialog>
 
     <!-- Modal Tendencia 8 Semanas -->
-    <v-dialog v-model="trendModal.show" max-width="760">
-      <v-card class="rounded-xl overflow-hidden">
-        <v-card-title class="d-flex align-center justify-space-between px-4 py-3 bg-secondary text-white">
-          <span class="text-subtitle-1 font-weight-bold text-truncate">Tendencia 8 Semanas — {{ trendModal.title }}</span>
-          <v-btn icon="tabler-x" variant="text" color="white" size="small" @click="trendModal.show = false" />
-        </v-card-title>
-        <v-card-text class="pa-4">
+    <v-dialog v-model="trendModal.show" max-width="780">
+      <v-card class="rounded-xl overflow-hidden border shadow-lg">
+        <div class="d-flex align-center justify-space-between px-5 py-4 border-b bg-surface">
+          <div class="d-flex align-center gap-3 overflow-hidden">
+            <VAvatar color="info" variant="tonal" size="42" rounded="lg" class="flex-shrink-0">
+              <VIcon icon="tabler-chart-line" size="22" />
+            </VAvatar>
+            <div class="d-flex flex-column overflow-hidden">
+              <span class="text-subtitle-1 font-weight-black text-truncate text-high-emphasis">{{ trendModal.title }}</span>
+              <span class="text-caption text-medium-emphasis">Evolución semanal de precio USD y stock en red (8 semanas)</span>
+            </div>
+          </div>
+          <v-btn icon="tabler-x" variant="tonal" color="secondary" size="small" class="rounded-lg" @click="trendModal.show = false" />
+        </div>
+        <v-card-text class="pa-5">
           <div v-if="trendModal.loading" class="d-flex justify-center py-6">
             <v-progress-circular indeterminate color="primary" />
           </div>
           <template v-else>
-            <div v-if="trendModal.signals.length" class="d-flex flex-wrap gap-2 mb-3">
+            <div v-if="trendModal.signals.length" class="d-flex flex-wrap gap-2 mb-4">
               <v-chip
                 v-for="sig in trendModal.signals"
                 :key="sig"
                 size="small"
                 :color="sig === 'P. Alza' || sig === 'Escasez' ? 'warning' : 'success'"
                 variant="tonal"
+                class="font-weight-bold"
               >
                 {{ sig }}
               </v-chip>
             </div>
-            <div v-if="!trendModal.snapshots.length" class="text-center py-6 text-medium-emphasis text-sm">
+            <div v-if="!trendModal.snapshots.length" class="text-center py-8 text-medium-emphasis text-sm">
               Aún no hay snapshots semanales registrados para este código. Se generan automáticamente al sincronizar proveedores.
             </div>
-            <v-table v-else density="compact" hover>
+            <v-table v-else density="comfortable" hover class="rounded-lg border">
               <thead>
                 <tr>
                   <th>Semana</th>
                   <th class="text-end">Mín. USD</th>
                   <th class="text-end">Prom. USD</th>
-                  <th class="text-center">Stock Nacional</th>
+                  <th class="text-center">STOCK GLOBAL</th>
                   <th class="text-center">Droguerías</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="s in trendModal.snapshots" :key="s.week_key">
                   <td class="text-xs font-weight-bold">{{ s.week_key }}</td>
-                  <td class="text-end text-xs text-success font-weight-bold">${{ Number(s.min_usd).toFixed(2) }}</td>
+                  <td class="text-end text-xs text-success font-weight-black">${{ Number(s.min_usd).toFixed(2) }}</td>
                   <td class="text-end text-xs">${{ Number(s.avg_usd).toFixed(2) }}</td>
-                  <td class="text-center text-xs">{{ s.total_supplier_stock }}</td>
+                  <td class="text-center text-xs font-weight-bold">{{ s.total_supplier_stock }}</td>
                   <td class="text-center text-xs">{{ s.suppliers_count }}</td>
                 </tr>
               </tbody>
@@ -1560,52 +1620,81 @@ const headers = computed(() => [
     </v-dialog>
 
     <!-- Modal Auditoría RNK-1 y Ranking de Proveedores -->
-    <v-dialog v-model="auditModal.show" max-width="920">
-      <v-card class="rounded-xl overflow-hidden">
-        <v-card-title class="d-flex align-center justify-space-between px-4 py-3 bg-warning text-white">
-          <div class="d-flex align-center gap-2">
-            <v-icon icon="tabler-trophy" />
-            <span class="text-subtitle-1 font-weight-bold">Gobernanza RNK-1: Ranking y Desvíos de Compra</span>
+    <v-dialog v-model="auditModal.show" max-width="960">
+      <v-card class="rounded-xl overflow-hidden border shadow-lg">
+        <div class="d-flex align-center justify-space-between px-5 py-4 border-b bg-surface">
+          <div class="d-flex align-center gap-3">
+            <VAvatar color="warning" variant="tonal" size="42" rounded="lg">
+              <VIcon icon="tabler-trophy" size="22" />
+            </VAvatar>
+            <div class="d-flex flex-column">
+              <span class="text-subtitle-1 font-weight-black text-high-emphasis">Gobernanza RNK-1 y Auditoría de Compras</span>
+              <span class="text-caption text-medium-emphasis">Competitividad real por droguería y control de desvíos</span>
+            </div>
           </div>
-          <v-btn icon="tabler-x" variant="text" color="white" size="small" @click="auditModal.show = false" />
-        </v-card-title>
-        <v-card-text class="pa-4">
+          <v-btn icon="tabler-x" variant="tonal" color="secondary" size="small" class="rounded-lg" @click="auditModal.show = false" />
+        </div>
+        <v-card-text class="pa-5">
           <div v-if="auditModal.loading" class="d-flex justify-center py-8">
             <v-progress-circular indeterminate color="warning" />
           </div>
           <template v-else>
-            <v-tabs v-model="auditModal.tab" density="compact" class="mb-3">
-              <v-tab value="ranking">Ranking RNK-1 ({{ auditModal.ranking.total_skus }} SKUs)</v-tab>
-              <v-tab value="deviations">Desvíos 30d ({{ auditModal.deviations.count }} | +${{ Number(auditModal.deviations.total_overcost_usd).toFixed(2) }})</v-tab>
+            <VRow dense class="mb-4">
+              <VCol cols="12" sm="6">
+                <VCard variant="tonal" color="primary" class="rounded-lg pa-3">
+                  <div class="text-super-xs font-weight-bold text-uppercase">SKUs Evaluados en Red</div>
+                  <div class="text-h5 font-weight-black">{{ auditModal.ranking.total_skus }}</div>
+                </VCard>
+              </VCol>
+              <VCol cols="12" sm="6">
+                <VCard variant="tonal" :color="auditModal.deviations.total_overcost_usd > 0 ? 'error' : 'success'" class="rounded-lg pa-3">
+                  <div class="text-super-xs font-weight-bold text-uppercase">Sobrecosto por Desvíos (30d)</div>
+                  <div class="text-h5 font-weight-black">${{ Number(auditModal.deviations.total_overcost_usd).toFixed(2) }}</div>
+                </VCard>
+              </VCol>
+            </VRow>
+
+            <v-tabs v-model="auditModal.tab" color="warning" density="compact" class="mb-4">
+              <v-tab value="ranking" prepend-icon="tabler-podium">Ranking RNK-1</v-tab>
+              <v-tab value="deviations" prepend-icon="tabler-alert-triangle">Desvíos 30d ({{ auditModal.deviations.count }})</v-tab>
             </v-tabs>
             <v-window v-model="auditModal.tab">
               <v-window-item value="ranking">
-                <v-table density="compact" hover>
+                <v-table density="comfortable" hover class="rounded-lg border">
                   <thead>
                     <tr>
-                      <th>#</th>
+                      <th style="width: 50px;">#</th>
                       <th>Droguería</th>
                       <th class="text-center">Veces RNK-1</th>
-                      <th class="text-end">% Participación</th>
+                      <th style="width: 240px;">% Participación</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr v-for="(r, idx) in auditModal.ranking.ranking" :key="r.supplier_id">
-                      <td class="text-xs font-weight-bold">{{ idx + 1 }}</td>
+                      <td class="text-xs font-weight-black">{{ idx + 1 }}</td>
                       <td class="text-xs font-weight-bold">{{ r.supplier_name }}</td>
-                      <td class="text-center text-xs">{{ r.rnk1_count }}</td>
-                      <td class="text-end text-xs">
-                        <v-chip size="x-small" color="primary" variant="tonal">{{ r.share_pct }}%</v-chip>
+                      <td class="text-center text-xs font-weight-bold">{{ r.rnk1_count }}</td>
+                      <td>
+                        <div class="d-flex align-center gap-2">
+                          <VProgressLinear
+                            :model-value="Number(r.share_pct)"
+                            color="primary"
+                            height="8"
+                            rounded
+                            class="flex-grow-1"
+                          />
+                          <span class="text-xs font-weight-black" style="min-width: 42px;">{{ r.share_pct }}%</span>
+                        </div>
                       </td>
                     </tr>
                   </tbody>
                 </v-table>
               </v-window-item>
               <v-window-item value="deviations">
-                <div v-if="!auditModal.deviations.items.length" class="text-center py-6 text-medium-emphasis text-sm">
+                <div v-if="!auditModal.deviations.items.length" class="text-center py-8 text-medium-emphasis text-sm">
                   Sin desvíos registrados en los últimos 30 días.
                 </div>
-                <v-table v-else density="compact" hover>
+                <v-table v-else density="comfortable" hover class="rounded-lg border">
                   <thead>
                     <tr>
                       <th>Fecha</th>
@@ -1623,7 +1712,7 @@ const headers = computed(() => [
                       <td class="text-center text-xs">{{ d.quantity }}</td>
                       <td class="text-xs text-error">{{ d.chosen_supplier }} (${{ d.chosen_cost_usd }})</td>
                       <td class="text-xs text-success">{{ d.best_supplier }} (${{ d.best_cost_usd }})</td>
-                      <td class="text-end text-xs font-weight-bold text-error">+${{ d.overcost_usd }} ({{ d.overcost_pct }}%)</td>
+                      <td class="text-end text-xs font-weight-black text-error">+${{ d.overcost_usd }} ({{ d.overcost_pct }}%)</td>
                     </tr>
                   </tbody>
                 </v-table>
