@@ -47,7 +47,7 @@ class SupplierComparatorService
         $minDate = now()->subDays(60);
 
         $query = ProductSupplier::query()
-            ->with('supplier:id,name,logo_url,credit_days,min_order_amount,comparator_discount_mode,is_active')
+            ->with('supplier')
             ->where('is_active', true)
             ->where('connection_date', '>=', $minDate)
             ->whereHas('supplier', fn ($q) => $q->where('is_active', true))

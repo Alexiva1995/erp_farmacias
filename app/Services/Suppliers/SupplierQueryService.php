@@ -1129,8 +1129,6 @@ class SupplierQueryService
             "product_suppliers.is_active as is_active",
             "product_suppliers.quantity as supplier_stock",
             "product_suppliers.supplier_id as supplier_id",
-            "suppliers.logo_url as supplier_logo",
-            "product_suppliers.discount_percentage as discount_percentage",
             DB::raw("COALESCE(products.psychotropic, 0) as is_psychotropic"),
         ];
 
@@ -1155,8 +1153,6 @@ class SupplierQueryService
             'product_suppliers.is_active',
             'product_suppliers.quantity',
             'product_suppliers.supplier_id',
-            'suppliers.logo_url',
-            'product_suppliers.discount_percentage',
             'products.psychotropic',
             'product_suppliers.laboratory',
             'laboratories.name',
@@ -1267,9 +1263,11 @@ class SupplierQueryService
         // En Vista Maestra agrupar en SQL antes de paginar para que el total y las filas por página sean exactos
         if ($groupByProduct) {
             $dedupQuery = (clone $baseQuery)
-                ->reorder()
-                ->selectRaw("MIN(product_suppliers.id) as rep_id")
-                ->groupByRaw("COALESCE(NULLIF(products.barcode, ''), NULLIF(product_suppliers.barcode_match, ''), CONCAT('ps_', product_suppliers.id))");
+                ->setEagerLoads([])
+                ->reorder();
+            $dedupQuery->getQuery()->columns = [DB::raw('MIN(product_suppliers.id) as rep_id')];
+            $dedupQuery->getQuery()->groups = null;
+            $dedupQuery->groupByRaw("COALESCE(NULLIF(products.barcode, ''), NULLIF(product_suppliers.barcode_match, ''), CONCAT('ps_', product_suppliers.id))");
 
             $baseQuery->whereIn('product_suppliers.id', DB::table(DB::raw("({$dedupQuery->toSql()}) as dedup_reps"))
                 ->mergeBindings($dedupQuery->getQuery())
@@ -1328,7 +1326,7 @@ class SupplierQueryService
         // 3. Ofertas alternativas activas para estos códigos de barras
         $offersByBarcode = !empty($barcodes)
             ? ProductSupplier::query()
-                ->with('supplier:id,name,logo_url,credit_days,is_active')
+                ->with('supplier')
                 ->whereIn('barcode_match', $barcodes)
                 ->where('is_active', true)
                 ->where('connection_date', '>=', now()->subDays(60))
