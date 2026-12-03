@@ -1091,9 +1091,9 @@ const headers = computed(() => [
                 <!-- Fila 3: Tarjeta Resumen Logo + PRECIO + Stock Proveedor -->
                 <div class="d-flex align-center justify-space-between px-2 py-1 rounded-lg border bg-surface">
                   <div class="d-flex align-center gap-2">
-                    <VAvatar size="28" color="primary" variant="tonal" class="border">
+                    <VAvatar size="28" color="white" class="border bg-white">
                       <VImg v-if="getActiveOffer(item).supplier_logo" :src="getActiveOffer(item).supplier_logo" contain />
-                      <span v-else class="text-super-xs font-weight-black">
+                      <span v-else class="text-super-xs font-weight-black text-high-emphasis">
                         {{ (getActiveOffer(item).supplier_name || 'DR').slice(0, 2).toUpperCase() }}
                       </span>
                     </VAvatar>
