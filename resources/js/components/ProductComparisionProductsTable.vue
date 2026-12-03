@@ -994,8 +994,51 @@ const headers = computed(() => [
             <div class="py-2" style="min-width: 340px; max-width: 390px;">
               <!-- Acciones cuando está Activo: Bloque PEDIR compacto -->
               <template v-if="item.is_active !== false">
-                <!-- Fila 1: Cantidad + Carrito + Tránsito + Inventario + Ojo + Tendencia -->
+                <!-- Fila 1: Tránsito + Inventario + Ojo + Tendencia (Izquierda) | Cantidad + Carrito (Derecha) -->
                 <div class="d-flex align-center gap-1 mb-1">
+                  <VChip
+                    size="small"
+                    :color="(item.in_transit || 0) > 0 ? 'warning' : 'secondary'"
+                    variant="tonal"
+                    class="px-2 font-weight-bold rounded-lg pedir-row-chip"
+                  >
+                    <VIcon icon="tabler-truck" size="14" class="me-1" />
+                    {{ item.in_transit ?? 0 }}
+                    <VTooltip activator="parent" location="top">Unidades en tránsito</VTooltip>
+                  </VChip>
+                  <VChip
+                    size="small"
+                    :color="(item.own_stock ?? 0) === 0 ? 'error' : ((item.own_stock ?? 0) <= 3 ? 'warning' : 'secondary')"
+                    variant="tonal"
+                    class="px-2 font-weight-bold rounded-lg pedir-row-chip"
+                  >
+                    <VIcon icon="tabler-box" size="14" class="me-1" />
+                    {{ item.own_stock ?? 0 }}
+                    <VTooltip activator="parent" location="top">Tu inventario actual</VTooltip>
+                  </VChip>
+                  <VBtn
+                    icon
+                    variant="flat"
+                    color="success"
+                    size="32"
+                    class="rounded-lg flex-shrink-0"
+                    @click.stop="openCompareModal(item)"
+                  >
+                    <VIcon icon="tabler-eye" size="17" color="white" />
+                    <VTooltip activator="parent" location="top">Comparar {{ item.alternative_offers?.length || 1 }} droguería(s)</VTooltip>
+                  </VBtn>
+                  <VBtn
+                    icon
+                    variant="tonal"
+                    color="secondary"
+                    size="32"
+                    class="rounded-lg flex-shrink-0"
+                    @click.stop="openTrendModal(item)"
+                  >
+                    <VIcon icon="tabler-chart-line" size="16" />
+                    <VTooltip activator="parent" location="top">Tendencia 8 semanas</VTooltip>
+                  </VBtn>
+                  <VSpacer />
                   <VTextField
                     :model-value="getQty(item.id)"
                     @update:model-value="(val) => (rows[item.id] = Number(val))"
@@ -1019,49 +1062,6 @@ const headers = computed(() => [
                   >
                     <VIcon icon="tabler-shopping-cart-plus" size="20" />
                     <VTooltip activator="parent" location="top">Añadir al pedido</VTooltip>
-                  </VBtn>
-                  <VChip
-                    size="small"
-                    :color="(item.in_transit || 0) > 0 ? 'warning' : 'secondary'"
-                    variant="tonal"
-                    class="px-2 font-weight-bold rounded-lg pedir-row-chip"
-                  >
-                    <VIcon icon="tabler-truck" size="14" class="me-1" />
-                    {{ item.in_transit ?? 0 }}
-                    <VTooltip activator="parent" location="top">Unidades en tránsito</VTooltip>
-                  </VChip>
-                  <VChip
-                    size="small"
-                    :color="(item.own_stock ?? 0) === 0 ? 'error' : ((item.own_stock ?? 0) <= 3 ? 'warning' : 'secondary')"
-                    variant="tonal"
-                    class="px-2 font-weight-bold rounded-lg pedir-row-chip"
-                  >
-                    <VIcon icon="tabler-box" size="14" class="me-1" />
-                    {{ item.own_stock ?? 0 }}
-                    <VTooltip activator="parent" location="top">Tu inventario actual</VTooltip>
-                  </VChip>
-                  <VSpacer />
-                  <VBtn
-                    icon
-                    variant="flat"
-                    color="success"
-                    size="32"
-                    class="rounded-lg flex-shrink-0"
-                    @click.stop="openCompareModal(item)"
-                  >
-                    <VIcon icon="tabler-eye" size="17" color="white" />
-                    <VTooltip activator="parent" location="top">Comparar {{ item.alternative_offers?.length || 1 }} droguería(s)</VTooltip>
-                  </VBtn>
-                  <VBtn
-                    icon
-                    variant="tonal"
-                    color="secondary"
-                    size="32"
-                    class="rounded-lg flex-shrink-0"
-                    @click.stop="openTrendModal(item)"
-                  >
-                    <VIcon icon="tabler-chart-line" size="16" />
-                    <VTooltip activator="parent" location="top">Tendencia 8 semanas</VTooltip>
                   </VBtn>
                 </div>
 
