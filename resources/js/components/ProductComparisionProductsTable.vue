@@ -495,13 +495,10 @@ const getDisplayedActivePrice = (item) => {
 };
 
 const headers = computed(() => [
-  { title: "PRODUCTO", key: "name", sortable: true, width: "260px" },
-  { title: "PEDIR", key: "actions", sortable: false, width: "310px" },
-  { title: "MI COSTO", key: "our_cost", sortable: false, width: "90px", align: 'end' },
-  { title: "COSTO 1", key: "unit_cost_usd", sortable: true, width: "105px", align: 'end' },
-  { title: "COSTO 2", key: "final_cost_usd", sortable: true, width: "105px", align: 'end' },
-  { title: "CRÉDITO", key: "credit_days", sortable: true, width: "85px", align: 'center' },
-  { title: "EXP", key: "expiration", sortable: true, width: "90px", align: 'center' },
+  { title: "PRODUCTO", key: "name", sortable: true, width: "280px" },
+  { title: "PEDIR", key: "actions", sortable: false, width: "360px" },
+  { title: "VS MI COSTO", key: "our_cost", sortable: false, width: "160px", align: 'end' },
+  { title: "CONDICIONES", key: "credit_days", sortable: true, width: "130px", align: 'center' },
 ]);
 </script>
 
@@ -548,6 +545,20 @@ const headers = computed(() => [
 
           <!-- Acciones Estructuradas -->
           <div class="d-flex align-center flex-wrap gap-2">
+            <VBtnToggle
+              :model-value="props.enableDiscounts ? 'discount' : 'base'"
+              @update:model-value="(val) => val && emit('update:enableDiscounts', val === 'discount')"
+              mandatory
+              density="compact"
+              color="primary"
+              variant="outlined"
+              class="rounded-lg"
+              style="height: 36px;"
+            >
+              <VBtn value="base" size="small" class="text-xs font-weight-bold px-3">Costo 1</VBtn>
+              <VBtn value="discount" size="small" class="text-xs font-weight-bold px-3">Con Dcto</VBtn>
+            </VBtnToggle>
+
             <div class="d-flex align-center px-3 rounded-lg border bg-var-theme-background" style="height: 36px;">
               <VSwitch
                 :model-value="props.groupByProduct"
@@ -854,23 +865,33 @@ const headers = computed(() => [
                 </div>
 
                 <div class="d-flex align-center flex-wrap gap-x-2 text-super-xs font-weight-bold mb-1">
-                  <span v-if="item.barcode || item.barcode_match" class="text-medium-emphasis">
-                    <VIcon icon="tabler-barcode" size="11" class="me-1" />{{ item.barcode || item.barcode_match }}
-                  </span>
                   <span v-if="item.active_ingredient" class="text-disabled uppercase">
-                    | {{ item.active_ingredient.toUpperCase() }}
+                    {{ item.active_ingredient.toUpperCase() }}
                   </span>
+                  <span v-if="item.active_ingredient && item.laboratory_name" class="text-disabled">|</span>
                   <span v-if="item.laboratory_name" class="text-primary uppercase">
-                    | {{ item.laboratory_name.toUpperCase() }}
+                    {{ item.laboratory_name.toUpperCase() }}
                   </span>
                 </div>
 
-                <!-- Fila de Badges de Mercado -->
+                <!-- Fila de Badges de Mercado (sin duplicar información visible) -->
                 <div class="d-flex align-center flex-wrap gap-1 mt-1">
                   <VChip v-if="item.is_psychotropic" size="x-small" color="error" variant="flat">PSICOTRÓPICO</VChip>
                   <VChip v-if="(item.consolidated_stock || 0) > 0" size="x-small" color="success" variant="tonal" class="font-weight-bold">
                     STOCK GLOBAL: {{ item.consolidated_stock }}
                     <VTooltip activator="parent" location="top">Stock consolidado sumando todas las droguerías conectadas</VTooltip>
+                  </VChip>
+                  <VChip
+                    v-if="props.enableDiscounts && Number(getActiveOffer(item).discount_percentage || 0) > 0"
+                    size="x-small"
+                    color="primary"
+                    variant="tonal"
+                    class="font-weight-black"
+                  >
+                    DA -{{ Number(getActiveOffer(item).discount_percentage).toFixed(0) }}%
+                    <VTooltip activator="parent" location="top">
+                      Descuento aplicado sobre precio base (${{ formatUsd(getActiveOffer(item).unit_cost_usd) }})
+                    </VTooltip>
                   </VChip>
                   <VChip
                     v-for="sig in (item.market_signals || [])"
@@ -887,22 +908,20 @@ const headers = computed(() => [
           </template>
 
           <template #item.our_cost="{ item }">
-            <span v-if="parseFloat(selectedProduct?.current_unit_cost ?? selectedProduct?.unit_cost ?? item.our_cost_usd ?? 0) > 0" class="text-sm font-weight-medium text-disabled">
-              ${{ formatUsd(selectedProduct?.current_unit_cost ?? selectedProduct?.unit_cost ?? item.our_cost_usd) }}
-            </span>
-            <span v-else class="text-disabled text-xs">—</span>
-          </template>
-
-          <template #item.unit_cost_usd="{ item }">
-            <div class="d-flex flex-column align-end ga-1">
-              <span
-                :class="!props.enableDiscounts ? 'text-body-1 font-weight-black text-primary' : 'text-xs text-medium-emphasis'"
+            <div class="d-flex flex-column align-end ga-1 py-2">
+              <div
+                v-if="parseFloat(selectedProduct?.current_unit_cost ?? selectedProduct?.unit_cost ?? item.our_cost_usd ?? 0) > 0"
+                class="text-xs text-medium-emphasis"
               >
-                ${{ formatUsd(getActiveOffer(item).unit_cost_usd) }}
-              </span>
+                Mi costo:
+                <strong class="text-sm text-high-emphasis">
+                  ${{ formatUsd(selectedProduct?.current_unit_cost ?? selectedProduct?.unit_cost ?? item.our_cost_usd) }}
+                </strong>
+              </div>
+              <span v-else class="text-disabled text-xs">Sin costo local</span>
 
               <VChip
-                v-if="!props.enableDiscounts && getActiveOffer(item).is_outlier_price"
+                v-if="getActiveOffer(item).is_outlier_price"
                 color="warning"
                 size="x-small"
                 variant="tonal"
@@ -911,83 +930,42 @@ const headers = computed(() => [
               >
                 Precio atípico
               </VChip>
-
-              <!-- Ahorro / Diferencia cuando se usa Costo 1 -->
-              <div v-else-if="!props.enableDiscounts && getPriceDiff(getActiveOffer(item))">
-                <VChip
-                  :color="getPriceDiff(getActiveOffer(item)).color"
-                  size="x-small"
-                  variant="tonal"
-                  density="compact"
-                  :prepend-icon="getPriceDiff(getActiveOffer(item)).icon"
-                  class="font-weight-bold text-super-xs"
-                >
-                  {{ props.isNeedsVisible ? getPriceDiff(getActiveOffer(item)).shortLabel : getPriceDiff(getActiveOffer(item)).label }}
-                  <VTooltip activator="parent" location="top">
-                    {{ getPriceDiff(getActiveOffer(item)).label }}
-                  </VTooltip>
-                </VChip>
-              </div>
-            </div>
-          </template>
-
-          <template #item.final_cost_usd="{ item }">
-            <div class="d-flex flex-column align-end ga-1">
-              <span
-                :class="props.enableDiscounts ? 'text-body-1 font-weight-black text-primary' : 'text-xs text-medium-emphasis'"
-              >
-                ${{ formatUsd(parseFloat(getActiveOffer(item).final_cost_usd) > 0 ? getActiveOffer(item).final_cost_usd : getActiveOffer(item).unit_cost_usd) }}
-              </span>
-
               <VChip
-                v-if="props.enableDiscounts && getActiveOffer(item).is_outlier_price"
-                color="warning"
+                v-else-if="getPriceDiff(getActiveOffer(item))"
+                :color="getPriceDiff(getActiveOffer(item)).color"
                 size="x-small"
                 variant="tonal"
                 density="compact"
+                :prepend-icon="getPriceDiff(getActiveOffer(item)).icon"
                 class="font-weight-bold text-super-xs"
               >
-                Precio atípico
+                {{ props.isNeedsVisible ? getPriceDiff(getActiveOffer(item)).shortLabel : getPriceDiff(getActiveOffer(item)).label }}
+                <VTooltip activator="parent" location="top">
+                  {{ getPriceDiff(getActiveOffer(item)).label }}
+                </VTooltip>
               </VChip>
-
-              <!-- Ahorro / Diferencia cuando se usa Costo 2 -->
-              <div v-else-if="props.enableDiscounts && getPriceDiff(getActiveOffer(item))">
-                <VChip
-                  :color="getPriceDiff(getActiveOffer(item)).color"
-                  size="x-small"
-                  variant="tonal"
-                  density="compact"
-                  :prepend-icon="getPriceDiff(getActiveOffer(item)).icon"
-                  class="font-weight-bold text-super-xs"
-                >
-                  {{ props.isNeedsVisible ? getPriceDiff(getActiveOffer(item)).shortLabel : getPriceDiff(getActiveOffer(item)).label }}
-                  <VTooltip activator="parent" location="top">
-                    {{ getPriceDiff(getActiveOffer(item)).label }}
-                  </VTooltip>
-                </VChip>
-              </div>
             </div>
           </template>
 
           <template #item.credit_days="{ item }">
-            <VChip
-              v-if="getActiveOffer(item).credit_days !== null && getActiveOffer(item).credit_days !== undefined"
-              :color="Number(getActiveOffer(item).credit_days) > 0 ? 'info' : 'secondary'"
-              size="x-small"
-              variant="tonal"
-              density="compact"
-              class="font-weight-bold"
-            >
-              {{ Number(getActiveOffer(item).credit_days) > 0 ? `${getActiveOffer(item).credit_days} días` : 'Contado' }}
-            </VChip>
-            <span v-else class="text-disabled text-xs">—</span>
-          </template>
+            <div class="d-flex flex-column align-center ga-1 py-2">
+              <VChip
+                v-if="getActiveOffer(item).credit_days !== null && getActiveOffer(item).credit_days !== undefined"
+                :color="Number(getActiveOffer(item).credit_days) > 0 ? 'info' : 'secondary'"
+                size="x-small"
+                variant="tonal"
+                density="compact"
+                class="font-weight-bold"
+              >
+                {{ Number(getActiveOffer(item).credit_days) > 0 ? `${getActiveOffer(item).credit_days} días` : 'Contado' }}
+              </VChip>
+              <span v-else class="text-disabled text-xs">—</span>
 
-          <template #item.expiration="{ item }">
-            <span v-if="getActiveOffer(item).expiration" class="text-xs font-weight-medium">
-              {{ getActiveOffer(item).expiration }}
-            </span>
-            <span v-else class="text-disabled text-xs">—</span>
+              <span v-if="getActiveOffer(item).expiration" class="text-super-xs text-medium-emphasis font-weight-medium">
+                Vence: {{ getActiveOffer(item).expiration }}
+              </span>
+              <span v-else class="text-super-xs text-disabled">Vence: N/D</span>
+            </div>
           </template>
 
           <template #item.actions="{ item }">
