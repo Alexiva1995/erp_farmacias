@@ -603,10 +603,10 @@ const headers = computed(() => [
   <div class="comparator-products-container">
     <!-- Header de Sección y Búsqueda (Estandarizado) -->
     <VCard class="mb-4 rounded-lg border shadow-sm overflow-hidden bg-surface">
-      <VCardText class="pa-4">
-        <VRow align="center" no-gutters class="gap-2">
+      <VCardText class="pa-3">
+        <div class="d-flex align-center flex-wrap flex-lg-nowrap gap-2">
           <!-- Buscador Principal con botón integrado de Búsqueda Estricta -->
-          <VCol cols="12" sm="7" md="8" lg="7" class="flex-grow-1">
+          <div class="flex-grow-1" style="min-width: 220px;">
             <VTextField
               :model-value="props.searchQuery"
               @update:model-value="(val) => emit('update:searchQuery', val ?? '')"
@@ -636,12 +636,10 @@ const headers = computed(() => [
                 </VBtn>
               </template>
             </VTextField>
-          </VCol>
+          </div>
 
-          <VSpacer />
-
-          <!-- Acciones Estructuradas -->
-          <div class="d-flex align-center flex-wrap gap-1">
+          <!-- Acciones en Una Sola Fila -->
+          <div class="d-flex align-center flex-nowrap gap-1 flex-shrink-0">
             <VBtnToggle
               :model-value="props.enableDiscounts ? 'discount' : 'base'"
               @update:model-value="(val) => val && emit('update:enableDiscounts', val === 'discount')"
@@ -781,7 +779,7 @@ const headers = computed(() => [
               </VTooltip>
             </VBtn>
           </div>
-        </VRow>
+        </div>
 
         <!-- Panel de Filtros Avanzados -->
         <VExpandTransition>
