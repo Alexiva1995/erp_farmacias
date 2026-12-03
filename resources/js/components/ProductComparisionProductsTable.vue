@@ -909,16 +909,13 @@ const headers = computed(() => [
 
           <template #item.our_cost="{ item }">
             <div class="d-flex flex-column align-end ga-1 py-2">
-              <div
+              <strong
                 v-if="parseFloat(selectedProduct?.current_unit_cost ?? selectedProduct?.unit_cost ?? item.our_cost_usd ?? 0) > 0"
-                class="text-xs text-medium-emphasis"
+                class="text-sm font-weight-bold text-high-emphasis"
               >
-                Mi costo:
-                <strong class="text-sm text-high-emphasis">
-                  ${{ formatUsd(selectedProduct?.current_unit_cost ?? selectedProduct?.unit_cost ?? item.our_cost_usd) }}
-                </strong>
-              </div>
-              <span v-else class="text-disabled text-xs">Sin costo local</span>
+                ${{ formatUsd(selectedProduct?.current_unit_cost ?? selectedProduct?.unit_cost ?? item.our_cost_usd) }}
+              </strong>
+              <span v-else class="text-disabled text-xs">—</span>
 
               <VChip
                 v-if="getActiveOffer(item).is_outlier_price"
