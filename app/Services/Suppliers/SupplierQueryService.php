@@ -1258,6 +1258,16 @@ class SupplierQueryService
             })
             ->when($hasStock !== null, function ($query) use ($hasStock) {
                 $query->havingRaw($hasStock ? "COALESCE(SUM(product_lots.quantity), 0) > 0" : "COALESCE(SUM(product_lots.quantity), 0) = 0");
+            })
+            ->when(filter_var($request->query('onlySavings', false), FILTER_VALIDATE_BOOLEAN), function ($query) use ($enableDiscounts) {
+                $costExpr = $enableDiscounts
+                    ? 'COALESCE(NULLIF(product_suppliers.unit_cost_usd_with_discount, 0), product_suppliers.unit_cost_usd)'
+                    : 'product_suppliers.unit_cost_usd';
+                $query->where('products.unit_cost', '>', 0)
+                      ->whereRaw("{$costExpr} > 0 AND {$costExpr} < products.unit_cost");
+            })
+            ->when(filter_var($request->query('onlyWithCredit', false), FILTER_VALIDATE_BOOLEAN) && $hasCreditDaysColumn, function ($query) {
+                $query->where('product_suppliers.credit_days', '>', 0);
             });
 
         // En Vista Maestra agrupar en SQL antes de paginar para que el total y las filas por página sean exactos
@@ -1346,11 +1356,37 @@ class SupplierQueryService
                 ->groupBy('barcode');
         }
 
+        // 5. Demanda promedio, grupo y alerta de lotes propios por vencer (<= 120 días)
+        $productMeta = !empty($productIds)
+            ? DB::table('products')
+                ->whereIn('id', $productIds)
+                ->get(['id', 'sales_average', 'group_id'])
+                ->keyBy('id')
+            : collect();
+
+        $expiringProductIds = !empty($productIds)
+            ? DB::table('product_lots')
+                ->whereIn('product_id', $productIds)
+                ->where('quantity', '>', 0)
+                ->whereNotNull('expiration_date')
+                ->whereBetween('expiration_date', [now()->toDateString(), now()->addDays(120)->toDateString()])
+                ->distinct()
+                ->pluck('product_id')
+                ->flip()
+            : collect();
+
         foreach ($collection as $row) {
             $pid = $row->product_id;
             $bc = $row->barcode;
             $row->own_stock = $pid ? (int) ($ownStocks[$pid] ?? 0) : 0;
             $row->in_transit = $pid ? (int) ($inTransit[$pid] ?? 0) : 0;
+
+            $meta = $pid ? $productMeta->get($pid) : null;
+            $salesAvg = (float) ($meta->sales_average ?? 0);
+            $row->sales_average = round($salesAvg, 2);
+            $row->group_id = $meta->group_id ?? null;
+            $row->has_expiring_lots = $pid ? $expiringProductIds->has($pid) : false;
+            $row->coverage_days = $salesAvg > 0 ? (int) round($row->own_stock / ($salesAvg / 30)) : null;
 
             $refCost = (float) ($row->our_unit_cost_usd ?? 0);
 

@@ -26,6 +26,8 @@ export function useProductComparator() {
   const stockStatusFilter = ref(null);
   const isStrictSearch = ref(false);
   const groupByProduct = ref(true);
+  const onlySavings = ref(false);
+  const onlyWithCredit = ref(false);
 
   const searchedSupplier = ref(null);
   const searchedLaboratory = ref(null);
@@ -251,6 +253,8 @@ export function useProductComparator() {
       originId: selectedOrigin.value,
       isStrictSearch: isStrictSearch.value,
       groupByProduct: groupByProduct.value,
+      onlySavings: onlySavings.value,
+      onlyWithCredit: onlyWithCredit.value,
       enableDiscounts: enableDiscounts.value,
       ...(stockStatusFilter.value !== null && {
         hasStock: stockStatusFilter.value,
@@ -277,7 +281,7 @@ export function useProductComparator() {
     }
   };
 
-  watch(groupByProduct, () => {
+  watch([groupByProduct, onlySavings, onlyWithCredit], () => {
     productsPage.value = 1;
     fetchProducts();
   });
@@ -915,5 +919,7 @@ export function useProductComparator() {
     handleToggleSupplierStatus,
     isUpdatingAllApi,
     groupByProduct,
+    onlySavings,
+    onlyWithCredit,
   };
 }

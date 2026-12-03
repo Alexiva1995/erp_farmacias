@@ -850,4 +850,175 @@ class SupplierComparatorService
             ],
         ];
     }
+
+    /**
+     * Pobla retrospectivamente las últimas N semanas desde registros históricos de product_suppliers.
+     */
+    public function backfillMarketSnapshots(int $weeks = 8): int
+    {
+        $minDate = now()->subWeeks($weeks)->startOfWeek();
+
+        $rows = DB::table('product_suppliers')
+            ->join('suppliers', 'suppliers.id', '=', 'product_suppliers.supplier_id')
+            ->where('product_suppliers.connection_date', '>=', $minDate)
+            ->whereNotNull('product_suppliers.barcode_match')
+            ->where('product_suppliers.barcode_match', '!=', '')
+            ->where('product_suppliers.unit_cost_usd', '>', 0)
+            ->select([
+                'product_suppliers.barcode_match as barcode',
+                DB::raw("DATE_FORMAT(product_suppliers.connection_date, '%x-W%v') as week_key"),
+                DB::raw('MIN(CASE WHEN product_suppliers.unit_cost_usd_with_discount > 0 THEN product_suppliers.unit_cost_usd_with_discount ELSE product_suppliers.unit_cost_usd END) as min_usd'),
+                DB::raw('AVG(CASE WHEN product_suppliers.unit_cost_usd_with_discount > 0 THEN product_suppliers.unit_cost_usd_with_discount ELSE product_suppliers.unit_cost_usd END) as avg_usd'),
+                DB::raw('SUM(GREATEST(COALESCE(product_suppliers.quantity, 0), 0)) as total_supplier_stock'),
+                DB::raw('COUNT(DISTINCT product_suppliers.supplier_id) as suppliers_count'),
+            ])
+            ->groupBy('product_suppliers.barcode_match', DB::raw("DATE_FORMAT(product_suppliers.connection_date, '%x-W%v')"))
+            ->get();
+
+        if ($rows->isEmpty()) {
+            return 0;
+        }
+
+        $now = now();
+        $upsertData = $rows->map(fn ($r) => [
+            'barcode'              => trim((string) $r->barcode),
+            'week_key'             => (string) $r->week_key,
+            'min_usd'              => round((float) $r->min_usd, 4),
+            'avg_usd'              => round((float) $r->avg_usd, 4),
+            'total_supplier_stock' => (int) $r->total_supplier_stock,
+            'suppliers_count'      => (int) $r->suppliers_count,
+            'created_at'           => $now,
+            'updated_at'           => $now,
+        ])->all();
+
+        foreach (array_chunk($upsertData, 500) as $chunk) {
+            ProductMarketSnapshot::upsert(
+                $chunk,
+                ['barcode', 'week_key'],
+                ['min_usd', 'avg_usd', 'total_supplier_stock', 'suppliers_count', 'updated_at']
+            );
+        }
+
+        return count($upsertData);
+    }
+
+    /**
+     * Resumen en vivo de órdenes pendientes por droguería con progreso hacia pedido mínimo.
+     */
+    public function getPendingOrdersSummary(): array
+    {
+        $orders = AutoOrder::with('supplier:id,name,min_order_amount')
+            ->where('status', AutoOrderStatus::PENDING)
+            ->orderByDesc('updated_at')
+            ->get();
+
+        $totalUsd = 0.0;
+        $totalItems = 0;
+
+        $items = $orders->map(function (AutoOrder $order) use (&$totalUsd, &$totalItems) {
+            $amount = round((float) ($order->total_amount ?? 0), 2);
+            $minOrder = round((float) ($order->supplier?->min_order_amount ?? 0), 2);
+            $pct = $minOrder > 0 ? min(100, round(($amount / $minOrder) * 100, 1)) : 100;
+            $totalUsd += $amount;
+            $totalItems += (int) ($order->total_items ?? 0);
+
+            return [
+                'order_id'         => $order->id,
+                'supplier_id'      => $order->supplier_id,
+                'supplier_name'    => $order->supplier?->name ?? 'Proveedor',
+                'total_items'      => (int) ($order->total_items ?? 0),
+                'total_quantity'   => (int) ($order->total_quantity ?? 0),
+                'total_amount'     => $amount,
+                'min_order_amount' => $minOrder,
+                'meets_minimum'    => $minOrder <= 0 || $amount >= $minOrder,
+                'progress_pct'     => $pct,
+            ];
+        })->values()->all();
+
+        return [
+            'orders_count' => count($items),
+            'total_items'  => $totalItems,
+            'total_usd'    => round($totalUsd, 2),
+            'orders'       => $items,
+        ];
+    }
+
+    /**
+     * Busca ofertas vigentes de equivalentes genéricos (mismo group_id o mismo principio activo).
+     */
+    public function getGenericEquivalents(array $params): array
+    {
+        $productId = isset($params['product_id']) ? (int) $params['product_id'] : null;
+        $barcode = trim((string) ($params['barcode'] ?? ''));
+        $activeIngredient = trim((string) ($params['active_ingredient'] ?? ''));
+        $groupId = isset($params['group_id']) ? (int) $params['group_id'] : null;
+
+        if ($productId && (!$groupId || $activeIngredient === '')) {
+            $prod = Product::find($productId, ['id', 'group_id', 'active_ingredient', 'barcode']);
+            if ($prod) {
+                $groupId = $groupId ?: ($prod->group_id ? (int) $prod->group_id : null);
+                $activeIngredient = $activeIngredient !== '' ? $activeIngredient : trim((string) ($prod->active_ingredient ?? ''));
+                $barcode = $barcode !== '' ? $barcode : trim((string) ($prod->barcode ?? ''));
+            }
+        }
+
+        if (!$groupId && mb_strlen($activeIngredient) < 4) {
+            return ['equivalents' => []];
+        }
+
+        $minDate = now()->subDays(60);
+        $query = ProductSupplier::query()
+            ->with('supplier')
+            ->leftJoin('products', 'products.id', '=', 'product_suppliers.product_id')
+            ->where('product_suppliers.is_active', true)
+            ->where('product_suppliers.connection_date', '>=', $minDate)
+            ->where('product_suppliers.quantity', '>', 0)
+            ->where('product_suppliers.unit_cost_usd', '>', 0)
+            ->whereHas('supplier', fn ($q) => $q->where('is_active', true))
+            ->select('product_suppliers.*');
+
+        if ($barcode !== '') {
+            $query->where(fn ($q) => $q->whereNull('product_suppliers.barcode_match')->orWhere('product_suppliers.barcode_match', '!=', $barcode));
+        }
+        if ($productId) {
+            $query->where(fn ($q) => $q->whereNull('product_suppliers.product_id')->orWhere('product_suppliers.product_id', '!=', $productId));
+        }
+
+        $query->where(function ($q) use ($groupId, $activeIngredient) {
+            if ($groupId) {
+                $q->orWhere('products.group_id', $groupId);
+            }
+            if (mb_strlen($activeIngredient) >= 4) {
+                $needle = mb_substr($activeIngredient, 0, 18);
+                $q->orWhere('product_suppliers.active_ingredient', 'LIKE', "%{$needle}%");
+            }
+        });
+
+        $equivalents = $query->orderByDesc('product_suppliers.connection_date')
+            ->limit(60)
+            ->get()
+            ->unique(fn (ProductSupplier $o) => ($o->barcode_match ?: $o->name) . '_' . $o->supplier_id)
+            ->map(function (ProductSupplier $o) {
+                $eff = $this->resolveEffectiveUsdCost($o);
+                return [
+                    'id'                 => $o->id,
+                    'name'               => $o->name,
+                    'laboratory'         => $o->laboratory ?: 'N/A',
+                    'active_ingredient'  => $o->active_ingredient,
+                    'supplier_id'        => $o->supplier_id,
+                    'supplier_name'      => $o->supplier?->name ?? 'Proveedor',
+                    'quantity'           => (int) ($o->quantity ?? 0),
+                    'credit_days'        => (int) ($o->credit_days ?? $o->supplier?->credit_days ?? 0),
+                    'expiration'         => $o->expiration ? Carbon::parse($o->expiration)->format('Y-m-d') : null,
+                    'effective_cost_usd' => round($eff, 2),
+                ];
+            })
+            ->filter(fn ($r) => $r['effective_cost_usd'] > 0)
+            ->sortBy('effective_cost_usd')
+            ->take(15)
+            ->values()
+            ->all();
+
+        return ['equivalents' => $equivalents];
+    }
 }

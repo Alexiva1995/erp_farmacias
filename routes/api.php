@@ -904,6 +904,8 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::get("market-history", [SupplierController::class, "marketHistory"]);
         Route::get("rnk1-deviations", [SupplierController::class, "rnk1Deviations"]);
         Route::get("rnk1-ranking", [SupplierController::class, "rnk1Ranking"]);
+        Route::get("pending-orders-summary", [SupplierController::class, "pendingOrdersSummary"]);
+        Route::get("generic-equivalents", [SupplierController::class, "genericEquivalents"]);
         Route::post("add-product-to-order", [SupplierController::class, "addProductToOrder"]);
         Route::post("/{supplier}/import", [SupplierController::class, "importData"]);
         Route::post("/{supplier}/save-structure", [SupplierController::class, "saveExcelStructure"]);

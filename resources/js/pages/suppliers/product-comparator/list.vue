@@ -100,6 +100,8 @@ const {
   handleToggleSupplierStatus,
   isUpdatingAllApi,
   groupByProduct,
+  onlySavings,
+  onlyWithCredit,
 } = useProductComparator();
 </script>
 
@@ -213,6 +215,9 @@ const {
                 v-model:search-query="filterSearchQuery"
                 v-model:is-strict-search="isStrictSearch"
                 v-model:group-by-product="groupByProduct"
+                v-model:only-savings="onlySavings"
+                v-model:only-with-credit="onlyWithCredit"
+                v-model:stock-status-filter="stockStatusFilter"
                 :selected-product="selectedProductFromTop"
                 v-model:sortBy="sortOptions"
                 @update:options="updateProductsTableOptions"

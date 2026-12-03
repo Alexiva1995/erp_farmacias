@@ -365,6 +365,15 @@ class ProcessSupplierConnectionJob implements ShouldQueue
                         "processed_invoices" => $invoicesCount,
                     ],
                 ]);
+
+                // Actualizar snapshot semanal del mercado tras sincronización individual
+                if ($insertedProducts > 0) {
+                    try {
+                        app(\App\Services\Suppliers\SupplierComparatorService::class)->recordWeeklyMarketSnapshots();
+                    } catch (\Throwable $e) {
+                        Log::warning('No se pudo actualizar snapshot semanal en ProcessSupplierConnectionJob: ' . $e->getMessage());
+                    }
+                }
             }
 
         } catch (\Throwable $e) {

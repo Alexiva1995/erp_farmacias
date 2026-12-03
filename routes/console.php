@@ -185,6 +185,12 @@ $scheduleTenantAware('supplier:sync-email-catalogs', function ($event) {
         });
 });
 
+$scheduleTenantAware('suppliers:backfill-market-snapshots --weeks=1', function ($event) {
+    $event->dailyAt('23:30')
+        ->withoutOverlapping()
+        ->runInBackground();
+});
+
 
 // Reposición automática de inventario: cada config activa define su propio cron
 // Se lee de BD para registrar cada expresión cron de forma independiente

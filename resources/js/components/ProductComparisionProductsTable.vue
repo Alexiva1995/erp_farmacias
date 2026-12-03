@@ -3,7 +3,8 @@ import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { roundIaAnalysis } from "@/utils/iaAnalysisRounding";
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import VueApexCharts from "vue3-apexcharts";
 import { useDisplay } from "vuetify";
 
 const brandingStore = useBrandingStore();
@@ -24,40 +25,87 @@ const openPhotoPreview = (item) => {
   };
 };
 
-// Comparativa lado a lado (1 producto -> N droguerías)
+// Comparativa lado a lado (1 producto -> N droguerías) + Equivalentes genéricos
 const compareModal = reactive({
   show: false,
+  tab: "offers",
   loading: false,
   title: "",
   consolidatedStock: 0,
   offers: [],
+  equivalents: [],
   addingId: null,
 });
 
 const openCompareModal = async (item) => {
   compareModal.show = true;
+  compareModal.tab = "offers";
   compareModal.loading = true;
   compareModal.title = item.name || "Comparativa de Droguerías";
   compareModal.offers = [];
+  compareModal.equivalents = [];
   compareModal.consolidatedStock = 0;
 
   try {
-    const { data } = await axios.get("/suppliers/compare-product", {
-      params: {
-        product_supplier_id: item.id,
-        product_id: item.product_id || undefined,
-        barcode: item.barcode_match || undefined,
-      },
-    });
-    const res = data.data || {};
+    const [offersRes, eqRes] = await Promise.all([
+      axios.get("/suppliers/compare-product", {
+        params: {
+          product_supplier_id: item.id,
+          product_id: item.product_id || undefined,
+          barcode: item.barcode_match || undefined,
+        },
+      }),
+      axios.get("/suppliers/generic-equivalents", {
+        params: {
+          product_id: item.product_id || undefined,
+          barcode: item.barcode || item.barcode_match || undefined,
+          active_ingredient: item.active_ingredient || undefined,
+          group_id: item.group_id || undefined,
+        },
+      }).catch(() => ({ data: { data: { equivalents: [] } } })),
+    ]);
+    const res = offersRes.data.data || {};
     compareModal.offers = res.offers || [];
     compareModal.consolidatedStock = res.consolidated_stock || 0;
+    compareModal.equivalents = eqRes.data?.data?.equivalents || [];
   } catch {
     toast.error("No se pudo cargar la comparativa de droguerías.");
   } finally {
     compareModal.loading = false;
   }
 };
+
+// Resumen vivo de órdenes pendientes y progreso hacia pedidos mínimos
+const pendingSummary = reactive({
+  loading: false,
+  orders_count: 0,
+  total_items: 0,
+  total_usd: 0,
+  orders: [],
+});
+
+const fetchPendingOrdersSummary = async () => {
+  pendingSummary.loading = true;
+  try {
+    const { data } = await axios.get("/suppliers/pending-orders-summary");
+    const res = data.data || {};
+    pendingSummary.orders_count = res.orders_count || 0;
+    pendingSummary.total_items = res.total_items || 0;
+    pendingSummary.total_usd = res.total_usd || 0;
+    pendingSummary.orders = res.orders || [];
+  } catch {
+    // Silenciar si falla en carga inicial
+  } finally {
+    pendingSummary.loading = false;
+  }
+};
+
+// Feedback persistente de unidades pedidas en esta sesión sin recargar tabla
+const orderedSessionMap = reactive({});
+
+onMounted(() => {
+  fetchPendingOrdersSummary();
+});
 
 const orderFromCompareOffer = (offer) => {
   compareModal.addingId = offer.id;
@@ -108,7 +156,7 @@ const submitBulkTextQuote = async () => {
   }
 };
 
-// Tendencia 8 semanas
+// Tendencia 8 semanas + Configuración ApexCharts dual (Precio USD vs STOCK GLOBAL)
 const trendModal = reactive({
   show: false,
   loading: false,
@@ -116,6 +164,44 @@ const trendModal = reactive({
   signals: [],
   snapshots: [],
 });
+
+const trendChartSeries = computed(() => [
+  {
+    name: "Mínimo USD",
+    type: "line",
+    data: (trendModal.snapshots || []).map(s => Number(s.min_usd || 0)),
+  },
+  {
+    name: "Promedio USD",
+    type: "line",
+    data: (trendModal.snapshots || []).map(s => Number(s.avg_usd || 0)),
+  },
+  {
+    name: "STOCK GLOBAL",
+    type: "column",
+    data: (trendModal.snapshots || []).map(s => Number(s.total_supplier_stock || 0)),
+  },
+]);
+
+const trendChartOptions = computed(() => ({
+  chart: { toolbar: { show: false }, zoom: { enabled: false } },
+  stroke: { width: [3, 2, 0], curve: "smooth", dashArray: [0, 4, 0] },
+  colors: ["#28C76F", "#00CFE8", "rgba(115, 103, 240, 0.25)"],
+  xaxis: { categories: (trendModal.snapshots || []).map(s => s.week_key) },
+  yaxis: [
+    {
+      title: { text: "Precio USD" },
+      labels: { formatter: (val) => `$${Number(val).toFixed(2)}` },
+    },
+    {
+      opposite: true,
+      title: { text: "STOCK GLOBAL" },
+      labels: { formatter: (val) => `${Math.round(val)}` },
+    },
+  ],
+  legend: { position: "top" },
+  tooltip: { shared: true, intersect: false },
+}));
 
 const openTrendModal = async (item) => {
   const bc = item.barcode || item.barcode_match;
@@ -172,6 +258,7 @@ const optimizeMinimums = async () => {
   try {
     const { data } = await axios.post("/suppliers/purchase-orders/optimize-minimums");
     toast.success(data.data?.message || "Órdenes pendientes optimizadas.");
+    fetchPendingOrdersSummary();
   } catch {
     toast.error("No se pudo optimizar los mínimos de compra.");
   } finally {
@@ -253,6 +340,9 @@ const props = defineProps({
   isNeedsVisible: { type: Boolean, default: false },
   isUpdatingAll: { type: Boolean, default: false },
   groupByProduct: { type: Boolean, default: true },
+  onlySavings: { type: Boolean, default: false },
+  onlyWithCredit: { type: Boolean, default: false },
+  stockStatusFilter: { type: [Boolean, null], default: null },
 });
 
 const emit = defineEmits([
@@ -262,6 +352,9 @@ const emit = defineEmits([
   "update:searchQuery",
   "update:isStrictSearch",
   "update:groupByProduct",
+  "update:onlySavings",
+  "update:onlyWithCredit",
+  "update:stockStatusFilter",
   "update:selectedLaboratory",
   "update:selectedGroup",
   "update:selectedOrigin",
@@ -470,6 +563,8 @@ const onActionClick = (item) => {
       emit("send-product", { id: active.id, quantity: avail, item: active }, () => {
         emit("send-product", { id: second.id, quantity: rem, item: { ...item, id: second.id } }, () => {
           isProcessing.value[item.id] = false;
+          orderedSessionMap[item.id] = (orderedSessionMap[item.id] || 0) + qty;
+          fetchPendingOrdersSummary();
         });
       });
       toast.info(`Split automático: ${avail} ud. en ${active.supplier_name} y ${rem} ud. en ${second.supplier_name}.`);
@@ -484,6 +579,8 @@ const onActionClick = (item) => {
     item: active 
   }, () => {
     isProcessing.value[item.id] = false;
+    orderedSessionMap[item.id] = (orderedSessionMap[item.id] || 0) + qty;
+    fetchPendingOrdersSummary();
   });
 };
 
@@ -495,10 +592,10 @@ const getDisplayedActivePrice = (item) => {
 };
 
 const headers = computed(() => [
-  { title: "PRODUCTO", key: "name", sortable: true, width: "280px" },
-  { title: "PEDIR", key: "actions", sortable: false, width: "360px" },
-  { title: "VS MI COSTO", key: "our_cost", sortable: false, width: "160px", align: 'end' },
-  { title: "CONDICIONES", key: "credit_days", sortable: true, width: "130px", align: 'center' },
+  { title: "PRODUCTO", key: "name", sortable: true, width: "34%" },
+  { title: "PEDIR", key: "actions", sortable: false, width: "34%" },
+  { title: "VS MI COSTO", key: "our_cost", sortable: false, width: "17%", align: 'end' },
+  { title: "CONDICIONES", key: "credit_days", sortable: true, width: "15%", align: 'center' },
 ]);
 </script>
 
@@ -686,6 +783,41 @@ const headers = computed(() => [
           </div>
         </VRow>
 
+        <!-- Chips Rápidos de 1 Clic -->
+        <div class="d-flex align-center flex-wrap gap-2 mt-3 pt-2 border-t">
+          <span class="text-super-xs font-weight-bold text-medium-emphasis text-uppercase me-1">Filtros rápidos:</span>
+          <VChip
+            size="small"
+            :color="props.onlySavings ? 'success' : 'secondary'"
+            :variant="props.onlySavings ? 'flat' : 'tonal'"
+            prepend-icon="tabler-discount-2"
+            class="cursor-pointer font-weight-bold"
+            @click="emit('update:onlySavings', !props.onlySavings)"
+          >
+            Solo ahorros
+          </VChip>
+          <VChip
+            size="small"
+            :color="props.stockStatusFilter === false ? 'error' : 'secondary'"
+            :variant="props.stockStatusFilter === false ? 'flat' : 'tonal'"
+            prepend-icon="tabler-package-off"
+            class="cursor-pointer font-weight-bold"
+            @click="emit('update:stockStatusFilter', props.stockStatusFilter === false ? null : false)"
+          >
+            En quiebre (Inv = 0)
+          </VChip>
+          <VChip
+            size="small"
+            :color="props.onlyWithCredit ? 'info' : 'secondary'"
+            :variant="props.onlyWithCredit ? 'flat' : 'tonal'"
+            prepend-icon="tabler-calendar-dollar"
+            class="cursor-pointer font-weight-bold"
+            @click="emit('update:onlyWithCredit', !props.onlyWithCredit)"
+          >
+            Con crédito
+          </VChip>
+        </div>
+
         <!-- Panel de Filtros Avanzados -->
         <VExpandTransition>
           <div v-show="isAdvancedFiltersVisible" class="pt-4 mt-4 border-t">
@@ -798,6 +930,69 @@ const headers = computed(() => [
       </div>
     </VAlert>
 
+    <!-- Barra Viva de Carrito y Progreso de Pedidos Mínimos -->
+    <VCard
+      v-if="pendingSummary.orders_count > 0"
+      class="mb-4 rounded-lg border shadow-sm bg-surface"
+    >
+      <VCardText class="pa-3">
+        <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
+          <div class="d-flex align-center gap-2">
+            <VIcon icon="tabler-shopping-cart" color="primary" size="18" />
+            <span class="text-xs font-weight-black text-uppercase text-high-emphasis">
+              Pedidos Pendientes ({{ pendingSummary.orders_count }})
+            </span>
+            <VChip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
+              {{ pendingSummary.total_items }} ítems · ${{ Number(pendingSummary.total_usd).toFixed(2) }}
+            </VChip>
+          </div>
+          <div class="d-flex align-center gap-2">
+            <VBtn
+              size="x-small"
+              variant="tonal"
+              color="secondary"
+              prepend-icon="tabler-wand"
+              :loading="auditModal.optimizing"
+              @click="optimizeMinimums"
+            >
+              Optimizar Mínimos
+            </VBtn>
+            <VBtn
+              size="x-small"
+              variant="flat"
+              color="primary"
+              to="/suppliers/purchase-orders/list"
+              prepend-icon="tabler-arrow-right"
+            >
+              Ir a Órdenes
+            </VBtn>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <div
+            v-for="po in pendingSummary.orders"
+            :key="po.order_id"
+            class="px-3 py-1 rounded-lg border bg-var-theme-background"
+            style="min-width: 195px;"
+          >
+            <div class="d-flex align-center justify-space-between gap-2 text-super-xs font-weight-bold mb-1">
+              <span class="text-truncate">{{ po.supplier_name }}</span>
+              <span :class="po.meets_minimum ? 'text-success' : 'text-warning'">
+                ${{ Number(po.total_amount).toFixed(2) }}
+                <template v-if="po.min_order_amount > 0">/ ${{ Number(po.min_order_amount).toFixed(0) }}</template>
+              </span>
+            </div>
+            <VProgressLinear
+              :model-value="po.progress_pct"
+              :color="po.meets_minimum ? 'success' : 'warning'"
+              height="5"
+              rounded
+            />
+          </div>
+        </div>
+      </VCardText>
+    </VCard>
+
     <!-- Tabla Principal (Unified VCard) -->
     <VCard class="rounded-lg border shadow-sm overflow-hidden bg-surface">
       <!-- Vista Desktop -->
@@ -877,6 +1072,13 @@ const headers = computed(() => [
                 <!-- Fila de Badges de Mercado (sin duplicar información visible) -->
                 <div class="d-flex align-center flex-wrap gap-1 mt-1">
                   <VChip v-if="item.is_psychotropic" size="x-small" color="error" variant="flat">PSICOTRÓPICO</VChip>
+                  <VChip v-if="item.has_expiring_lots" size="x-small" color="warning" variant="flat" prepend-icon="tabler-alert-triangle">
+                    Lote propio por vencer
+                    <VTooltip activator="parent" location="top">Tienes lotes propios que vencen en menos de 120 días</VTooltip>
+                  </VChip>
+                  <VChip v-if="orderedSessionMap[item.id]" size="x-small" color="success" variant="flat" prepend-icon="tabler-check">
+                    Pedido +{{ orderedSessionMap[item.id] }}
+                  </VChip>
                   <VChip v-if="(item.consolidated_stock || 0) > 0" size="x-small" color="success" variant="tonal" class="font-weight-bold">
                     STOCK GLOBAL: {{ item.consolidated_stock }}
                     <VTooltip activator="parent" location="top">Stock consolidado sumando todas las droguerías conectadas</VTooltip>
@@ -973,13 +1175,13 @@ const headers = computed(() => [
                 <div class="d-flex align-center gap-1 mb-1">
                   <VChip
                     size="small"
-                    :color="(item.in_transit || 0) > 0 ? 'warning' : 'secondary'"
+                    :color="((item.in_transit || 0) + (orderedSessionMap[item.id] || 0)) > 0 ? 'warning' : 'secondary'"
                     variant="tonal"
                     class="px-2 font-weight-bold rounded-lg pedir-row-chip"
                   >
                     <VIcon icon="tabler-truck" size="14" class="me-1" />
-                    {{ item.in_transit ?? 0 }}
-                    <VTooltip activator="parent" location="top">Unidades en tránsito</VTooltip>
+                    {{ (item.in_transit ?? 0) + (orderedSessionMap[item.id] || 0) }}
+                    <VTooltip activator="parent" location="top">Unidades en tránsito (por llegar)</VTooltip>
                   </VChip>
                   <VChip
                     size="small"
@@ -989,7 +1191,12 @@ const headers = computed(() => [
                   >
                     <VIcon icon="tabler-box" size="14" class="me-1" />
                     {{ item.own_stock ?? 0 }}
-                    <VTooltip activator="parent" location="top">Tu inventario actual</VTooltip>
+                    <VTooltip activator="parent" location="top">
+                      Inventario actual: {{ item.own_stock ?? 0 }} ud.
+                      <template v-if="item.coverage_days !== null && item.coverage_days !== undefined">
+                        · Cobertura estimada: ~{{ item.coverage_days }} días (Prom. {{ item.sales_average }}/mes)
+                      </template>
+                    </VTooltip>
                   </VChip>
                   <VBtn
                     icon
@@ -1131,94 +1338,90 @@ const headers = computed(() => [
             class="mobile-card border shadow-none"
             :class="{ 'opacity-60': item.is_active === false }"
           >
-            <VCardText class="pa-4">
-              <div class="mb-3">
-                <div class="d-flex align-center justify-space-between gap-1 mb-1">
+            <VCardText class="pa-3">
+              <div class="d-flex align-start gap-3 mb-2">
+                <VAvatar size="56" rounded="lg" color="white" class="border flex-shrink-0">
+                  <VImg v-if="item.photo_url" :src="item.photo_url" :alt="item.name" contain />
+                  <VIcon v-else icon="tabler-photo-off" size="22" color="grey" />
+                </VAvatar>
+                <div class="d-flex flex-column flex-grow-1 overflow-hidden">
                   <span
-                    class="text-sm font-weight-black text-uppercase leading-tight"
+                    class="text-xs font-weight-black text-uppercase leading-tight"
                     :class="item.is_active === false ? 'text-disabled text-decoration-line-through' : 'text-high-emphasis'"
                   >
                     {{ item.name }}
                   </span>
-                  <VChip
-                    v-if="item.is_active === false"
-                    color="error"
-                    size="x-small"
-                    variant="tonal"
-                    density="compact"
-                    class="font-weight-bold"
-                  >
-                    Desactivado
-                  </VChip>
-                </div>
-                <div class="d-flex align-center flex-wrap gap-x-2 text-super-xs font-weight-bold">
-                  <span v-if="item.active_ingredient" class="text-disabled uppercase">
-                    {{ item.active_ingredient.toUpperCase() }}
+                  <span class="text-super-xs text-primary font-weight-bold text-truncate mt-1">
+                    {{ item.laboratory_name || 'N/A' }}
                   </span>
-                  <span v-if="item.active_ingredient && item.laboratory_name" class="text-disabled">|</span>
-                  <span v-if="item.laboratory_name" class="text-primary uppercase">
-                    {{ item.laboratory_name.toUpperCase() }}
-                  </span>
-                  <span v-if="(item.laboratory_name || item.active_ingredient) && item.supplier_name" class="text-disabled">|</span>
-                  <div class="d-flex align-center gap-1">
-                    <VIcon icon="tabler-building-warehouse" size="10" class="text-disabled" />
-                    <span class="text-disabled uppercase">{{ item.supplier_name }}</span>
+                  <div class="d-flex flex-wrap gap-1 mt-1">
+                    <VChip v-if="(item.consolidated_stock || 0) > 0" size="x-small" color="success" variant="tonal" class="font-weight-bold">
+                      STOCK GLOBAL: {{ item.consolidated_stock }}
+                    </VChip>
+                    <VChip v-if="item.has_expiring_lots" size="x-small" color="warning" variant="flat">Vence pronto</VChip>
+                    <VChip v-if="orderedSessionMap[item.id]" size="x-small" color="success" variant="flat">Pedido +{{ orderedSessionMap[item.id] }}</VChip>
                   </div>
                 </div>
               </div>
 
-              <div class="d-flex justify-space-between align-center mb-3">
-                <div class="d-flex flex-column">
-                  <span class="text-xs text-disabled uppercase font-weight-bold">COSTO 1</span>
-                  <span
-                    class="text-sm font-weight-bold"
-                    :class="!props.enableDiscounts ? 'text-primary font-weight-black' : 'text-high-emphasis'"
-                  >
-                    ${{ formatUsd(item.unit_cost_usd) }}
-                  </span>
-                </div>
-
-                <div class="d-flex flex-column align-center">
-                  <span class="text-xs text-disabled uppercase font-weight-bold">COSTO 2</span>
-                  <span
-                    class="text-sm font-weight-bold"
-                    :class="props.enableDiscounts ? 'text-primary font-weight-black' : 'text-high-emphasis'"
-                  >
-                    ${{ formatUsd(parseFloat(item.final_cost_usd) > 0 ? item.final_cost_usd : item.unit_cost_usd) }}
-                  </span>
-                </div>
-
-                <div class="d-flex flex-column align-end">
-                  <span class="text-xs text-disabled uppercase font-weight-bold">DÍAS CRÉDITO</span>
-                  <VChip
-                    v-if="item.credit_days !== null && item.credit_days !== undefined"
-                    :color="Number(item.credit_days) > 0 ? 'info' : 'secondary'"
-                    size="x-small"
-                    variant="tonal"
-                    density="compact"
-                    class="font-weight-bold mt-1"
-                  >
-                    {{ Number(item.credit_days) > 0 ? `${item.credit_days} días` : 'Contado' }}
-                  </VChip>
-                  <span v-else class="text-disabled text-xs">—</span>
+              <!-- Selector inline móvil -->
+              <div class="mb-2">
+                <VSelect
+                  v-if="item.alternative_offers && item.alternative_offers.length > 1"
+                  :model-value="selectedOfferMap[item.id] ?? item.id"
+                  @update:model-value="(val) => (selectedOfferMap[item.id] = val)"
+                  :items="item.alternative_offers"
+                  :item-title="formatOfferSelectTitle"
+                  item-value="id"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  class="text-xs"
+                />
+                <div v-else class="text-xs font-weight-bold text-medium-emphasis">
+                  {{ getActiveOffer(item).supplier_name }} ({{ getActiveOffer(item).supplier_stock ?? 0 }} ud.)
                 </div>
               </div>
 
-              <div v-if="getPriceDiff(item)" class="mb-3">
+              <!-- Resumen Precio / VS Mi Costo / Condiciones -->
+              <div class="d-flex align-center justify-space-between px-2 py-1 rounded-lg border bg-var-theme-background mb-2">
+                <div class="d-flex flex-column">
+                  <span class="text-super-xs text-medium-emphasis font-weight-bold">PRECIO ACTIVO</span>
+                  <span class="text-body-1 font-weight-black text-primary">${{ formatUsd(getDisplayedActivePrice(item)) }}</span>
+                </div>
+                <div class="d-flex flex-column align-center">
+                  <span class="text-super-xs text-medium-emphasis font-weight-bold">MI COSTO</span>
+                  <span class="text-xs font-weight-bold">
+                    {{ parseFloat(item.our_cost_usd || 0) > 0 ? `$${formatUsd(item.our_cost_usd)}` : '—' }}
+                  </span>
+                </div>
+                <div class="d-flex flex-column align-end">
+                  <VChip size="x-small" :color="Number(getActiveOffer(item).credit_days) > 0 ? 'info' : 'secondary'" variant="tonal" class="font-weight-bold">
+                    {{ Number(getActiveOffer(item).credit_days) > 0 ? `${getActiveOffer(item).credit_days}d` : 'Contado' }}
+                  </VChip>
+                  <span class="text-super-xs text-medium-emphasis">{{ getActiveOffer(item).expiration || 'N/D' }}</span>
+                </div>
+              </div>
+
+              <div v-if="getPriceDiff(getActiveOffer(item))" class="mb-2">
                 <VChip
-                  :color="getPriceDiff(item).color"
+                  :color="getPriceDiff(getActiveOffer(item)).color"
                   size="x-small"
                   variant="tonal"
-                  class="font-weight-bold w-full justify-center"
-                  :prepend-icon="getPriceDiff(item).icon"
+                  class="font-weight-bold w-100 justify-center"
+                  :prepend-icon="getPriceDiff(getActiveOffer(item)).icon"
                 >
-                  {{ getPriceDiff(item).label }}
+                  {{ getPriceDiff(getActiveOffer(item)).label }}
                 </VChip>
               </div>
 
-              <VDivider class="mb-3" />
-
-              <div v-if="item.is_active !== false" class="d-flex align-center ga-2">
+              <div v-if="item.is_active !== false" class="d-flex align-center gap-1">
+                <VChip size="x-small" :color="(item.own_stock ?? 0) === 0 ? 'error' : 'info'" variant="tonal" class="font-weight-bold">
+                  Inv: {{ item.own_stock ?? 0 }}
+                </VChip>
+                <VBtn icon="tabler-eye" color="success" variant="flat" size="x-small" class="rounded-lg" @click.stop="openCompareModal(item)" />
+                <VBtn icon="tabler-chart-line" color="secondary" variant="tonal" size="x-small" class="rounded-lg" @click.stop="openTrendModal(item)" />
+                <VSpacer />
                 <VTextField
                   :model-value="getQty(item.id)"
                   @update:model-value="(val) => (rows[item.id] = Number(val))"
@@ -1226,16 +1429,19 @@ const headers = computed(() => [
                   variant="outlined"
                   density="compact"
                   hide-details
-                  label="Cant."
-                  class="flex-grow-1"
+                  class="compact-qty-input"
                 />
                 <VBtn
-                  color="primary"
-                  icon="tabler-shopping-cart-plus"
-                  size="small"
+                  color="success"
+                  variant="outlined"
+                  width="54"
+                  height="32"
+                  class="rounded-lg px-0"
                   :loading="isProcessing[item.id]"
                   @click="onActionClick(item)"
-                />
+                >
+                  <VIcon icon="tabler-shopping-cart-plus" size="18" />
+                </VBtn>
               </div>
 
               <div v-else class="d-flex justify-end">
@@ -1340,70 +1546,124 @@ const headers = computed(() => [
               </VCol>
             </VRow>
 
-            <v-table density="comfortable" hover class="rounded-lg border">
-              <thead>
-                <tr>
-                  <th>Rnk</th>
-                  <th>Droguería</th>
-                  <th>Código</th>
-                  <th>Lote / Vence</th>
-                  <th class="text-center">Stock</th>
-                  <th class="text-center">Crédito</th>
-                  <th class="text-end">Base USD</th>
-                  <th class="text-end">Neto USD</th>
-                  <th class="text-end">Dif. vs #1</th>
-                  <th class="text-end">Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="offer in compareModal.offers"
-                  :key="offer.id"
-                  :class="offer.rank_index === 1 ? 'bg-light-success' : ''"
-                >
-                  <td>
-                    <v-chip size="x-small" :color="offer.rank_index === 1 ? 'success' : (offer.is_outlier_price ? 'warning' : 'secondary')" variant="flat" class="font-weight-bold">
-                      {{ offer.ranking }}
-                    </v-chip>
-                  </td>
-                  <td class="font-weight-bold text-xs">{{ offer.supplier_name }}</td>
-                  <td class="text-xs text-medium-emphasis">{{ offer.cod_supplier || '—' }}</td>
-                  <td class="text-xs">
-                    {{ offer.lot_number ? `${offer.lot_number} | ` : '' }}{{ offer.expiration || 'N/D' }}
-                  </td>
-                  <td class="text-center text-xs font-weight-bold">{{ offer.quantity }}</td>
-                  <td class="text-center text-xs">{{ offer.credit_days }}d</td>
-                  <td class="text-end text-xs text-medium-emphasis">${{ Number(offer.unit_cost_usd).toFixed(2) }}</td>
-                  <td class="text-end text-sm font-weight-black text-primary">
-                    ${{ Number(offer.effective_cost_usd).toFixed(2) }}
-                  </td>
-                  <td class="text-end text-xs">
-                    <v-chip v-if="offer.rank_index === 1" size="x-small" color="success" variant="tonal" class="font-weight-bold">
-                      RNK-1
-                    </v-chip>
-                    <v-chip v-else-if="offer.is_outlier_price" size="x-small" color="warning" variant="tonal">
-                      Atípico
-                    </v-chip>
-                    <span v-else class="text-error font-weight-bold">
-                      +{{ offer.delta_pct }}%
-                    </span>
-                  </td>
-                  <td class="text-end">
-                    <v-btn
-                      size="x-small"
-                      color="primary"
-                      variant="flat"
-                      prepend-icon="tabler-shopping-cart-plus"
-                      class="rounded-lg font-weight-bold"
-                      :loading="compareModal.addingId === offer.id"
-                      @click="orderFromCompareOffer(offer)"
+            <v-tabs v-model="compareModal.tab" color="primary" density="compact" class="mb-3">
+              <v-tab value="offers" prepend-icon="tabler-scale">
+                Mismo SKU ({{ compareModal.offers.length }})
+              </v-tab>
+              <v-tab value="equivalents" prepend-icon="tabler-replace">
+                Equivalentes Genéricos ({{ compareModal.equivalents.length }})
+              </v-tab>
+            </v-tabs>
+
+            <v-window v-model="compareModal.tab">
+              <v-window-item value="offers">
+                <v-table density="comfortable" hover class="rounded-lg border">
+                  <thead>
+                    <tr>
+                      <th>Rnk</th>
+                      <th>Droguería</th>
+                      <th>Código</th>
+                      <th>Lote / Vence</th>
+                      <th class="text-center">Stock</th>
+                      <th class="text-center">Crédito</th>
+                      <th class="text-end">Base USD</th>
+                      <th class="text-end">Neto USD</th>
+                      <th class="text-end">Dif. vs #1</th>
+                      <th class="text-end">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="offer in compareModal.offers"
+                      :key="offer.id"
+                      :class="offer.rank_index === 1 ? 'bg-light-success' : ''"
                     >
-                      Pedir
-                    </v-btn>
-                  </td>
-                </tr>
-              </tbody>
-            </v-table>
+                      <td>
+                        <v-chip size="x-small" :color="offer.rank_index === 1 ? 'success' : (offer.is_outlier_price ? 'warning' : 'secondary')" variant="flat" class="font-weight-bold">
+                          {{ offer.ranking }}
+                        </v-chip>
+                      </td>
+                      <td class="font-weight-bold text-xs">{{ offer.supplier_name }}</td>
+                      <td class="text-xs text-medium-emphasis">{{ offer.cod_supplier || '—' }}</td>
+                      <td class="text-xs">
+                        {{ offer.lot_number ? `${offer.lot_number} | ` : '' }}{{ offer.expiration || 'N/D' }}
+                      </td>
+                      <td class="text-center text-xs font-weight-bold">{{ offer.quantity }}</td>
+                      <td class="text-center text-xs">{{ offer.credit_days }}d</td>
+                      <td class="text-end text-xs text-medium-emphasis">${{ Number(offer.unit_cost_usd).toFixed(2) }}</td>
+                      <td class="text-end text-sm font-weight-black text-primary">
+                        ${{ Number(offer.effective_cost_usd).toFixed(2) }}
+                      </td>
+                      <td class="text-end text-xs">
+                        <v-chip v-if="offer.rank_index === 1" size="x-small" color="success" variant="tonal" class="font-weight-bold">
+                          RNK-1
+                        </v-chip>
+                        <v-chip v-else-if="offer.is_outlier_price" size="x-small" color="warning" variant="tonal">
+                          Atípico
+                        </v-chip>
+                        <span v-else class="text-error font-weight-bold">
+                          +{{ offer.delta_pct }}%
+                        </span>
+                      </td>
+                      <td class="text-end">
+                        <v-btn
+                          size="x-small"
+                          color="primary"
+                          variant="flat"
+                          prepend-icon="tabler-shopping-cart-plus"
+                          class="rounded-lg font-weight-bold"
+                          :loading="compareModal.addingId === offer.id"
+                          @click="orderFromCompareOffer(offer)"
+                        >
+                          Pedir
+                        </v-btn>
+                      </td>
+                    </tr>
+                  </tbody>
+                </v-table>
+              </v-window-item>
+              <v-window-item value="equivalents">
+                <div v-if="!compareModal.equivalents.length" class="text-center py-6 text-medium-emphasis text-sm">
+                  No se encontraron equivalentes genéricos con stock en droguerías para este principio activo.
+                </div>
+                <v-table v-else density="comfortable" hover class="rounded-lg border">
+                  <thead>
+                    <tr>
+                      <th>Producto Equivalente</th>
+                      <th>Laboratorio</th>
+                      <th>Droguería</th>
+                      <th class="text-center">Stock</th>
+                      <th class="text-center">Crédito</th>
+                      <th class="text-end">Neto USD</th>
+                      <th class="text-end">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="eq in compareModal.equivalents" :key="eq.id">
+                      <td class="text-xs font-weight-bold">{{ eq.name }}</td>
+                      <td class="text-xs text-medium-emphasis">{{ eq.laboratory }}</td>
+                      <td class="text-xs font-weight-bold text-primary">{{ eq.supplier_name }}</td>
+                      <td class="text-center text-xs font-weight-bold">{{ eq.quantity }}</td>
+                      <td class="text-center text-xs">{{ eq.credit_days }}d</td>
+                      <td class="text-end text-sm font-weight-black text-success">${{ Number(eq.effective_cost_usd).toFixed(2) }}</td>
+                      <td class="text-end">
+                        <v-btn
+                          size="x-small"
+                          color="success"
+                          variant="tonal"
+                          prepend-icon="tabler-shopping-cart-plus"
+                          class="rounded-lg font-weight-bold"
+                          :loading="compareModal.addingId === eq.id"
+                          @click="orderFromCompareOffer(eq)"
+                        >
+                          Pedir
+                        </v-btn>
+                      </td>
+                    </tr>
+                  </tbody>
+                </v-table>
+              </v-window-item>
+            </v-window>
           </template>
         </v-card-text>
       </v-card>
@@ -1569,7 +1829,16 @@ const headers = computed(() => [
             <div v-if="!trendModal.snapshots.length" class="text-center py-8 text-medium-emphasis text-sm">
               Aún no hay snapshots semanales registrados para este código. Se generan automáticamente al sincronizar proveedores.
             </div>
-            <v-table v-else density="comfortable" hover class="rounded-lg border">
+            <template v-else>
+              <div class="mb-4 pa-2 rounded-lg border bg-surface">
+                <VueApexCharts
+                  type="line"
+                  height="240"
+                  :options="trendChartOptions"
+                  :series="trendChartSeries"
+                />
+              </div>
+              <v-table density="comfortable" hover class="rounded-lg border">
               <thead>
                 <tr>
                   <th>Semana</th>
@@ -1589,6 +1858,7 @@ const headers = computed(() => [
                 </tr>
               </tbody>
             </v-table>
+            </template>
           </template>
         </v-card-text>
       </v-card>

@@ -1600,4 +1600,16 @@ class SupplierController extends Controller
     {
         return ApiResponse::success($comparatorService->getRnk1Ranking());
     }
+
+    public function pendingOrdersSummary(\App\Services\Suppliers\SupplierComparatorService $comparatorService)
+    {
+        return ApiResponse::success($comparatorService->getPendingOrdersSummary());
+    }
+
+    public function genericEquivalents(
+        \Illuminate\Http\Request $request,
+        \App\Services\Suppliers\SupplierComparatorService $comparatorService
+    ) {
+        return ApiResponse::success($comparatorService->getGenericEquivalents($request->only(['product_id', 'barcode', 'active_ingredient', 'group_id'])));
+    }
 }
