@@ -47,7 +47,7 @@ class SupplierComparatorService
         $minDate = now()->subDays(60);
 
         $query = ProductSupplier::query()
-            ->with('supplier:id,name,image,credit_days,min_order_amount,comparator_discount_mode,is_active')
+            ->with('supplier:id,name,logo_url,credit_days,min_order_amount,comparator_discount_mode,is_active')
             ->where('is_active', true)
             ->where('connection_date', '>=', $minDate)
             ->whereHas('supplier', fn ($q) => $q->where('is_active', true))
@@ -110,17 +110,34 @@ class SupplierComparatorService
             ];
         }
 
-        $sorted = $offers->map(function (ProductSupplier $offer) {
+        $referenceCost = 0.0;
+        if ($productId) {
+            $referenceCost = (float) (Product::where('id', $productId)->value('unit_cost') ?? 0);
+        }
+
+        $mappedRaw = $offers->map(function (ProductSupplier $offer) {
             $effective = $this->resolveEffectiveUsdCost($offer);
             return [
                 'model'          => $offer,
                 'effective_cost' => $effective,
             ];
-        })->filter(fn ($row) => $row['effective_cost'] > 0)
-          ->sortBy('effective_cost')
+        })->filter(fn ($row) => $row['effective_cost'] > 0)->values();
+
+        // Si no hay costo propio, usar la mediana de ofertas como referencia anti-outliers
+        if ($referenceCost <= 0 && $mappedRaw->count() >= 2) {
+            $costs = $mappedRaw->pluck('effective_cost')->sort()->values();
+            $mid = intdiv($costs->count(), 2);
+            $referenceCost = (float) $costs[$mid];
+        }
+
+        $sorted = $mappedRaw->map(function ($row) use ($referenceCost) {
+            $row['is_outlier'] = $referenceCost > 0 && $row['effective_cost'] < ($referenceCost * 0.15);
+            return $row;
+        })->sortBy(fn ($row) => [$row['is_outlier'] ? 1 : 0, $row['effective_cost']])
           ->values();
 
-        $bestCost = (float) ($sorted->first()['effective_cost'] ?? 0);
+        $bestValid = $sorted->first(fn ($row) => !$row['is_outlier']) ?? $sorted->first();
+        $bestCost = (float) ($bestValid['effective_cost'] ?? 0);
         $totalOffers = $sorted->count();
         $consolidatedStock = (int) $sorted->sum(fn ($row) => max(0, (int) ($row['model']->quantity ?? 0)));
 
@@ -128,21 +145,23 @@ class SupplierComparatorService
             /** @var ProductSupplier $m */
             $m = $row['model'];
             $effective = (float) $row['effective_cost'];
-            $deltaUsd = $bestCost > 0 ? round($effective - $bestCost, 4) : 0.0;
-            $deltaPct = $bestCost > 0 ? round((($effective - $bestCost) / $bestCost) * 100, 2) : 0.0;
+            $isOutlier = (bool) $row['is_outlier'];
+            $deltaUsd = ($bestCost > 0 && !$isOutlier) ? round($effective - $bestCost, 4) : 0.0;
+            $deltaPct = ($bestCost > 0 && !$isOutlier) ? round((($effective - $bestCost) / $bestCost) * 100, 2) : 0.0;
 
             return [
                 'id'                      => $m->id,
                 'supplier_id'             => $m->supplier_id,
                 'supplier_name'           => $m->supplier?->name ?? 'Proveedor',
-                'supplier_image'          => $m->supplier?->image,
-                'ranking'                 => ($idx + 1) . '-' . $totalOffers,
-                'rank_index'              => $idx + 1,
+                'supplier_image'          => $m->supplier?->logo_url,
+                'ranking'                 => $isOutlier ? 'ATÍPICO' : (($idx + 1) . '-' . $totalOffers),
+                'rank_index'              => $isOutlier ? 999 : ($idx + 1),
+                'is_outlier_price'        => $isOutlier,
                 'name'                    => $m->name,
                 'cod_supplier'            => $m->cod_supplier,
                 'barcode_match'           => $m->barcode_match,
                 'quantity'                => (int) ($m->quantity ?? 0),
-                'lot_number'              => $m->lot_number,
+                'lot_number'              => $m->lot_number ?? null,
                 'expiration'              => $m->expiration ? Carbon::parse($m->expiration)->format('Y-m-d') : null,
                 'credit_days'             => (int) ($m->credit_days ?? $m->supplier?->credit_days ?? 0),
                 'unit_cost_usd'           => round((float) ($m->unit_cost_usd ?? 0), 4),

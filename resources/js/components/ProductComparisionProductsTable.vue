@@ -420,32 +420,65 @@ const onQtyKeydown = (e, item) => {
   }
 };
 
+// Selección inline de droguería por fila (Vista Maestra)
+const selectedOfferMap = reactive({});
+
+const getActiveOffer = (item) => {
+  const chosenId = selectedOfferMap[item.id];
+  if (chosenId && Array.isArray(item.alternative_offers)) {
+    const found = item.alternative_offers.find(a => a.id === chosenId);
+    if (found) {
+      return {
+        ...item,
+        id: found.id,
+        supplier_id: found.supplier_id,
+        supplier_name: found.supplier_name,
+        supplier_logo: found.supplier_logo,
+        unit_cost_usd: found.unit_cost_usd,
+        final_cost_usd: found.effective_usd,
+        discount_percentage: found.discount_percentage,
+        supplier_stock: found.stock,
+        credit_days: found.credit_days,
+        expiration: found.expiration,
+        is_outlier_price: found.is_outlier_price,
+      };
+    }
+  }
+  return item;
+};
+
+const formatOfferSelectTitle = (offer) => {
+  const flag = offer.is_outlier_price ? " [ATÍPICO]" : "";
+  return `${offer.supplier_name} — $${Number(offer.effective_usd).toFixed(2)} (${offer.stock} ud.)${flag}`;
+};
+
 const onActionClick = (item) => {
+  const active = getActiveOffer(item);
   const qty = getQty(item.id);
-  const avail = Number(item.supplier_stock || 0);
+  const avail = Number(active.supplier_stock || 0);
   const alts = item.alternative_offers || [];
 
   // Split automático si se pide más que el stock del #1 y hay un #2 disponible
   if (avail > 0 && qty > avail && alts.length > 1) {
-    const second = alts.find(a => a.id !== item.id && a.stock > 0);
+    const second = alts.find(a => a.id !== active.id && a.stock > 0 && !a.is_outlier_price);
     if (second) {
       const rem = qty - avail;
       isProcessing.value[item.id] = true;
-      emit("send-product", { id: item.id, quantity: avail, item }, () => {
+      emit("send-product", { id: active.id, quantity: avail, item: active }, () => {
         emit("send-product", { id: second.id, quantity: rem, item: { ...item, id: second.id } }, () => {
           isProcessing.value[item.id] = false;
         });
       });
-      toast.info(`Split automático: ${avail} ud. en ${item.supplier_name} y ${rem} ud. en ${second.supplier_name}.`);
+      toast.info(`Split automático: ${avail} ud. en ${active.supplier_name} y ${rem} ud. en ${second.supplier_name}.`);
       return;
     }
   }
 
   isProcessing.value[item.id] = true;
   emit('send-product', { 
-    id: item.id, 
+    id: active.id, 
     quantity: qty, 
-    item: item 
+    item: active 
   }, () => {
     isProcessing.value[item.id] = false;
   });
@@ -784,48 +817,86 @@ const headers = computed(() => [
                   color="grey"
                 />
               </v-avatar>
-              <div class="d-flex flex-column">
+              <div class="d-flex flex-column w-100">
                 <div class="d-flex align-center flex-wrap gap-1 mb-1">
-                <span
-                  class="text-xs font-weight-black text-uppercase leading-tight"
-                  :class="item.is_active === false ? 'text-disabled text-decoration-line-through' : 'text-high-emphasis'"
-                  :title="item.name"
-                >
-                  {{ item.name.toUpperCase() }}
-                </span>
-                <VChip
-                  v-if="item.is_active === false"
-                  color="error"
-                  size="x-small"
-                  variant="tonal"
-                  density="compact"
-                  class="font-weight-bold ms-1"
-                >
-                  Desactivado
-                </VChip>
-              </div>
-                
-              <div class="d-flex align-center flex-wrap gap-x-2 text-super-xs font-weight-bold">
-                <span v-if="item.active_ingredient" class="text-disabled uppercase">
-                  {{ item.active_ingredient.toUpperCase() }}
-                </span>
-                <span v-if="item.active_ingredient && item.laboratory_name" class="text-disabled">|</span>
-                <span v-if="item.laboratory_name" class="text-primary uppercase">
-                  {{ item.laboratory_name.toUpperCase() }}
-                </span>
-                <span v-if="(item.laboratory_name || item.active_ingredient) && item.supplier_name" class="text-disabled">|</span>
-                  <div class="d-flex align-center gap-1">
-                    <VIcon icon="tabler-building-warehouse" size="10" class="text-disabled" />
-                    <span class="text-disabled uppercase">{{ item.supplier_name }}</span>
-                  </div>
+                  <span
+                    class="text-xs font-weight-black text-uppercase leading-tight"
+                    :class="item.is_active === false ? 'text-disabled text-decoration-line-through' : 'text-high-emphasis'"
+                    :title="item.name"
+                  >
+                    {{ item.name.toUpperCase() }}
+                  </span>
+                  <VChip
+                    v-if="item.is_active === false"
+                    color="error"
+                    size="x-small"
+                    variant="tonal"
+                    density="compact"
+                    class="font-weight-bold ms-1"
+                  >
+                    Desactivado
+                  </VChip>
                 </div>
+
+                <div class="d-flex align-center flex-wrap gap-x-2 text-super-xs font-weight-bold mb-1">
+                  <span v-if="item.barcode || item.barcode_match" class="text-medium-emphasis">
+                    <VIcon icon="tabler-barcode" size="11" class="me-1" />{{ item.barcode || item.barcode_match }}
+                  </span>
+                  <span v-if="item.active_ingredient" class="text-disabled uppercase">
+                    | {{ item.active_ingredient.toUpperCase() }}
+                  </span>
+                  <span v-if="item.laboratory_name" class="text-primary uppercase">
+                    | {{ item.laboratory_name.toUpperCase() }}
+                  </span>
+                </div>
+
+                <!-- Selector Inline de Droguería (estilo iCompras mejorado) -->
+                <div class="d-flex align-center flex-wrap gap-2 my-1">
+                  <VSelect
+                    v-if="item.alternative_offers && item.alternative_offers.length > 1"
+                    :model-value="selectedOfferMap[item.id] ?? item.id"
+                    @update:model-value="(val) => (selectedOfferMap[item.id] = val)"
+                    :items="item.alternative_offers"
+                    :item-title="formatOfferSelectTitle"
+                    item-value="id"
+                    density="compact"
+                    variant="outlined"
+                    hide-details
+                    style="max-width: 310px; min-width: 220px;"
+                    class="text-xs"
+                  />
+                  <VChip
+                    v-else
+                    size="x-small"
+                    color="secondary"
+                    variant="tonal"
+                    prepend-icon="tabler-building-warehouse"
+                    class="font-weight-bold"
+                  >
+                    {{ getActiveOffer(item).supplier_name }} ({{ getActiveOffer(item).supplier_stock ?? 0 }} ud.)
+                  </VChip>
+                </div>
+
+                <!-- Fila de Badges de Decisión Rápida -->
                 <div class="d-flex align-center flex-wrap gap-1 mt-1">
                   <VChip v-if="item.is_psychotropic" size="x-small" color="error" variant="flat">PSICOTRÓPICO</VChip>
-                  <VChip v-if="item.own_stock !== undefined" size="x-small" color="info" variant="tonal">Inv: {{ item.own_stock }}</VChip>
-                  <VChip v-if="item.in_transit > 0" size="x-small" color="warning" variant="tonal">Tránsito: {{ item.in_transit }}</VChip>
-                  <VChip v-if="item.consolidated_stock > 0" size="x-small" color="success" variant="tonal">Consol: {{ item.consolidated_stock }}</VChip>
-                  <VChip v-if="item.alternative_offers?.length > 1" size="x-small" color="primary" variant="outlined">
-                    {{ item.alternative_offers.length }} droguerías
+                  <VChip size="x-small" color="info" variant="tonal" prepend-icon="tabler-box">
+                    Inv: {{ item.own_stock ?? 0 }}
+                  </VChip>
+                  <VChip size="x-small" :color="(item.in_transit || 0) > 0 ? 'warning' : 'secondary'" variant="tonal" prepend-icon="tabler-truck">
+                    Tráns: {{ item.in_transit ?? 0 }}
+                  </VChip>
+                  <VChip v-if="(item.consolidated_stock || 0) > 0" size="x-small" color="success" variant="tonal">
+                    Consol: {{ item.consolidated_stock }}
+                  </VChip>
+                  <VChip
+                    v-for="sig in (item.market_signals || [])"
+                    :key="sig"
+                    size="x-small"
+                    :color="sig === 'P. Alza' || sig === 'Escasez' ? 'warning' : 'success'"
+                    variant="outlined"
+                  >
+                    {{ sig }}
                   </VChip>
                 </div>
               </div>
@@ -845,22 +916,33 @@ const headers = computed(() => [
                 class="text-sm font-weight-bold"
                 :class="!props.enableDiscounts ? 'text-primary font-weight-black' : 'text-high-emphasis'"
               >
-                ${{ formatUsd(item.unit_cost_usd) }}
+                ${{ formatUsd(getActiveOffer(item).unit_cost_usd) }}
               </span>
 
+              <VChip
+                v-if="getActiveOffer(item).is_outlier_price"
+                color="warning"
+                size="x-small"
+                variant="tonal"
+                density="compact"
+                class="font-weight-bold text-super-xs"
+              >
+                Precio atípico
+              </VChip>
+
               <!-- Ahorro / Diferencia cuando se usa Costo 1 -->
-              <div v-if="!props.enableDiscounts && getPriceDiff(item)">
+              <div v-else-if="!props.enableDiscounts && getPriceDiff(getActiveOffer(item))">
                 <VChip
-                  :color="getPriceDiff(item).color"
+                  :color="getPriceDiff(getActiveOffer(item)).color"
                   size="x-small"
                   variant="tonal"
                   density="compact"
-                  :prepend-icon="getPriceDiff(item).icon"
+                  :prepend-icon="getPriceDiff(getActiveOffer(item)).icon"
                   class="font-weight-bold text-super-xs"
                 >
-                  {{ props.isNeedsVisible ? getPriceDiff(item).shortLabel : getPriceDiff(item).label }}
+                  {{ props.isNeedsVisible ? getPriceDiff(getActiveOffer(item)).shortLabel : getPriceDiff(getActiveOffer(item)).label }}
                   <VTooltip activator="parent" location="top">
-                    {{ getPriceDiff(item).label }}
+                    {{ getPriceDiff(getActiveOffer(item)).label }}
                   </VTooltip>
                 </VChip>
               </div>
@@ -873,22 +955,33 @@ const headers = computed(() => [
                 class="text-sm font-weight-bold"
                 :class="props.enableDiscounts ? 'text-primary font-weight-black' : 'text-high-emphasis'"
               >
-                ${{ formatUsd(parseFloat(item.final_cost_usd) > 0 ? item.final_cost_usd : item.unit_cost_usd) }}
+                ${{ formatUsd(parseFloat(getActiveOffer(item).final_cost_usd) > 0 ? getActiveOffer(item).final_cost_usd : getActiveOffer(item).unit_cost_usd) }}
               </span>
 
+              <VChip
+                v-if="getActiveOffer(item).is_outlier_price"
+                color="warning"
+                size="x-small"
+                variant="tonal"
+                density="compact"
+                class="font-weight-bold text-super-xs"
+              >
+                Precio atípico
+              </VChip>
+
               <!-- Ahorro / Diferencia cuando se usa Costo 2 -->
-              <div v-if="props.enableDiscounts && getPriceDiff(item)">
+              <div v-else-if="props.enableDiscounts && getPriceDiff(getActiveOffer(item))">
                 <VChip
-                  :color="getPriceDiff(item).color"
+                  :color="getPriceDiff(getActiveOffer(item)).color"
                   size="x-small"
                   variant="tonal"
                   density="compact"
-                  :prepend-icon="getPriceDiff(item).icon"
+                  :prepend-icon="getPriceDiff(getActiveOffer(item)).icon"
                   class="font-weight-bold text-super-xs"
                 >
-                  {{ props.isNeedsVisible ? getPriceDiff(item).shortLabel : getPriceDiff(item).label }}
+                  {{ props.isNeedsVisible ? getPriceDiff(getActiveOffer(item)).shortLabel : getPriceDiff(getActiveOffer(item)).label }}
                   <VTooltip activator="parent" location="top">
-                    {{ getPriceDiff(item).label }}
+                    {{ getPriceDiff(getActiveOffer(item)).label }}
                   </VTooltip>
                 </VChip>
               </div>
@@ -897,21 +990,21 @@ const headers = computed(() => [
 
           <template #item.credit_days="{ item }">
             <VChip
-              v-if="item.credit_days !== null && item.credit_days !== undefined"
-              :color="Number(item.credit_days) > 0 ? 'info' : 'secondary'"
+              v-if="getActiveOffer(item).credit_days !== null && getActiveOffer(item).credit_days !== undefined"
+              :color="Number(getActiveOffer(item).credit_days) > 0 ? 'info' : 'secondary'"
               size="x-small"
               variant="tonal"
               density="compact"
               class="font-weight-bold"
             >
-              {{ Number(item.credit_days) > 0 ? `${item.credit_days} días` : 'Contado' }}
+              {{ Number(getActiveOffer(item).credit_days) > 0 ? `${getActiveOffer(item).credit_days} días` : 'Contado' }}
             </VChip>
             <span v-else class="text-disabled text-xs">—</span>
           </template>
 
           <template #item.expiration="{ item }">
-            <span v-if="item.expiration" class="text-xs font-weight-medium">
-              {{ item.expiration }}
+            <span v-if="getActiveOffer(item).expiration" class="text-xs font-weight-medium">
+              {{ getActiveOffer(item).expiration }}
             </span>
             <span v-else class="text-disabled text-xs">—</span>
           </template>

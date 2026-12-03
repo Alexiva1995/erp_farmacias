@@ -1129,6 +1129,8 @@ class SupplierQueryService
             "product_suppliers.is_active as is_active",
             "product_suppliers.quantity as supplier_stock",
             "product_suppliers.supplier_id as supplier_id",
+            "suppliers.logo_url as supplier_logo",
+            "product_suppliers.discount_percentage as discount_percentage",
             DB::raw("COALESCE(products.psychotropic, 0) as is_psychotropic"),
         ];
 
@@ -1153,6 +1155,8 @@ class SupplierQueryService
             'product_suppliers.is_active',
             'product_suppliers.quantity',
             'product_suppliers.supplier_id',
+            'suppliers.logo_url',
+            'product_suppliers.discount_percentage',
             'products.psychotropic',
             'product_suppliers.laboratory',
             'laboratories.name',
@@ -1173,7 +1177,9 @@ class SupplierQueryService
             $latestSupplierDatesSubquery->where('supplier_id', $supplierId);
         }
 
-        $results = ProductSupplier::query()
+        $groupByProduct = filter_var($request->query('groupByProduct', false), FILTER_VALIDATE_BOOLEAN);
+
+        $baseQuery = ProductSupplier::query()
             ->joinSub($latestSupplierDatesSubquery, 'latest_supp', function ($join) {
                 $join->on('latest_supp.supplier_id', '=', 'product_suppliers.supplier_id')
                      ->whereRaw('DATE(product_suppliers.created_at) = latest_supp.max_date');
@@ -1256,19 +1262,33 @@ class SupplierQueryService
             })
             ->when($hasStock !== null, function ($query) use ($hasStock) {
                 $query->havingRaw($hasStock ? "COALESCE(SUM(product_lots.quantity), 0) > 0" : "COALESCE(SUM(product_lots.quantity), 0) = 0");
-            })
+            });
+
+        // En Vista Maestra agrupar en SQL antes de paginar para que el total y las filas por página sean exactos
+        if ($groupByProduct) {
+            $dedupQuery = (clone $baseQuery)
+                ->reorder()
+                ->selectRaw("MIN(product_suppliers.id) as rep_id")
+                ->groupByRaw("COALESCE(NULLIF(products.barcode, ''), NULLIF(product_suppliers.barcode_match, ''), CONCAT('ps_', product_suppliers.id))");
+
+            $baseQuery->whereIn('product_suppliers.id', DB::table(DB::raw("({$dedupQuery->toSql()}) as dedup_reps"))
+                ->mergeBindings($dedupQuery->getQuery())
+                ->select('rep_id'));
+        }
+
+        $results = $baseQuery
             ->orderBy('product_suppliers.is_active', 'desc')
             ->orderBy($sortColumn, $sortOrder)
             ->paginate($perPage);
 
         $this->attachProductPhotos($results);
-        $this->attachMasterComparatorContext($results, filter_var($request->query('groupByProduct', false), FILTER_VALIDATE_BOOLEAN));
+        $this->attachMasterComparatorContext($results, $groupByProduct);
 
         return $results;
     }
 
     /**
-     * Adjunta stock propio, tránsito, stock consolidado y ofertas alternativas en batch (sin N+1).
+     * Adjunta stock propio, tránsito, stock consolidado, ofertas alternativas (anti-outliers) y señales 8s en batch.
      */
     private function attachMasterComparatorContext($paginated, bool $groupByProduct = false): void
     {
@@ -1308,14 +1328,25 @@ class SupplierQueryService
         // 3. Ofertas alternativas activas para estos códigos de barras
         $offersByBarcode = !empty($barcodes)
             ? ProductSupplier::query()
-                ->with('supplier:id,name')
+                ->with('supplier:id,name,logo_url,credit_days,is_active')
                 ->whereIn('barcode_match', $barcodes)
                 ->where('is_active', true)
                 ->where('connection_date', '>=', now()->subDays(60))
+                ->whereHas('supplier', fn ($q) => $q->where('is_active', true))
                 ->orderByDesc('connection_date')
                 ->get()
                 ->groupBy('barcode_match')
             : collect();
+
+        // 4. Señales rápidas de 8 semanas (si existe la tabla product_market_snapshots)
+        $snapshotsByBarcode = collect();
+        if (!empty($barcodes) && \Illuminate\Support\Facades\Schema::hasTable('product_market_snapshots')) {
+            $snapshotsByBarcode = DB::table('product_market_snapshots')
+                ->whereIn('barcode', $barcodes)
+                ->orderByDesc('week_key')
+                ->get()
+                ->groupBy('barcode');
+        }
 
         foreach ($collection as $row) {
             $pid = $row->product_id;
@@ -1323,29 +1354,85 @@ class SupplierQueryService
             $row->own_stock = $pid ? (int) ($ownStocks[$pid] ?? 0) : 0;
             $row->in_transit = $pid ? (int) ($inTransit[$pid] ?? 0) : 0;
 
-            $altOffers = ($bc && $offersByBarcode->has($bc))
+            $refCost = (float) ($row->our_unit_cost_usd ?? 0);
+
+            $rawAlts = ($bc && $offersByBarcode->has($bc))
                 ? $offersByBarcode->get($bc)->unique('supplier_id')->map(function (ProductSupplier $o) {
-                    $eff = (float) ($o->unit_cost_usd_with_discount > 0 ? $o->unit_cost_usd_with_discount : $o->unit_cost_usd);
+                    $base = (float) ($o->unit_cost_usd ?? 0);
+                    $disc = (float) ($o->unit_cost_usd_with_discount ?? 0);
+                    $eff = ($disc > 0 && $disc < $base) ? $disc : ($base > 0 ? $base : $disc);
                     return [
-                        'id'            => $o->id,
-                        'supplier_id'   => $o->supplier_id,
-                        'supplier_name' => $o->supplier?->name ?? 'Proveedor',
-                        'effective_usd' => round($eff, 2),
-                        'stock'         => (int) ($o->quantity ?? 0),
-                        'credit_days'   => (int) ($o->credit_days ?? 0),
+                        'id'                  => $o->id,
+                        'supplier_id'         => $o->supplier_id,
+                        'supplier_name'       => $o->supplier?->name ?? 'Proveedor',
+                        'supplier_logo'       => $o->supplier?->logo_url,
+                        'unit_cost_usd'       => round($base, 2),
+                        'effective_usd'       => round($eff, 2),
+                        'discount_percentage' => round((float) ($o->discount_percentage ?? 0), 2),
+                        'stock'               => (int) ($o->quantity ?? 0),
+                        'credit_days'         => (int) ($o->credit_days ?? $o->supplier?->credit_days ?? 0),
+                        'expiration'          => $o->expiration,
                     ];
-                })->filter(fn ($a) => $a['effective_usd'] > 0)->sortBy('effective_usd')->values()
+                })->filter(fn ($a) => $a['effective_usd'] > 0)->values()
                 : collect();
+
+            if ($refCost <= 0 && $rawAlts->count() >= 2) {
+                $sortedCosts = $rawAlts->pluck('effective_usd')->sort()->values();
+                $refCost = (float) $sortedCosts[intdiv($sortedCosts->count(), 2)];
+            }
+
+            $altOffers = $rawAlts->map(function ($a) use ($refCost) {
+                $a['is_outlier_price'] = $refCost > 0 && $a['effective_usd'] < ($refCost * 0.15);
+                return $a;
+            })->sortBy(fn ($a) => [$a['is_outlier_price'] ? 1 : 0, $a['effective_usd']])->values();
 
             $row->consolidated_stock = (int) $altOffers->sum('stock');
             $row->alternative_offers = $altOffers->all();
-        }
 
-        if ($groupByProduct) {
-            $deduped = $collection->groupBy(fn ($r) => $r->barcode ?: ('ps_' . $r->id))
-                ->map(fn ($grp) => $grp->sortBy(fn ($r) => (float) ($r->final_cost_usd > 0 ? $r->final_cost_usd : $r->unit_cost_usd))->first())
-                ->values();
-            $paginated->setCollection($deduped);
+            // En Vista Maestra promover la oferta RNK-1 válida (no outlier) a la fila principal
+            $bestValid = $altOffers->first(fn ($a) => !$a['is_outlier_price']) ?? $altOffers->first();
+            if ($groupByProduct && $bestValid) {
+                $row->id = $bestValid['id'];
+                $row->supplier_id = $bestValid['supplier_id'];
+                $row->supplier_name = $bestValid['supplier_name'];
+                $row->supplier_logo = $bestValid['supplier_logo'];
+                $row->unit_cost_usd = $bestValid['unit_cost_usd'];
+                $row->final_cost_usd = $bestValid['effective_usd'];
+                $row->discount_percentage = $bestValid['discount_percentage'];
+                $row->supplier_stock = $bestValid['stock'];
+                $row->credit_days = $bestValid['credit_days'];
+                $row->expiration = $bestValid['expiration'];
+                $row->is_outlier_price = $bestValid['is_outlier_price'];
+            } else {
+                $rowEff = (float) (($row->final_cost_usd ?? 0) > 0 ? $row->final_cost_usd : ($row->unit_cost_usd ?? 0));
+                $row->is_outlier_price = $refCost > 0 && $rowEff > 0 && $rowEff < ($refCost * 0.15);
+            }
+
+            // Señales rápidas de tendencia 8 semanas
+            $signals = [];
+            if ($bc && $snapshotsByBarcode->has($bc)) {
+                $snaps = $snapshotsByBarcode->get($bc)->take(8)->reverse()->values();
+                if ($snaps->count() >= 2) {
+                    $first = $snaps->first();
+                    $last = $snaps->last();
+                    $minP = $snaps->min('min_usd');
+                    if ((float) $last->min_usd <= (float) $minP) {
+                        $signals[] = 'Mínimo 8s';
+                    }
+                    if ((float) $first->avg_usd > 0) {
+                        $pct = (((float) $last->avg_usd - (float) $first->avg_usd) / (float) $first->avg_usd) * 100;
+                        if ($pct <= -5) {
+                            $signals[] = 'P. Baja';
+                        } elseif ($pct >= 5) {
+                            $signals[] = 'P. Alza';
+                        }
+                    }
+                }
+            }
+            if ($row->consolidated_stock > 0 && $row->consolidated_stock <= 10) {
+                $signals[] = 'Escasez';
+            }
+            $row->market_signals = $signals;
         }
     }
 
