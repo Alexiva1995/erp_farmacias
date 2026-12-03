@@ -986,7 +986,7 @@ const headers = computed(() => [
           </template>
 
           <template #item.actions="{ item }">
-            <div class="py-2" style="min-width: 310px; max-width: 355px;">
+            <div class="py-2" style="min-width: 340px; max-width: 390px;">
               <!-- Acciones cuando está Activo: Bloque PEDIR compacto -->
               <template v-if="item.is_active !== false">
                 <!-- Fila 1: Cantidad + Carrito + Tránsito + Inventario + Ojo + Tendencia -->
@@ -1003,15 +1003,16 @@ const headers = computed(() => [
                     @keydown="onQtyKeydown($event, item)"
                   />
                   <VBtn
-                    icon
                     variant="outlined"
                     color="success"
-                    size="32"
-                    class="rounded-lg flex-shrink-0"
+                    width="64"
+                    min-width="64"
+                    height="32"
+                    class="rounded-lg flex-shrink-0 px-0"
                     :loading="isProcessing[item.id]"
                     @click="onActionClick(item)"
                   >
-                    <VIcon icon="tabler-shopping-cart-plus" size="17" />
+                    <VIcon icon="tabler-shopping-cart-plus" size="20" />
                     <VTooltip activator="parent" location="top">Añadir al pedido</VTooltip>
                   </VBtn>
                   <VChip
