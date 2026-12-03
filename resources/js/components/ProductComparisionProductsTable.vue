@@ -193,6 +193,28 @@ const bsDiscountPercent = (item) => {
 
 const isProcessing = ref({});
 
+const focusAdjacentQtyInput = (currentEl, direction) => {
+  const inputs = Array.from(document.querySelectorAll('.compact-qty-input input'));
+  const idx = inputs.indexOf(currentEl);
+  if (idx === -1) return;
+  const next = inputs[idx + direction];
+  if (next) {
+    next.focus();
+    next.select();
+  }
+};
+
+const onQtyKeydown = (e, item) => {
+  if (e.key === 'Enter') {
+    onActionClick(item);
+    focusAdjacentQtyInput(e.target, 1);
+  } else if (e.key === 'ArrowDown') {
+    focusAdjacentQtyInput(e.target, 1);
+  } else if (e.key === 'ArrowUp') {
+    focusAdjacentQtyInput(e.target, -1);
+  }
+};
+
 const onActionClick = (item) => {
   const qty = getQty(item.id);
   isProcessing.value[item.id] = true;
@@ -629,6 +651,7 @@ const headers = computed(() => [
                   hide-details
                   class="compact-qty-input"
                   :error="!!quantityErrors[item.id]"
+                  @keydown="onQtyKeydown($event, item)"
                 />
                 <VBtn
                   icon="tabler-shopping-cart-plus"

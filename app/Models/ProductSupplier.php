@@ -16,6 +16,7 @@ class ProductSupplier extends Model
         "name",
         "laboratory",
         "expiration",
+        "lot_number",
         "credit_days",
         "unit_cost",
         "unit_cost_usd",

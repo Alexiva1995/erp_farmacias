@@ -202,7 +202,7 @@ async function actualizarTabla() {
   }
 }
 
-const skipAiMatch = ref(true);
+const skipAiMatch = ref(false);
 
 const updateTableOptionsTable = (options) => {
   page.value = options.page;

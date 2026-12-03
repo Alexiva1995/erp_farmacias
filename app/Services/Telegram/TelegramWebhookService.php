@@ -3257,13 +3257,31 @@ class TelegramWebhookService
         $this->telegramService->sendMessage("🤖 *[BUSCANDO COINCIDENCIA POR IA]*\n\nAnalizando catálogo de proveedores con IA para *{$product->name}*...", $chatId);
 
         try {
-            $candidates = \App\Models\ProductSupplier::where('created_at', '>=', now()->subDays(7))
-                ->where(function($q) {
-                    $q->whereNull('barcode_match')->orWhere('barcode_match', '');
-                })->limit(50)->get();
+            // Pre-filtrar candidatos por tokens del nombre o principio activo antes de consultar a Gemini
+            $tokens = collect(preg_split('/[\s\-\/]+/', mb_strtolower((string) $product->name)))
+                ->filter(fn ($t) => mb_strlen($t) >= 4)
+                ->take(3)
+                ->values();
+
+            $activeIngredient = trim((string) ($product->active_ingredient ?? ''));
+
+            $candidatesQuery = \App\Models\ProductSupplier::where('created_at', '>=', now()->subDays(30))
+                ->where('is_active', true)
+                ->where(function ($q) use ($tokens, $activeIngredient) {
+                    if ($activeIngredient !== '') {
+                        $firstActive = mb_substr($activeIngredient, 0, 12);
+                        $q->orWhere('active_ingredient', 'LIKE', "%{$firstActive}%")
+                          ->orWhere('name', 'LIKE', "%{$firstActive}%");
+                    }
+                    foreach ($tokens as $token) {
+                        $q->orWhere('name', 'LIKE', "%{$token}%");
+                    }
+                });
+
+            $candidates = $candidatesQuery->orderBy('updated_at', 'desc')->limit(30)->get();
 
             if ($candidates->isEmpty()) {
-                $this->telegramService->sendMessage("❌ *No hay productos en catálogo de proveedores disponibles para comparar con IA.*", $chatId);
+                $this->telegramService->sendMessage("❌ *No hay productos coincidentes en catálogo de proveedores para comparar con IA.*", $chatId);
                 return;
             }
 

@@ -313,13 +313,33 @@ class AutoReplenishmentCommand extends Command
                 continue;
             }
 
-            $productAssignments[$product->id] = [
-                'item'                 => $item,
-                'product'              => $product,
-                'quantity'             => $quantity,
-                'selected_offer_index' => 0,
-                'offers'               => $formattedOffers,
-            ];
+            // Partición automática por tope de stock del proveedor #1
+            $firstOfferStock = (int) ($formattedOffers[0]['productSupplier']->quantity ?? 0);
+            if ($firstOfferStock > 0 && $firstOfferStock < $quantity && count($formattedOffers) > 1) {
+                $remainingQty = $quantity - $firstOfferStock;
+                $productAssignments["{$product->id}_split1"] = [
+                    'item'                 => $item,
+                    'product'              => $product,
+                    'quantity'             => $firstOfferStock,
+                    'selected_offer_index' => 0,
+                    'offers'               => $formattedOffers,
+                ];
+                $productAssignments["{$product->id}_split2"] = [
+                    'item'                 => $item,
+                    'product'              => $product,
+                    'quantity'             => $remainingQty,
+                    'selected_offer_index' => 0,
+                    'offers'               => array_slice($formattedOffers, 1),
+                ];
+            } else {
+                $productAssignments[$product->id] = [
+                    'item'                 => $item,
+                    'product'              => $product,
+                    'quantity'             => $quantity,
+                    'selected_offer_index' => 0,
+                    'offers'               => $formattedOffers,
+                ];
+            }
         }
 
         // 4. Algoritmo de Evaluación de Mínimos de Compra y Reasignación Inteligente

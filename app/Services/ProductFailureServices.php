@@ -106,8 +106,9 @@ class ProductFailureServices implements ProductFailureContract
         $promedio = (float)($product->sales_average ?? 0);
         $demandaPonderada = ($ventas + $promedio) / 2;
         $resultado = $demandaPonderada - $stockActual - $autoOrder;
-        $solicitar = -$resultado;
-        $solicitarRedondeado = $solicitar > 0 ? (int)ceil($solicitar) : (int)floor($solicitar);
+        // Corregir signo: déficit positivo cuando demanda supera stock + tránsito
+        $solicitar = $resultado;
+        $solicitarRedondeado = $solicitar > 0 ? (int)ceil($solicitar) : 0;
         $qtyToRecommend = max(1, $solicitarRedondeado);
 
         $buttons = [];
