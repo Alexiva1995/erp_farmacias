@@ -8,6 +8,7 @@ use App\Contracts\Tenancy\SaasSubscriptionServiceInterface;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Central\StoreSaasPaymentRequest;
 use App\Http\Requests\Central\StoreSaasPlanRequest;
+use App\Http\Requests\Central\UpdateSaasPaymentRequest;
 use App\Http\Requests\Central\VerifyLicenseRequest;
 use App\Http\Resources\Central\SaasPlanResource;
 use App\Http\Resources\Central\SaasSubscriptionPaymentResource;
@@ -138,6 +139,31 @@ class SaasSubscriptionController extends Controller
         return response()->json([
             'message' => 'Pago rechazado.',
             'data' => new SaasSubscriptionPaymentResource($payment),
+        ]);
+    }
+
+    /**
+     * Actualizar un pago SaaS existente y sincronizar la fecha de vencimiento si aplica.
+     */
+    public function updatePayment(UpdateSaasPaymentRequest $request, int $paymentId): JsonResponse
+    {
+        $payment = $this->subscriptionService->updatePayment($paymentId, $request->validated());
+
+        return response()->json([
+            'message' => 'Pago actualizado exitosamente.',
+            'data' => new SaasSubscriptionPaymentResource($payment),
+        ]);
+    }
+
+    /**
+     * Eliminar o anular un pago SaaS y revertir el vencimiento si correspondía al último pago.
+     */
+    public function destroyPayment(int $paymentId): JsonResponse
+    {
+        $this->subscriptionService->deletePayment($paymentId);
+
+        return response()->json([
+            'message' => 'Pago eliminado y suscripción actualizada exitosamente.',
         ]);
     }
 

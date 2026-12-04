@@ -543,7 +543,8 @@ const submitBillingUpdate = async () => {
     isBillingDialogOpen.value = false
     await Promise.all([fetchTenants(), fetchMetrics()])
   } catch (error) {
-    toast.error(error.response?.data?.message || 'Error al actualizar plan y cobro')
+    const firstErr = error.response?.data?.errors ? Object.values(error.response.data.errors).flat()[0] : null
+    toast.error(firstErr || error.response?.data?.message || 'Error al actualizar plan y cobro')
   } finally {
     isSubmittingBilling.value = false
   }
@@ -782,6 +783,97 @@ const handleRejectPayment = async (payment) => {
     await Promise.all([fetchPayments(), fetchMetrics()])
   } catch (error) {
     toast.error(error.response?.data?.message || 'Error al rechazar el pago')
+  }
+}
+
+// Editar / Anular Pago SaaS existente
+const isEditPaymentDialogOpen = ref(false)
+const isUpdatingPayment = ref(false)
+const editPaymentForm = reactive({
+  id: null,
+  receipt_number: '',
+  company_name: '',
+  plan_code: 'basic',
+  amount_usd: 30,
+  payment_method: 'transfer',
+  reference_number: '',
+  paid_at: '',
+  period_starts_at: '',
+  period_ends_at: '',
+  status: 'approved',
+  notes: '',
+  sync_subscription: true,
+})
+
+const paymentStatusOptions = [
+  { title: 'Aprobado', value: 'approved' },
+  { title: 'Pendiente', value: 'pending' },
+  { title: 'Rechazado', value: 'rejected' },
+]
+
+const openEditPaymentDialog = (payment) => {
+  const raw = payment?.raw ?? payment
+  editPaymentForm.id = raw.id
+  editPaymentForm.receipt_number = raw.receipt_number || ''
+  editPaymentForm.company_name = raw.company_name || raw.tenant_id || ''
+  editPaymentForm.plan_code = raw.plan_code || 'basic'
+  editPaymentForm.amount_usd = Number(raw.amount_usd ?? 0)
+  editPaymentForm.payment_method = raw.payment_method || 'transfer'
+  editPaymentForm.reference_number = raw.reference_number || ''
+  editPaymentForm.paid_at = raw.paid_at ? String(raw.paid_at).slice(0, 10) : ''
+  editPaymentForm.period_starts_at = raw.period_starts_at || ''
+  editPaymentForm.period_ends_at = raw.period_ends_at || ''
+  editPaymentForm.status = raw.status || 'approved'
+  editPaymentForm.notes = raw.notes || ''
+  editPaymentForm.sync_subscription = true
+  isEditPaymentDialogOpen.value = true
+}
+
+const submitEditPayment = async () => {
+  if (!editPaymentForm.id) return
+  isUpdatingPayment.value = true
+  try {
+    const { data } = await axios.put(`/central/saas/payments/${editPaymentForm.id}`, {
+      plan_code: editPaymentForm.plan_code,
+      amount_usd: editPaymentForm.amount_usd,
+      payment_method: editPaymentForm.payment_method,
+      reference_number: editPaymentForm.reference_number || null,
+      paid_at: editPaymentForm.paid_at || null,
+      period_starts_at: editPaymentForm.period_starts_at || null,
+      period_ends_at: editPaymentForm.period_ends_at || null,
+      status: editPaymentForm.status,
+      notes: editPaymentForm.notes || null,
+      sync_subscription: editPaymentForm.sync_subscription,
+    })
+    toast.success(data?.message || 'Pago actualizado exitosamente')
+    isEditPaymentDialogOpen.value = false
+    await Promise.all([fetchPayments(), fetchTenants(), fetchMetrics()])
+  } catch (error) {
+    toast.error(error.response?.data?.message || 'Error al actualizar el pago')
+  } finally {
+    isUpdatingPayment.value = false
+  }
+}
+
+const handleDeletePayment = async (payment) => {
+  const raw = payment?.raw ?? payment
+  const confirmed = await confirmDialog({
+    title: `¿Eliminar pago "${raw.receipt_number}"?`,
+    text: raw.status === 'approved' && raw.period_starts_at
+      ? `Si corresponde al último pago aprobado, la fecha de vencimiento de "${raw.company_name || raw.tenant_id}" se revertirá a ${raw.period_starts_at}.`
+      : 'Se eliminará este registro del historial de pagos.',
+    icon: 'warning',
+    confirmButtonText: 'Sí, eliminar pago',
+    cancelButtonText: 'Cancelar',
+  })
+  if (!confirmed) return
+
+  try {
+    const { data } = await axios.delete(`/central/saas/payments/${raw.id}`)
+    toast.success(data?.message || 'Pago eliminado exitosamente')
+    await Promise.all([fetchPayments(), fetchTenants(), fetchMetrics()])
+  } catch (error) {
+    toast.error(error.response?.data?.message || 'Error al eliminar el pago')
   }
 }
 
@@ -1815,28 +1907,43 @@ onMounted(() => {
             </template>
 
             <template #item.actions="{ item }">
-              <div v-if="(item.status ?? item.raw?.status) === 'pending'" class="d-flex justify-end ga-1">
+              <div class="d-flex justify-end align-center ga-1">
+                <template v-if="(item.status ?? item.raw?.status) === 'pending'">
+                  <VBtn
+                    size="small"
+                    color="success"
+                    variant="tonal"
+                    prepend-icon="tabler-check"
+                    @click="handleApprovePayment(item.raw ?? item)"
+                  >
+                    Aprobar
+                  </VBtn>
+                  <VBtn
+                    size="small"
+                    color="error"
+                    variant="text"
+                    icon="tabler-x"
+                    title="Rechazar pago"
+                    @click="handleRejectPayment(item.raw ?? item)"
+                  />
+                </template>
                 <VBtn
                   size="small"
-                  color="success"
-                  variant="tonal"
-                  prepend-icon="tabler-check"
-                  @click="handleApprovePayment(item.raw ?? item)"
-                >
-                  Aprobar y Renovar
-                </VBtn>
+                  color="primary"
+                  variant="text"
+                  icon="tabler-edit"
+                  title="Editar pago y fechas"
+                  @click="openEditPaymentDialog(item)"
+                />
                 <VBtn
                   size="small"
                   color="error"
                   variant="text"
-                  icon="tabler-x"
-                  title="Rechazar pago"
-                  @click="handleRejectPayment(item.raw ?? item)"
+                  icon="tabler-trash"
+                  title="Anular / Eliminar pago"
+                  @click="handleDeletePayment(item)"
                 />
               </div>
-              <span v-else class="text-caption text-medium-emphasis">
-                {{ (item.paid_at ?? item.raw?.paid_at) ? String(item.paid_at ?? item.raw?.paid_at).slice(0, 10) : '—' }}
-              </span>
             </template>
           </VDataTable>
         </VWindowItem>
@@ -2057,6 +2164,126 @@ onMounted(() => {
             @click="submitRegisterPayment"
           >
             Confirmar Pago y Extender Licencia
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
+
+    <!-- MODAL: EDITAR PAGO SAAS -->
+    <VDialog v-model="isEditPaymentDialogOpen" max-width="580" persistent>
+      <VCard class="rounded-xl">
+        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+          <div class="d-flex align-center ga-2">
+            <VIcon icon="tabler-edit" color="primary" />
+            <span class="text-h6 font-weight-bold">Editar Pago {{ editPaymentForm.receipt_number }}</span>
+          </div>
+          <VBtn icon="tabler-x" variant="text" size="small" @click="isEditPaymentDialogOpen = false" />
+        </VCardTitle>
+        <VDivider />
+        <VCardText class="pa-5">
+          <VRow>
+            <VCol cols="12">
+              <div class="text-body-2 font-weight-bold text-high-emphasis">
+                Empresa: {{ editPaymentForm.company_name }}
+              </div>
+            </VCol>
+            <VCol cols="12" sm="6">
+              <VSelect
+                v-model="editPaymentForm.status"
+                :items="paymentStatusOptions"
+                label="Estado del Pago"
+                variant="outlined"
+                density="comfortable"
+              />
+            </VCol>
+            <VCol cols="12" sm="6">
+              <VTextField
+                v-model.number="editPaymentForm.amount_usd"
+                type="number"
+                step="0.01"
+                min="0"
+                prefix="$"
+                label="Monto Cobrado (USD) *"
+                variant="outlined"
+                density="comfortable"
+              />
+            </VCol>
+            <VCol cols="12" sm="6">
+              <VSelect
+                v-model="editPaymentForm.payment_method"
+                :items="paymentMethodOptions"
+                label="Método de Pago"
+                variant="outlined"
+                density="comfortable"
+              />
+            </VCol>
+            <VCol cols="12" sm="6">
+              <VTextField
+                v-model="editPaymentForm.reference_number"
+                label="Nro. Referencia"
+                variant="outlined"
+                density="comfortable"
+              />
+            </VCol>
+            <VCol cols="12" sm="4">
+              <VTextField
+                v-model="editPaymentForm.paid_at"
+                type="date"
+                label="Fecha de Pago"
+                variant="outlined"
+                density="comfortable"
+              />
+            </VCol>
+            <VCol cols="12" sm="4">
+              <VTextField
+                v-model="editPaymentForm.period_starts_at"
+                type="date"
+                label="Inicio Periodo"
+                variant="outlined"
+                density="comfortable"
+              />
+            </VCol>
+            <VCol cols="12" sm="4">
+              <VTextField
+                v-model="editPaymentForm.period_ends_at"
+                type="date"
+                label="Vencimiento Cubierto"
+                variant="outlined"
+                density="comfortable"
+              />
+            </VCol>
+            <VCol cols="12">
+              <VSwitch
+                v-model="editPaymentForm.sync_subscription"
+                label="Sincronizar fecha de vencimiento y estado de la empresa al guardar"
+                color="primary"
+                density="compact"
+                hide-details
+              />
+            </VCol>
+            <VCol cols="12">
+              <VTextarea
+                v-model="editPaymentForm.notes"
+                rows="2"
+                label="Notas"
+                variant="outlined"
+                density="comfortable"
+              />
+            </VCol>
+          </VRow>
+        </VCardText>
+        <VDivider />
+        <VCardActions class="pa-4 justify-end ga-2">
+          <VBtn variant="text" @click="isEditPaymentDialogOpen = false">Cancelar</VBtn>
+          <VBtn
+            color="primary"
+            variant="flat"
+            :loading="isUpdatingPayment"
+            :disabled="isUpdatingPayment"
+            prepend-icon="tabler-check"
+            @click="submitEditPayment"
+          >
+            Guardar Cambios
           </VBtn>
         </VCardActions>
       </VCard>

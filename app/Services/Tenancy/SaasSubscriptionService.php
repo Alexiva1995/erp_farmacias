@@ -370,6 +370,116 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
     /**
      * @inheritDoc
      */
+    public function updatePayment(int $paymentId, array $data): SaasSubscriptionPayment
+    {
+        return DB::transaction(function () use ($paymentId, $data) {
+            $payment = $this->repository->findPaymentById($paymentId);
+            if (!$payment) {
+                throw new InvalidArgumentException('El registro de pago no existe.');
+            }
+
+            $previousStatus = (string) $payment->status;
+            $newStatus = (string) ($data['status'] ?? $previousStatus);
+            $syncSubscription = (bool) ($data['sync_subscription'] ?? true);
+
+            $exchangeRate = (float) ($payment->exchange_rate ?: 1.0);
+            $amountUsd = (float) $data['amount_usd'];
+
+            $payment->update([
+                'plan_code' => !empty($data['plan_code']) ? strtolower((string) $data['plan_code']) : $payment->plan_code,
+                'amount_usd' => $amountUsd,
+                'amount_paid_currency' => round($amountUsd * $exchangeRate, 2),
+                'payment_method' => (string) $data['payment_method'],
+                'reference_number' => $data['reference_number'] ?? null,
+                'paid_at' => !empty($data['paid_at']) ? Carbon::parse((string) $data['paid_at']) : $payment->paid_at,
+                'period_starts_at' => !empty($data['period_starts_at']) ? Carbon::parse((string) $data['period_starts_at'])->format('Y-m-d') : $payment->period_starts_at,
+                'period_ends_at' => !empty($data['period_ends_at']) ? Carbon::parse((string) $data['period_ends_at'])->format('Y-m-d') : $payment->period_ends_at,
+                'status' => $newStatus,
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            $subscription = $payment->subscription;
+            if ($syncSubscription && $subscription) {
+                $planCode = (string) ($payment->plan_code ?: $subscription->plan_code);
+                $planModel = $this->repository->findPlanByCodeOrId($planCode);
+
+                if ($newStatus === 'approved' && $payment->period_ends_at) {
+                    $this->applyRenewalToSubscription(
+                        $subscription,
+                        $planModel,
+                        $planCode,
+                        Carbon::parse($payment->period_ends_at)->startOfDay()
+                    );
+                } elseif ($previousStatus === 'approved' && $newStatus !== 'approved' && $payment->period_starts_at) {
+                    $this->revertSubscriptionToPeriodDate($subscription, $payment->period_starts_at->format('Y-m-d'));
+                }
+            }
+
+            return $payment->fresh(['subscription']);
+        });
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function deletePayment(int $paymentId): bool
+    {
+        return DB::transaction(function () use ($paymentId) {
+            $payment = $this->repository->findPaymentById($paymentId);
+            if (!$payment) {
+                throw new InvalidArgumentException('El registro de pago no existe.');
+            }
+
+            $subscription = $payment->subscription;
+            $shouldRevert = $subscription
+                && $payment->status === 'approved'
+                && $payment->period_starts_at
+                && $subscription->current_period_ends_at
+                && $payment->period_ends_at
+                && $subscription->current_period_ends_at->format('Y-m-d') === $payment->period_ends_at->format('Y-m-d');
+
+            if ($shouldRevert) {
+                $this->revertSubscriptionToPeriodDate($subscription, $payment->period_starts_at->format('Y-m-d'));
+            }
+
+            return (bool) $payment->delete();
+        });
+    }
+
+    /**
+     * Revertir la fecha de vencimiento y estado de una suscripción al periodo anterior.
+     */
+    protected function revertSubscriptionToPeriodDate(SaasSubscription $subscription, string $dateStr): void
+    {
+        $revertedDate = Carbon::parse($dateStr)->startOfDay();
+        $isExpired = $revertedDate->lt(Carbon::today());
+        $graceDays = (int) ($subscription->plan?->grace_days ?? 5);
+        $graceEnd = (clone $revertedDate)->addDays($graceDays);
+        $nextStatus = $isExpired
+            ? SaasSubscriptionStatusEnum::PAST_DUE->value
+            : SaasSubscriptionStatusEnum::ACTIVE->value;
+
+        $subscription->update([
+            'status' => $nextStatus,
+            'current_period_ends_at' => $revertedDate->format('Y-m-d'),
+            'grace_period_ends_at' => $graceEnd->format('Y-m-d'),
+        ]);
+
+        if ($subscription->tenant_id) {
+            $tenant = Tenant::find($subscription->tenant_id);
+            if ($tenant) {
+                $tenant->billing_date = $revertedDate->format('Y-m-d');
+                $tenant->is_branch_active = true;
+                $tenant->save();
+            }
+
+            $this->flushTenantSubscriptionCache((string) $subscription->tenant_id);
+        }
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function changeSubscriptionStatus(string $tenantId, string $status): SaasSubscription
     {
         $statusEnum = SaasSubscriptionStatusEnum::tryFrom($status);

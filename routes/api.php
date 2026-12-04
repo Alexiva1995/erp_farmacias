@@ -1435,6 +1435,8 @@ Route::prefix('central/saas')->group(function () {
     Route::delete('/plans/{id}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'destroyPlan']);
     Route::get('/payments', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'payments']);
     Route::post('/payments', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'storePayment']);
+    Route::put('/payments/{paymentId}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'updatePayment']);
+    Route::delete('/payments/{paymentId}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'destroyPayment']);
     Route::post('/payments/{paymentId}/approve', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'approvePayment']);
     Route::post('/payments/{paymentId}/reject', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'rejectPayment']);
     Route::post('/process-expirations', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'processExpirations']);

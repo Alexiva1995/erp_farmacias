@@ -68,6 +68,18 @@ interface SaasSubscriptionServiceInterface
     public function rejectPayment(int $paymentId, ?string $notes = null): SaasSubscriptionPayment;
 
     /**
+     * Actualizar los datos de un pago SaaS y sincronizar la suscripción si corresponde.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function updatePayment(int $paymentId, array $data): SaasSubscriptionPayment;
+
+    /**
+     * Eliminar o anular un pago SaaS y revertir el periodo si correspondía al último pago aprobado.
+     */
+    public function deletePayment(int $paymentId): bool;
+
+    /**
      * Cambiar el estado operativo de la licencia de un tenant (activar, suspender, etc.).
      */
     public function changeSubscriptionStatus(string $tenantId, string $status): SaasSubscription;

@@ -318,11 +318,7 @@ class TenantManagementService
         }
         $tenant->save();
 
-        try {
-            app(\App\Contracts\Tenancy\SaasSubscriptionServiceInterface::class)->syncTenantSubscription($tenant, $data);
-        } catch (\Throwable $e) {
-            Log::warning("Error sincronizando suscripción SaaS al actualizar cobro de {$id}: " . $e->getMessage());
-        }
+        app(\App\Contracts\Tenancy\SaasSubscriptionServiceInterface::class)->syncTenantSubscription($tenant, $data);
 
         return $tenant;
     }
