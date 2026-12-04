@@ -241,7 +241,7 @@
                     @endif
                     <tr>
                         <td class="invoice-label">Monto a Pagar USD:</td>
-                        <td class="invoice-value">{{ number_format((float) ($data['usd_amount'] ?? 29), 2, '.', ',') }} USD</td>
+                        <td class="invoice-value">{{ number_format((float) ($data['usd_amount'] ?? 30), 2, '.', ',') }} USD</td>
                     </tr>
                     <tr>
                         <td class="invoice-label">Tasa de Cambio:</td>
@@ -253,8 +253,8 @@
             <!-- Total a pagar -->
             <div class="total-box">
                 <div class="total-title">Total a Pagar</div>
-                <div class="total-amount">${{ number_format((float) ($data['cop_amount'] ?? (($data['usd_amount'] ?? 29) * ($data['rate'] ?? 3400))), 0, ',', '.') }} COP <span style="font-size: 15px; font-weight: 500; color: #6b7280;">/ {{ number_format((float) ($data['usd_amount'] ?? 29), 2, '.', ',') }} USD</span></div>
-                <div class="total-sub">Cálculo: {{ number_format((float) ($data['usd_amount'] ?? 29), 2, '.', ',') }} USD × {{ number_format((float) ($data['rate'] ?? 3400), 0, ',', '.') }} COP = ${{ number_format((float) ($data['cop_amount'] ?? (($data['usd_amount'] ?? 29) * ($data['rate'] ?? 3400))), 0, ',', '.') }} COP</div>
+                <div class="total-amount">${{ number_format((float) ($data['cop_amount'] ?? (($data['usd_amount'] ?? 30) * ($data['rate'] ?? 3400))), 0, ',', '.') }} COP <span style="font-size: 15px; font-weight: 500; color: #6b7280;">/ {{ number_format((float) ($data['usd_amount'] ?? 30), 2, '.', ',') }} USD</span></div>
+                <div class="total-sub">Cálculo: {{ number_format((float) ($data['usd_amount'] ?? 30), 2, '.', ',') }} USD × {{ number_format((float) ($data['rate'] ?? 3400), 0, ',', '.') }} COP = ${{ number_format((float) ($data['cop_amount'] ?? (($data['usd_amount'] ?? 30) * ($data['rate'] ?? 3400))), 0, ',', '.') }} COP</div>
             </div>
 
             <!-- Formas de pago -->

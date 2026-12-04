@@ -370,7 +370,11 @@ class SaasSubscriptionController extends Controller
      */
     public function buildBillingData(\App\Models\Tenant $tenant, \App\Models\SaasSubscription $subscription, float $rate = 3400): array
     {
-        $planPriceUsd = (float) ($subscription->plan?->price_usd ?? 0);
+        $subscription->loadMissing('plan');
+        $planCode = strtolower((string) ($subscription->plan_code ?: $tenant->plan ?: 'basic'));
+        $planPriceUsd = (float) ($subscription->plan?->price_usd
+            ?? \App\Models\SaasPlan::where('code', $planCode)->value('price_usd')
+            ?? ($planCode === 'pro' ? 50.0 : ($planCode === 'enterprise' ? 499.0 : 30.0)));
         $usdAmount = (float) ($tenant->monthly_price > 0
             ? $tenant->monthly_price
             : ($subscription->price_agreed_usd ?: ($planPriceUsd ?: 30.0)));

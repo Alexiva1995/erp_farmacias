@@ -307,7 +307,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             ]);
 
             if ($autoApprove) {
-                $this->applyRenewalToSubscription($subscription, $planModel, $planCode, $newEnd);
+                $agreedMonthlyPrice = $amountUsd > 0 ? round($amountUsd / max(1, $monthsToAdd), 2) : null;
+                $this->applyRenewalToSubscription($subscription, $planModel, $planCode, $newEnd, $agreedMonthlyPrice);
             }
 
             return $payment->load('subscription');
@@ -343,7 +344,14 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 'paid_at' => $payment->paid_at ?? now(),
             ]);
 
-            $this->applyRenewalToSubscription($subscription, $planModel, $planCode, $newEnd);
+            $monthsCovered = ($payment->period_starts_at && $payment->period_ends_at)
+                ? max(1, (int) Carbon::parse($payment->period_starts_at)->diffInMonths(Carbon::parse($payment->period_ends_at)))
+                : 1;
+            $agreedMonthlyPrice = (float) $payment->amount_usd > 0
+                ? round((float) $payment->amount_usd / $monthsCovered, 2)
+                : null;
+
+            $this->applyRenewalToSubscription($subscription, $planModel, $planCode, $newEnd, $agreedMonthlyPrice);
 
             return $payment->fresh(['subscription']);
         });
@@ -404,11 +412,19 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 $planModel = $this->repository->findPlanByCodeOrId($planCode);
 
                 if ($newStatus === 'approved' && $payment->period_ends_at) {
+                    $monthsCovered = ($payment->period_starts_at && $payment->period_ends_at)
+                        ? max(1, (int) Carbon::parse($payment->period_starts_at)->diffInMonths(Carbon::parse($payment->period_ends_at)))
+                        : 1;
+                    $agreedMonthlyPrice = (float) $payment->amount_usd > 0
+                        ? round((float) $payment->amount_usd / $monthsCovered, 2)
+                        : null;
+
                     $this->applyRenewalToSubscription(
                         $subscription,
                         $planModel,
                         $planCode,
-                        Carbon::parse($payment->period_ends_at)->startOfDay()
+                        Carbon::parse($payment->period_ends_at)->startOfDay(),
+                        $agreedMonthlyPrice
                     );
                 } elseif ($previousStatus === 'approved' && $newStatus !== 'approved' && $payment->period_starts_at) {
                     $this->revertSubscriptionToPeriodDate($subscription, $payment->period_starts_at->format('Y-m-d'));
@@ -658,7 +674,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
         SaasSubscription $subscription,
         ?SaasPlan $planModel,
         string $planCode,
-        Carbon $newEnd
+        Carbon $newEnd,
+        ?float $agreedMonthlyPrice = null
     ): void {
         $graceDays = (int) ($planModel?->grace_days ?? 5);
         $graceEnd = (clone $newEnd)->addDays($graceDays);
@@ -675,6 +692,11 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
         if ($planModel) {
             $updateData['max_users'] = $planModel->max_users;
             $updateData['max_branches'] = $planModel->max_branches;
+        }
+
+        if ($agreedMonthlyPrice !== null && $agreedMonthlyPrice > 0) {
+            $updateData['price_agreed_usd'] = $agreedMonthlyPrice;
+        } elseif ($planModel && (float) ($subscription->price_agreed_usd ?? 0) <= 0) {
             $updateData['price_agreed_usd'] = $planModel->price_usd;
         }
 
