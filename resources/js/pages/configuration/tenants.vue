@@ -131,6 +131,45 @@ const submitSendBillingEmail = async () => {
   }
 }
 
+// Envío de correo comercial Plan Fundador (Plan Pro a tarifa Basic)
+const isSendFounderEmailDialogOpen = ref(false)
+const isSendingFounderEmail = ref(false)
+const sendFounderEmailForm = reactive({
+  tenant_id: '',
+  company_name: '',
+  email: '',
+  domain: '',
+})
+
+const openSendFounderEmailDialog = (item) => {
+  const raw = item?.raw ?? item
+  sendFounderEmailForm.tenant_id = raw.id
+  sendFounderEmailForm.company_name = raw.company_name || raw.id
+  sendFounderEmailForm.email = raw.contact_email || ''
+  sendFounderEmailForm.domain = getTenantDomain(raw)
+  isSendFounderEmailDialogOpen.value = true
+}
+
+const submitSendFounderEmail = async () => {
+  if (!sendFounderEmailForm.email) {
+    toast.error('Ingresa el correo electrónico de destino')
+    return
+  }
+  isSendingFounderEmail.value = true
+  try {
+    const { data } = await axios.post(`/central/tenants/${sendFounderEmailForm.tenant_id}/send-founder-plan-email`, {
+      email: sendFounderEmailForm.email,
+    })
+    toast.success(data?.message || 'Correo Plan Fundador enviado exitosamente')
+    isSendFounderEmailDialogOpen.value = false
+    await fetchTenants()
+  } catch (error) {
+    toast.error(error.response?.data?.message || 'Error al enviar el correo del Plan Fundador')
+  } finally {
+    isSendingFounderEmail.value = false
+  }
+}
+
 // Notificación / Toast feedback
 const alert = reactive({
   show: false,
@@ -1637,6 +1676,15 @@ onMounted(() => {
                     size="small"
                     title="Enviar correo de cobro de mensualidad"
                     @click="openSendBillingEmailDialog(item)"
+                  />
+
+                  <VBtn
+                    icon="tabler-crown"
+                    variant="text"
+                    color="warning"
+                    size="small"
+                    title="Enviar correo Plan Fundador (Plan Pro a $30 USD)"
+                    @click="openSendFounderEmailDialog(item)"
                   />
 
                   <VBtn
@@ -3322,6 +3370,59 @@ onMounted(() => {
             @click="submitSendBillingEmail"
           >
             Enviar Correo
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
+
+    <!-- Dialog: Enviar Correo Plan Fundador -->
+    <VDialog v-model="isSendFounderEmailDialogOpen" max-width="500" persistent>
+      <VCard class="rounded-xl">
+        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+          <div class="d-flex align-center ga-2">
+            <VIcon icon="tabler-crown" color="warning" />
+            <span class="text-h6 font-weight-bold">Enviar Correo Plan Fundador</span>
+          </div>
+          <VBtn icon="tabler-x" variant="text" size="small" @click="isSendFounderEmailDialogOpen = false" />
+        </VCardTitle>
+        <VDivider />
+        <VCardText class="pa-5">
+          <VAlert type="warning" variant="tonal" density="compact" class="mb-4">
+            <strong>{{ sendFounderEmailForm.company_name }}</strong>
+            <span v-if="sendFounderEmailForm.domain"> · {{ sendFounderEmailForm.domain }}</span>
+            <div class="text-caption mt-1">
+              Envía la propuesta comercial del Plan Fundador: beneficios completos del Plan Pro ($50 USD) a tarifa vitalicia de $30 USD/mes, AI Assistance, carga automática de facturas y usuarios/equipos ilimitados.
+            </div>
+          </VAlert>
+
+          <VRow>
+            <VCol cols="12">
+              <VTextField
+                v-model="sendFounderEmailForm.email"
+                label="Correo Electrónico de Destino *"
+                type="email"
+                placeholder="cliente@empresa.com"
+                prepend-inner-icon="tabler-mail"
+                variant="outlined"
+                density="comfortable"
+                hint="Si lo modificas, quedará guardado como correo de contacto del tenant."
+                persistent-hint
+              />
+            </VCol>
+          </VRow>
+        </VCardText>
+        <VDivider />
+        <VCardActions class="pa-4 justify-end ga-2">
+          <VBtn variant="text" @click="isSendFounderEmailDialogOpen = false">Cancelar</VBtn>
+          <VBtn
+            color="warning"
+            variant="flat"
+            prepend-icon="tabler-send"
+            :loading="isSendingFounderEmail"
+            :disabled="isSendingFounderEmail"
+            @click="submitSendFounderEmail"
+          >
+            Enviar Propuesta
           </VBtn>
         </VCardActions>
       </VCard>

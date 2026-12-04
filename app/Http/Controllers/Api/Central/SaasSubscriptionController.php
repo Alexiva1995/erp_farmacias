@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\Central;
 
 use App\Contracts\Tenancy\SaasSubscriptionServiceInterface;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Central\SendFounderPlanEmailRequest;
 use App\Http\Requests\Central\StoreSaasPaymentRequest;
 use App\Http\Requests\Central\StoreSaasPlanRequest;
 use App\Http\Requests\Central\UpdateSaasPaymentRequest;
@@ -313,6 +314,51 @@ class SaasSubscriptionController extends Controller
 
         return response()->json([
             'message' => "Correo de cobro enviado exitosamente a {$recipient}.",
+        ]);
+    }
+
+    /**
+     * Enviar correo comercial del Plan Fundador (beneficios Plan Pro a tarifa Plan Basic) al tenant.
+     */
+    public function sendFounderPlanEmail(SendFounderPlanEmailRequest $request, string $tenantId): JsonResponse
+    {
+        $validated = $request->validated();
+
+        $tenant = \App\Models\Tenant::with('domains')->findOrFail($tenantId);
+        $subscription = $this->subscriptionService->syncTenantSubscription($tenant);
+
+        $recipient = !empty($validated['email']) ? (string) $validated['email'] : (string) ($subscription->contact_email ?? '');
+        if (empty($recipient)) {
+            return response()->json([
+                'message' => 'El tenant no tiene un correo de contacto configurado. Ingresa un correo para enviar la propuesta del Plan Fundador.',
+            ], 422);
+        }
+
+        // Persistir el correo en la suscripción del tenant si fue ingresado o actualizado
+        if (!empty($validated['email']) && $validated['email'] !== $subscription->contact_email) {
+            $subscription->update(['contact_email' => $recipient]);
+        }
+
+        $domain = $tenant->domains->first()?->domain ?? "{$tenant->id}.tovaerp.com";
+        $data = [
+            'company_name' => $subscription->company_name ?: ($tenant->company_name ?: $tenant->id),
+            'site_name' => $domain,
+            'site_url' => "https://{$domain}/",
+        ];
+
+        try {
+            $this->configureDynamicMailer();
+            \Illuminate\Support\Facades\Mail::to($recipient)->send(new \App\Mail\FounderPlanMail($data));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error("Error enviando correo Plan Fundador al tenant {$tenantId} ({$recipient}): " . $e->getMessage());
+
+            return response()->json([
+                'message' => 'No se pudo enviar el correo del Plan Fundador: ' . $e->getMessage(),
+            ], 500);
+        }
+
+        return response()->json([
+            'message' => "Correo Plan Fundador enviado exitosamente a {$recipient}.",
         ]);
     }
 

@@ -1421,6 +1421,7 @@ Route::prefix('central/tenants')->group(function () {
     Route::patch('/{tenantId}/status', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'toggleStatus']);
     Route::post('/{tenantId}/regenerate-key', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'regenerateKey']);
     Route::post('/{tenantId}/send-billing-email', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'sendBillingEmail']);
+    Route::post('/{tenantId}/send-founder-plan-email', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'sendFounderPlanEmail']);
     Route::post('/{id}/domains', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'addDomain']);
     Route::delete('/{id}/domains/{domainId}', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'removeDomain']);
     Route::delete('/{id}', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'destroy']);
