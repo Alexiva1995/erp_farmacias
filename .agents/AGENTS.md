@@ -115,3 +115,7 @@ Requisitos implícitos de toda entrega (`.vue`, controlador, servicio o recurso)
    - Sin comandos prohibidos de compilación ni git (S4, S5).
 5. **Verificación honesta:** si algo no se pudo comprobar (no se ejecutan builds ni se prueba en navegador), indicarlo en una línea; nunca afirmar que "funciona" sin evidencia.
 6. **Cierre:** resumen según Sección 1, más `Supuesto:` si aplica (S6.4).
+
+## 10. REGLA DE NEGOCIO INMUTABLE — CIERRE DE CAJA (`cop_delivered`)
+- `cop_delivered` en `CashClosing` debe sumar únicamente el efectivo en COP recibido por las ventas (`cop_cash`, abonos y recaudos), sin restar vueltos en COP (`money_returns` en COP).
+- Solo se descuenta de `cop_delivered` si hubo un vuelto entregado en dólares (o conversión explícita). Prohibido modificar esta lógica para restar vueltos en COP.
