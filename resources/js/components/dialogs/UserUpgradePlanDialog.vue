@@ -21,10 +21,10 @@ const activeTab = ref('overview')
 const paymentForm = reactive({
   plan_code: 'basic',
   months_to_add: 1,
-  amount_usd: 29,
+  amount_usd: 30,
   currency: 'USD',
   exchange_rate: 1,
-  amount_paid_currency: 29,
+  amount_paid_currency: 30,
   payment_method: 'transfer',
   reference_number: '',
   paid_at: new Date().toISOString().slice(0, 10),
@@ -55,7 +55,7 @@ const selectedPlanObj = computed(() => {
 
 const recalculateAmount = () => {
   if (selectedPlanObj.value) {
-    const basePrice = Number(selectedPlanObj.value.price_usd || 29)
+    const basePrice = Number(selectedPlanObj.value.price_usd || 30)
     paymentForm.amount_usd = Number((basePrice * Number(paymentForm.months_to_add || 1)).toFixed(2))
     paymentForm.amount_paid_currency = Number((paymentForm.amount_usd * Number(paymentForm.exchange_rate || 1)).toFixed(2))
   }
@@ -74,7 +74,7 @@ const fetchSubscriptionAndPlans = async () => {
 
     if (subscription.value) {
       paymentForm.plan_code = subscription.value.plan_code || 'basic'
-      paymentForm.amount_usd = Number(subscription.value.price_agreed_usd || 29)
+      paymentForm.amount_usd = Number(subscription.value.price_agreed_usd || 30)
       paymentForm.amount_paid_currency = paymentForm.amount_usd
     }
   } catch (error) {

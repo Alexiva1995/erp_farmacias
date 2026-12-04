@@ -25,7 +25,7 @@ return new class extends Migration
                 $table->string('name', 120);
                 $table->text('description')->nullable();
                 $table->string('billing_cycle', 30)->default('monthly');
-                $table->decimal('price_usd', 12, 2)->default(29.00);
+                $table->decimal('price_usd', 12, 2)->default(30.00);
                 $table->decimal('setup_fee_usd', 12, 2)->default(0.00);
                 $table->unsignedInteger('trial_days')->default(14);
                 $table->unsignedInteger('grace_days')->default(5);
@@ -44,7 +44,7 @@ return new class extends Migration
                     'name' => 'Plan Básico PyME',
                     'description' => 'Licencia esencial para una sede con punto de venta, control de inventario y facturación.',
                     'billing_cycle' => 'monthly',
-                    'price_usd' => 29.00,
+                    'price_usd' => 30.00,
                     'setup_fee_usd' => 0.00,
                     'trial_days' => 14,
                     'grace_days' => 5,
@@ -66,7 +66,7 @@ return new class extends Migration
                     'name' => 'Plan PRO Corporativo',
                     'description' => 'Licencia avanzada con inteligencia de negocios (BI), asistente IA, multisede y automatizaciones.',
                     'billing_cycle' => 'monthly',
-                    'price_usd' => 49.00,
+                    'price_usd' => 50.00,
                     'setup_fee_usd' => 50.00,
                     'trial_days' => 14,
                     'grace_days' => 7,
@@ -123,7 +123,7 @@ return new class extends Migration
                 $table->string('billing_cycle', 30)->default('monthly');
                 $table->string('license_key', 100)->unique();
                 $table->string('status', 30)->default('active')->index();
-                $table->decimal('price_agreed_usd', 12, 2)->default(29.00);
+                $table->decimal('price_agreed_usd', 12, 2)->default(30.00);
                 $table->date('starts_at')->nullable();
                 $table->date('trial_ends_at')->nullable();
                 $table->date('current_period_ends_at')->nullable()->index();

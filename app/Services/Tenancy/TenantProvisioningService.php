@@ -40,7 +40,7 @@ class TenantProvisioningService
 
         // 1. Crear el registro del Tenant (gatilla la creación y migración automática de la BD)
         $planCode = !empty($data['plan']) ? (string) $data['plan'] : (!empty($data['plan_id']) ? (string) $data['plan_id'] : 'basic');
-        $monthlyPrice = isset($data['monthly_price']) ? (float) $data['monthly_price'] : ($planCode === 'pro' ? 49.0 : ($planCode === 'enterprise' ? 499.0 : 29.0));
+        $monthlyPrice = isset($data['monthly_price']) ? (float) $data['monthly_price'] : ($planCode === 'pro' ? 50.0 : ($planCode === 'enterprise' ? 499.0 : 30.0));
         $billingDate = !empty($data['billing_date']) ? (string) $data['billing_date'] : now()->addMonth()->format('Y-m-d');
 
         /** @var Tenant $tenant */

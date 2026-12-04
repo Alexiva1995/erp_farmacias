@@ -36,7 +36,7 @@ class SendCobroCommand extends Command
         $tenantId = $this->option('tenant');
         $rate = (float) ($this->option('rate') ?: 3400);
 
-        $usdAmount = 49.0;
+        $usdAmount = 50.0;
         $planName = 'Plan PRO';
         $siteName = 'tovaerp.com';
         $siteUrl = 'https://tovaerp.com/';
@@ -46,7 +46,7 @@ class SendCobroCommand extends Command
             $tenant = Tenant::with('domains')->find((string) $tenantId);
             if ($tenant) {
                 $subscription = $subscriptionService->syncTenantSubscription($tenant);
-                $usdAmount = (float) ($subscription->price_agreed_usd ?: $tenant->monthly_price ?: 29.0);
+                $usdAmount = (float) ($subscription->price_agreed_usd ?: $tenant->monthly_price ?: 30.0);
                 $planName = $subscription->plan?->name ?? strtoupper((string) ($subscription->plan_code ?: 'basic'));
                 $domain = $tenant->domains->first()?->domain ?? "{$tenant->id}.tovaerp.com";
                 $siteName = $domain;

@@ -35,6 +35,7 @@ class StoreSaasPaymentRequest extends FormRequest
             'payment_method' => ['required', 'string', 'max:50'],
             'reference_number' => ['nullable', 'string', 'max:100'],
             'paid_at' => ['nullable', 'date'],
+            'period_ends_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:500'],
             'auto_approve' => ['nullable', 'boolean'],
         ];

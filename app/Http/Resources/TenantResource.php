@@ -61,7 +61,7 @@ class TenantResource extends JsonResource
         });
 
         $plan = $this->plan ?? 'basic';
-        $defaultPrice = $plan === 'pro' ? 49.0 : ($plan === 'enterprise' ? 499.0 : 29.0);
+        $defaultPrice = $plan === 'pro' ? 50.0 : ($plan === 'enterprise' ? 499.0 : 30.0);
 
         $subscription = null;
         try {

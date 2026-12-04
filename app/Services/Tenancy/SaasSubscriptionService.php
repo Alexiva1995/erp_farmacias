@@ -71,7 +71,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
         $planCode = strtolower((string) ($overrides['plan'] ?? $overrides['plan_code'] ?? $tenant->plan ?? $existing?->plan_code ?? 'basic'));
         $planModel = $this->repository->findPlanByCodeOrId($planCode);
 
-        $defaultPrice = $planModel ? (float) $planModel->price_usd : ($planCode === 'pro' ? 49.0 : 29.0);
+        $defaultPrice = $planModel ? (float) $planModel->price_usd : ($planCode === 'pro' ? 50.0 : 30.0);
         $priceAgreed = isset($overrides['monthly_price'])
             ? (float) $overrides['monthly_price']
             : (isset($overrides['price_agreed_usd'])
@@ -267,11 +267,17 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             $cycle = SaasBillingCycleEnum::tryFrom((string) $subscription->billing_cycle) ?? SaasBillingCycleEnum::MONTHLY;
             $monthsToAdd = !empty($data['months_to_add']) ? (int) $data['months_to_add'] : $cycle->monthsCount();
 
-            $currentEnd = $subscription->current_period_ends_at && $subscription->current_period_ends_at->isFuture()
-                ? Carbon::parse($subscription->current_period_ends_at)
-                : Carbon::today();
+            // Usar siempre la fecha de vencimiento acordada como base si existe (incluso si ya venció)
+            $tenant = $subscription->tenant_id ? Tenant::find($subscription->tenant_id) : null;
+            $baseEndDate = $subscription->current_period_ends_at ?? $tenant?->billing_date;
 
-            $newEnd = (clone $currentEnd)->addMonths($monthsToAdd);
+            $currentEnd = $baseEndDate
+                ? Carbon::parse($baseEndDate)->startOfDay()
+                : (!empty($data['paid_at']) ? Carbon::parse((string) $data['paid_at'])->startOfDay() : Carbon::today());
+
+            $newEnd = !empty($data['period_ends_at'])
+                ? Carbon::parse((string) $data['period_ends_at'])->startOfDay()
+                : (clone $currentEnd)->addMonthsNoOverflow($monthsToAdd);
             $receiptNumber = 'SAAS-' . now()->format('Ymd') . '-' . strtoupper(Str::random(5));
 
             $exchangeRate = (float) ($data['exchange_rate'] ?? 1.0);

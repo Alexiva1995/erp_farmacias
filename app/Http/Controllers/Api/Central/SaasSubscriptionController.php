@@ -304,7 +304,7 @@ class SaasSubscriptionController extends Controller
         $domain = $tenant->domains->first()?->domain ?? "{$tenant->id}.tovaerp.com";
         $usdAmount = (float) ($tenant->monthly_price > 0
             ? $tenant->monthly_price
-            : ($subscription->price_agreed_usd ?: ($subscription->plan?->price_usd ?: 29.0)));
+            : ($subscription->price_agreed_usd ?: ($subscription->plan?->price_usd ?: 30.0)));
         $planName = $subscription->plan?->name ?? strtoupper((string) ($subscription->plan_code ?: 'basic'));
 
         try {
@@ -347,7 +347,7 @@ class SaasSubscriptionController extends Controller
         $planPriceUsd = (float) ($subscription->plan?->price_usd ?? 0);
         $usdAmount = (float) ($tenant->monthly_price > 0
             ? $tenant->monthly_price
-            : ($subscription->price_agreed_usd ?: ($planPriceUsd ?: 29.0)));
+            : ($subscription->price_agreed_usd ?: ($planPriceUsd ?: 30.0)));
         $discountUsd = $planPriceUsd > $usdAmount ? round($planPriceUsd - $usdAmount, 2) : 0.0;
         $planName = $subscription->plan?->name ?? strtoupper((string) ($subscription->plan_code ?: 'basic'));
         $domain = $tenant->domains->first()?->domain ?? "{$tenant->id}.tovaerp.com";

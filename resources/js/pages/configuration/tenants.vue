@@ -47,7 +47,7 @@ const planForm = reactive({
   name: '',
   description: '',
   billing_cycle: 'monthly',
-  price_usd: 29,
+  price_usd: 30,
   setup_fee_usd: 0,
   trial_days: 14,
   grace_days: 5,
@@ -69,12 +69,14 @@ const paymentForm = reactive({
   company_name: '',
   plan_code: 'basic',
   months_to_add: 1,
-  amount_usd: 29,
+  amount_usd: 30,
   currency: 'USD',
   exchange_rate: 1,
   payment_method: 'transfer',
   reference_number: '',
   paid_at: new Date().toISOString().slice(0, 10),
+  current_billing_date: '',
+  period_ends_at: '',
   notes: '',
 })
 
@@ -91,7 +93,7 @@ const sendBillingEmailForm = reactive({
   company_name: '',
   email: '',
   plan: '',
-  usd_amount: 29,
+  usd_amount: 30,
   billing_date: '',
   rate: 3400,
 })
@@ -102,7 +104,7 @@ const openSendBillingEmailDialog = (item) => {
   sendBillingEmailForm.company_name = raw.company_name || raw.id
   sendBillingEmailForm.email = raw.contact_email || ''
   sendBillingEmailForm.plan = raw.plan || 'basic'
-  sendBillingEmailForm.usd_amount = Number(raw.monthly_price ?? 29)
+  sendBillingEmailForm.usd_amount = Number(raw.monthly_price ?? 30)
   sendBillingEmailForm.billing_date = raw.billing_date || ''
   sendBillingEmailForm.rate = 3400
   isSendBillingEmailDialogOpen.value = true
@@ -145,7 +147,7 @@ const form = reactive({
   password: '',
   vertical: 'pharmacy',
   plan: 'basic',
-  monthly_price: 29,
+  monthly_price: 30,
   billing_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
   seller_name: '',
 })
@@ -328,8 +330,8 @@ const planOptions = computed(() => {
     }))
   }
   return [
-    { title: 'Plan Básico ($29 USD)', value: 'basic', defaultPrice: 29, maxBranches: 1, maxUsers: 5 },
-    { title: 'Plan PRO ($49 USD)', value: 'pro', defaultPrice: 49, maxBranches: 5, maxUsers: 20 },
+    { title: 'Plan Básico ($30 USD)', value: 'basic', defaultPrice: 30, maxBranches: 1, maxUsers: 5 },
+    { title: 'Plan PRO ($50 USD)', value: 'pro', defaultPrice: 50, maxBranches: 5, maxUsers: 20 },
     { title: 'Plan Enterprise ($499 USD)', value: 'enterprise', defaultPrice: 499, maxBranches: 50, maxUsers: 999 },
   ]
 })
@@ -392,7 +394,7 @@ const externalForm = reactive({
   plan: 'basic',
   billing_cycle: 'monthly',
   status: 'active',
-  monthly_price: 29,
+  monthly_price: 30,
   billing_date: '',
   contact_name: '',
   contact_email: '',
@@ -417,7 +419,7 @@ const openExternalDialog = () => {
   externalForm.plan = 'basic'
   externalForm.billing_cycle = 'monthly'
   externalForm.status = 'active'
-  externalForm.monthly_price = 29
+  externalForm.monthly_price = 30
   externalForm.billing_date = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
   externalForm.contact_name = ''
   externalForm.contact_email = ''
@@ -474,7 +476,7 @@ const billingForm = reactive({
   plan: 'basic',
   billing_cycle: 'monthly',
   status: 'active',
-  monthly_price: 29,
+  monthly_price: 30,
   billing_date: '',
   created_at: '',
   max_users: 5,
@@ -494,7 +496,7 @@ const openBillingDialog = (item) => {
   billingForm.plan = raw.plan || 'basic'
   billingForm.billing_cycle = raw.billing_cycle || 'monthly'
   billingForm.status = raw.subscription_status || 'active'
-  billingForm.monthly_price = raw.monthly_price ?? (billingForm.plan === 'pro' ? 49 : 29)
+  billingForm.monthly_price = raw.monthly_price ?? (billingForm.plan === 'pro' ? 50 : 30)
   billingForm.billing_date = raw.billing_date || ''
   billingForm.created_at = raw.created_at ? String(raw.created_at).slice(0, 10) : ''
   billingForm.max_users = raw.max_users ?? 5
@@ -581,7 +583,7 @@ const openCreatePlanDialog = () => {
   planForm.name = ''
   planForm.description = ''
   planForm.billing_cycle = 'monthly'
-  planForm.price_usd = 29
+  planForm.price_usd = 30
   planForm.setup_fee_usd = 0
   planForm.trial_days = 14
   planForm.grace_days = 5
@@ -684,18 +686,48 @@ const fetchPayments = async () => {
   }
 }
 
+const addMonthsNoOverflow = (dateStr, months) => {
+  if (!dateStr) return ''
+  const parts = String(dateStr).slice(0, 10).split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return ''
+  const [year, month, day] = parts
+  const targetMonthIndex = (month - 1) + Number(months || 1)
+  const targetYear = year + Math.floor(targetMonthIndex / 12)
+  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12
+  const lastDayOfTargetMonth = new Date(targetYear, normalizedMonth + 1, 0).getDate()
+  const clampedDay = Math.min(day, lastDayOfTargetMonth)
+  const mm = String(normalizedMonth + 1).padStart(2, '0')
+  const dd = String(clampedDay).padStart(2, '0')
+  return `${targetYear}-${mm}-${dd}`
+}
+
+const recalculatePaymentRenewal = () => {
+  const baseDate = paymentForm.current_billing_date || paymentForm.paid_at
+  paymentForm.period_ends_at = addMonthsNoOverflow(baseDate, paymentForm.months_to_add || 1)
+  const foundTenant = tenants.value.find(t => (t.id ?? t.raw?.id) === paymentForm.tenant_id)
+  const selectedPlan = planOptions.value.find(p => p.value === paymentForm.plan_code)
+  const unitPrice = Number(foundTenant?.monthly_price ?? foundTenant?.raw?.monthly_price ?? selectedPlan?.defaultPrice ?? 30)
+  paymentForm.amount_usd = Number((unitPrice * Number(paymentForm.months_to_add || 1)).toFixed(2))
+}
+
 const openPaymentDialog = (item = null) => {
   const raw = item?.raw ?? item
-  paymentForm.tenant_id = raw?.id || (nonOrphanTenants.value[0]?.id ?? '')
-  paymentForm.company_name = raw?.company_name || ''
-  paymentForm.plan_code = raw?.plan || 'basic'
+  const fallbackTenant = raw?.id ? raw : (nonOrphanTenants.value[0] ?? null)
+  paymentForm.tenant_id = fallbackTenant?.id || ''
+  paymentForm.company_name = fallbackTenant?.company_name || ''
+  paymentForm.plan_code = fallbackTenant?.plan || 'basic'
   paymentForm.months_to_add = 1
-  paymentForm.amount_usd = Number(raw?.monthly_price ?? 29)
+  paymentForm.amount_usd = Number(fallbackTenant?.monthly_price ?? 30)
   paymentForm.currency = 'USD'
   paymentForm.exchange_rate = 1
   paymentForm.payment_method = 'transfer'
   paymentForm.reference_number = ''
   paymentForm.paid_at = new Date().toISOString().slice(0, 10)
+  paymentForm.current_billing_date = fallbackTenant?.billing_date || ''
+  paymentForm.period_ends_at = addMonthsNoOverflow(
+    paymentForm.current_billing_date || paymentForm.paid_at,
+    paymentForm.months_to_add,
+  )
   paymentForm.notes = ''
   isPaymentDialogOpen.value = true
 }
@@ -703,9 +735,11 @@ const openPaymentDialog = (item = null) => {
 const onPaymentTenantChange = (tenantId) => {
   const found = tenants.value.find(t => (t.id ?? t.raw?.id) === tenantId)
   if (found) {
-    paymentForm.company_name = found.company_name
-    paymentForm.plan_code = found.plan || 'basic'
-    paymentForm.amount_usd = Number(found.monthly_price ?? 29) * Number(paymentForm.months_to_add || 1)
+    const raw = found.raw ?? found
+    paymentForm.company_name = raw.company_name
+    paymentForm.plan_code = raw.plan || 'basic'
+    paymentForm.current_billing_date = raw.billing_date || ''
+    recalculatePaymentRenewal()
   }
 }
 
@@ -718,6 +752,7 @@ const submitRegisterPayment = async () => {
   try {
     const { data } = await axios.post('/central/saas/payments', {
       ...paymentForm,
+      period_ends_at: paymentForm.period_ends_at || null,
       auto_approve: true,
     })
     toast.success(data?.message || 'Pago registrado y licencia renovada')
@@ -873,7 +908,7 @@ const resetForm = () => {
   form.password = ''
   form.vertical = 'pharmacy'
   form.plan = 'basic'
-  form.monthly_price = 29
+  form.monthly_price = 30
   form.billing_date = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
   form.seller_name = ''
   showPassword.value = false
@@ -1423,7 +1458,7 @@ onMounted(() => {
                   {{ item.plan ?? item.raw?.plan ?? 'basic' }}
                 </VChip>
                 <span class="font-weight-bold text-high-emphasis">
-                  ${{ Number(item.monthly_price ?? item.raw?.monthly_price ?? 29).toFixed(2) }}
+                  ${{ Number(item.monthly_price ?? item.raw?.monthly_price ?? 30).toFixed(2) }}
                 </span>
               </div>
               <span v-else class="text-caption text-medium-emphasis">—</span>
@@ -1758,9 +1793,14 @@ onMounted(() => {
             </template>
 
             <template #item.period="{ item }">
-              <span class="text-caption font-weight-medium">
-                {{ item.period_starts_at ?? item.raw?.period_starts_at }} → {{ item.period_ends_at ?? item.raw?.period_ends_at }}
-              </span>
+              <div>
+                <div class="text-caption font-weight-medium">
+                  {{ item.period_starts_at ?? item.raw?.period_starts_at ?? '—' }} → {{ item.period_ends_at ?? item.raw?.period_ends_at ?? '—' }}
+                </div>
+                <div v-if="item.paid_at ?? item.raw?.paid_at" class="text-caption text-medium-emphasis">
+                  Pagado: {{ String(item.paid_at ?? item.raw?.paid_at).slice(0, 10) }}
+                </div>
+              </div>
             </template>
 
             <template #item.status="{ item }">
@@ -1902,6 +1942,25 @@ onMounted(() => {
                 @update:model-value="onPaymentTenantChange"
               />
             </VCol>
+            <VCol cols="12">
+              <VAlert
+                type="info"
+                variant="tonal"
+                density="compact"
+                class="mb-1"
+              >
+                <div class="d-flex flex-wrap justify-space-between ga-2 text-body-2">
+                  <span>
+                    Vencimiento acordado actual:
+                    <strong>{{ paymentForm.current_billing_date || 'Sin definir (se usará fecha de pago)' }}</strong>
+                  </span>
+                  <span>
+                    Nuevo vencimiento:
+                    <strong>{{ paymentForm.period_ends_at || 'Automático' }}</strong>
+                  </span>
+                </div>
+              </VAlert>
+            </VCol>
             <VCol cols="12" sm="6">
               <VSelect
                 v-model="paymentForm.plan_code"
@@ -1911,6 +1970,7 @@ onMounted(() => {
                 label="Plan a Renovar"
                 variant="outlined"
                 density="comfortable"
+                @update:model-value="recalculatePaymentRenewal"
               />
             </VCol>
             <VCol cols="12" sm="6">
@@ -1922,6 +1982,7 @@ onMounted(() => {
                 label="Meses / Periodos a Extender"
                 variant="outlined"
                 density="comfortable"
+                @update:model-value="recalculatePaymentRenewal"
               />
             </VCol>
             <VCol cols="12" sm="6">
@@ -1957,6 +2018,18 @@ onMounted(() => {
                 v-model="paymentForm.paid_at"
                 type="date"
                 label="Fecha de Pago"
+                variant="outlined"
+                density="comfortable"
+                @update:model-value="() => { if (!paymentForm.current_billing_date) recalculatePaymentRenewal() }"
+              />
+            </VCol>
+            <VCol cols="12" sm="6">
+              <VTextField
+                v-model="paymentForm.period_ends_at"
+                type="date"
+                label="Nueva Fecha de Vencimiento (Acordada)"
+                hint="Se calcula desde la fecha de vencimiento acordada actual"
+                persistent-hint
                 variant="outlined"
                 density="comfortable"
               />
