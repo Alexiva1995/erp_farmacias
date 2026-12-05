@@ -30,6 +30,8 @@ const props = defineProps({
   isScarce:           Boolean,
   onlyDeleted:        Boolean,
   flat:               { type: Boolean, default: false },
+  isDemoTenant:       { type: Boolean, default: false },
+  isSyncingDemo:      { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -53,6 +55,7 @@ const emit = defineEmits([
   "sort",
   "bulk-toggle-active",
   "bulk-delete",
+  "sync-demo-master",
 ]);
 
 const stockOptions = [
@@ -187,6 +190,22 @@ const showExport = computed(() => props.mode === 'products');
     @sort="handleSortClick"
   >
     <template #prepend-actions>
+      <!-- Botón Sincronizar Catálogo Master (Solo Demo) -->
+      <VBtn
+        v-if="props.isDemoTenant && props.mode !== 'master'"
+        icon
+        variant="tonal"
+        color="primary"
+        size="38"
+        rounded="circle"
+        :loading="props.isSyncingDemo"
+        :disabled="props.isSyncingDemo"
+        @click="emit('sync-demo-master')"
+      >
+        <VIcon icon="tabler-database-import" />
+        <VTooltip activator="parent" location="top">Actualizar Productos desde Master (Demo)</VTooltip>
+      </VBtn>
+
       <VBtn
         v-if="props.mode !== 'master' && brandingStore.settings.enable_bulk_toggle_active !== false"
         icon

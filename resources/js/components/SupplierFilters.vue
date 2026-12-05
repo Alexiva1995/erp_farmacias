@@ -16,6 +16,8 @@ const props = defineProps({
   isMaster: { type: Boolean, default: false },
   isSyncingMaster: { type: Boolean, default: false },
   pendingStructureRequests: { type: Number, default: 0 },
+  isDemoTenant: { type: Boolean, default: false },
+  isSyncingDemo: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -31,6 +33,7 @@ const emit = defineEmits([
   "sync-tenants-to-master",
   "open-propagate-merge",
   "open-structure-requests",
+  "sync-demo-master",
 ]);
 
 const sortOptions = [
@@ -106,6 +109,22 @@ const hasAdvancedFilters = computed(
     @add="emit('add-supplier', props.type || 'drogueria')"
     class="py-1"
   >
+    <template #prepend-actions v-if="props.isDemoTenant && !props.isMaster">
+      <VBtn
+        icon
+        color="primary"
+        variant="tonal"
+        size="38"
+        rounded="circle"
+        :loading="props.isSyncingDemo"
+        :disabled="props.isSyncingDemo"
+        @click="emit('sync-demo-master')"
+      >
+        <VIcon icon="tabler-database-import" />
+        <VTooltip activator="parent" location="top">Actualizar Proveedores desde Master (Demo)</VTooltip>
+      </VBtn>
+    </template>
+
     <template #actions-extra v-if="props.isMaster">
       <!-- Filtro por Tipo de Negocio (exclusivo Modo Master) -->
       <div style="min-width: 200px;">

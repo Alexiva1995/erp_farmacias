@@ -30,6 +30,38 @@ const props = defineProps({
 
 const route = useRoute();
 const isMasterMode = computed(() => props.isMaster || (route.path && route.path.startsWith("/master")));
+const isDemoTenant = computed(() =>
+  typeof window !== "undefined" && window.location.hostname.toLowerCase().startsWith("demo."),
+);
+const isSyncingDemo = ref(false);
+
+const handleSyncDemoSuppliersFromMaster = async () => {
+  if (!isDemoTenant.value || isSyncingDemo.value) return;
+
+  const result = await Swal.fire({
+    title: "¿Actualizar proveedores desde Master?",
+    text: "Se importarán y actualizarán todos los proveedores del catálogo Master hacia este entorno Demo.",
+    icon: "info",
+    showCancelButton: true,
+    confirmButtonText: "Sí, actualizar",
+    cancelButtonText: "Cancelar",
+    reverseButtons: true,
+  });
+
+  if (!result.isConfirmed) return;
+
+  isSyncingDemo.value = true;
+  try {
+    const { data } = await axios.post("/suppliers/demo-sync-from-master");
+    toast.success(data?.message || "Proveedores sincronizados desde Master.");
+    await Promise.all([fetchSuppliers(), fetchStats()]);
+  } catch (error) {
+    console.error("Error sincronizando proveedores desde Master:", error);
+    toast.error(error?.response?.data?.message || "No se pudieron sincronizar los proveedores.");
+  } finally {
+    isSyncingDemo.value = false;
+  }
+};
 const masterRequestConfig = computed(() => (isMasterMode.value ? { headers: { "X-Master-Catalog-Context": "1" } } : {}));
 
 const isSyncingAll = ref(false);
@@ -652,10 +684,13 @@ defineExpose({ fetchSuppliers, fetchStats });
         :is-master="isMasterMode"
         :is-syncing-master="isSyncingAll"
         :pending-structure-requests="pendingStructureRequests"
+        :is-demo-tenant="isDemoTenant"
+        :is-syncing-demo="isSyncingDemo"
         @open-master-catalog="isMasterDirectoryDialogVisible = true"
         @sync-tenants-to-master="handleSyncFromAllTenants"
         @open-propagate-merge="isPropagateMergeDialogVisible = true"
         @open-structure-requests="isStructureRequestsDialogVisible = true"
+        @sync-demo-master="handleSyncDemoSuppliersFromMaster"
       />
 
       <SupplierStatsCards

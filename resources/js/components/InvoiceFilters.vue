@@ -27,6 +27,8 @@ const props = defineProps({
   isSyncingDromega: { type: Boolean, default: false },
   showSyncDrosymca: { type: Boolean, default: false },
   isSyncingDrosymca: { type: Boolean, default: false },
+  isDemoTenant: { type: Boolean, default: false },
+  isSyncingDemo: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -44,6 +46,7 @@ const emit = defineEmits([
   "sync-cristmedicals",
   "sync-dromega",
   "sync-drosymca",
+  "sync-demo-pending",
 ]);
 
 const hasAdvancedFilters = computed(
@@ -76,6 +79,22 @@ const hasAdvancedFilters = computed(
       >
         Pasar a ordenadas
         <VTooltip activator="parent" location="top">Pasar todas las facturas de esta sección a ordenadas</VTooltip>
+      </VBtn>
+
+      <!-- Botón Sincronizar Facturas Pendientes (Solo Demo) -->
+      <VBtn
+        v-if="props.isDemoTenant"
+        icon
+        color="primary"
+        variant="tonal"
+        size="38"
+        rounded="circle"
+        :loading="props.isSyncingDemo"
+        :disabled="props.isSyncingDemo"
+        @click="emit('sync-demo-pending')"
+      >
+        <VIcon icon="tabler-database-import" />
+        <VTooltip activator="parent" location="top">Actualizar Facturas Pendientes desde Farmacia BS (Demo)</VTooltip>
       </VBtn>
 
       <!-- Botón Único Unificado para Todos los Bots / Scrapers -->

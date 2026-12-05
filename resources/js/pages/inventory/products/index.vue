@@ -22,6 +22,38 @@ const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
 const route = useRoute();
 const isMasterMode = computed(() => props.isMaster || route.path.startsWith('/master'));
+const isDemoTenant = computed(() =>
+  typeof window !== "undefined" && window.location.hostname.toLowerCase().startsWith("demo."),
+);
+const isSyncingDemo = ref(false);
+
+const handleSyncDemoFromMaster = async () => {
+  if (!isDemoTenant.value || isSyncingDemo.value) return;
+
+  const result = await Swal.fire({
+    title: "¿Actualizar productos desde Master?",
+    text: "Se importarán todos los productos del catálogo Master hacia este entorno Demo.",
+    icon: "info",
+    showCancelButton: true,
+    confirmButtonText: "Sí, actualizar",
+    cancelButtonText: "Cancelar",
+    reverseButtons: true,
+  });
+
+  if (!result.isConfirmed) return;
+
+  isSyncingDemo.value = true;
+  try {
+    const { data } = await axios.post("/products/demo-sync-from-master");
+    toast.success(data?.message || "Productos sincronizados desde Master.");
+    await Promise.all([fetchProducts(), fetchSelectOptions()]);
+  } catch (error) {
+    console.error("Error sincronizando productos desde Master:", error);
+    toast.error(error?.response?.data?.message || "No se pudieron sincronizar los productos.");
+  } finally {
+    isSyncingDemo.value = false;
+  }
+};
 
 const products = ref([]);
 const totalProduct = ref(0);
@@ -466,12 +498,15 @@ const handleSort = sortOptions => {
       :loading="isLoadingFilters"
       :mode="isMasterMode ? 'master' : 'products'"
       :showAddButton="!!authStore.user"
+      :is-demo-tenant="isDemoTenant"
+      :is-syncing-demo="isSyncingDemo"
       @clear="handleClearFilters"
       @export="handleExport"
       @add-product="handleAddProduct"
       @sort="handleSort"
       @bulk-toggle-active="handleBulkToggleActive"
       @bulk-delete="handleBulkDelete"
+      @sync-demo-master="handleSyncDemoFromMaster"
     />
 
     <ProductTable

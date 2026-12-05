@@ -297,6 +297,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
     Route::get('/catalog/master-lookup', [\App\Http\Controllers\Api\CatalogLookupController::class, 'lookup']);
     Route::get('/products/inventory/value', [ProductController::class, 'getInventoryValue']);
     Route::post('/products/merge', [ProductController::class, 'merge']);
+    Route::post('/products/demo-sync-from-master', [\App\Http\Controllers\Api\DemoSyncController::class, 'syncProductsFromMaster']);
 
     // Rutas de Grupos de Productos
     Route::get("/groups", [GroupController::class, "index"]);
@@ -826,6 +827,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
 
     // Invoice
     Route::prefix('invoices')->name('invoices.')->controller(InvoiceController::class)->group(function () {
+        Route::post('/demo-sync-pending', [\App\Http\Controllers\Api\DemoSyncController::class, 'syncPendingInvoices']);
         Route::get('/', 'index')->name('index');
         Route::post('/', 'store')->name('store');
         Route::post('/match-barcode', 'matchBarcode')->name('match-barcode');
@@ -915,6 +917,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::post('/products/delete-old', [SupplierController::class, 'deleteOldProducts']);
         Route::post('/update-all-job', [SupplierController::class, 'dispatchUpdateAllJob']);
         Route::post('/demo-sync-from-tenants', [SupplierController::class, 'syncDemoFromTenants']);
+        Route::post('/demo-sync-from-master', [\App\Http\Controllers\Api\DemoSyncController::class, 'syncSuppliersFromMaster']);
         Route::patch('/{id}/toggle-order', [SupplierController::class, 'toggleOrder']);
         Route::get('/disabled', [SupplierController::class, 'getDisabledSuppliers']);
         Route::patch('/{supplier}/toggle-status', [SupplierController::class, 'toggleSupplierStatus']);

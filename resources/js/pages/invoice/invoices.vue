@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import InvoiceFilters from "@/components/InvoiceFilters.vue";
@@ -14,6 +14,40 @@ import { useAuthStore } from "@/stores/auth";
 
 const route = useRoute();
 const { isAdmin } = useAuthStore();
+const isDemoTenant = computed(() =>
+  typeof window !== "undefined" && window.location.hostname.toLowerCase().startsWith("demo."),
+);
+const isSyncingDemo = ref(false);
+
+const handleSyncDemoPendingInvoices = async () => {
+  if (!isDemoTenant.value || isSyncingDemo.value) return;
+
+  const result = await Swal.fire({
+    title: "¿Importar facturas pendientes?",
+    text: "Se copiarán las facturas pendientes por pagar desde Farmacia BS hacia este entorno Demo.",
+    icon: "info",
+    showCancelButton: true,
+    confirmButtonText: "Sí, importar",
+    cancelButtonText: "Cancelar",
+    reverseButtons: true,
+  });
+
+  if (!result.isConfirmed) return;
+
+  isSyncingDemo.value = true;
+  try {
+    const { data } = await axios.post("/invoices/demo-sync-pending", {
+      source_tenant: "farmaciabs",
+    });
+    toast.success(data?.message || "Facturas pendientes sincronizadas.");
+    await Promise.all([fetchInvoices(), fetchSuppliers()]);
+  } catch (error) {
+    console.error("Error sincronizando facturas pendientes en Demo:", error);
+    toast.error(error?.response?.data?.message || "No se pudieron sincronizar las facturas pendientes.");
+  } finally {
+    isSyncingDemo.value = false;
+  }
+};
 
 const currentView = ref("list");
 const selectedInvoiceId = ref(null);
@@ -398,10 +432,13 @@ const handleSyncAll = async () => {
         :show-bulk-delete="true"
         :show-sync-all="true"
         :is-syncing-all="isSyncingAll"
+        :is-demo-tenant="isDemoTenant"
+        :is-syncing-demo="isSyncingDemo"
         @clear="handleClearFilters"
         @create-invoice="handleCreateInvoice"
         @bulk-delete="handleOpenBulkDeleteModal"
         @sync-all="handleSyncAll"
+        @sync-demo-pending="handleSyncDemoPendingInvoices"
         class="mb-6"
       />
 
