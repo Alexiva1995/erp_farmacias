@@ -197,6 +197,42 @@ class SupplierController extends Controller
     }
 
     /**
+     * Sincroniza en el tenant Demo las listas más recientes de product_suppliers desde todos los tenants.
+     */
+    public function syncDemoFromTenants(
+        Request $request,
+        \App\Services\Suppliers\DemoProductSupplierSyncService $demoSyncService
+    ) {
+        if (!$demoSyncService->isDemoContext($request->getHost())) {
+            return response()->json([
+                'message' => 'Esta acción está habilitada únicamente para el entorno Demo.',
+            ], 403);
+        }
+
+        try {
+            $result = $demoSyncService->syncLatestFromTenants();
+
+            return response()->json([
+                'message' => sprintf(
+                    'Catálogo Demo actualizado: %d proveedores y %d productos (%d vinculados al inventario).',
+                    $result['suppliers_synced'],
+                    $result['products_synced'],
+                    $result['matched_products']
+                ),
+                'data' => $result,
+            ]);
+        } catch (\Throwable $e) {
+            \Log::error('Error en syncDemoFromTenants: ' . $e->getMessage(), [
+                'exception' => $e,
+            ]);
+
+            return response()->json([
+                'message' => 'No se pudo sincronizar el catálogo demo: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
      * Get the connection statuses for the authenticated user.
      * @return mixed|\Illuminate\Http\JsonResponse
      */

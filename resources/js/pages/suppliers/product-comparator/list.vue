@@ -80,6 +80,9 @@ const {
   handleShowDiscountDialog,
   handleDeleteOldProducts,
   handleUpdateAllApi,
+  handleSyncDemoFromTenants,
+  isDemoTenant,
+  isSyncingDemo,
   handleApplyDiscount,
   handleRefreshAll,
   fetchSupplierConnections,
@@ -232,8 +235,11 @@ const {
                 v-model:enable-discounts="enableDiscounts"
                 :is-needs-visible="isNeedsVisible"
                 :is-updating-all="isUpdatingAllApi"
+                :is-demo-tenant="isDemoTenant"
+                :is-syncing-demo="isSyncingDemo"
                 @toggle-needs="isNeedsVisible = !isNeedsVisible"
                 @sync-apis="handleUpdateAllApi"
+                @sync-demo="handleSyncDemoFromTenants"
                 @toggle-status="handleToggleProductSupplierStatus"
               />
             </VCol>

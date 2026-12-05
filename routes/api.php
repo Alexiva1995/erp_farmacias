@@ -914,6 +914,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::post('/{supplier}/apply-discount', [SupplierController::class, 'applyGlobalDiscount']);
         Route::post('/products/delete-old', [SupplierController::class, 'deleteOldProducts']);
         Route::post('/update-all-job', [SupplierController::class, 'dispatchUpdateAllJob']);
+        Route::post('/demo-sync-from-tenants', [SupplierController::class, 'syncDemoFromTenants']);
         Route::patch('/{id}/toggle-order', [SupplierController::class, 'toggleOrder']);
         Route::get('/disabled', [SupplierController::class, 'getDisabledSuppliers']);
         Route::patch('/{supplier}/toggle-status', [SupplierController::class, 'toggleSupplierStatus']);

@@ -2,7 +2,7 @@ import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import { useSupplierConnectionStore } from "@/stores/supplierConnection";
 import Swal from "sweetalert2";
-import { onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 export function useProductComparator() {
@@ -173,6 +173,40 @@ export function useProductComparator() {
   };
 
   const isUpdatingAllApi = ref(false);
+  const isSyncingDemo = ref(false);
+  const isDemoTenant = computed(() =>
+    typeof window !== "undefined" && window.location.hostname.toLowerCase().startsWith("demo."),
+  );
+
+  const handleSyncDemoFromTenants = () => {
+    if (!isDemoTenant.value || isSyncingDemo.value) return;
+
+    Swal.fire({
+      title: "¿Sincronizar catálogo Demo?",
+      text: "Se copiará la lista más reciente de cada proveedor desde la base de datos de los tenants activos.",
+      icon: "info",
+      showCancelButton: true,
+      confirmButtonColor: "#E20074",
+      cancelButtonColor: "#d33",
+      confirmButtonText: "Sí, sincronizar",
+      cancelButtonText: "Cancelar",
+      reverseButtons: true,
+    }).then(async (result) => {
+      if (!result.isConfirmed) return;
+
+      isSyncingDemo.value = true;
+      try {
+        const { data } = await axios.post("/suppliers/demo-sync-from-tenants");
+        toast.success(data?.message || "Catálogo Demo sincronizado correctamente.");
+        await Promise.all([fetchProducts(), fetchSuppliers()]);
+      } catch (error) {
+        console.error("Error sincronizando catálogo demo:", error);
+        toast.error(error?.response?.data?.message || "No se pudo sincronizar el catálogo Demo.");
+      } finally {
+        isSyncingDemo.value = false;
+      }
+    });
+  };
 
   const handleUpdateAllApi = () => {
     Swal.fire({
@@ -897,6 +931,9 @@ export function useProductComparator() {
     handleShowDiscountDialog,
     handleDeleteOldProducts,
     handleUpdateAllApi,
+    handleSyncDemoFromTenants,
+    isDemoTenant,
+    isSyncingDemo,
     handleApplyDiscount,
     fetchProducts,
     handleRefreshAll,

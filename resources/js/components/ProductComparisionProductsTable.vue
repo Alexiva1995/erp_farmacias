@@ -339,6 +339,8 @@ const props = defineProps({
   enableDiscounts: Boolean,
   isNeedsVisible: { type: Boolean, default: false },
   isUpdatingAll: { type: Boolean, default: false },
+  isDemoTenant: { type: Boolean, default: false },
+  isSyncingDemo: { type: Boolean, default: false },
   groupByProduct: { type: Boolean, default: true },
   onlySavings: { type: Boolean, default: false },
   onlyWithCredit: { type: Boolean, default: false },
@@ -364,6 +366,7 @@ const emit = defineEmits([
   "update:enableDiscountCol",
   "update:sortBy",
   "sync-apis",
+  "sync-demo",
   "toggle-needs",
 ]);
 
@@ -741,6 +744,27 @@ const headers = computed(() => [
               />
               <VTooltip activator="parent" location="top">
                 {{ props.isUpdatingAll ? 'Sincronizando APIs...' : 'Actualizar APIs' }}
+              </VTooltip>
+            </VBtn>
+
+            <!-- Sincronizar listas más recientes desde BD (Solo Demo) -->
+            <VBtn
+              v-if="props.isDemoTenant"
+              icon
+              variant="tonal"
+              color="primary"
+              size="38"
+              class="rounded-circle shadow-sm"
+              :disabled="props.isSyncingDemo"
+              :loading="props.isSyncingDemo"
+              @click="emit('sync-demo')"
+            >
+              <VIcon
+                icon="tabler-database-import"
+                size="20"
+              />
+              <VTooltip activator="parent" location="top">
+                {{ props.isSyncingDemo ? 'Sincronizando desde BD...' : 'Sincronizar catálogo Demo (BD)' }}
               </VTooltip>
             </VBtn>
 
