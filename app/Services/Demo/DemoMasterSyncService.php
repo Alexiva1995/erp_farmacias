@@ -526,7 +526,13 @@ class DemoMasterSyncService
                 }
 
                 $sourceCols = array_map(fn ($c) => $c->Field, $db->select("SHOW COLUMNS FROM `{$sourceDb}`.`{$table}`"));
-                $demoCols = array_map(fn ($c) => $c->Field, $db->select("SHOW COLUMNS FROM `{$demoDb}`.`{$table}`"));
+                $demoCols = array_map(
+                    fn ($c) => $c->Field,
+                    array_filter(
+                        $db->select("SHOW COLUMNS FROM `{$demoDb}`.`{$table}`"),
+                        fn ($c) => stripos((string) ($c->Extra ?? ''), 'GENERATED') === false
+                    )
+                );
                 $commonCols = array_values(array_intersect($sourceCols, $demoCols));
 
                 if (empty($commonCols)) {
