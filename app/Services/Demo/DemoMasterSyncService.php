@@ -270,20 +270,25 @@ class DemoMasterSyncService
 
         $demoTenantId = (string) $demoTenant->getTenantKey();
         $sourceTenant = $this->resolveSourceTenant($sourceHint, $demoTenantId);
+        $useCentralSource = !$sourceTenant && $this->isCentralSourceHint($sourceHint);
 
-        if (!$sourceTenant) {
+        if (!$sourceTenant && !$useCentralSource) {
             throw new \RuntimeException("No se encontró el tenant origen '{$sourceHint}'.");
         }
 
         $sourceInvoices = [];
         $sourceSuppliersById = [];
+        $sourceLabel = $sourceTenant ? (string) $sourceTenant->getTenantKey() : 'farmaciabs (central)';
 
-        $sourceTenant->run(function () use (&$sourceInvoices, &$sourceSuppliersById) {
-            if (!Schema::hasTable('invoices') || !Schema::hasTable('suppliers')) {
+        $collectCallback = function (?string $connection = null) use (&$sourceInvoices, &$sourceSuppliersById) {
+            $schema = $connection ? Schema::connection($connection) : Schema::getFacadeRoot();
+            $dbConn = $connection ? DB::connection($connection) : DB::getFacadeRoot();
+
+            if (!$schema->hasTable('invoices') || !$schema->hasTable('suppliers')) {
                 return;
             }
 
-            $sourceInvoices = DB::table('invoices')
+            $sourceInvoices = $dbConn->table('invoices')
                 ->where('status', 'pending')
                 ->where('invoice_number', 'NOT LIKE', 'ND%')
                 ->get()
@@ -295,7 +300,7 @@ class DemoMasterSyncService
             ))));
 
             if (!empty($supplierIds)) {
-                $suppliers = DB::table('suppliers')
+                $suppliers = $dbConn->table('suppliers')
                     ->whereIn('id', $supplierIds)
                     ->get();
 
@@ -303,11 +308,18 @@ class DemoMasterSyncService
                     $sourceSuppliersById[(int) $sup->id] = $sup;
                 }
             }
-        });
+        };
+
+        if ($sourceTenant) {
+            $sourceTenant->run(fn () => $collectCallback(null));
+        } else {
+            $centralConn = config('tenancy.database.central_connection', 'mysql');
+            $collectCallback($centralConn);
+        }
 
         if (empty($sourceInvoices)) {
             return [
-                'source_tenant' => (string) $sourceTenant->getTenantKey(),
+                'source_tenant' => $sourceLabel,
                 'inserted' => 0,
                 'skipped' => 0,
             ];
@@ -407,7 +419,7 @@ class DemoMasterSyncService
         }
 
         return [
-            'source_tenant' => (string) $sourceTenant->getTenantKey(),
+            'source_tenant' => $sourceLabel,
             'inserted' => $inserted,
             'skipped' => $skipped,
         ];
@@ -448,17 +460,32 @@ class DemoMasterSyncService
 
         $demoId = (string) $demoTenant->getTenantKey();
         $sourceTenant = $this->resolveSourceTenant($sourceHint, $demoId);
-        if (!$sourceTenant) {
+        $useCentralSource = !$sourceTenant && $this->isCentralSourceHint($sourceHint);
+
+        if (!$sourceTenant && !$useCentralSource) {
             throw new \RuntimeException("No se encontró el tenant origen '{$sourceHint}'.");
         }
 
-        $sourceDb = $sourceTenant->database()->getName();
-        $demoDb = $demoTenant->database()->getName();
         $centralConn = config('tenancy.database.central_connection', 'mysql');
         $db = DB::connection($centralConn);
 
-        // Tablas del sistema que nunca se sobrescriben
-        $skipTables = ['migrations', 'personal_access_tokens', 'jobs', 'failed_jobs', 'sessions'];
+        $sourceDb = $sourceTenant ? $sourceTenant->database()->getName() : (string) $db->getDatabaseName();
+        $sourceLabel = $sourceTenant ? (string) $sourceTenant->getTenantKey() : 'farmaciabs (central)';
+        $demoDb = $demoTenant->database()->getName();
+
+        // Tablas del sistema y centrales que nunca se sobrescriben
+        $skipTables = [
+            'migrations',
+            'personal_access_tokens',
+            'jobs',
+            'failed_jobs',
+            'sessions',
+            'tenants',
+            'domains',
+            'saas_plans',
+            'saas_subscriptions',
+            'saas_subscription_payments',
+        ];
 
         // Si Demo ya tiene usuarios creados, preservar users y roles asignados para no perder acceso
         $demoHasUsers = false;
@@ -532,10 +559,30 @@ class DemoMasterSyncService
         }
 
         return [
-            'source_tenant' => (string) $sourceTenant->getTenantKey(),
+            'source_tenant' => $sourceLabel,
             'tables_replicated' => $tablesReplicated,
             'catalog_sync' => $catalogSync,
         ];
+    }
+
+    /**
+     * Determina si el origen solicitado corresponde a la conexión central (ej. farmaciabs.com).
+     */
+    private function isCentralSourceHint(string $hint): bool
+    {
+        $clean = strtolower(trim($hint));
+        if (in_array($clean, ['farmaciabs', 'farmacia bs', 'central', 'main'], true)) {
+            return true;
+        }
+
+        $centralDomains = array_map('strtolower', (array) config('tenancy.central_domains', []));
+        foreach ($centralDomains as $domain) {
+            if ($domain !== '' && str_contains($domain, $clean)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
