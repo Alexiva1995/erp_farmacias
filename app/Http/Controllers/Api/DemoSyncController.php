@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Central\ReplicateDemoTenantRequest;
 use App\Http\Requests\Demo\DemoSyncInvoicesRequest;
+use App\Models\Tenant;
 use App\Services\Demo\DemoMasterSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -113,5 +115,43 @@ class DemoSyncController extends Controller
         return response()->json([
             'message' => 'Esta acción está habilitada únicamente para el entorno Demo.',
         ], 403);
+    }
+
+    /**
+     * Replica toda la base de datos de farmaciabs hacia el tenant Demo desde el panel central.
+     */
+    public function replicateDemoTenant(ReplicateDemoTenantRequest $request, string $id): JsonResponse
+    {
+        try {
+            $demoTenant = Tenant::with('domains')->findOrFail($id);
+            if (!$this->demoMasterSyncService->isDemoTenantModel($demoTenant)) {
+                return $this->forbiddenDemoResponse();
+            }
+
+            $validated = $request->validated();
+            $sourceHint = (string) ($validated['source_tenant'] ?? 'farmaciabs');
+            $syncCatalog = (bool) ($validated['sync_catalog'] ?? true);
+
+            $result = $this->demoMasterSyncService->replicateDatabaseToDemo(
+                $demoTenant,
+                $sourceHint,
+                $syncCatalog
+            );
+
+            return response()->json([
+                'message' => sprintf(
+                    'BD replicada desde %s (%d tablas) hacia Demo.',
+                    $result['source_tenant'],
+                    $result['tables_replicated']
+                ),
+                'data' => $result,
+            ]);
+        } catch (\Throwable $e) {
+            \Log::error('Error en replicateDemoTenant: ' . $e->getMessage(), ['exception' => $e]);
+
+            return response()->json([
+                'message' => 'No se pudo replicar la BD hacia Demo: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 }

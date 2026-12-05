@@ -414,6 +414,131 @@ class DemoMasterSyncService
     }
 
     /**
+     * Verifica si un modelo Tenant corresponde al entorno Demo.
+     */
+    public function isDemoTenantModel(Tenant $tenant): bool
+    {
+        if (strtolower((string) $tenant->getTenantKey()) === 'demo') {
+            return true;
+        }
+
+        if (str_contains(strtolower((string) ($tenant->company_name ?? '')), 'demo')) {
+            return true;
+        }
+
+        return $tenant->domains()
+            ->where('domain', 'like', 'demo.%')
+            ->exists();
+    }
+
+    /**
+     * Replica toda la base de datos de un tenant origen (ej. farmaciabs) hacia el tenant Demo,
+     * preservando usuarios existentes en Demo y opcionalmente sincronizando Master + Comparador.
+     *
+     * @return array{source_tenant: string, tables_replicated: int, catalog_sync: array<string, mixed>|null}
+     */
+    public function replicateDatabaseToDemo(
+        Tenant $demoTenant,
+        string $sourceHint = 'farmaciabs',
+        bool $syncMasterAndComparator = true
+    ): array {
+        if (!$this->isDemoTenantModel($demoTenant)) {
+            throw new \RuntimeException('Solo se permite replicar hacia un tenant Demo.');
+        }
+
+        $demoId = (string) $demoTenant->getTenantKey();
+        $sourceTenant = $this->resolveSourceTenant($sourceHint, $demoId);
+        if (!$sourceTenant) {
+            throw new \RuntimeException("No se encontró el tenant origen '{$sourceHint}'.");
+        }
+
+        $sourceDb = $sourceTenant->database()->getName();
+        $demoDb = $demoTenant->database()->getName();
+        $centralConn = config('tenancy.database.central_connection', 'mysql');
+        $db = DB::connection($centralConn);
+
+        // Tablas del sistema que nunca se sobrescriben
+        $skipTables = ['migrations', 'personal_access_tokens', 'jobs', 'failed_jobs', 'sessions'];
+
+        // Si Demo ya tiene usuarios creados, preservar users y roles asignados para no perder acceso
+        $demoHasUsers = false;
+        try {
+            $userCount = (int) ($db->selectOne("SELECT COUNT(*) AS cnt FROM `{$demoDb}`.`users`")->cnt ?? 0);
+            $demoHasUsers = $userCount > 0;
+        } catch (\Throwable) {
+            $demoHasUsers = false;
+        }
+
+        if ($demoHasUsers) {
+            $skipTables[] = 'users';
+            $skipTables[] = 'model_has_roles';
+            $skipTables[] = 'model_has_permissions';
+        }
+
+        $sourceTablesRaw = $db->select("SHOW FULL TABLES FROM `{$sourceDb}` WHERE Table_type = 'BASE TABLE'");
+        $demoTablesRaw = $db->select("SHOW FULL TABLES FROM `{$demoDb}` WHERE Table_type = 'BASE TABLE'");
+
+        $demoTableSet = [];
+        foreach ($demoTablesRaw as $row) {
+            $arr = array_values((array) $row);
+            if (!empty($arr[0])) {
+                $demoTableSet[(string) $arr[0]] = true;
+            }
+        }
+
+        $tablesReplicated = 0;
+
+        $db->statement('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            foreach ($sourceTablesRaw as $row) {
+                $arr = array_values((array) $row);
+                $table = (string) ($arr[0] ?? '');
+
+                if ($table === '' || in_array($table, $skipTables, true) || !isset($demoTableSet[$table])) {
+                    continue;
+                }
+
+                $sourceCols = array_map(fn ($c) => $c->Field, $db->select("SHOW COLUMNS FROM `{$sourceDb}`.`{$table}`"));
+                $demoCols = array_map(fn ($c) => $c->Field, $db->select("SHOW COLUMNS FROM `{$demoDb}`.`{$table}`"));
+                $commonCols = array_values(array_intersect($sourceCols, $demoCols));
+
+                if (empty($commonCols)) {
+                    continue;
+                }
+
+                $colsSql = implode(', ', array_map(fn (string $c) => "`{$c}`", $commonCols));
+
+                $db->statement("TRUNCATE TABLE `{$demoDb}`.`{$table}`");
+                $db->statement("INSERT INTO `{$demoDb}`.`{$table}` ({$colsSql}) SELECT {$colsSql} FROM `{$sourceDb}`.`{$table}`");
+                $tablesReplicated++;
+            }
+        } finally {
+            $db->statement('SET FOREIGN_KEY_CHECKS=1');
+        }
+
+        $catalogSync = null;
+        if ($syncMasterAndComparator) {
+            $demoTenant->run(function () use (&$catalogSync) {
+                $suppliers = $this->syncSuppliersFromMaster();
+                $products = $this->syncProductsFromMaster();
+                $comparator = $this->demoContextService->syncLatestFromTenants();
+
+                $catalogSync = [
+                    'suppliers' => $suppliers,
+                    'products' => $products,
+                    'comparator' => $comparator,
+                ];
+            });
+        }
+
+        return [
+            'source_tenant' => (string) $sourceTenant->getTenantKey(),
+            'tables_replicated' => $tablesReplicated,
+            'catalog_sync' => $catalogSync,
+        ];
+    }
+
+    /**
      * Sincroniza catálogos auxiliares (laboratories, categories, origins, groups) y retorna mapa master_id => demo_id.
      *
      * @return array<int, int>

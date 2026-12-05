@@ -1161,6 +1161,48 @@ const confirmDeleteTenant = (tenant) => {
   isDeleteDialogOpen.value = true
 }
 
+const isReplicatingDemoId = ref(null)
+
+const isDemoTenantRow = (item) => {
+  const row = item?.raw ?? item ?? {}
+  const id = String(row.id ?? '').toLowerCase()
+  const name = String(row.company_name ?? '').toLowerCase()
+  const domains = Array.isArray(row.domains) ? row.domains : []
+  const hasDemoDomain = domains.some((d) => String(d?.domain ?? d ?? '').toLowerCase().startsWith('demo.'))
+  return id === 'demo' || name.includes('demo') || hasDemoDomain
+}
+
+const handleReplicateDemo = async (item) => {
+  const row = item?.raw ?? item ?? {}
+  const tenantId = row.id
+  if (!tenantId || isReplicatingDemoId.value) return
+
+  const confirmed = await confirmDialog({
+    title: '¿Replicar BD completa desde Farmacia BS?',
+    text: 'Se copiarán todos los datos de Farmacia BS hacia este entorno Demo (preservando sus usuarios actuales) y se actualizarán Proveedores, Productos del Master y Comparador.',
+    icon: 'warning',
+    confirmButtonText: 'Sí, replicar todo',
+    cancelButtonText: 'Cancelar',
+  })
+
+  if (!confirmed) return
+
+  isReplicatingDemoId.value = tenantId
+  try {
+    const { data } = await axios.post(`/central/tenants/${tenantId}/replicate-demo`, {
+      source_tenant: 'farmaciabs',
+      sync_catalog: true,
+    })
+    toast.success(data?.message || 'Entorno Demo replicado exitosamente.')
+    await fetchTenants()
+  } catch (error) {
+    console.error('Error al replicar BD hacia Demo:', error)
+    toast.error(error?.response?.data?.message || 'No se pudo replicar la BD hacia Demo.')
+  } finally {
+    isReplicatingDemoId.value = null
+  }
+}
+
 // Estado para gestión de dominios del tenant
 const isManageDomainsDialogOpen = ref(false)
 const isAddingDomain = ref(false)
@@ -1712,6 +1754,18 @@ onMounted(() => {
                     size="small"
                     title="Editar plan, límites, contacto y vencimiento"
                     @click="openBillingDialog(item)"
+                  />
+
+                  <VBtn
+                    v-if="isDemoTenantRow(item)"
+                    icon="tabler-database-share"
+                    variant="text"
+                    color="primary"
+                    size="small"
+                    :loading="isReplicatingDemoId === (item.id ?? item.raw?.id)"
+                    :disabled="Boolean(isReplicatingDemoId)"
+                    title="Replicar BD desde Farmacia BS + Master/Comparador"
+                    @click="handleReplicateDemo(item)"
                   />
 
                   <VBtn
