@@ -8,6 +8,9 @@ use App\Contracts\Repositories\SaasSubscriptionRepositoryInterface;
 use App\Contracts\Tenancy\SaasSubscriptionServiceInterface;
 use App\Enums\SaasBillingCycleEnum;
 use App\Enums\SaasSubscriptionStatusEnum;
+use App\Helpers\FtpCrypt;
+use App\Mail\PaymentProcessedMail;
+use App\Models\GeneralSetting;
 use App\Models\SaasPlan;
 use App\Models\SaasSubscription;
 use App\Models\SaasSubscriptionPayment;
@@ -17,6 +20,8 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -239,7 +244,9 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
      */
     public function registerPaymentAndRenew(array $data, ?int $userId = null): SaasSubscriptionPayment
     {
-        return DB::transaction(function () use ($data, $userId) {
+        $autoApprove = (bool) ($data['auto_approve'] ?? true);
+
+        $payment = DB::transaction(function () use ($data, $userId, $autoApprove) {
             $subscription = null;
 
             if (!empty($data['saas_subscription_id'])) {
@@ -260,7 +267,6 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 throw new InvalidArgumentException('No se encontró la suscripción o empresa especificada.');
             }
 
-            $autoApprove = (bool) ($data['auto_approve'] ?? true);
             $planCode = !empty($data['plan_code']) ? strtolower((string) $data['plan_code']) : $subscription->plan_code;
             $planModel = $this->repository->findPlanByCodeOrId($planCode);
 
@@ -313,6 +319,12 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
 
             return $payment->load('subscription');
         });
+
+        if ($autoApprove) {
+            $this->sendPaymentProcessedEmail($payment);
+        }
+
+        return $payment;
     }
 
     /**
@@ -320,7 +332,9 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
      */
     public function approvePayment(int $paymentId, ?int $userId = null): SaasSubscriptionPayment
     {
-        return DB::transaction(function () use ($paymentId, $userId) {
+        $shouldNotify = false;
+
+        $payment = DB::transaction(function () use ($paymentId, $userId, &$shouldNotify) {
             $payment = $this->repository->findPaymentById($paymentId);
             if (!$payment || !$payment->subscription) {
                 throw new InvalidArgumentException('Pago o suscripción no encontrada.');
@@ -352,9 +366,16 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 : null;
 
             $this->applyRenewalToSubscription($subscription, $planModel, $planCode, $newEnd, $agreedMonthlyPrice);
+            $shouldNotify = true;
 
             return $payment->fresh(['subscription']);
         });
+
+        if ($shouldNotify) {
+            $this->sendPaymentProcessedEmail($payment);
+        }
+
+        return $payment;
     }
 
     /**
@@ -380,7 +401,9 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
      */
     public function updatePayment(int $paymentId, array $data): SaasSubscriptionPayment
     {
-        return DB::transaction(function () use ($paymentId, $data) {
+        $becameApproved = false;
+
+        $payment = DB::transaction(function () use ($paymentId, $data, &$becameApproved) {
             $payment = $this->repository->findPaymentById($paymentId);
             if (!$payment) {
                 throw new InvalidArgumentException('El registro de pago no existe.');
@@ -431,8 +454,18 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 }
             }
 
+            if ($previousStatus !== 'approved' && $newStatus === 'approved') {
+                $becameApproved = true;
+            }
+
             return $payment->fresh(['subscription']);
         });
+
+        if ($becameApproved) {
+            $this->sendPaymentProcessedEmail($payment);
+        }
+
+        return $payment;
     }
 
     /**
@@ -745,6 +778,108 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
     public function flushTenantSubscriptionCache(string $tenantId): void
     {
         Cache::forget("saas_subscription_state:{$tenantId}");
+    }
+
+    /**
+     * Enviar correo de confirmación de pago procesado y próxima fecha de pago al cliente.
+     */
+    protected function sendPaymentProcessedEmail(SaasSubscriptionPayment $payment): void
+    {
+        try {
+            $payment->loadMissing(['subscription.plan']);
+            $subscription = $payment->subscription;
+            if (!$subscription) {
+                return;
+            }
+
+            $recipient = trim((string) ($subscription->contact_email ?? ''));
+            if ($recipient === '') {
+                Log::info("[SaasSubscriptionService] Pago #{$payment->id} procesado sin correo de contacto configurado para tenant {$subscription->tenant_id}.");
+                return;
+            }
+
+            $tenant = $subscription->tenant_id
+                ? Tenant::with('domains')->find($subscription->tenant_id)
+                : null;
+            $domain = $tenant?->domains->first()?->domain
+                ?? ($subscription->tenant_id ? "{$subscription->tenant_id}.tovaerp.com" : 'tovaerp.com');
+
+            $nextDateRaw = $subscription->current_period_ends_at ?? $payment->period_ends_at;
+            $nextPaymentDate = $nextDateRaw
+                ? Carbon::parse($nextDateRaw)->format('d/m/Y')
+                : 'Por definir';
+
+            $period = ($payment->period_starts_at && $payment->period_ends_at)
+                ? Carbon::parse($payment->period_starts_at)->format('d/m/Y') . ' al ' . Carbon::parse($payment->period_ends_at)->format('d/m/Y')
+                : null;
+
+            $planName = $subscription->plan?->name
+                ?? strtoupper((string) ($payment->plan_code ?: $subscription->plan_code ?: 'BASIC'));
+
+            $data = [
+                'company_name' => $subscription->company_name ?: ($tenant?->company_name ?: $subscription->tenant_id),
+                'site_name' => $domain,
+                'site_url' => "https://{$domain}/",
+                'receipt_number' => $payment->receipt_number,
+                'plan_name' => $planName,
+                'amount_usd' => (float) $payment->amount_usd,
+                'payment_method' => $this->formatPaymentMethodLabel((string) $payment->payment_method),
+                'reference_number' => $payment->reference_number,
+                'paid_at' => $payment->paid_at ? Carbon::parse($payment->paid_at)->format('d/m/Y H:i') : now()->format('d/m/Y H:i'),
+                'period' => $period,
+                'next_payment_date' => $nextPaymentDate,
+            ];
+
+            $this->configureDynamicMailer();
+            Mail::to($recipient)->send(new PaymentProcessedMail($data));
+        } catch (\Throwable $e) {
+            Log::error("[SaasSubscriptionService] Error enviando correo de pago procesado (#{$payment->id}): " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Formatear el nombre legible del método de pago.
+     */
+    protected function formatPaymentMethodLabel(string $method): string
+    {
+        return match (strtolower(trim($method))) {
+            'transfer', 'bank_transfer' => 'Transferencia Bancaria',
+            'binance', 'usdt', 'crypto' => 'Binance Pay (USDT)',
+            'cash', 'efectivo' => 'Efectivo',
+            'zelle' => 'Zelle',
+            'pago_movil', 'pagomovil' => 'Pago Móvil',
+            'card', 'credit_card' => 'Tarjeta',
+            default => ucfirst(str_replace('_', ' ', $method)),
+        };
+    }
+
+    /**
+     * Configurar dinámicamente el mailer SMTP usando las credenciales Gmail de GeneralSetting si existen.
+     */
+    protected function configureDynamicMailer(): void
+    {
+        $settings = GeneralSetting::first();
+        $syncEmail = trim((string) ($settings?->gmail_sync_email ?? ''));
+        $rawSyncPass = (string) ($settings?->gmail_sync_password ?? '');
+
+        if ($syncEmail !== '' && $rawSyncPass !== '') {
+            try {
+                $syncPass = FtpCrypt::decrypt($rawSyncPass);
+            } catch (\Throwable) {
+                $syncPass = $rawSyncPass;
+            }
+
+            config([
+                'mail.default' => 'smtp',
+                'mail.mailers.smtp.host' => 'smtp.gmail.com',
+                'mail.mailers.smtp.port' => 465,
+                'mail.mailers.smtp.encryption' => 'ssl',
+                'mail.mailers.smtp.username' => $syncEmail,
+                'mail.mailers.smtp.password' => $syncPass,
+                'mail.from.address' => $syncEmail,
+                'mail.from.name' => 'TOVA ERP',
+            ]);
+        }
     }
 
     /**
