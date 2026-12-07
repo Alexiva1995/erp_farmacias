@@ -138,14 +138,14 @@
     {
         "supplier_id": "15",
         "type": "ftp",
-        "host": "ftp1.vitalclinicdrogueria.com",
+        "host": "ftp3.vitalclinicdrogueria.com",
         "port": null,
         "username": "ftp1@vitalcliniconline.com",
         "password": "eyJpdiI6IlFyUjlpTEJHQlFQRnA2NHpZd0E4Wnc9PSIsInZhbHVlIjoiWW0xeWtqNlYrQ1dTMWZ0UHpLMk1ZQT09IiwibWFjIjoiYzI5MDYzOWZhMTAwNDlhMzUwNWE4Mjg4Y2IzYjc2OWZhYzAyMWUyYzc3YjYwNDY5YmE1M2U3ZjNlODZjYTRkYyIsInRhZyI6IiJ9",
         "path": "Existencia/inventario.txt",
         "pasv": true,
         "has_header": false,
-        "invoice_path": "Facturas/3613",
+        "invoice_path": "Facturas",
         "structure": {
             "0": {
                 "file_field": "codigo_producto",

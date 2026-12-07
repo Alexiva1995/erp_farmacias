@@ -2024,7 +2024,19 @@ class SupplierConnectionService
      */
     public function resolveEffectiveConnection(SupplierConnection $connection): SupplierConnection
     {
+        $normalizeLegacyVitalclinic = static function (SupplierConnection $conn): void {
+            $resolvedHost = strtolower(trim((string) ($conn->getAttribute('host') ?? '')));
+            if (in_array($resolvedHost, ['ftp1.vitalclinicdrogueria.com', '195.35.33.28'], true)) {
+                $conn->setAttribute('host', 'ftp3.vitalclinicdrogueria.com');
+            }
+            $resolvedPath = trim((string) ($conn->getAttribute('path') ?? ''));
+            if (str_contains(strtolower((string) ($conn->getAttribute('host') ?? '')), 'vitalclinic') && ($resolvedPath === '' || $resolvedPath === 'Articulos.txt')) {
+                $conn->setAttribute('path', 'Existencia/inventario.txt');
+            }
+        };
+
         if (!function_exists('tenancy') || !tenancy()->initialized) {
+            $normalizeLegacyVitalclinic($connection);
             return $connection;
         }
 
@@ -2074,6 +2086,7 @@ class SupplierConnectionService
                 ->first();
 
             if (!$masterTemplate) {
+                $normalizeLegacyVitalclinic($connection);
                 return $connection;
             }
 
@@ -2151,6 +2164,8 @@ class SupplierConnectionService
         } catch (\Throwable $e) {
             Log::debug('No se pudo resolver plantilla técnica desde Master para conexión #' . $connection->id . ': ' . $e->getMessage());
         }
+
+        $normalizeLegacyVitalclinic($connection);
 
         return $connection;
     }
