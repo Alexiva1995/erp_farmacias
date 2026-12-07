@@ -1304,8 +1304,8 @@ class SupplierQueryService
             ->orderBy($sortColumn, $sortOrder)
             ->paginate($perPage);
 
-        $this->attachProductPhotos($results);
         $this->attachMasterComparatorContext($results, $groupByProduct, $enableDiscounts, $sortBy, $sortOrder);
+        $this->attachProductPhotos($results);
 
         return $results;
     }
@@ -1537,13 +1537,27 @@ class SupplierQueryService
         $masterProducts = collect();
 
         try {
-            if (\Illuminate\Support\Facades\Schema::connection('master_catalog')->hasTable('products')) {
+            $masterSchema = \Illuminate\Support\Facades\Schema::connection('master_catalog');
+            if ($masterSchema->hasTable('products')) {
                 $masterBaseUrl = Supplier::resolveMasterAssetBaseUrl() ?: rtrim((string) config('app.url'), '/');
+                $hasMasterLabs = $masterSchema->hasTable('laboratories') && $masterSchema->hasColumn('products', 'laboratory_id');
+                $hasMasterActive = $masterSchema->hasColumn('products', 'active_ingredient');
 
-                $masterProducts = \Illuminate\Support\Facades\DB::connection('master_catalog')
+                $masterQuery = \Illuminate\Support\Facades\DB::connection('master_catalog')
                     ->table('products')
-                    ->select(['barcode', 'name', 'photo_url'])
-                    ->whereIn('barcode', $barcodes)
+                    ->whereIn('products.barcode', $barcodes);
+
+                $selectCols = ['products.barcode', 'products.photo_url'];
+                if ($hasMasterActive) {
+                    $selectCols[] = 'products.active_ingredient as master_active_ingredient';
+                }
+                if ($hasMasterLabs) {
+                    $masterQuery->leftJoin('laboratories as mlab', 'mlab.id', '=', 'products.laboratory_id');
+                    $selectCols[] = 'mlab.name as master_laboratory_name';
+                }
+
+                $masterProducts = $masterQuery
+                    ->select($selectCols)
                     ->get()
                     ->map(function ($p) use ($masterBaseUrl) {
                         $url = trim((string) ($p->photo_url ?? ''));
@@ -1555,7 +1569,8 @@ class SupplierQueryService
                             $url = $masterBaseUrl . '/storage/' . $cleanPath;
                         }
                         $p->photo_url = $url !== '' ? $url : null;
-                        $p->name = trim((string) ($p->name ?? ''));
+                        $p->master_active_ingredient = trim((string) ($p->master_active_ingredient ?? ''));
+                        $p->master_laboratory_name = trim((string) ($p->master_laboratory_name ?? ''));
 
                         return $p;
                     })
@@ -1565,14 +1580,39 @@ class SupplierQueryService
             // Ignorar si no existe conexión master_catalog
         }
 
-        $collection->transform(function ($item) use ($localPhotos, $masterProducts) {
+        $isMissing = fn ($val) => $val === null || trim((string) $val) === '' || strtoupper(trim((string) $val)) === 'N/A';
+
+        $collection->transform(function ($item) use ($localPhotos, $masterProducts, $isMissing) {
             $bc = trim((string) ($item->barcode ?? ''));
             $masterRow = $masterProducts->get($bc);
 
-            // Conservar el nombre del proveedor; usar master_catalog únicamente como respaldo de fotografía
+            // Conservar el nombre del proveedor; usar master_catalog como respaldo de foto, principio activo y laboratorio
             $item->photo_url = $localPhotos->get($bc)?->photo_url
                 ?? $masterRow?->photo_url
                 ?? null;
+
+            $masterActive = $masterRow?->master_active_ingredient ?? '';
+            $masterLab = $masterRow?->master_laboratory_name ?? '';
+
+            if ($isMissing($item->active_ingredient ?? null) && $masterActive !== '') {
+                $item->active_ingredient = $masterActive;
+            }
+            if ($isMissing($item->laboratory_name ?? null) && $masterLab !== '') {
+                $item->laboratory_name = $masterLab;
+            }
+
+            // Aplicar también como respaldo en ofertas alternativas si la droguería no trajo principio activo o laboratorio
+            if (!empty($item->alternative_offers) && is_array($item->alternative_offers) && ($masterActive !== '' || $masterLab !== '')) {
+                $item->alternative_offers = array_map(function ($alt) use ($masterActive, $masterLab, $isMissing) {
+                    if ($isMissing($alt['active_ingredient'] ?? null) && $masterActive !== '') {
+                        $alt['active_ingredient'] = $masterActive;
+                    }
+                    if ($isMissing($alt['laboratory_name'] ?? null) && $masterLab !== '') {
+                        $alt['laboratory_name'] = $masterLab;
+                    }
+                    return $alt;
+                }, $item->alternative_offers);
+            }
 
             return $item;
         });
