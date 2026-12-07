@@ -609,6 +609,17 @@ class PurchaseBookRepository implements PurchaseBookContract
         return $book->fresh();
     }
 
+    public function deleteBook(PurchaseBook $book): bool
+    {
+        if ($book->isClosed()) {
+            throw new \DomainException("No se puede eliminar un libro de compras que ya se encuentra cerrado.");
+        }
+
+        return DB::transaction(function () use ($book): bool {
+            return (bool) $book->delete();
+        });
+    }
+
     public function recalculateTotals(PurchaseBook $book): void
     {
         $totals = $book->entries()

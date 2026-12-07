@@ -3,7 +3,7 @@ import GeneratePurchaseBookPeriodDialog from "@/components/fiscal/GeneratePurcha
 import PurchaseBookFilters from "@/components/fiscal/PurchaseBookFilters.vue";
 import PurchaseBookTable from "@/components/fiscal/PurchaseBookTable.vue";
 import axios from "@/plugins/axios";
-import { toast } from "@/plugins/sweetalert";
+import { Swal, toast } from "@/plugins/sweetalert";
 import { onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 
@@ -26,6 +26,7 @@ const filters = reactive({
 // Modales
 const showGenerateModal = ref(false);
 const isGenerating = ref(false);
+const deletingBookId = ref(null);
 
 // Cargar Libros de Compras desde la API
 const fetchBooks = async () => {
@@ -78,6 +79,36 @@ const handleExportExcel = (id) => {
 
 const handleExportPdf = (id) => {
   window.open(`/api/purchase-books/${id}/export/pdf`, "_blank");
+};
+
+// Eliminar período abierto del libro de compras
+const handleDeleteBook = async (book) => {
+  const result = await Swal.fire({
+    title: "¿Eliminar período?",
+    html: `
+      <p class="mb-2">Se eliminará el período <strong>${book.period_label}</strong> del Libro de Compras.</p>
+      <p class="text-caption text-medium-emphasis mb-0">Solo se borrará el registro del libro fiscal; las facturas y retenciones originales del sistema se mantienen intactas.</p>
+    `,
+    icon: "warning",
+    showCancelButton: true,
+    confirmButtonText: "Sí, eliminar",
+    cancelButtonText: "Cancelar",
+    confirmButtonColor: "#d33",
+  });
+
+  if (!result.isConfirmed) return;
+
+  deletingBookId.value = book.id;
+  try {
+    const res = await axios.delete(`/purchase-books/${book.id}`);
+    toast.success(res.data?.message || "Período eliminado exitosamente.");
+    await fetchBooks();
+  } catch (error) {
+    console.error("Error al eliminar período del libro de compras:", error);
+    toast.error(error.response?.data?.message || "No se pudo eliminar el período.");
+  } finally {
+    deletingBookId.value = null;
+  }
 };
 
 // Generación Manual de Período
@@ -157,6 +188,7 @@ onMounted(() => {
     <PurchaseBookTable
       :books="books"
       :loading="loading"
+      :deleting-id="deletingBookId"
       :total-books="totalBooks"
       :page="page"
       :items-per-page="itemsPerPage"
@@ -164,6 +196,7 @@ onMounted(() => {
       @view-detail="openBookDetail"
       @export-excel="handleExportExcel"
       @export-pdf="handleExportPdf"
+      @delete-book="handleDeleteBook"
       @create-period="showGenerateModal = true"
     />
 

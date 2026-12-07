@@ -4,6 +4,7 @@ import AppEmptyState from "@/components/AppEmptyState.vue";
 const props = defineProps({
   books: { type: Array, required: true },
   loading: { type: Boolean, default: false },
+  deletingId: { type: [Number, null], default: null },
   totalBooks: { type: Number, required: true },
   itemsPerPage: { type: Number, required: true },
   page: { type: Number, required: true },
@@ -14,6 +15,7 @@ const emit = defineEmits([
   "view-detail",
   "export-excel",
   "export-pdf",
+  "delete-book",
   "create-period",
 ]);
 
@@ -26,7 +28,7 @@ const tableHeaders = [
   { title: "CRÉDITO (IVA)", key: "total_general_vat", sortable: false, align: "end", minWidth: "125px" },
   { title: "RET. IVA", key: "total_vat_withheld", sortable: false, align: "end", minWidth: "115px" },
   { title: "ESTADO", key: "status", sortable: false, align: "center", minWidth: "110px" },
-  { title: "ACCIONES", key: "actions", sortable: false, align: "center", width: "130px", minWidth: "130px" },
+  { title: "ACCIONES", key: "actions", sortable: false, align: "center", width: "160px", minWidth: "160px" },
 ];
 
 const formatNumber = (val) => {
@@ -164,6 +166,24 @@ const formatNumber = (val) => {
                 @click="emit('export-pdf', item.id)"
               >
                 <VIcon size="16">tabler-file-type-pdf</VIcon>
+              </VBtn>
+            </template>
+          </VTooltip>
+
+          <!-- Eliminar Período (solo libros abiertos) -->
+          <VTooltip v-if="!item.is_closed" text="Eliminar Período" location="top">
+            <template #activator="{ props: tooltipProps }">
+              <VBtn
+                v-bind="tooltipProps"
+                icon
+                variant="text"
+                size="x-small"
+                color="error"
+                :loading="deletingId === item.id"
+                :disabled="deletingId !== null"
+                @click="emit('delete-book', item)"
+              >
+                <VIcon size="16">tabler-trash</VIcon>
               </VBtn>
             </template>
           </VTooltip>

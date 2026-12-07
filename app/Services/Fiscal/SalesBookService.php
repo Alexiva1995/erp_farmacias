@@ -88,6 +88,12 @@ class SalesBookService
         return $this->salesBookRepository->closeBook($book, $userId);
     }
 
+    public function deleteBook(int $id): bool
+    {
+        $book = $this->salesBookRepository->getBookById($id);
+        return $this->salesBookRepository->deleteBook($book);
+    }
+
     public function exportExcel(int $id): BinaryFileResponse
     {
         $book = $this->salesBookRepository->getBookById($id);

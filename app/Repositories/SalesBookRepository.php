@@ -540,6 +540,17 @@ class SalesBookRepository implements SalesBookContract
         return $book->fresh();
     }
 
+    public function deleteBook(SalesBook $book): bool
+    {
+        if ($book->isClosed()) {
+            throw new \DomainException("No se puede eliminar un libro de ventas que ya se encuentra cerrado.");
+        }
+
+        return DB::transaction(function () use ($book): bool {
+            return (bool) $book->delete();
+        });
+    }
+
     public function recalculateTotals(SalesBook $book): void
     {
         // Sanear cualquier registro existente cuyo total_sales_with_vat incluya IGTF

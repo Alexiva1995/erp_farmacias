@@ -52,6 +52,11 @@ interface PurchaseBookContract
     public function closeBook(PurchaseBook $book, int $userId): PurchaseBook;
 
     /**
+     * Elimina un libro de compras abierto y sus entradas asociadas.
+     */
+    public function deleteBook(PurchaseBook $book): bool;
+
+    /**
      * Recalcula los totales y el cuadro resumen de un libro.
      */
     public function recalculateTotals(PurchaseBook $book): void;

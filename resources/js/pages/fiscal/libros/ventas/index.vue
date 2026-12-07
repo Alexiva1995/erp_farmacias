@@ -27,6 +27,7 @@ const selectedBookId = ref(null)
 // Modal de Generación Manual de Período
 const showGenerateModal = ref(false)
 const isGenerating = ref(false)
+const deletingBookId = ref(null)
 const generateForm = reactive({
   year: new Date().getFullYear(),
   month: new Date().getMonth() + 1,
@@ -61,7 +62,7 @@ const tableHeaders = [
   { title: 'RET. IVA', key: 'total_vat_withheld', sortable: false, align: 'end', minWidth: '115px' },
   { title: 'IGTF (3%)', key: 'total_igtf', sortable: false, align: 'end', minWidth: '115px' },
   { title: 'ESTADO', key: 'status', sortable: false, align: 'center', minWidth: '110px' },
-  { title: 'ACCIONES', key: 'actions', sortable: false, align: 'center', width: '130px', minWidth: '130px' },
+  { title: 'ACCIONES', key: 'actions', sortable: false, align: 'center', width: '160px', minWidth: '160px' },
 ]
 
 const fetchBooks = async () => {
@@ -96,6 +97,36 @@ const handleExportExcel = (id) => {
 
 const handleExportPdf = (id) => {
   window.open(`/api/sales-books/${id}/export/pdf`, '_blank')
+}
+
+// Eliminar período abierto del libro de ventas
+const handleDeleteBook = async (book) => {
+  const result = await Swal.fire({
+    title: '¿Eliminar período?',
+    html: `
+      <p class="mb-2">Se eliminará el período <strong>${book.period_label}</strong> del Libro de Ventas.</p>
+      <p class="text-caption text-medium-emphasis mb-0">Solo se borrará el registro del libro fiscal; los Reportes Z y ventas originales del sistema se mantienen intactos.</p>
+    `,
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: 'Sí, eliminar',
+    cancelButtonText: 'Cancelar',
+    confirmButtonColor: '#d33',
+  })
+
+  if (!result.isConfirmed) return
+
+  deletingBookId.value = book.id
+  try {
+    const res = await axios.delete(`/sales-books/${book.id}`)
+    toast.success(res.data?.message || 'Período eliminado exitosamente.')
+    await fetchBooks()
+  } catch (error) {
+    console.error('Error al eliminar período del libro de ventas:', error)
+    toast.error(error.response?.data?.message || 'No se pudo eliminar el período.')
+  } finally {
+    deletingBookId.value = null
+  }
 }
 
 const handleGeneratePeriod = async () => {
@@ -328,6 +359,24 @@ onMounted(() => {
                   @click="handleExportPdf(item.id)"
                 >
                   <VIcon size="16">tabler-file-type-pdf</VIcon>
+                </VBtn>
+              </template>
+            </VTooltip>
+
+            <!-- Eliminar Período (solo libros abiertos) -->
+            <VTooltip v-if="!item.is_closed" text="Eliminar Período" location="top">
+              <template #activator="{ props: tooltipProps }">
+                <VBtn
+                  v-bind="tooltipProps"
+                  icon
+                  variant="text"
+                  size="x-small"
+                  color="error"
+                  :loading="deletingBookId === item.id"
+                  :disabled="deletingBookId !== null"
+                  @click="handleDeleteBook(item)"
+                >
+                  <VIcon size="16">tabler-trash</VIcon>
                 </VBtn>
               </template>
             </VTooltip>

@@ -159,6 +159,29 @@ class PurchaseBookController extends Controller
         ]);
     }
 
+    public function destroy(int $id): JsonResponse
+    {
+        try {
+            $this->purchaseBookService->deleteBook($id);
+
+            return response()->json([
+                'message' => 'Período del libro de compras eliminado exitosamente.',
+            ]);
+        } catch (\DomainException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error("Error al eliminar libro de compras {$id}: " . $e->getMessage(), [
+                'exception' => $e,
+            ]);
+
+            return response()->json([
+                'message' => 'Error al eliminar el período del libro de compras.',
+            ], 500);
+        }
+    }
+
     public function exportExcel(int $id): BinaryFileResponse
     {
         return $this->purchaseBookService->exportExcel($id);

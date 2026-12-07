@@ -51,6 +51,11 @@ interface SalesBookContract
     public function closeBook(SalesBook $book, int $userId): SalesBook;
 
     /**
+     * Elimina un libro de ventas abierto y sus entradas asociadas.
+     */
+    public function deleteBook(SalesBook $book): bool;
+
+    /**
      * Recalcula los totales acumulados de un libro de ventas.
      */
     public function recalculateTotals(SalesBook $book): void;

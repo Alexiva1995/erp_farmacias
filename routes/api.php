@@ -1359,6 +1359,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::put('/{id}/entries/{entryId}', [\App\Http\Controllers\Api\PurchaseBookController::class, 'updateEntry']);
         Route::delete('/{id}/entries/{entryId}', [\App\Http\Controllers\Api\PurchaseBookController::class, 'destroyEntry']);
         Route::post('/{id}/close', [\App\Http\Controllers\Api\PurchaseBookController::class, 'close']);
+        Route::delete('/{id}', [\App\Http\Controllers\Api\PurchaseBookController::class, 'destroy']);
         Route::get('/{id}/export/excel', [\App\Http\Controllers\Api\PurchaseBookController::class, 'exportExcel']);
         Route::get('/{id}/export/pdf', [\App\Http\Controllers\Api\PurchaseBookController::class, 'exportPdf']);
     });
@@ -1373,6 +1374,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::put('/{id}/entries/{entryId}', [\App\Http\Controllers\Api\SalesBookController::class, 'updateEntry']);
         Route::delete('/{id}/entries/{entryId}', [\App\Http\Controllers\Api\SalesBookController::class, 'destroyEntry']);
         Route::post('/{id}/close', [\App\Http\Controllers\Api\SalesBookController::class, 'close']);
+        Route::delete('/{id}', [\App\Http\Controllers\Api\SalesBookController::class, 'destroy']);
         Route::get('/{id}/export/excel', [\App\Http\Controllers\Api\SalesBookController::class, 'exportExcel']);
         Route::get('/{id}/export/pdf', [\App\Http\Controllers\Api\SalesBookController::class, 'exportPdf']);
     });

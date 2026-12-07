@@ -90,6 +90,12 @@ class PurchaseBookService
         return $this->purchaseBookRepository->closeBook($book, $userId);
     }
 
+    public function deleteBook(int $id): bool
+    {
+        $book = $this->purchaseBookRepository->getBookById($id, false);
+        return $this->purchaseBookRepository->deleteBook($book);
+    }
+
     public function exportExcel(int $id): BinaryFileResponse
     {
         $book = $this->getBookById($id);
