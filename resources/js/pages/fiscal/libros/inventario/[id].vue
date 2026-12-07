@@ -18,7 +18,7 @@ const downloadingActa = ref(false);
 const book = ref(null);
 const entries = ref([]);
 const searchQuery = ref("");
-const filterType = ref("all"); // 'all', 'with_activity', 'with_withdrawals'
+const filterType = ref("all"); // 'all', 'with_activity', 'with_withdrawals', 'negatives'
 
 // Modal de edición de renglón
 const showEditDialog = ref(false);
@@ -204,11 +204,17 @@ const computedModalWithdrawalVatBs = computed(() => {
   );
 });
 
+const negativeCount = computed(() => {
+  return entries.value.filter((e) => Number(e.final_stock) < 0).length;
+});
+
 // Filtrado de renglones en tabla
 const filteredEntries = computed(() => {
   let list = entries.value;
 
-  if (filterType.value === "with_withdrawals") {
+  if (filterType.value === "negatives") {
+    list = list.filter((e) => Number(e.final_stock) < 0);
+  } else if (filterType.value === "with_withdrawals") {
     list = list.filter((e) => Number(e.withdrawals) > 0);
   } else if (filterType.value === "with_activity") {
     list = list.filter(
@@ -439,7 +445,7 @@ onMounted(() => {
     <!-- Barra de Filtros y Búsqueda de Productos -->
     <VCard class="mb-4 pa-3 rounded-lg">
       <VRow dense align="center">
-        <VCol cols="12" sm="5" md="4">
+        <VCol cols="12" sm="4" md="3">
           <VTextField
             v-model="searchQuery"
             density="compact"
@@ -451,7 +457,7 @@ onMounted(() => {
           />
         </VCol>
 
-        <VCol cols="12" sm="4" md="4">
+        <VCol cols="12" sm="8" md="6">
           <VBtnToggle
             v-model="filterType"
             mandatory
@@ -462,10 +468,11 @@ onMounted(() => {
             <VBtn value="all">Todos ({{ entries.length }})</VBtn>
             <VBtn value="with_activity">Con Movimiento</VBtn>
             <VBtn value="with_withdrawals">Con Retiros</VBtn>
+            <VBtn value="negatives" color="error">Negativos ({{ negativeCount }})</VBtn>
           </VBtnToggle>
         </VCol>
 
-        <VCol cols="12" sm="3" md="4" class="d-flex align-center justify-end gap-3">
+        <VCol cols="12" sm="12" md="3" class="d-flex align-center justify-end gap-3">
           <VSwitch
             v-if="book?.is_open"
             :model-value="book.include_negative_adjustments_as_withdrawals"

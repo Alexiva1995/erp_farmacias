@@ -141,10 +141,10 @@ class InventoryBookRepository implements InventoryBookContract
             $bcvRate = 1.0;
         }
 
-        // 2. Entradas por compras en el período (InvoiceDetail de facturas del período)
+        // 2. Entradas por compras en el período (InvoiceDetail de facturas del período según fecha de recibo)
         $purchaseDetails = DB::table('invoice_details')
             ->join('invoices', 'invoice_details.invoice_id', '=', 'invoices.id')
-            ->whereBetween('invoices.created_invoice_date', [$startDateOnly, $endDateOnly])
+            ->whereRaw('COALESCE(invoices.received_date, invoices.created_invoice_date) BETWEEN ? AND ?', [$startDateOnly, $endDateOnly])
             ->where('invoices.status', '!=', 'cancelled')
             ->where('invoices.is_expense', false)
             ->whereNotNull('invoice_details.product_id')
@@ -154,10 +154,10 @@ class InventoryBookRepository implements InventoryBookContract
                 'invoice_details.unit_cost',
                 'invoices.currency',
                 'invoices.exchange_rate',
-                'invoices.created_invoice_date',
+                'invoices.received_date',
                 'invoice_details.id as detail_id'
             )
-            ->orderBy('invoices.created_invoice_date', 'asc')
+            ->orderByRaw('COALESCE(invoices.received_date, invoices.created_invoice_date) asc')
             ->orderBy('invoice_details.id', 'asc')
             ->get();
 
@@ -189,15 +189,15 @@ class InventoryBookRepository implements InventoryBookContract
             ->where('invoices.status', '!=', 'cancelled')
             ->where('invoices.is_expense', false)
             ->whereNotNull('invoice_details.product_id')
-            ->where('invoices.created_invoice_date', '<', $startDateOnly)
+            ->whereRaw('COALESCE(invoices.received_date, invoices.created_invoice_date) < ?', [$startDateOnly])
             ->select(
                 'invoice_details.product_id',
                 'invoice_details.unit_cost',
                 'invoices.currency',
                 'invoices.exchange_rate',
-                'invoices.created_invoice_date'
+                'invoices.received_date'
             )
-            ->orderBy('invoices.created_invoice_date', 'desc')
+            ->orderByRaw('COALESCE(invoices.received_date, invoices.created_invoice_date) desc')
             ->orderBy('invoice_details.id', 'desc')
             ->get()
             ->unique('product_id')
@@ -299,7 +299,7 @@ class InventoryBookRepository implements InventoryBookContract
 
             $purchasesSinceStart = DB::table('invoice_details')
                 ->join('invoices', 'invoice_details.invoice_id', '=', 'invoices.id')
-                ->whereBetween('invoices.created_invoice_date', [$startDateOnly, $nowDateOnly])
+                ->whereRaw('COALESCE(invoices.received_date, invoices.created_invoice_date) BETWEEN ? AND ?', [$startDateOnly, $nowDateOnly])
                 ->where('invoices.status', '!=', 'cancelled')
                 ->where('invoices.is_expense', false)
                 ->whereNotNull('invoice_details.product_id')
