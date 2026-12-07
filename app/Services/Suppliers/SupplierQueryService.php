@@ -1270,18 +1270,33 @@ class SupplierQueryService
                 $query->where('product_suppliers.credit_days', '>', 0);
             });
 
-        // En Vista Maestra agrupar en SQL antes de paginar para que el total y las filas por página sean exactos
+        // En Vista Maestra agrupar en SQL calculando el precio mínimo real del grupo (min_group_cost) para ordenar globalmente en todas las páginas
+        $isPriceSort = in_array($sortBy, ['unit_cost', 'unit_cost_usd', 'final_cost_usd', 'unit_cost_bs', 'final_cost_bs'], true);
+
         if ($groupByProduct) {
+            $activeCostSql = $enableDiscounts
+                ? "CASE WHEN product_suppliers.unit_cost_usd_with_discount > 0 AND product_suppliers.unit_cost_usd_with_discount < product_suppliers.unit_cost_usd THEN product_suppliers.unit_cost_usd_with_discount WHEN product_suppliers.unit_cost_usd > 0 THEN product_suppliers.unit_cost_usd ELSE product_suppliers.unit_cost_usd_with_discount END"
+                : "CASE WHEN product_suppliers.unit_cost_usd > 0 THEN product_suppliers.unit_cost_usd ELSE product_suppliers.unit_cost_usd_with_discount END";
+
             $dedupQuery = (clone $baseQuery)
                 ->setEagerLoads([])
                 ->reorder();
-            $dedupQuery->getQuery()->columns = [DB::raw('MIN(product_suppliers.id) as rep_id')];
+            $dedupQuery->getQuery()->columns = [
+                DB::raw('MIN(product_suppliers.id) as rep_id'),
+                DB::raw("MIN(CASE WHEN (products.unit_cost > 0 AND ({$activeCostSql}) < products.unit_cost * 0.15) THEN 999999 ELSE ({$activeCostSql}) END) as min_group_cost"),
+            ];
             $dedupQuery->getQuery()->groups = null;
             $dedupQuery->groupByRaw("COALESCE(NULLIF(products.barcode, ''), NULLIF(product_suppliers.barcode_match, ''), CONCAT('ps_', product_suppliers.id))");
 
-            $baseQuery->whereIn('product_suppliers.id', DB::table(DB::raw("({$dedupQuery->toSql()}) as dedup_reps"))
-                ->mergeBindings($dedupQuery->getQuery())
-                ->select('rep_id'));
+            $baseQuery->joinSub($dedupQuery, 'dedup_reps', function ($join) {
+                $join->on('dedup_reps.rep_id', '=', 'product_suppliers.id');
+            });
+
+            if ($isPriceSort) {
+                $sortColumn = $hasStock !== null
+                    ? DB::raw('MIN(dedup_reps.min_group_cost)')
+                    : 'dedup_reps.min_group_cost';
+            }
         }
 
         $results = $baseQuery
