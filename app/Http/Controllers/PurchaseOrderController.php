@@ -113,6 +113,25 @@ class PurchaseOrderController extends Controller
         }
     }
 
+    public function finishAll(\App\Http\Requests\PurchaseOrder\FinishAllPurchaseOrdersRequest $request)
+    {
+        try {
+            $count = $this->purchaseOrder->finishAll($request->validated());
+            return response()->json([
+                'success' => true,
+                'data'    => ['finished_count' => $count],
+                'message' => $count > 0
+                    ? "Se finalizaron {$count} orden(es) de compra correctamente."
+                    : 'No había órdenes para finalizar con los filtros seleccionados.',
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 400);
+        }
+    }
+
     public function rejectPendingDetails(AutoOrder $autoOrder)
     {
         $this->purchaseOrder->rejectPendingDetails($autoOrder);

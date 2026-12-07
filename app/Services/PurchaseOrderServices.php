@@ -259,6 +259,47 @@ class PurchaseOrderServices implements PurchaseOrder
     return $this->autoOrdersRepository->finish($autoOrder);
   }
 
+  /**
+   * Finaliza masivamente todas las órdenes que coinciden con el estado (Pendiente/Enviada) y filtros activos.
+   */
+  public function finishAll(array $filters = []): int
+  {
+    $statusValue = isset($filters['status']) ? (int) $filters['status'] : \App\Enums\AutoOrderStatus::SENT->value;
+
+    $query = AutoOrder::query()->where('status', $statusValue);
+
+    if (!empty($filters['selectedSupplier'])) {
+      $query->where('supplier_id', (int) $filters['selectedSupplier']);
+    }
+
+    if (!empty($filters['start_date'])) {
+      $query->whereDate('order_date', '>=', $filters['start_date']);
+    }
+
+    if (!empty($filters['end_date'])) {
+      $query->whereDate('order_date', '<=', $filters['end_date']);
+    }
+
+    if (!empty($filters['search'])) {
+      $search = trim((string) $filters['search']);
+      $query->where(function ($q) use ($search) {
+        $q->where('id', 'LIKE', "%{$search}%")
+          ->orWhereHas('supplier', fn ($sq) => $sq->where('name', 'LIKE', "%{$search}%"));
+      });
+    }
+
+    $orders = $query->get();
+    $finishedCount = 0;
+
+    foreach ($orders as $order) {
+      if ($this->autoOrdersRepository->finish($order)) {
+        $finishedCount++;
+      }
+    }
+
+    return $finishedCount;
+  }
+
   public function rejectPendingDetails(AutoOrder $autoOrder): void
   {
     $this->autoOrdersRepository->rejectPendingDetails($autoOrder);

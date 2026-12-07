@@ -44,6 +44,7 @@ const purchaseOrders = ref([]);
 const suppliers = ref([]);
 const selectedSupplier = ref(null);
 const loading = ref(false);
+const finishingAll = ref(false);
 
 const page = ref(1);
 const itemsPerPage = ref(10);
@@ -152,6 +153,41 @@ const handleRevertOrder = async (order) => {
   }
 };
 
+const handleFinishAllOrders = async () => {
+  if (totalPurchaseOrders.value <= 0) return;
+
+  const tabLabel = activeTab.value === 1 ? "Enviadas" : "Pendientes";
+  const result = await Swal.fire({
+    title: `¿Finalizar todas las órdenes ${tabLabel.toLowerCase()}?`,
+    text: `Se marcarán como completadas ${totalPurchaseOrders.value} orden(es) que coinciden con los filtros actuales.`,
+    icon: "question",
+    showCancelButton: true,
+    confirmButtonText: "Sí, finalizar todas",
+    cancelButtonText: "Cancelar",
+    reverseButtons: true,
+  });
+
+  if (!result.isConfirmed) return;
+
+  finishingAll.value = true;
+  try {
+    const { data } = await axios.post("/suppliers/purchase-orders/finish-all", {
+      status: activeTab.value,
+      selectedSupplier: selectedSupplier.value || undefined,
+      search: searchQuery.value || undefined,
+      start_date: startDate.value || undefined,
+      end_date: endDate.value || undefined,
+    });
+    toast.success(data.message || "Órdenes finalizadas correctamente.");
+    fetchPurchaseOrders();
+    fetchStats();
+  } catch (error) {
+    toast.error(error.response?.data?.message || "Error al finalizar las órdenes.");
+  } finally {
+    finishingAll.value = false;
+  }
+};
+
 onMounted(() => {
   fetchSuppliers();
   fetchPurchaseOrders();
@@ -246,6 +282,25 @@ const handleClearFilters = () => {
           </VChip>
         </VTab>
       </VTabs>
+
+      <!-- Barra de Acción Masiva: Finalizar Todas -->
+      <div
+        v-if="(activeTab === 0 || activeTab === 1) && totalPurchaseOrders > 0"
+        class="d-flex align-center justify-end mt-3 mb-1"
+      >
+        <VBtn
+          color="success"
+          variant="flat"
+          size="small"
+          prepend-icon="tabler-checks"
+          class="rounded-lg font-weight-bold shadow-sm"
+          :loading="finishingAll"
+          :disabled="loading || finishingAll"
+          @click="handleFinishAllOrders"
+        >
+          Finalizar todas ({{ totalPurchaseOrders }})
+        </VBtn>
+      </div>
 
       <!-- Tabla Premium -->
       <PurchaseOrdersTable
