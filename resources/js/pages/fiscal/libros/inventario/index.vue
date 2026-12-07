@@ -195,8 +195,8 @@ const handleImportBase = async ({ year, month, file }) => {
 
 const handleRecalculateCascade = async () => {
   const result = await Swal.fire({
-    title: "¿Recalcular libros abiertos en cascada?",
-    text: "Se sincronizarán en orden cronológico todos los períodos abiertos para que cada mes herede el inventario final del mes anterior.",
+    title: "¿Recalcular libros en cascada?",
+    text: "Se generarán los períodos faltantes desde el libro base hasta el mes actual y se sincronizarán en orden cronológico para heredar los saldos iniciales.",
     icon: "question",
     showCancelButton: true,
     confirmButtonText: "Sí, recalcular",

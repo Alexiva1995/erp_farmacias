@@ -695,6 +695,40 @@ class InventoryBookRepository implements InventoryBookContract
 
     public function recalculateCascade(): int
     {
+        $firstBook = InventoryBook::orderBy('start_date', 'asc')
+            ->orderBy('id', 'asc')
+            ->first();
+
+        if ($firstBook) {
+            $generalSetting = GeneralSetting::first();
+            $isSpecialTaxpayer = $generalSetting && (
+                $generalSetting->special_taxpayer_status === 'activada' ||
+                (bool) $generalSetting->enable_ce
+            );
+
+            $latestBook = InventoryBook::orderBy('end_date', 'desc')->first();
+            $targetEnd = now()->startOfMonth();
+            if ($latestBook) {
+                $latestMonth = Carbon::create($latestBook->year, $latestBook->month, 1)->startOfMonth();
+                if ($latestMonth->greaterThan($targetEnd)) {
+                    $targetEnd = $latestMonth;
+                }
+            }
+
+            $cursor = Carbon::create($firstBook->year, $firstBook->month, 1)->startOfMonth();
+            while ($cursor->lessThanOrEqualTo($targetEnd)) {
+                if ($isSpecialTaxpayer) {
+                    $this->findOrCreateBook($cursor->year, $cursor->month, 1);
+                    if ($cursor->lessThan($targetEnd) || now()->day > 15) {
+                        $this->findOrCreateBook($cursor->year, $cursor->month, 2);
+                    }
+                } else {
+                    $this->findOrCreateBook($cursor->year, $cursor->month, null);
+                }
+                $cursor->addMonth();
+            }
+        }
+
         $openBooks = InventoryBook::where('status', PurchaseBookStatus::OPEN->value)
             ->orderBy('start_date', 'asc')
             ->orderBy('id', 'asc')
