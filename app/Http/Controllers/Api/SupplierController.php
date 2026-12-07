@@ -739,6 +739,14 @@ class SupplierController extends Controller
         $connectionsMap = [];
         foreach ($connections as $conn) {
             $tpl = (!$governance['is_master']) ? ($governance['master_templates'][$conn->type] ?? null) : null;
+            $decryptedPassword = null;
+            if (!$governance['is_master'] && !empty($conn->password)) {
+                try {
+                    $decryptedPassword = \App\Helpers\FtpCrypt::decrypt($conn->password);
+                } catch (\Throwable) {
+                    $decryptedPassword = null;
+                }
+            }
             $connectionsMap[$conn->type] = [
                 'id'                  => $conn->id,
                 'type'                => $conn->type,
@@ -747,6 +755,7 @@ class SupplierController extends Controller
                 'username'            => $conn->username,
                 'client_code'         => $conn->client_code ?? null,
                 'has_password'        => !empty($conn->password),
+                'password_plain'      => $decryptedPassword,
                 'session_token'       => $conn->structure['session_token'] ?? null,
                 'has_session_token'   => !empty($conn->structure['session_token']),
                 'path'                => ($tpl['path'] ?? null) ?: $conn->path,
@@ -793,6 +802,7 @@ class SupplierController extends Controller
             'username'            => $connection->username,
             'client_code'         => $connection->client_code ?? null,
             'has_password'        => !empty($connection->password),
+            'password_plain'      => $activeMap['password_plain'] ?? null,
             'session_token'       => $connection->structure['session_token'] ?? null,
             'has_session_token'   => !empty($connection->structure['session_token']),
             'path'                => $activeMap['path'] ?? $connection->path,
@@ -1276,6 +1286,7 @@ class SupplierController extends Controller
                     'credit_days_col'     => $connection->credit_days_col ?? null,
                     'last_connection'     => $connection->last_connection,
                     'has_password'        => !empty($connection->password),
+            'password_plain'      => $activeMap['password_plain'] ?? null,
                     'session_token'       => $connection->structure['session_token'] ?? null,
                     'has_session_token'   => !empty($connection->structure['session_token']),
                 ],

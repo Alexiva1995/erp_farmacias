@@ -71,6 +71,7 @@ const getDefaultFormForType = (type) => {
 
 const form = ref(getDefaultFormForType("file"));
 const hasExistingPassword = ref(false);
+const existingPasswordPlain = ref("");
 const isEditingPassword = ref(false);
 const hasExistingFtpOrdersPassword = ref(false);
 const lastConnection = ref(null);
@@ -154,13 +155,17 @@ const loadFormForType = (type) => {
       credit_days_col: existing.credit_days_col || tpl.credit_days_col || "",
     };
     hasExistingPassword.value = existing.has_password ?? false;
+    existingPasswordPlain.value = existing.password_plain ?? "";
     isEditingPassword.value = !hasExistingPassword.value;
+    showPassword.value = false;
     lastConnection.value = existing.last_connection ?? null;
     vitalclinicClientCode.value = existing.client_code || extractClientCodeFromInvoicePath(form.value.invoice_path);
   } else {
     form.value = getDefaultFormForType(type);
     hasExistingPassword.value = false;
+    existingPasswordPlain.value = "";
     isEditingPassword.value = true;
+    showPassword.value = false;
     lastConnection.value = null;
     vitalclinicClientCode.value = extractClientCodeFromInvoicePath(form.value.invoice_path);
   }
@@ -713,8 +718,8 @@ watch(
                   </VCol>
                   <VCol cols="12" md="6">
                     <AppTextField
-                      :model-value="isEditingPassword ? form.password : '••••••••'"
-                      :type="isEditingPassword && showPassword ? 'text' : 'password'"
+                      :model-value="isEditingPassword ? form.password : (showPassword && existingPasswordPlain ? existingPasswordPlain : '••••••••')"
+                      :type="showPassword ? 'text' : 'password'"
                       :label="hasExistingPassword ? 'Contraseña / Token' : 'Contraseña / Token *'"
                       :placeholder="isEditingPassword ? 'Ingresa la nueva contraseña o token' : 'Contraseña o token de acceso'"
                       prepend-inner-icon="tabler-lock"
@@ -723,6 +728,13 @@ watch(
                       @update:model-value="(val) => { if (isEditingPassword) form.password = val; }"
                     >
                       <template #append-inner>
+                        <VIcon
+                          v-if="isEditingPassword || existingPasswordPlain"
+                          :icon="showPassword ? 'tabler-eye-off' : 'tabler-eye'"
+                          class="cursor-pointer me-1"
+                          :title="showPassword ? 'Ocultar contraseña' : 'Ver contraseña'"
+                          @click.stop="showPassword = !showPassword"
+                        />
                         <VBtn
                           v-if="!isEditingPassword"
                           icon="tabler-pencil"
@@ -731,12 +743,6 @@ watch(
                           color="primary"
                           title="Cambiar contraseña"
                           @click.stop="enablePasswordEdit"
-                        />
-                        <VIcon
-                          v-else
-                          :icon="showPassword ? 'tabler-eye-off' : 'tabler-eye'"
-                          class="cursor-pointer"
-                          @click="showPassword = !showPassword"
                         />
                       </template>
                     </AppTextField>
