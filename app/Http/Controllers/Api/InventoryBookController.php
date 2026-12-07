@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Fiscal\GenerateInventoryBookPeriodRequest;
+use App\Http\Requests\Fiscal\ImportInventoryBookBaseRequest;
 use App\Http\Requests\Fiscal\IndexInventoryBookRequest;
 use App\Http\Requests\Fiscal\UpdateInventoryBookEntryRequest;
 use App\Http\Resources\InventoryBookEntryResource;
@@ -128,6 +129,82 @@ class InventoryBookController extends Controller
             'message' => 'Libro de inventario reabierto para edición.',
             'data' => new InventoryBookResource($book),
         ]);
+    }
+
+    public function destroy(int $id): JsonResponse
+    {
+        try {
+            $this->inventoryBookService->deleteBook($id);
+
+            return response()->json([
+                'message' => 'Período del libro de inventario eliminado exitosamente.',
+            ]);
+        } catch (\DomainException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable $e) {
+            Log::error("Error al eliminar libro de inventario {$id}: " . $e->getMessage(), [
+                'exception' => $e,
+            ]);
+
+            return response()->json([
+                'message' => 'Error al eliminar el período del libro de inventario.',
+            ], 500);
+        }
+    }
+
+    public function recalculateCascade(): JsonResponse
+    {
+        try {
+            $count = $this->inventoryBookService->recalculateCascade();
+
+            return response()->json([
+                'message' => "Se recalcularon en cascada {$count} período(s) abierto(s).",
+                'recalculated_count' => $count,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error("Error en recálculo en cascada de inventario: " . $e->getMessage(), [
+                'exception' => $e,
+            ]);
+
+            return response()->json([
+                'message' => 'Error al recalcular en cascada: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function importBase(ImportInventoryBookBaseRequest $request): JsonResponse
+    {
+        try {
+            $validated = $request->validated();
+            $result = $this->inventoryBookService->importBaseBook(
+                (int) $validated['year'],
+                (int) $validated['month'],
+                isset($validated['fortnight']) ? (int) $validated['fortnight'] : null,
+                $request->file('file')
+            );
+
+            return response()->json([
+                'message' => "Libro base importado y cerrado ({$result['matched_count']} productos emparejados).",
+                'data' => new InventoryBookResource($result['book']),
+                'matched_count' => $result['matched_count'],
+                'unmatched_count' => $result['unmatched_count'],
+                'unmatched_samples' => $result['unmatched_samples'],
+            ]);
+        } catch (\DomainException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable $e) {
+            Log::error("Error al importar libro base de inventario: " . $e->getMessage(), [
+                'exception' => $e,
+            ]);
+
+            return response()->json([
+                'message' => 'Error al importar el libro base: ' . $e->getMessage(),
+            ], 500);
+        }
     }
 
     public function exportExcel(int $id): BinaryFileResponse

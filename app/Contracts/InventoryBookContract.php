@@ -54,4 +54,19 @@ interface InventoryBookContract
      * Recalcula los totales consolidados del libro.
      */
     public function recalculateTotals(InventoryBook $book): void;
+
+    /**
+     * Elimina un libro de inventario abierto y sus entradas asociadas.
+     */
+    public function deleteBook(InventoryBook $book): bool;
+
+    /**
+     * Sincroniza en orden cronológico todos los libros abiertos para encadenar saldos iniciales.
+     */
+    public function recalculateCascade(): int;
+
+    /**
+     * Importa un libro base cerrado desde filas parseadas (Excel/CSV Art. 177 LISR).
+     */
+    public function importBaseBook(int $year, int $month, ?int $fortnight, array $rows): array;
 }

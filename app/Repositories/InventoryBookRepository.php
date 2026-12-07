@@ -110,23 +110,11 @@ class InventoryBookRepository implements InventoryBookContract
         $startDateOnly = Carbon::parse($book->start_date)->toDateString();
         $endDateOnly = Carbon::parse($book->end_date)->toDateString();
 
-        // 1. Obtener existencias iniciales desde el libro inmediatamente anterior cerrado
-        $previousBook = InventoryBook::where(function ($q) use ($book) {
-            $q->where('year', '<', $book->year)
-                ->orWhere(function ($q2) use ($book) {
-                    $q2->where('year', $book->year)
-                        ->where('month', '<', $book->month);
-                })
-                ->orWhere(function ($q3) use ($book) {
-                    $q3->where('year', $book->year)
-                        ->where('month', $book->month)
-                        ->where('fortnight', '<', $book->fortnight ?? 0);
-                });
-        })
-            ->where('status', PurchaseBookStatus::CLOSED->value)
-            ->orderBy('year', 'desc')
-            ->orderBy('month', 'desc')
-            ->orderBy('fortnight', 'desc')
+        // 1. Obtener existencias iniciales desde el libro inmediatamente anterior por fecha de cierre
+        $previousBook = InventoryBook::where('end_date', '<', $startDateOnly)
+            ->whereHas('entries')
+            ->orderBy('end_date', 'desc')
+            ->orderBy('id', 'desc')
             ->first();
 
         $previousFinalStocks = [];
@@ -451,10 +439,11 @@ class InventoryBookRepository implements InventoryBookContract
             }
 
             // Determinar existencia inicial real al comienzo del período
-            if (isset($previousFinalStocks[$pid])) {
-                $initialStock = (float) $previousFinalStocks[$pid];
+            if ($previousBook) {
+                // Con libro previo existente: heredar final_stock del período anterior o 0 si es producto nuevo
+                $initialStock = (float) ($previousFinalStocks[$pid] ?? 0.0);
             } else {
-                // Sin libro previo cerrado: retroceder desde stock actual revirtiendo movimientos desde start_date
+                // Sin libro previo: retroceder desde stock actual revirtiendo movimientos desde start_date
                 $reconstructedInitial = (float) $product->stock
                     - (float) ($purchasesSinceStart[$pid] ?? 0)
                     - (float) ($positiveAdjustmentsSinceStart[$pid] ?? 0)
@@ -691,5 +680,232 @@ class InventoryBookRepository implements InventoryBookContract
             'total_withdrawal_taxable_bs' => $totals->total_withdrawal_taxable_bs ?? 0,
             'total_withdrawal_vat_bs' => $totals->total_withdrawal_vat_bs ?? 0,
         ]);
+    }
+
+    public function deleteBook(InventoryBook $book): bool
+    {
+        if ($book->isClosed()) {
+            throw new \DomainException("No se puede eliminar un libro de inventario cerrado. Reábrelo primero si deseas eliminarlo.");
+        }
+
+        return DB::transaction(function () use ($book): bool {
+            return (bool) $book->delete();
+        });
+    }
+
+    public function recalculateCascade(): int
+    {
+        $openBooks = InventoryBook::where('status', PurchaseBookStatus::OPEN->value)
+            ->orderBy('start_date', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $count = 0;
+        foreach ($openBooks as $book) {
+            $this->syncTransactions($book);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    public function importBaseBook(int $year, int $month, ?int $fortnight, array $rows): array
+    {
+        $periodType = $fortnight !== null
+            ? PurchaseBookPeriodType::FORTNIGHTLY
+            : PurchaseBookPeriodType::MONTHLY;
+
+        if ($periodType === PurchaseBookPeriodType::FORTNIGHTLY) {
+            $startDate = Carbon::create($year, $month, $fortnight === 1 ? 1 : 16)->startOfDay();
+            $endDate = $fortnight === 1
+                ? Carbon::create($year, $month, 15)->endOfDay()
+                : Carbon::create($year, $month, 1)->endOfMonth()->endOfDay();
+        } else {
+            $startDate = Carbon::create($year, $month, 1)->startOfDay();
+            $endDate = Carbon::create($year, $month, 1)->endOfMonth()->endOfDay();
+        }
+
+        // Indexar productos por código de barras normalizado y por ID
+        $products = DB::table('products')
+            ->select('id', 'name', 'presentation', 'barcode', 'iva')
+            ->get();
+
+        $productsByBarcode = [];
+        $productsById = [];
+        foreach ($products as $p) {
+            $productsById[(int) $p->id] = $p;
+            if (!empty($p->barcode)) {
+                $cleanCode = $this->normalizeProductCode((string) $p->barcode);
+                if ($cleanCode !== '') {
+                    $productsByBarcode[$cleanCode] = $p;
+                }
+            }
+        }
+
+        return DB::transaction(function () use ($year, $month, $fortnight, $periodType, $startDate, $endDate, $rows, $productsByBarcode, $productsById): array {
+            $query = InventoryBook::where('year', $year)->where('month', $month);
+            if ($fortnight !== null) {
+                $query->where('fortnight', $fortnight);
+            } else {
+                $query->whereNull('fortnight');
+            }
+
+            $book = $query->first();
+            if ($book) {
+                InventoryBookEntry::where('inventory_book_id', $book->id)->delete();
+                $book->update([
+                    'period_type' => $periodType,
+                    'start_date' => $startDate->toDateString(),
+                    'end_date' => $endDate->toDateString(),
+                    'status' => PurchaseBookStatus::CLOSED,
+                    'closed_at' => now(),
+                ]);
+            } else {
+                $book = InventoryBook::create([
+                    'period_type' => $periodType,
+                    'year' => $year,
+                    'month' => $month,
+                    'fortnight' => $fortnight,
+                    'start_date' => $startDate->toDateString(),
+                    'end_date' => $endDate->toDateString(),
+                    'status' => PurchaseBookStatus::CLOSED,
+                    'include_negative_adjustments_as_withdrawals' => true,
+                    'closed_at' => now(),
+                ]);
+            }
+
+            $entriesToInsert = [];
+            $matchedCount = 0;
+            $unmatchedCodes = [];
+            $aggregatedByProduct = [];
+
+            foreach ($rows as $row) {
+                $rawCode = trim((string) ($row['code'] ?? ''));
+                if ($rawCode === '') {
+                    continue;
+                }
+
+                $normCode = $this->normalizeProductCode($rawCode);
+                $product = $productsByBarcode[$normCode] ?? null;
+
+                // Respaldo si el código en el archivo corresponde al ID numérico del producto
+                if (!$product && ctype_digit($normCode) && isset($productsById[(int) $normCode])) {
+                    $product = $productsById[(int) $normCode];
+                }
+
+                if (!$product) {
+                    $unmatchedCodes[] = [
+                        'code' => $rawCode,
+                        'description' => (string) ($row['description'] ?? ''),
+                        'final_stock' => (float) ($row['final_stock'] ?? 0),
+                    ];
+                    continue;
+                }
+
+                $pid = (int) $product->id;
+                $unitCost = max(0.0, (float) ($row['unit_cost_bs'] ?? 0));
+                $initialStock = (float) ($row['initial_stock'] ?? 0);
+                $purchases = (float) ($row['purchase_entries'] ?? 0);
+                $sales = (float) ($row['sales_exits'] ?? 0);
+                $withdrawals = (float) ($row['withdrawals'] ?? 0);
+                $selfConsumptions = (float) ($row['self_consumptions'] ?? 0);
+                $finalStock = (float) ($row['final_stock'] ?? 0);
+
+                // Si hubiera filas repetidas para el mismo producto, consolidar cantidades
+                if (isset($aggregatedByProduct[$pid])) {
+                    $agg = &$aggregatedByProduct[$pid];
+                    $agg['initial_stock'] += $initialStock;
+                    $agg['purchase_entries'] += $purchases;
+                    $agg['sales_exits'] += $sales;
+                    $agg['withdrawals'] += $withdrawals;
+                    $agg['self_consumptions'] += $selfConsumptions;
+                    $agg['final_stock'] += $finalStock;
+                    if ($unitCost > 0) {
+                        $agg['unit_cost_bs'] = $unitCost;
+                    }
+                    continue;
+                }
+
+                $aggregatedByProduct[$pid] = [
+                    'product' => $product,
+                    'unit_cost_bs' => $unitCost,
+                    'initial_stock' => $initialStock,
+                    'purchase_entries' => $purchases,
+                    'sales_exits' => $sales,
+                    'withdrawals' => $withdrawals,
+                    'self_consumptions' => $selfConsumptions,
+                    'final_stock' => $finalStock,
+                    'previous_value_bs' => (float) ($row['previous_value_bs'] ?? ($initialStock * $unitCost)),
+                    'purchase_entries_cost_bs' => (float) ($row['purchase_entries_cost_bs'] ?? ($purchases * $unitCost)),
+                    'sales_exits_cost_bs' => (float) ($row['sales_exits_cost_bs'] ?? ($sales * $unitCost)),
+                    'withdrawals_cost_bs' => (float) ($row['withdrawals_cost_bs'] ?? ($withdrawals * $unitCost)),
+                    'self_consumptions_cost_bs' => (float) ($row['self_consumptions_cost_bs'] ?? ($selfConsumptions * $unitCost)),
+                    'final_inventory_value_bs' => (float) ($row['final_inventory_value_bs'] ?? ($finalStock * $unitCost)),
+                ];
+                $matchedCount++;
+            }
+
+            $opNumber = 1;
+            $now = now();
+            foreach ($aggregatedByProduct as $pid => $item) {
+                $product = $item['product'];
+                $unitCost = $item['unit_cost_bs'];
+                $rawIva = (float) ($product->iva ?? 0);
+                $ivaRate = $rawIva > 1
+                    ? ($rawIva / 100)
+                    : ($rawIva > 0 && $rawIva < 1 ? $rawIva : ($rawIva == 1.0 ? 0.16 : 0.00));
+
+                $description = trim($product->name . ' ' . ($product->presentation ?? ''));
+                $withdrawalsCost = $item['withdrawals_cost_bs'];
+                $selfConsumptionsCost = $item['self_consumptions_cost_bs'];
+
+                $entriesToInsert[] = [
+                    'inventory_book_id' => $book->id,
+                    'product_id' => $pid,
+                    'operation_number' => $opNumber++,
+                    'product_code' => (string) $pid,
+                    'product_description' => $description,
+                    'unit_cost_bs' => round($unitCost, 4),
+                    'initial_stock' => round($item['initial_stock'], 2),
+                    'purchase_entries' => round($item['purchase_entries'], 2),
+                    'sales_exits' => round($item['sales_exits'], 2),
+                    'withdrawals' => round($item['withdrawals'], 2),
+                    'self_consumptions' => round($item['self_consumptions'], 2),
+                    'final_stock' => round($item['final_stock'], 2),
+                    'previous_value_bs' => round($item['previous_value_bs'], 4),
+                    'purchase_entries_cost_bs' => round($item['purchase_entries_cost_bs'], 4),
+                    'sales_exits_cost_bs' => round($item['sales_exits_cost_bs'], 4),
+                    'withdrawals_cost_bs' => round($withdrawalsCost, 4),
+                    'self_consumptions_cost_bs' => round($selfConsumptionsCost, 4),
+                    'final_inventory_value_bs' => round($item['final_inventory_value_bs'], 4),
+                    'iva_rate' => $ivaRate,
+                    'withdrawal_vat_bs' => round(($withdrawalsCost + $selfConsumptionsCost) * $ivaRate, 4),
+                    'withdrawal_reason' => null,
+                    'is_manual_override' => true,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            foreach (array_chunk($entriesToInsert, 500) as $chunk) {
+                InventoryBookEntry::insert($chunk);
+            }
+
+            $this->recalculateTotals($book);
+
+            return [
+                'book' => $book->fresh(['entries', 'closedByUser']),
+                'matched_count' => $matchedCount,
+                'unmatched_count' => count($unmatchedCodes),
+                'unmatched_samples' => array_slice($unmatchedCodes, 0, 20),
+            ];
+        });
+    }
+
+    private function normalizeProductCode(string $code): string
+    {
+        $clean = trim($code);
+        $clean = trim($clean, "| \t\n\r\0\x0B");
+        return ltrim($clean, '|');
     }
 }

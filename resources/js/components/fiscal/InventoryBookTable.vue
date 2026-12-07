@@ -4,6 +4,7 @@ import { computed } from "vue";
 const props = defineProps({
   books: { type: Array, required: true },
   loading: { type: Boolean, default: false },
+  deletingId: { type: [Number, null], default: null },
   totalItems: { type: Number, default: 0 },
   page: { type: Number, default: 1 },
   itemsPerPage: { type: Number, default: 15 },
@@ -15,6 +16,7 @@ const emit = defineEmits([
   "export-excel",
   "export-pdf",
   "export-acta",
+  "delete-book",
 ]);
 
 const headers = [
@@ -156,6 +158,20 @@ const formatUnits = (val) => {
             @click="emit('export-acta', item.id)"
           >
             <VIcon size="18">tabler-file-certificate</VIcon>
+          </VBtn>
+
+          <VBtn
+            v-if="!item.is_closed"
+            icon
+            variant="text"
+            size="small"
+            color="error"
+            title="Eliminar Período"
+            :loading="deletingId === item.id"
+            :disabled="deletingId !== null"
+            @click="emit('delete-book', item)"
+          >
+            <VIcon size="18">tabler-trash</VIcon>
           </VBtn>
         </div>
       </template>
