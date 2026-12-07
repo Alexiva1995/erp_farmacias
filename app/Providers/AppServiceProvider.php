@@ -443,6 +443,11 @@ class AppServiceProvider extends ServiceProvider
         );
 
         $this->app->bind(
+            \App\Contracts\Suppliers\DronenaApiServiceInterface::class,
+            \App\Services\Suppliers\DronenaApiService::class
+        );
+
+        $this->app->bind(
             \App\Contracts\Suppliers\VitalclinicFtpServiceInterface::class,
             \App\Services\Suppliers\VitalclinicFtpService::class
         );

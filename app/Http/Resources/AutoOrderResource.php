@@ -21,14 +21,20 @@ class AutoOrderResource extends JsonResource
             $supplierName = strtoupper($supplier->name ?? '');
             $connections = $supplier->relationLoaded('connections') ? $supplier->connections : $supplier->connections()->get();
 
-            $hasFtp = str_contains($supplierName, 'NENA') || str_contains($supplierName, 'DRONENA') ||
+            $isDronena = str_contains($supplierName, 'NENA') || str_contains($supplierName, 'DRONENA');
+            $hasDronenaApi = $isDronena && $connections->contains(
+                fn($c) => in_array($c->type, ['api', 'http'], true) && !empty($c->username) && !empty($c->password)
+            );
+
+            $hasFtp = ($isDronena && !$hasDronenaApi) ||
                       str_contains($supplierName, 'VITALCLINIC') || str_contains($supplierName, 'VITAL CLINIC') ||
                       str_contains($supplierName, 'DROCERCA') || str_contains($supplierName, 'CERCA') ||
-                      $connections->contains(fn($c) => in_array($c->type, ['ftp', 'sftp', 'drocerca_bot']) || str_contains($c->host ?? '', 'dronena') || str_contains($c->host ?? '', 'vitalclinic') || str_contains($c->host ?? '', 'drocerca'));
+                      $connections->contains(fn($c) => in_array($c->type, ['ftp', 'sftp', 'drocerca_bot']) || (str_contains($c->host ?? '', 'dronena') && in_array($c->type, ['ftp', 'sftp'], true)) || str_contains($c->host ?? '', 'vitalclinic') || str_contains($c->host ?? '', 'drocerca'));
 
-            $hasApi = str_contains($supplierName, 'MAFARTA') || str_contains($supplierName, 'COBECA') || (int)$supplier->id === 23 || (int)$supplier->id === 1011 ||
+            $hasApi = $hasDronenaApi ||
+                      str_contains($supplierName, 'MAFARTA') || str_contains($supplierName, 'COBECA') || (int)$supplier->id === 23 || (int)$supplier->id === 1011 ||
                       str_contains($supplierName, 'CRIST') || str_contains($supplierName, 'CRISTALMEDICALS') || (int)$supplier->id === 1002 ||
-                      $connections->contains(fn($c) => in_array($c->type, ['api', 'rest', 'soap']) || str_contains($c->host ?? '', 'cristmedicals'));
+                      $connections->contains(fn($c) => in_array($c->type, ['api', 'http', 'rest', 'soap']) || str_contains($c->host ?? '', 'cristmedicals'));
 
             $hasEmail = !empty($supplier->payment_email) || !empty($supplier->email);
 

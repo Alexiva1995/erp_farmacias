@@ -400,6 +400,22 @@ class SupplierConnectionService
                 || str_contains(strtolower($connection->supplier?->name ?? ''), 'drosymca')
                 || (int)$connection->supplier_id === 1006;
 
+            $isDronenaApi = str_contains(strtolower($connection->host ?? ''), 'dronena')
+                || str_contains(strtolower($connection->supplier?->name ?? ''), 'dronena')
+                || str_contains(strtolower($connection->supplier?->name ?? ''), 'nena');
+
+            if ($isDronenaApi) {
+                $dronenaApi = app(\App\Contracts\Suppliers\DronenaApiServiceInterface::class);
+                $syncResult = $dronenaApi->syncCatalogAndInvoices($connection);
+                Log::info('Dronena sincronizado via API REST oficial', [
+                    'supplier_id' => $connection->supplier_id,
+                    'products_count' => count($syncResult['products'] ?? []),
+                    'invoices_count' => count($syncResult['invoices'] ?? []),
+                ]);
+
+                return $syncResult;
+            }
+
             if ($isDrosymca) {
                 try {
                     $rawPass = (string) $connection->password;

@@ -866,6 +866,26 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
     Route::post('/sync-dromega', [InvoiceController::class, 'syncDromega']);
     Route::post('/sync-drosymca', [InvoiceController::class, 'syncDrosymca']);
 
+    // Infraestructura API REST oficial de Droguería Nena (paralela al flujo FTP/EDI)
+    Route::prefix('dronena-api')->name('dronena-api.')->controller(\App\Http\Controllers\Api\Suppliers\DronenaApiController::class)->group(function () {
+        Route::post('/test-connection', 'testConnection')->name('test-connection');
+        Route::get('/client-info', 'clientInfo')->name('client-info');
+        Route::get('/last-order', 'lastOrder')->name('last-order');
+        Route::get('/branches', 'branches')->name('branches');
+        Route::get('/catalog', 'catalog')->name('catalog');
+        Route::get('/inventory', 'inventory')->name('inventory');
+        Route::get('/stock', 'stock')->name('stock');
+        Route::get('/recent-entries', 'recentEntries')->name('recent-entries');
+        Route::get('/promotions', 'promotions')->name('promotions');
+        Route::get('/orders/{orderCode}/status', 'orderStatus')->name('orders.status');
+        Route::get('/orders/{orderCode}/shortages', 'orderShortages')->name('orders.shortages');
+        Route::get('/orders/{orderCode}/invoices', 'orderInvoices')->name('orders.invoices');
+        Route::get('/invoices/daily', 'dailyInvoices')->name('invoices.daily');
+        Route::get('/invoices/{invoiceCode}', 'invoiceDetail')->name('invoices.detail');
+        Route::get('/account-statement', 'accountStatement')->name('account-statement');
+        Route::get('/documents/{documentCode}', 'documentDetail')->name('documents.detail');
+    });
+
     // Devoluciones de Facturas
     Route::prefix('invoice-returns')->name('invoice-returns.')->controller(InvoiceReturnController::class)->group(function () {
         Route::get('/', 'index')->name('index');

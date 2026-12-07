@@ -18,6 +18,7 @@ class PurchaseOrderServices implements PurchaseOrder
     protected AutoOrdersRepository $autoOrdersRepository,
     protected AutoOrderDetailsRepository $autoOrderDetailsRepository,
     protected \App\Contracts\Suppliers\DronenaEdiServiceInterface $dronenaEdiService,
+    protected \App\Contracts\Suppliers\DronenaApiServiceInterface $dronenaApiService,
     protected \App\Contracts\Suppliers\VitalclinicFtpServiceInterface $vitalclinicFtpService,
     protected \App\Contracts\Suppliers\DrocercaFtpServiceInterface $drocercaFtpService,
     protected \App\Contracts\Suppliers\MarfartaPcCorreoServiceInterface $marfartaPcCorreoService,
@@ -169,11 +170,29 @@ class PurchaseOrderServices implements PurchaseOrder
     }
 
     if ($isDronena) {
-      try {
-        $this->dronenaEdiService->sendOrderFtp($autoOrder);
-      } catch (\Throwable $e) {
-        \Illuminate\Support\Facades\Log::error("[DRONENA EDI] Error transmitiendo pedido automático #{$autoOrder->id}: " . $e->getMessage());
-        throw new \Exception("Error al transmitir el pedido a Droguería Nena por FTP: " . $e->getMessage());
+      // Usar API REST de Droguería Nena solo si existe una conexión API/HTTP configurada; de lo contrario mantener FTP/EDI intacto
+      $hasDronenaApi = $supplier?->connections()
+        ->whereIn('type', ['api', 'http'])
+        ->whereNotNull('username')
+        ->where('username', '!=', '')
+        ->whereNotNull('password')
+        ->where('password', '!=', '')
+        ->exists() ?? false;
+
+      if ($hasDronenaApi) {
+        try {
+          $this->dronenaApiService->sendOrderApi($autoOrder);
+        } catch (\Throwable $e) {
+          \Illuminate\Support\Facades\Log::error("[DRONENA API] Error transmitiendo pedido automático #{$autoOrder->id}: " . $e->getMessage());
+          throw new \Exception("Error al transmitir el pedido a Droguería Nena por API: " . $e->getMessage());
+        }
+      } else {
+        try {
+          $this->dronenaEdiService->sendOrderFtp($autoOrder);
+        } catch (\Throwable $e) {
+          \Illuminate\Support\Facades\Log::error("[DRONENA EDI] Error transmitiendo pedido automático #{$autoOrder->id}: " . $e->getMessage());
+          throw new \Exception("Error al transmitir el pedido a Droguería Nena por FTP: " . $e->getMessage());
+        }
       }
     }
 
