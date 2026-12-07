@@ -1,7 +1,7 @@
 <script setup>
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
-import { reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -14,6 +14,8 @@ const isSaving = ref(false);
 const autoRecalculate = ref(true);
 
 const form = reactive({
+  report_number: null,
+  resequence_subsequent: true,
   first_invoice_number: "",
   last_invoice_number: "",
   recalculate: true,
@@ -24,10 +26,18 @@ const form = reactive({
   total_amount: 0,
 });
 
+const reportNumberChanged = computed(() => {
+  const original = Number(props.report?.report_number || 0);
+  const current = Number(form.report_number || 0);
+  return current > 0 && current !== original;
+});
+
 watch(
   () => props.report,
   (newReport) => {
     if (newReport) {
+      form.report_number = Number(newReport.report_number) || null;
+      form.resequence_subsequent = true;
       form.first_invoice_number = newReport.first_invoice_number || "";
       form.last_invoice_number = newReport.last_invoice_number || "";
       form.exempt_amount = Number(newReport.exempt_amount) || 0;
@@ -45,16 +55,26 @@ watch(
 const handleSave = async () => {
   if (!props.report?.id) return;
 
-  if (!form.first_invoice_number || !form.last_invoice_number) {
-    toast.error("Debes indicar la factura inicial y la factura final.");
+  const parsedNumber = Number(form.report_number);
+  if (!parsedNumber || parsedNumber < 1) {
+    toast.error("Debes indicar un número de Reporte Z válido (mayor a 0).");
+    return;
+  }
+
+  const hasFirst = String(form.first_invoice_number || "").trim() !== "";
+  const hasLast = String(form.last_invoice_number || "").trim() !== "";
+  if (hasFirst !== hasLast) {
+    toast.error("Debes indicar tanto la factura inicial como la factura final.");
     return;
   }
 
   isSaving.value = true;
 
   const payload = {
-    first_invoice_number: form.first_invoice_number,
-    last_invoice_number: form.last_invoice_number,
+    report_number: parsedNumber,
+    resequence_subsequent: reportNumberChanged.value ? form.resequence_subsequent : false,
+    first_invoice_number: hasFirst ? String(form.first_invoice_number).trim() : null,
+    last_invoice_number: hasLast ? String(form.last_invoice_number).trim() : null,
     recalculate: autoRecalculate.value,
   };
 
@@ -69,12 +89,12 @@ const handleSave = async () => {
   try {
     const response = await axios.put(`/fiscal/z-reports/${props.report.id}/range`, payload);
     const updated = response.data?.data;
-    toast.success("Rango de facturas actualizado y Libro de Ventas recalculado.");
+    toast.success("Reporte Z actualizado y Libro de Ventas recalculado.");
     emit("saved", updated);
     emit("update:modelValue", false);
   } catch (err) {
-    console.error("Error al actualizar rango de Reporte Z:", err);
-    toast.error(err.response?.data?.message || "No se pudo actualizar el rango del Reporte Z.");
+    console.error("Error al actualizar Reporte Z:", err);
+    toast.error(err.response?.data?.message || "No se pudo actualizar el Reporte Z.");
   } finally {
     isSaving.value = false;
   }
@@ -93,7 +113,7 @@ const handleSave = async () => {
         <div class="d-flex align-center gap-2">
           <VIcon icon="tabler-adjustments-alt" size="24" color="white" />
           <span class="text-h6 font-weight-bold text-white">
-            Editar Rango de Facturas (Z {{ props.report?.report_number }})
+            Editar Reporte Z (Z {{ props.report?.report_number }})
           </span>
         </div>
         <VBtn icon="tabler-x" variant="text" color="white" size="small" @click="emit('update:modelValue', false)" />
@@ -102,11 +122,35 @@ const handleSave = async () => {
       <VCardText class="pa-4 pt-5">
         <VAlert variant="tonal" color="info" density="compact" class="mb-4 rounded-lg">
           <div class="text-caption">
-            Al guardar, el sistema consultará las ventas fiscales emitidas en este rango, recalculará los montos del Reporte Z y actualizará automáticamente la fila vinculada en el <strong>Libro de Ventas</strong> abierto.
+            Puedes ajustar el número de Reporte Z (los siguientes cortes continuarán desde este correlativo) y el rango de facturas para recalcular automáticamente el Reporte Z y el <strong>Libro de Ventas</strong> abierto.
           </div>
         </VAlert>
 
         <VRow density="comfortable">
+          <VCol cols="12" sm="6">
+            <VTextField
+              v-model.number="form.report_number"
+              type="number"
+              min="1"
+              label="N° Reporte Z"
+              placeholder="Ej. 1"
+              variant="outlined"
+              density="compact"
+              prepend-inner-icon="tabler-hash"
+              required
+            />
+          </VCol>
+
+          <VCol v-if="reportNumberChanged" cols="12" sm="6" class="d-flex align-center">
+            <VSwitch
+              v-model="form.resequence_subsequent"
+              color="primary"
+              label="Renumerar reportes posteriores en orden"
+              density="compact"
+              hide-details
+            />
+          </VCol>
+
           <VCol cols="12" sm="6">
             <VTextField
               v-model="form.first_invoice_number"
@@ -115,7 +159,6 @@ const handleSave = async () => {
               variant="outlined"
               density="compact"
               prepend-inner-icon="tabler-arrow-bar-to-right"
-              required
             />
           </VCol>
 
@@ -127,7 +170,6 @@ const handleSave = async () => {
               variant="outlined"
               density="compact"
               prepend-inner-icon="tabler-arrow-bar-to-left"
-              required
             />
           </VCol>
 

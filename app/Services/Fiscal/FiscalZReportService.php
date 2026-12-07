@@ -567,7 +567,7 @@ class FiscalZReportService
     }
 
     /**
-     * Edita el rango de facturas de un Reporte Z, recalcula montos basados en dicho rango
+     * Edita el número de Reporte Z, el rango de facturas, recalcula montos basados en dicho rango
      * y propaga automáticamente la actualización al Libro de Ventas abierto.
      */
     public function updateRangeAndRecalculate(int $id, array $data): FiscalZReport
@@ -577,8 +577,19 @@ class FiscalZReportService
             throw new \DomainException("Reporte Z no encontrado con ID {$id}.");
         }
 
+        $oldReportNumber = (int) $report->report_number;
+        $newReportNumber = isset($data['report_number']) && $data['report_number'] !== ''
+            ? (int) $data['report_number']
+            : $oldReportNumber;
+        $resequenceSubsequent = (bool) ($data['resequence_subsequent'] ?? false);
+
+        if ($newReportNumber < 1) {
+            throw new \DomainException("El número de Reporte Z debe ser mayor o igual a 1.");
+        }
+
         $firstInvoice = trim((string) ($data['first_invoice_number'] ?? ''));
         $lastInvoice = trim((string) ($data['last_invoice_number'] ?? ''));
+        $hasRange = $firstInvoice !== '' && $lastInvoice !== '';
         $shouldRecalculate = (bool) ($data['recalculate'] ?? true);
 
         $cleanFirst = (int) preg_replace('/\D/', '', $firstInvoice);
@@ -591,7 +602,7 @@ class FiscalZReportService
         $total = (float) $report->total_amount;
         $invoicesCount = (int) $report->invoices_count;
 
-        if ($shouldRecalculate) {
+        if ($shouldRecalculate && $hasRange) {
             $reportDate = $report->report_date ? \Carbon\Carbon::parse($report->report_date)->format('Y-m-d') : null;
 
             // Consultar facturas en ventana de fechas o por coincidencia directa de rango
@@ -626,7 +637,7 @@ class FiscalZReportService
                 $igtf = round((float) $records->sum('spe_surcharge_amount'), 2);
                 $total = round($exempt + $base16 + $iva16 + $igtf, 2);
             }
-        } else {
+        } elseif (!$shouldRecalculate) {
             // Solo si se desactiva el recálculo automático se toman los montos manuales
             if (isset($data['exempt_amount'])) {
                 $exempt = round((float) $data['exempt_amount'], 2);
@@ -647,50 +658,71 @@ class FiscalZReportService
             }
         }
 
-        $report->update([
-            'first_invoice_number' => $firstInvoice ?: $report->first_invoice_number,
-            'last_invoice_number'  => $lastInvoice ?: $report->last_invoice_number,
-            'invoices_count'       => $invoicesCount,
-            'exempt_amount'        => $exempt,
-            'base_16_amount'       => $base16,
-            'iva_amount'           => $iva16,
-            'igtf_amount'          => $igtf,
-            'total_amount'         => $total,
-        ]);
-
-        // Propagación inmediata a las entradas del Libro de Ventas en períodos abiertos
-        $salesEntries = \App\Models\SalesBookEntry::where(function ($q) use ($report) {
-            $q->where('fiscal_z_report_id', $report->id)
-              ->orWhere(function ($q2) use ($report) {
-                  $q2->where('z_report_number', (string) $report->report_number)
-                     ->where('document_type', 'REPORTE Z');
-              });
-        })->get();
-
         $affectedBooks = collect();
 
-        foreach ($salesEntries as $entry) {
-            $book = $entry->salesBook;
-            if ($book && $book->isOpen()) {
-                // Total ventas con IVA en SENIAT excluye IGTF
-                $totalSalesWithVat = round($exempt + $base16 + $iva16, 2);
+        DB::transaction(function () use (
+            $report,
+            $oldReportNumber,
+            $newReportNumber,
+            $resequenceSubsequent,
+            $firstInvoice,
+            $lastInvoice,
+            $invoicesCount,
+            $exempt,
+            $base16,
+            $iva16,
+            $igtf,
+            $total,
+            &$affectedBooks
+        ) {
+            if ($newReportNumber !== $oldReportNumber) {
+                $this->applyReportNumberChange($report, $newReportNumber, $resequenceSubsequent, $affectedBooks);
+            }
 
-                $entry->update([
-                    'z_first_invoice'           => $firstInvoice ?: $entry->z_first_invoice,
-                    'z_last_invoice'            => $lastInvoice ?: $entry->z_last_invoice,
-                    'non_taxable_sales'         => $exempt,
-                    'taxpayer_taxable_base'     => $base16,
-                    'taxpayer_aliquot'          => $base16 > 0 ? 0.16 : 0.00,
-                    'taxpayer_vat'              => $iva16,
-                    'total_sales_with_vat'      => $totalSalesWithVat,
-                    'igtf_amount'               => $igtf,
-                ]);
+            $report->update([
+                'first_invoice_number' => $firstInvoice !== '' ? $firstInvoice : $report->first_invoice_number,
+                'last_invoice_number'  => $lastInvoice !== '' ? $lastInvoice : $report->last_invoice_number,
+                'invoices_count'       => $invoicesCount,
+                'exempt_amount'        => $exempt,
+                'base_16_amount'       => $base16,
+                'iva_amount'           => $iva16,
+                'igtf_amount'          => $igtf,
+                'total_amount'         => $total,
+            ]);
 
-                if (!$affectedBooks->contains('id', $book->id)) {
-                    $affectedBooks->push($book);
+            // Propagación inmediata a las entradas del Libro de Ventas en períodos abiertos
+            $salesEntries = \App\Models\SalesBookEntry::where(function ($q) use ($report, $oldReportNumber) {
+                $q->where('fiscal_z_report_id', $report->id)
+                  ->orWhere(function ($q2) use ($oldReportNumber) {
+                      $q2->where('z_report_number', (string) $oldReportNumber)
+                         ->where('document_type', 'REPORTE Z');
+                  });
+            })->get();
+
+            foreach ($salesEntries as $entry) {
+                $book = $entry->salesBook;
+                if ($book && $book->isOpen()) {
+                    // Total ventas con IVA en SENIAT excluye IGTF
+                    $totalSalesWithVat = round($exempt + $base16 + $iva16, 2);
+
+                    $entry->update([
+                        'z_report_number'       => (string) $report->report_number,
+                        'z_first_invoice'       => $firstInvoice !== '' ? $firstInvoice : $entry->z_first_invoice,
+                        'z_last_invoice'        => $lastInvoice !== '' ? $lastInvoice : $entry->z_last_invoice,
+                        'non_taxable_sales'     => $exempt,
+                        'taxpayer_taxable_base' => $base16,
+                        'taxpayer_aliquot'      => $base16 > 0 ? 0.16 : 0.00,
+                        'taxpayer_vat'          => $iva16,
+                        'total_sales_with_vat'  => $totalSalesWithVat,
+                        'igtf_amount'           => $igtf,
+                    ]);
+
+                    if (!$affectedBooks->contains('id', $book->id)) {
+                        $affectedBooks->push($book);
+                    }
                 }
             }
-        }
+        });
 
         // Recalcular totales en cada libro de ventas impactado
         $salesRepo = app(\App\Contracts\SalesBookContract::class);
@@ -699,5 +731,80 @@ class FiscalZReportService
         }
 
         return $report->fresh();
+    }
+
+    /**
+     * Actualiza el número de Reporte Z validando unicidad y renumerando reportes posteriores si se solicita.
+     */
+    protected function applyReportNumberChange(
+        FiscalZReport $report,
+        int $newReportNumber,
+        bool $resequenceSubsequent,
+        \Illuminate\Support\Collection $affectedBooks
+    ): void {
+        if (!$resequenceSubsequent) {
+            $exists = FiscalZReport::where('report_number', $newReportNumber)
+                ->where('id', '!=', $report->id)
+                ->exists();
+
+            if ($exists) {
+                throw new \DomainException("El número de Reporte Z #{$newReportNumber} ya está asignado a otro reporte.");
+            }
+
+            $report->update(['report_number' => $newReportNumber]);
+            return;
+        }
+
+        $reportDate = $report->report_date ? Carbon::parse($report->report_date)->format('Y-m-d') : null;
+
+        // Obtener el reporte actual y todos los posteriores ordenados cronológicamente
+        $targets = FiscalZReport::query()
+            ->where(function ($q) use ($report, $reportDate) {
+                $q->where('id', $report->id);
+                if ($reportDate) {
+                    $q->orWhereDate('report_date', '>', $reportDate);
+                }
+            })
+            ->orderBy('report_date', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $targetIds = $targets->pluck('id')->all();
+        $endNumber = $newReportNumber + $targets->count() - 1;
+
+        $conflict = FiscalZReport::whereNotIn('id', $targetIds)
+            ->whereBetween('report_number', [$newReportNumber, $endNumber])
+            ->first();
+
+        if ($conflict) {
+            throw new \DomainException("El número de Reporte Z #{$conflict->report_number} ya está asignado a un reporte anterior.");
+        }
+
+        // Desplazar temporalmente para evitar colisiones con el índice único durante la renumeración
+        $tempBase = ((int) (FiscalZReport::max('report_number') ?? 0)) + 100000;
+        foreach ($targets as $idx => $target) {
+            $target->update(['report_number' => $tempBase + $idx]);
+        }
+
+        foreach ($targets as $idx => $target) {
+            $assignedNumber = $newReportNumber + $idx;
+            $oldNum = (int) $target->getOriginal('report_number');
+            $target->update(['report_number' => $assignedNumber]);
+
+            if ($target->id !== $report->id) {
+                $entries = \App\Models\SalesBookEntry::where('fiscal_z_report_id', $target->id)->get();
+                foreach ($entries as $entry) {
+                    $book = $entry->salesBook;
+                    if ($book && $book->isOpen()) {
+                        $entry->update(['z_report_number' => (string) $assignedNumber]);
+                        if (!$affectedBooks->contains('id', $book->id)) {
+                            $affectedBooks->push($book);
+                        }
+                    }
+                }
+            }
+        }
+
+        $report->refresh();
     }
 }

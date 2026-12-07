@@ -250,4 +250,54 @@ class FiscalZReportServiceTest extends TestCase
 
         $this->assertEquals(277.00, (float) $manual->total_amount);
     }
+
+    public function test_updates_report_number_and_resequences_subsequent_reports(): void
+    {
+        $first = FiscalZReport::create([
+            'report_number' => 740,
+            'report_date' => '2026-06-01',
+            'status' => 'closed',
+        ]);
+        $second = FiscalZReport::create([
+            'report_number' => 741,
+            'report_date' => '2026-06-02',
+            'status' => 'closed',
+        ]);
+
+        $salesBook = SalesBook::create([
+            'period_type' => 'monthly',
+            'year' => 2026,
+            'month' => 6,
+            'start_date' => '2026-06-01',
+            'end_date' => '2026-06-30',
+            'status' => 'open',
+        ]);
+
+        $entryFirst = SalesBookEntry::create([
+            'sales_book_id' => $salesBook->id,
+            'fiscal_z_report_id' => $first->id,
+            'operation_number' => 1,
+            'operation_date' => '2026-06-01',
+            'document_type' => 'REPORTE Z',
+            'z_report_number' => '740',
+            'non_taxable_sales' => 0,
+            'taxpayer_taxable_base' => 0,
+            'taxpayer_aliquot' => 0,
+            'taxpayer_vat' => 0,
+            'total_sales_with_vat' => 0,
+            'igtf_amount' => 0,
+        ]);
+
+        $updated = $this->service->updateRangeAndRecalculate($first->id, [
+            'report_number' => 120,
+            'resequence_subsequent' => true,
+        ]);
+
+        $this->assertEquals(120, $updated->report_number);
+        $this->assertEquals(121, $second->fresh()->report_number);
+        $this->assertEquals('120', $entryFirst->fresh()->z_report_number);
+
+        $next = $this->service->openNextReport('2026-06-03');
+        $this->assertEquals(122, $next->report_number);
+    }
 }

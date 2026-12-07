@@ -410,8 +410,8 @@ const formatCurrency = (value) => {
                 </template>
               </VTooltip>
 
-              <!-- Editar Rango de Facturas y Recalcular -->
-              <VTooltip location="top" text="Editar Rango de Facturas y Recalcular">
+              <!-- Editar Reporte Z (N°, Rango y Recalcular) -->
+              <VTooltip location="top" text="Editar N° de Reporte Z y Rango">
                 <template #activator="{ props: tooltipProps }">
                   <VBtn
                     v-bind="tooltipProps"
