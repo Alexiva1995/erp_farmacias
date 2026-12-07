@@ -519,51 +519,44 @@ function rowClass(item) {
           <!-- Acciones -->
           <template #item.actions="{ item }">
             <div class="d-flex align-center justify-end ga-1">
-              <!-- Indicador de Matching en Progreso -->
-              <div v-if="item.ia_matching_in_progress" class="d-flex align-center ga-1 pr-2">
-                <VProgressCircular indeterminate size="16" width="2" color="info" />
-                <span class="text-xs font-weight-black text-info text-uppercase">Buscando Proveedor...</span>
-              </div>
-              <template v-else>
-                <VBtn
-                  v-if="!isRestaurant"
-                  icon
-                  variant="tonal"
-                  color="error"
-                  size="32"
-                  :loading="isProcessing[item.id] === 'ignoring'"
-                  @click.stop="onActionClick(item, 'ignore')"
-                >
-                  <VIcon icon="tabler-trash-x" size="18" />
-                  <VTooltip activator="parent" location="top">Rechazar / Ignorar</VTooltip>
-                </VBtn>
-                <!-- Botón rechazar match IA: solo visible si el proveedor fue sugerido por IA -->
-                <VBtn
-                  v-if="item.best_supplier?.is_ai_matched"
-                  icon
-                  variant="tonal"
-                  color="warning"
-                  size="32"
-                  title="Rechazar match IA (aprendizaje)"
-                  @click.stop="rejectAiMatch(item)"
-                >
-                  <VIcon icon="tabler-brain-off" size="18" />
-                  <VTooltip activator="parent" location="top">Rechazar sugerencia de IA</VTooltip>
-                </VBtn>
-                <VBtn
-                  icon
-                  variant="tonal"
-                  :color="item.best_supplier?.is_ai_matched ? 'info' : 'success'"
-                  size="32"
-                  :loading="isProcessing[item.id] === 'adding'"
-                  @click.stop="onActionClick(item, 'add')"
-                >
-                  <VIcon :icon="item.best_supplier?.is_ai_matched ? 'tabler-brain' : 'tabler-shopping-cart-plus'" size="18" />
-                  <VTooltip activator="parent" location="top">
-                    {{ item.best_supplier?.is_ai_matched ? 'Coincidencia sugerida por IA' : 'Añadir a Orden' }}
-                  </VTooltip>
-                </VBtn>
-              </template>
+              <VBtn
+                v-if="!isRestaurant"
+                icon
+                variant="tonal"
+                color="error"
+                size="32"
+                :loading="isProcessing[item.id] === 'ignoring'"
+                @click.stop="onActionClick(item, 'ignore')"
+              >
+                <VIcon icon="tabler-trash-x" size="18" />
+                <VTooltip activator="parent" location="top">Rechazar / Ignorar</VTooltip>
+              </VBtn>
+              <!-- Botón rechazar match IA: solo visible si el proveedor fue sugerido por IA -->
+              <VBtn
+                v-if="item.best_supplier?.is_ai_matched"
+                icon
+                variant="tonal"
+                color="warning"
+                size="32"
+                title="Rechazar match IA (aprendizaje)"
+                @click.stop="rejectAiMatch(item)"
+              >
+                <VIcon icon="tabler-brain-off" size="18" />
+                <VTooltip activator="parent" location="top">Rechazar sugerencia de IA</VTooltip>
+              </VBtn>
+              <VBtn
+                icon
+                variant="tonal"
+                :color="item.best_supplier?.is_ai_matched ? 'info' : 'success'"
+                size="32"
+                :loading="isProcessing[item.id] === 'adding'"
+                @click.stop="onActionClick(item, 'add')"
+              >
+                <VIcon :icon="item.best_supplier?.is_ai_matched ? 'tabler-brain' : 'tabler-shopping-cart-plus'" size="18" />
+                <VTooltip activator="parent" location="top">
+                  {{ item.best_supplier?.is_ai_matched ? 'Coincidencia sugerida por IA' : 'Añadir a Orden' }}
+                </VTooltip>
+              </VBtn>
             </div>
           </template>
         </VDataTableServer>
@@ -616,22 +609,16 @@ function rowClass(item) {
                     </div>
                     <!-- Acciones Móvil -->
                     <div class="d-flex ga-1 justify-end mt-2">
-                       <div v-if="item.ia_matching_in_progress" class="d-flex align-center ga-1">
-                         <VProgressCircular indeterminate size="14" width="2" color="info" />
-                         <span class="text-xs font-weight-bold text-info">Buscando Proveedor...</span>
-                       </div>
-                       <template v-else>
-                         <VBtn v-if="!isRestaurant" icon variant="tonal" color="error" size="32" :loading="isProcessing[item.id] === 'ignoring'" @click.stop="onActionClick(item, 'ignore')">
-                           <VIcon icon="tabler-trash-x" size="18" />
-                         </VBtn>
-                         <!-- Rechazar match IA en móvil -->
-                         <VBtn v-if="item.best_supplier?.is_ai_matched" icon variant="tonal" color="warning" size="32" @click.stop="rejectAiMatch(item)">
-                           <VIcon icon="tabler-brain-off" size="18" />
-                         </VBtn>
-                          <VBtn icon variant="tonal" :color="item.best_supplier?.is_ai_matched ? 'info' : 'success'" size="32" :loading="isProcessing[item.id] === 'adding'" @click.stop="onActionClick(item, 'add')">
-                            <VIcon :icon="item.best_supplier?.is_ai_matched ? 'tabler-brain' : 'tabler-shopping-cart-plus'" size="18" />
-                         </VBtn>
-                       </template>
+                      <VBtn v-if="!isRestaurant" icon variant="tonal" color="error" size="32" :loading="isProcessing[item.id] === 'ignoring'" @click.stop="onActionClick(item, 'ignore')">
+                        <VIcon icon="tabler-trash-x" size="18" />
+                      </VBtn>
+                      <!-- Rechazar match IA en móvil -->
+                      <VBtn v-if="item.best_supplier?.is_ai_matched" icon variant="tonal" color="warning" size="32" @click.stop="rejectAiMatch(item)">
+                        <VIcon icon="tabler-brain-off" size="18" />
+                      </VBtn>
+                      <VBtn icon variant="tonal" :color="item.best_supplier?.is_ai_matched ? 'info' : 'success'" size="32" :loading="isProcessing[item.id] === 'adding'" @click.stop="onActionClick(item, 'add')">
+                        <VIcon :icon="item.best_supplier?.is_ai_matched ? 'tabler-brain' : 'tabler-shopping-cart-plus'" size="18" />
+                      </VBtn>
                     </div>
                   </div>
                 </div>

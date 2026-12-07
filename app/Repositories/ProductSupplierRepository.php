@@ -233,16 +233,6 @@ class ProductSupplierRepository
                 }
             }
 
-            // Si aún no tiene proveedor y NO se indicó omitir el match por IA: despachar Job asíncrono
-            $noAiMatchPossible = is_array($product) ? ($product['no_ai_match_possible'] ?? false) : ($product->no_ai_match_possible ?? false);
-            if (!$bestOffer && !$noAiMatchPossible && !$skipAiMatch && $productId) {
-                \App\Jobs\MatchSupplierByIaJob::dispatch((int)$productId);
-                // Marcar para que la UI sepa que está en proceso
-                if (is_object($product)) {
-                    $product->ia_matching_in_progress = true;
-                }
-            }
-            
             $results[] = [
                 'product'              => $product,
                 'supplier'             => $bestOffer ? $bestOffer->supplier : null,
