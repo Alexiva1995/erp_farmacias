@@ -1084,8 +1084,8 @@ class SupplierQueryService
 
         $isStrictSearch = filter_var($request->query("isStrictSearch"), FILTER_VALIDATE_BOOLEAN);
 
-        $sortBy = $request->query("sortBy", "name");
-        $sortOrder = $request->query("order", "asc");
+        $sortBy = $request->query("sortBy", "unit_cost_usd") ?: "unit_cost_usd";
+        $sortOrder = strtolower((string) $request->query("order", "asc")) === "desc" ? "desc" : "asc";
 
         $enableDiscounts = filter_var($request->query("enableDiscounts", false), FILTER_VALIDATE_BOOLEAN);
 
@@ -1108,7 +1108,7 @@ class SupplierQueryService
             'credit_days' => $hasCreditDaysColumn ? 'product_suppliers.credit_days' : 'product_suppliers.name',
         ];
 
-        $sortColumn = $sortableColumns[$sortBy] ?? 'product_suppliers.name';
+        $sortColumn = $sortableColumns[$sortBy] ?? $sortableColumns['unit_cost_usd'];
 
         $selectColumns = [
             "product_suppliers.id as id",
@@ -1290,7 +1290,7 @@ class SupplierQueryService
             ->paginate($perPage);
 
         $this->attachProductPhotos($results);
-        $this->attachMasterComparatorContext($results, $groupByProduct, $enableDiscounts);
+        $this->attachMasterComparatorContext($results, $groupByProduct, $enableDiscounts, $sortBy, $sortOrder);
 
         return $results;
     }
@@ -1298,7 +1298,13 @@ class SupplierQueryService
     /**
      * Adjunta stock propio, tránsito, stock consolidado, ofertas alternativas (anti-outliers) y señales 8s en batch.
      */
-    private function attachMasterComparatorContext($paginated, bool $groupByProduct = false, bool $enableDiscounts = false): void
+    private function attachMasterComparatorContext(
+        $paginated,
+        bool $groupByProduct = false,
+        bool $enableDiscounts = false,
+        string $sortBy = 'unit_cost_usd',
+        string $sortOrder = 'asc'
+    ): void
     {
         $collection = $paginated->getCollection();
         if ($collection->isEmpty()) {
@@ -1391,14 +1397,17 @@ class SupplierQueryService
             $refCost = (float) ($row->our_unit_cost_usd ?? 0);
 
             $rawAlts = ($bc && $offersByBarcode->has($bc))
-                ? $offersByBarcode->get($bc)->unique('supplier_id')->map(function (ProductSupplier $o) use ($enableDiscounts) {
+                ? $offersByBarcode->get($bc)->unique('supplier_id')->map(function (ProductSupplier $o) use ($enableDiscounts, $row) {
                     $base = (float) ($o->unit_cost_usd ?? 0);
                     $disc = (float) ($o->unit_cost_usd_with_discount ?? 0);
                     $eff = ($disc > 0 && $disc < $base) ? $disc : ($base > 0 ? $base : $disc);
-                    // Respetar el modo elegido en el comparador: Costo 1 (bruto) vs Costo 2 (con descuentos)
+                    // Respetar el modo elegido en el comparador: Costo 1 (Full) vs Costo 2 (Desc.)
                     $activeCost = $enableDiscounts ? $eff : ($base > 0 ? $base : $eff);
                     return [
                         'id'                  => $o->id,
+                        'name'                => $o->name ?: $row->name,
+                        'laboratory_name'     => $o->laboratory ?: ($row->laboratory_name ?? 'N/A'),
+                        'active_ingredient'   => $o->active_ingredient ?: ($row->active_ingredient ?? null),
                         'supplier_id'         => $o->supplier_id,
                         'supplier_name'       => $o->supplier?->name ?? 'Proveedor',
                         'supplier_logo'       => $o->supplier?->logo_url,
@@ -1426,10 +1435,13 @@ class SupplierQueryService
             $row->consolidated_stock = (int) $altOffers->sum('stock');
             $row->alternative_offers = $altOffers->all();
 
-            // En Vista Maestra promover la oferta RNK-1 válida (no outlier) a la fila principal
+            // En Vista Maestra promover la oferta RNK-1 válida (no outlier) con el nombre real de ese proveedor
             $bestValid = $altOffers->first(fn ($a) => !$a['is_outlier_price']) ?? $altOffers->first();
             if ($groupByProduct && $bestValid) {
                 $row->id = $bestValid['id'];
+                $row->name = $bestValid['name'];
+                $row->laboratory_name = $bestValid['laboratory_name'];
+                $row->active_ingredient = $bestValid['active_ingredient'];
                 $row->supplier_id = $bestValid['supplier_id'];
                 $row->supplier_name = $bestValid['supplier_name'];
                 $row->supplier_logo = $bestValid['supplier_logo'];
@@ -1441,7 +1453,9 @@ class SupplierQueryService
                 $row->expiration = $bestValid['expiration'];
                 $row->is_outlier_price = $bestValid['is_outlier_price'];
             } else {
-                $rowEff = (float) (($row->final_cost_usd ?? 0) > 0 ? $row->final_cost_usd : ($row->unit_cost_usd ?? 0));
+                $rowEff = (float) ($enableDiscounts
+                    ? (($row->final_cost_usd ?? 0) > 0 ? $row->final_cost_usd : ($row->unit_cost_usd ?? 0))
+                    : (($row->unit_cost_usd ?? 0) > 0 ? $row->unit_cost_usd : ($row->final_cost_usd ?? 0)));
                 $row->is_outlier_price = $refCost > 0 && $rowEff > 0 && $rowEff < ($refCost * 0.15);
             }
 
@@ -1470,6 +1484,18 @@ class SupplierQueryService
                 $signals[] = 'Escasez';
             }
             $row->market_signals = $signals;
+        }
+
+        // Asegurar ordenamiento estricto por precio activo promovido cuando se ordena por precio
+        if (in_array($sortBy, ['unit_cost', 'unit_cost_usd', 'final_cost_usd', 'unit_cost_bs', 'final_cost_bs'], true)) {
+            $sorted = $collection->sortBy(function ($r) use ($enableDiscounts, $sortOrder) {
+                $active = (float) ($enableDiscounts
+                    ? (($r->final_cost_usd ?? 0) > 0 ? $r->final_cost_usd : ($r->unit_cost_usd ?? 0))
+                    : (($r->unit_cost_usd ?? 0) > 0 ? $r->unit_cost_usd : ($r->final_cost_usd ?? 0)));
+                $priceKey = $sortOrder === 'desc' ? -$active : $active;
+                return [$r->is_outlier_price ? 1 : 0, $priceKey];
+            })->values();
+            $paginated->setCollection($sorted);
         }
     }
 
@@ -1528,10 +1554,7 @@ class SupplierQueryService
             $bc = trim((string) ($item->barcode ?? ''));
             $masterRow = $masterProducts->get($bc);
 
-            if ($masterRow && $masterRow->name !== '') {
-                $item->name = $masterRow->name;
-            }
-
+            // Conservar el nombre del proveedor; usar master_catalog únicamente como respaldo de fotografía
             $item->photo_url = $localPhotos->get($bc)?->photo_url
                 ?? $masterRow?->photo_url
                 ?? null;

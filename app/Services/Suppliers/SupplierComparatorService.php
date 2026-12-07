@@ -115,8 +115,15 @@ class SupplierComparatorService
             $referenceCost = (float) (Product::where('id', $productId)->value('unit_cost') ?? 0);
         }
 
-        $mappedRaw = $offers->map(function (ProductSupplier $offer) {
-            $effective = $this->resolveEffectiveUsdCost($offer);
+        $enableDiscounts = array_key_exists('enable_discounts', $params)
+            ? filter_var($params['enable_discounts'], FILTER_VALIDATE_BOOLEAN)
+            : true;
+
+        $mappedRaw = $offers->map(function (ProductSupplier $offer) use ($enableDiscounts) {
+            $base = (float) ($offer->unit_cost_usd ?? 0);
+            $effective = $enableDiscounts
+                ? $this->resolveEffectiveUsdCost($offer)
+                : ($base > 0 ? $base : $this->resolveEffectiveUsdCost($offer));
             return [
                 'model'          => $offer,
                 'effective_cost' => $effective,

@@ -38,10 +38,11 @@ const compareModal = reactive({
 });
 
 const openCompareModal = async (item) => {
+  const active = getActiveOffer(item);
   compareModal.show = true;
   compareModal.tab = "offers";
   compareModal.loading = true;
-  compareModal.title = item.name || "Comparativa de Droguerías";
+  compareModal.title = active.name || "Comparativa de Droguerías";
   compareModal.offers = [];
   compareModal.equivalents = [];
   compareModal.consolidatedStock = 0;
@@ -50,9 +51,10 @@ const openCompareModal = async (item) => {
     const [offersRes, eqRes] = await Promise.all([
       axios.get("/suppliers/compare-product", {
         params: {
-          product_supplier_id: item.id,
+          product_supplier_id: active.id,
           product_id: item.product_id || undefined,
           barcode: item.barcode_match || undefined,
+          enable_discounts: props.enableDiscounts ? 1 : 0,
         },
       }),
       axios.get("/suppliers/generic-equivalents", {
@@ -527,6 +529,9 @@ const getActiveOffer = (item) => {
       return {
         ...item,
         id: found.id,
+        name: found.name || item.name,
+        laboratory_name: found.laboratory_name || item.laboratory_name,
+        active_ingredient: found.active_ingredient || item.active_ingredient,
         supplier_id: found.supplier_id,
         supplier_name: found.supplier_name,
         supplier_logo: found.supplier_logo,
@@ -1071,9 +1076,9 @@ const headers = computed(() => [
                   <span
                     class="text-xs font-weight-black text-uppercase leading-tight"
                     :class="item.is_active === false ? 'text-disabled text-decoration-line-through' : 'text-high-emphasis'"
-                    :title="item.name"
+                    :title="getActiveOffer(item).name"
                   >
-                    {{ item.name.toUpperCase() }}
+                    {{ (getActiveOffer(item).name || '').toUpperCase() }}
                   </span>
                   <VChip
                     v-if="item.is_active === false"
@@ -1088,12 +1093,12 @@ const headers = computed(() => [
                 </div>
 
                 <div class="d-flex align-center flex-wrap gap-x-2 text-super-xs font-weight-bold mb-1">
-                  <span v-if="item.active_ingredient" class="text-disabled uppercase">
-                    {{ item.active_ingredient.toUpperCase() }}
+                  <span v-if="getActiveOffer(item).active_ingredient" class="text-disabled uppercase">
+                    {{ getActiveOffer(item).active_ingredient.toUpperCase() }}
                   </span>
-                  <span v-if="item.active_ingredient && item.laboratory_name" class="text-disabled">|</span>
-                  <span v-if="item.laboratory_name" class="text-primary uppercase">
-                    {{ item.laboratory_name.toUpperCase() }}
+                  <span v-if="getActiveOffer(item).active_ingredient && getActiveOffer(item).laboratory_name" class="text-disabled">|</span>
+                  <span v-if="getActiveOffer(item).laboratory_name" class="text-primary uppercase">
+                    {{ getActiveOffer(item).laboratory_name.toUpperCase() }}
                   </span>
                 </div>
 
@@ -1377,10 +1382,10 @@ const headers = computed(() => [
                     class="text-xs font-weight-black text-uppercase leading-tight"
                     :class="item.is_active === false ? 'text-disabled text-decoration-line-through' : 'text-high-emphasis'"
                   >
-                    {{ item.name }}
+                    {{ getActiveOffer(item).name }}
                   </span>
                   <span class="text-super-xs text-primary font-weight-bold text-truncate mt-1">
-                    {{ item.laboratory_name || 'N/A' }}
+                    {{ getActiveOffer(item).laboratory_name || 'N/A' }}
                   </span>
                   <div class="d-flex flex-wrap gap-1 mt-1">
                     <VChip v-if="(item.consolidated_stock || 0) > 0" size="x-small" color="success" variant="tonal" class="font-weight-bold">

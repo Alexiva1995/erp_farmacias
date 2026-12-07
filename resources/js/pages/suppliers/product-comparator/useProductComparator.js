@@ -607,8 +607,10 @@ export function useProductComparator() {
   const updateProductsTableOptions = (options) => {
     productsPage.value = options.page || 1;
     productsItemPerPage.value = options.itemsPerPage || 10;
-    if (options.sortBy) {
+    if (options.sortBy && options.sortBy.length > 0) {
       sortOptions.value = options.sortBy;
+    } else {
+      sortOptions.value = [{ key: "unit_cost_usd", order: "asc" }];
     }
     fetchProducts();
   };
