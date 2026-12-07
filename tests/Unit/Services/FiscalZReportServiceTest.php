@@ -300,4 +300,90 @@ class FiscalZReportServiceTest extends TestCase
         $next = $this->service->openNextReport('2026-06-03');
         $this->assertEquals(122, $next->report_number);
     }
+
+    public function test_cascades_invoice_ranges_to_subsequent_reports_when_last_invoice_updated(): void
+    {
+        $day1 = FiscalZReport::create([
+            'report_number'        => 800,
+            'report_date'          => '2026-07-01',
+            'first_invoice_number' => '000100',
+            'last_invoice_number'  => '000105',
+            'invoices_count'       => 6,
+            'status'               => 'closed',
+        ]);
+
+        // Día sin ventas intermedio (debe omitirse sin asignar rango)
+        $emptyDay = FiscalZReport::create([
+            'report_number'        => 801,
+            'report_date'          => '2026-07-02',
+            'first_invoice_number' => null,
+            'last_invoice_number'  => null,
+            'invoices_count'       => 0,
+            'status'               => 'closed',
+        ]);
+
+        // Día siguiente con factura inicial desfasada (106 en lugar de 111)
+        $day3 = FiscalZReport::create([
+            'report_number'        => 802,
+            'report_date'          => '2026-07-03',
+            'first_invoice_number' => '000106',
+            'last_invoice_number'  => '000115',
+            'invoices_count'       => 10,
+            'status'               => 'closed',
+        ]);
+
+        // Día 4 cuya factura final era 115 -> al ser 115 >= 116? No, 115 era la final de day3, supongamos day4 tenía 116-120
+        $day4 = FiscalZReport::create([
+            'report_number'        => 803,
+            'report_date'          => '2026-07-04',
+            'first_invoice_number' => '000114',
+            'last_invoice_number'  => '000120',
+            'invoices_count'       => 7,
+            'status'               => 'closed',
+        ]);
+
+        $salesBook = SalesBook::create([
+            'period_type' => 'monthly',
+            'year'        => 2026,
+            'month'       => 7,
+            'start_date'  => '2026-07-01',
+            'end_date'    => '2026-07-31',
+            'status'      => 'open',
+        ]);
+
+        $entryDay3 = SalesBookEntry::create([
+            'sales_book_id'        => $salesBook->id,
+            'fiscal_z_report_id'   => $day3->id,
+            'operation_number'     => 2,
+            'operation_date'       => '2026-07-03',
+            'document_type'        => 'REPORTE Z',
+            'z_report_number'      => '802',
+            'z_first_invoice'      => '000106',
+            'z_last_invoice'       => '000115',
+            'non_taxable_sales'    => 0,
+            'taxpayer_taxable_base'=> 0,
+            'taxpayer_aliquot'     => 0,
+            'taxpayer_vat'         => 0,
+            'total_sales_with_vat' => 0,
+            'igtf_amount'          => 0,
+        ]);
+
+        // Al corregir la factura final del día 1 a 000110, el día 3 debe iniciar en 000111
+        // y el día 4 en 000116, manteniendo intacto el día vacío.
+        $this->service->updateRangeAndRecalculate($day1->id, [
+            'first_invoice_number'        => '000100',
+            'last_invoice_number'         => '000110',
+            'recalculate'                 => false,
+            'cascade_subsequent_invoices' => true,
+        ]);
+
+        $this->assertEquals('000110', $day1->fresh()->last_invoice_number);
+        $this->assertNull($emptyDay->fresh()->first_invoice_number);
+        $this->assertNull($emptyDay->fresh()->last_invoice_number);
+        $this->assertEquals('000111', $day3->fresh()->first_invoice_number);
+        $this->assertEquals('000115', $day3->fresh()->last_invoice_number);
+        $this->assertEquals('000116', $day4->fresh()->first_invoice_number);
+        $this->assertEquals('000120', $day4->fresh()->last_invoice_number);
+        $this->assertEquals('000111', $entryDay3->fresh()->z_first_invoice);
+    }
 }

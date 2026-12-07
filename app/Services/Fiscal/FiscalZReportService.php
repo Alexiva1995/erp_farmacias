@@ -591,9 +591,7 @@ class FiscalZReportService
         $lastInvoice = trim((string) ($data['last_invoice_number'] ?? ''));
         $hasRange = $firstInvoice !== '' && $lastInvoice !== '';
         $shouldRecalculate = (bool) ($data['recalculate'] ?? true);
-
-        $cleanFirst = (int) preg_replace('/\D/', '', $firstInvoice);
-        $cleanLast = (int) preg_replace('/\D/', '', $lastInvoice);
+        $cascadeInvoices = (bool) ($data['cascade_subsequent_invoices'] ?? true);
 
         $exempt = (float) $report->exempt_amount;
         $base16 = (float) $report->base_16_amount;
@@ -603,39 +601,14 @@ class FiscalZReportService
         $invoicesCount = (int) $report->invoices_count;
 
         if ($shouldRecalculate && $hasRange) {
-            $reportDate = $report->report_date ? \Carbon\Carbon::parse($report->report_date)->format('Y-m-d') : null;
-
-            // Consultar facturas en ventana de fechas o por coincidencia directa de rango
-            $candidates = FiscalHistory::query()
-                ->where(function ($q) use ($reportDate, $firstInvoice, $lastInvoice) {
-                    if ($reportDate) {
-                        $startWindow = \Carbon\Carbon::parse($reportDate)->subDays(3)->startOfDay();
-                        $endWindow = \Carbon\Carbon::parse($reportDate)->addDays(3)->endOfDay();
-                        $q->whereBetween('invoice_date', [$startWindow, $endWindow])
-                          ->orWhereBetween('created_at', [$startWindow, $endWindow]);
-                    }
-                    if (!empty($firstInvoice) && !empty($lastInvoice)) {
-                        $q->orWhereBetween('invoice_number', [$firstInvoice, $lastInvoice]);
-                    }
-                })
-                ->get();
-
-            $records = $candidates->filter(function ($row) use ($cleanFirst, $cleanLast, $firstInvoice, $lastInvoice) {
-                $rawInv = (string) ($row->invoice_number ?: $row->fiscal_id ?: '');
-                $num = (int) preg_replace('/\D/', '', $rawInv);
-                if ($cleanFirst > 0 && $cleanLast >= $cleanFirst) {
-                    return ($num >= $cleanFirst && $num <= $cleanLast);
-                }
-                return (!empty($rawInv) && $rawInv >= $firstInvoice && $rawInv <= $lastInvoice);
-            });
-
-            if ($records->isNotEmpty()) {
-                $invoicesCount = $records->count();
-                $exempt = round((float) $records->sum('exempt_amount'), 2);
-                $base16 = round((float) $records->sum('taxable_amount'), 2);
-                $iva16 = round((float) $records->sum('iva_amount'), 2);
-                $igtf = round((float) $records->sum('spe_surcharge_amount'), 2);
-                $total = round($exempt + $base16 + $iva16 + $igtf, 2);
+            $recalculated = $this->recalculateAmountsFromRange($report, $firstInvoice, $lastInvoice);
+            if ($recalculated !== null) {
+                $invoicesCount = $recalculated['invoices_count'];
+                $exempt = $recalculated['exempt_amount'];
+                $base16 = $recalculated['base_16_amount'];
+                $iva16 = $recalculated['iva_amount'];
+                $igtf = $recalculated['igtf_amount'];
+                $total = $recalculated['total_amount'];
             }
         } elseif (!$shouldRecalculate) {
             // Solo si se desactiva el recálculo automático se toman los montos manuales
@@ -665,6 +638,8 @@ class FiscalZReportService
             $oldReportNumber,
             $newReportNumber,
             $resequenceSubsequent,
+            $cascadeInvoices,
+            $shouldRecalculate,
             $firstInvoice,
             $lastInvoice,
             $invoicesCount,
@@ -690,37 +665,11 @@ class FiscalZReportService
                 'total_amount'         => $total,
             ]);
 
-            // Propagación inmediata a las entradas del Libro de Ventas en períodos abiertos
-            $salesEntries = \App\Models\SalesBookEntry::where(function ($q) use ($report, $oldReportNumber) {
-                $q->where('fiscal_z_report_id', $report->id)
-                  ->orWhere(function ($q2) use ($oldReportNumber) {
-                      $q2->where('z_report_number', (string) $oldReportNumber)
-                         ->where('document_type', 'REPORTE Z');
-                  });
-            })->get();
+            $this->syncSalesBookEntries($report, $oldReportNumber, $affectedBooks);
 
-            foreach ($salesEntries as $entry) {
-                $book = $entry->salesBook;
-                if ($book && $book->isOpen()) {
-                    // Total ventas con IVA en SENIAT excluye IGTF
-                    $totalSalesWithVat = round($exempt + $base16 + $iva16, 2);
-
-                    $entry->update([
-                        'z_report_number'       => (string) $report->report_number,
-                        'z_first_invoice'       => $firstInvoice !== '' ? $firstInvoice : $entry->z_first_invoice,
-                        'z_last_invoice'        => $lastInvoice !== '' ? $lastInvoice : $entry->z_last_invoice,
-                        'non_taxable_sales'     => $exempt,
-                        'taxpayer_taxable_base' => $base16,
-                        'taxpayer_aliquot'      => $base16 > 0 ? 0.16 : 0.00,
-                        'taxpayer_vat'          => $iva16,
-                        'total_sales_with_vat'  => $totalSalesWithVat,
-                        'igtf_amount'           => $igtf,
-                    ]);
-
-                    if (!$affectedBooks->contains('id', $book->id)) {
-                        $affectedBooks->push($book);
-                    }
-                }
+            // Propagar en cascada la factura inicial siguiente a los reportes posteriores
+            if ($cascadeInvoices && trim((string) $report->last_invoice_number) !== '') {
+                $this->cascadeSubsequentInvoiceRanges($report, $shouldRecalculate, $affectedBooks);
             }
         });
 
@@ -731,6 +680,200 @@ class FiscalZReportService
         }
 
         return $report->fresh();
+    }
+
+    /**
+     * Recalcula los montos y cantidad de documentos de un Reporte Z según un rango de facturas.
+     *
+     * @return array<string, float|int>|null
+     */
+    protected function recalculateAmountsFromRange(FiscalZReport $report, string $firstInvoice, string $lastInvoice): ?array
+    {
+        $cleanFirst = (int) preg_replace('/\D/', '', $firstInvoice);
+        $cleanLast = (int) preg_replace('/\D/', '', $lastInvoice);
+        $reportDate = $report->report_date ? Carbon::parse($report->report_date)->format('Y-m-d') : null;
+
+        // Consultar facturas en ventana de fechas o por coincidencia directa de rango
+        $candidates = FiscalHistory::query()
+            ->where(function ($q) use ($reportDate, $firstInvoice, $lastInvoice) {
+                if ($reportDate) {
+                    $startWindow = Carbon::parse($reportDate)->subDays(3)->startOfDay();
+                    $endWindow = Carbon::parse($reportDate)->addDays(3)->endOfDay();
+                    $q->whereBetween('invoice_date', [$startWindow, $endWindow])
+                      ->orWhereBetween('created_at', [$startWindow, $endWindow]);
+                }
+                if (!empty($firstInvoice) && !empty($lastInvoice)) {
+                    $q->orWhereBetween('invoice_number', [$firstInvoice, $lastInvoice]);
+                }
+            })
+            ->get();
+
+        $records = $candidates->filter(function ($row) use ($cleanFirst, $cleanLast, $firstInvoice, $lastInvoice) {
+            $rawInv = (string) ($row->invoice_number ?: $row->fiscal_id ?: '');
+            $num = (int) preg_replace('/\D/', '', $rawInv);
+            if ($cleanFirst > 0 && $cleanLast >= $cleanFirst) {
+                return ($num >= $cleanFirst && $num <= $cleanLast);
+            }
+            return (!empty($rawInv) && $rawInv >= $firstInvoice && $rawInv <= $lastInvoice);
+        });
+
+        if ($records->isEmpty()) {
+            return null;
+        }
+
+        $exempt = round((float) $records->sum('exempt_amount'), 2);
+        $base16 = round((float) $records->sum('taxable_amount'), 2);
+        $iva16 = round((float) $records->sum('iva_amount'), 2);
+        $igtf = round((float) $records->sum('spe_surcharge_amount'), 2);
+
+        return [
+            'invoices_count' => $records->count(),
+            'exempt_amount'  => $exempt,
+            'base_16_amount' => $base16,
+            'iva_amount'     => $iva16,
+            'igtf_amount'    => $igtf,
+            'total_amount'   => round($exempt + $base16 + $iva16 + $igtf, 2),
+        ];
+    }
+
+    /**
+     * Sincroniza los valores de un Reporte Z hacia sus entradas en Libros de Ventas abiertos.
+     */
+    protected function syncSalesBookEntries(
+        FiscalZReport $report,
+        int $oldReportNumber,
+        \Illuminate\Support\Collection $affectedBooks
+    ): void {
+        $salesEntries = \App\Models\SalesBookEntry::where(function ($q) use ($report, $oldReportNumber) {
+            $q->where('fiscal_z_report_id', $report->id)
+              ->orWhere(function ($q2) use ($oldReportNumber) {
+                  $q2->where('z_report_number', (string) $oldReportNumber)
+                     ->where('document_type', 'REPORTE Z');
+              });
+        })->get();
+
+        foreach ($salesEntries as $entry) {
+            $book = $entry->salesBook;
+            if ($book && $book->isOpen()) {
+                $exempt = (float) $report->exempt_amount;
+                $base16 = (float) $report->base_16_amount;
+                $iva16 = (float) $report->iva_amount;
+                $igtf = (float) $report->igtf_amount;
+
+                // Total ventas con IVA en SENIAT excluye IGTF
+                $totalSalesWithVat = round($exempt + $base16 + $iva16, 2);
+
+                $entry->update([
+                    'z_report_number'       => (string) $report->report_number,
+                    'z_first_invoice'       => $report->first_invoice_number ?: $entry->z_first_invoice,
+                    'z_last_invoice'        => $report->last_invoice_number ?: $entry->z_last_invoice,
+                    'non_taxable_sales'     => $exempt,
+                    'taxpayer_taxable_base' => $base16,
+                    'taxpayer_aliquot'      => $base16 > 0 ? 0.16 : 0.00,
+                    'taxpayer_vat'          => $iva16,
+                    'total_sales_with_vat'  => $totalSalesWithVat,
+                    'igtf_amount'           => $igtf,
+                ]);
+
+                if (!$affectedBooks->contains('id', $book->id)) {
+                    $affectedBooks->push($book);
+                }
+            }
+        }
+    }
+
+    /**
+     * Propaga en cascada la factura inicial de los reportes posteriores a partir de la factura final del reporte editado.
+     */
+    protected function cascadeSubsequentInvoiceRanges(
+        FiscalZReport $baseReport,
+        bool $shouldRecalculate,
+        \Illuminate\Support\Collection $affectedBooks
+    ): void {
+        $baseDate = $baseReport->report_date ? Carbon::parse($baseReport->report_date)->format('Y-m-d') : null;
+
+        $subsequentReports = FiscalZReport::query()
+            ->where('id', '!=', $baseReport->id)
+            ->when($baseDate, function ($q) use ($baseDate, $baseReport) {
+                $q->where(function ($sub) use ($baseDate, $baseReport) {
+                    $sub->whereDate('report_date', '>', $baseDate)
+                        ->orWhere(function ($sameDay) use ($baseDate, $baseReport) {
+                            $sameDay->whereDate('report_date', '=', $baseDate)
+                                    ->where('id', '>', $baseReport->id);
+                        });
+                });
+            }, fn ($q) => $q->where('id', '>', $baseReport->id))
+            ->orderBy('report_date', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $prevLastInvoice = trim((string) ($baseReport->last_invoice_number ?? ''));
+
+        foreach ($subsequentReports as $subReport) {
+            if ($prevLastInvoice === '') {
+                break;
+            }
+
+            $oldFirst = trim((string) ($subReport->first_invoice_number ?? ''));
+            $oldLast = trim((string) ($subReport->last_invoice_number ?? ''));
+
+            // Omitir días sin actividad fiscal para no asignar rangos ficticios
+            if ($oldFirst === '' && $oldLast === '' && (int) $subReport->invoices_count === 0) {
+                continue;
+            }
+
+            $expectedFirst = $this->incrementInvoiceNumber($prevLastInvoice, 1);
+            $newLast = $oldLast;
+
+            if ($newLast !== '') {
+                $expectedFirstNum = (int) preg_replace('/\D/', '', $expectedFirst);
+                $oldFirstNum = (int) preg_replace('/\D/', '', $oldFirst);
+                $currentLastNum = (int) preg_replace('/\D/', '', $newLast);
+
+                // Si la factura final del día siguiente quedó por debajo de la nueva inicial, desplazar manteniendo el tamaño del rango
+                if ($expectedFirstNum > 0 && $currentLastNum > 0 && $currentLastNum < $expectedFirstNum) {
+                    $span = ($oldFirstNum > 0 && $currentLastNum >= $oldFirstNum) ? ($currentLastNum - $oldFirstNum) : 0;
+                    $newLast = $this->incrementInvoiceNumber($expectedFirst, $span);
+                }
+            }
+
+            $updatePayload = [
+                'first_invoice_number' => $expectedFirst,
+            ];
+
+            if ($newLast !== '') {
+                $updatePayload['last_invoice_number'] = $newLast;
+                if ($shouldRecalculate) {
+                    $recalculated = $this->recalculateAmountsFromRange($subReport, $expectedFirst, $newLast);
+                    if ($recalculated !== null) {
+                        $updatePayload = array_merge($updatePayload, $recalculated);
+                    }
+                }
+            }
+
+            $subReport->update($updatePayload);
+            $this->syncSalesBookEntries($subReport, (int) $subReport->report_number, $affectedBooks);
+
+            // Si el reporte siguiente no tiene factura final aún, no es posible inferir los posteriores
+            $prevLastInvoice = $newLast;
+        }
+    }
+
+    /**
+     * Incrementa la parte numérica de un número de factura conservando prefijo y ceros a la izquierda.
+     */
+    protected function incrementInvoiceNumber(string $invoiceNumber, int $step = 1): string
+    {
+        if (preg_match('/^(.*?)(\d+)$/', trim($invoiceNumber), $matches)) {
+            $prefix = $matches[1];
+            $digits = $matches[2];
+            $nextNum = max(0, (int) $digits + $step);
+            $padded = str_pad((string) $nextNum, strlen($digits), '0', STR_PAD_LEFT);
+
+            return $prefix . $padded;
+        }
+
+        return $invoiceNumber;
     }
 
     /**

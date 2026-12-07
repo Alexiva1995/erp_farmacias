@@ -27,7 +27,7 @@ export default [
         title: 'Reporte Z',
         to: 'fiscal-reporte-z',
         action: 'manage',
-        subject: 'admin',
+        subject: 'fiscal-reporte-z',
       },
       {
         title: 'Máquina Fiscal',

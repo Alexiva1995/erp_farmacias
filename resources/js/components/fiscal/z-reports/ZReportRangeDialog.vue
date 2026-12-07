@@ -16,6 +16,7 @@ const autoRecalculate = ref(true);
 const form = reactive({
   report_number: null,
   resequence_subsequent: true,
+  cascade_subsequent_invoices: true,
   first_invoice_number: "",
   last_invoice_number: "",
   recalculate: true,
@@ -38,6 +39,7 @@ watch(
     if (newReport) {
       form.report_number = Number(newReport.report_number) || null;
       form.resequence_subsequent = true;
+      form.cascade_subsequent_invoices = true;
       form.first_invoice_number = newReport.first_invoice_number || "";
       form.last_invoice_number = newReport.last_invoice_number || "";
       form.exempt_amount = Number(newReport.exempt_amount) || 0;
@@ -73,6 +75,7 @@ const handleSave = async () => {
   const payload = {
     report_number: parsedNumber,
     resequence_subsequent: reportNumberChanged.value ? form.resequence_subsequent : false,
+    cascade_subsequent_invoices: hasLast ? form.cascade_subsequent_invoices : false,
     first_invoice_number: hasFirst ? String(form.first_invoice_number).trim() : null,
     last_invoice_number: hasLast ? String(form.last_invoice_number).trim() : null,
     recalculate: autoRecalculate.value,
@@ -170,6 +173,16 @@ const handleSave = async () => {
               variant="outlined"
               density="compact"
               prepend-inner-icon="tabler-arrow-bar-to-left"
+            />
+          </VCol>
+
+          <VCol v-if="String(form.last_invoice_number || '').trim() !== ''" cols="12">
+            <VSwitch
+              v-model="form.cascade_subsequent_invoices"
+              color="primary"
+              label="Ajustar factura inicial de reportes posteriores en cascada"
+              density="compact"
+              hide-details
             />
           </VCol>
 

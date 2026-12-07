@@ -67,13 +67,24 @@ export const buildAbilityForRules = (user) => {
       can('manage', 'ia-pedidos');
     }
 
-    // Permisos CASL para rol Contador
-    if (user.role_id === 5 || user.role?.name?.toLowerCase() === 'contador') {
+    // Permisos CASL para rol Contador y perfiles de estilo contable
+    const roleNameLower = user.role?.name?.toLowerCase() || '';
+    const menuPermissions = Array.isArray(user.role?.menu_permissions) ? user.role.menu_permissions : [];
+    const isContadorProfile = user.role_id === 5 || roleNameLower.includes('contad');
+
+    if (isContadorProfile) {
       can('manage', 'fiscal');
+      can('manage', 'fiscal-reporte-z');
       can('manage', 'supervisor-or-admin');
       can('manage', 'iva');
       can('manage', 'islr');
       can('manage', 'admin');
+    }
+
+    // Habilitar acceso a Reporte Z si el rol tiene permiso explícito en menu_permissions
+    if (menuPermissions.includes('fiscal-reporte-z') || menuPermissions.includes('module::fiscal')) {
+      can('manage', 'fiscal');
+      can('manage', 'fiscal-reporte-z');
     }
 
     // Permisos CASL para roles operativos de Droguería B2B (filtrados granularmente por menu_permissions)
