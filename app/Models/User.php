@@ -7,12 +7,26 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
+
+    /**
+     * Evita que el modelo User consulte la BD maestra cuando SwitchToMasterCatalogConnection cambia la conexión por defecto.
+     */
+    public function getConnectionName(): ?string
+    {
+        $conn = parent::getConnectionName();
+        if ($conn === null && DB::getDefaultConnection() === 'master_catalog' && app()->bound('master_catalog.auth_connection')) {
+            return (string) app('master_catalog.auth_connection');
+        }
+
+        return $conn;
+    }
 
     /**
      * The attributes that are mass assignable.

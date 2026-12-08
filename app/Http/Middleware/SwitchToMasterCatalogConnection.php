@@ -99,6 +99,7 @@ class SwitchToMasterCatalogConnection
         $this->ensureMasterSchemaReady($previousConnection);
 
         // 4. Cambiar conexión por defecto a master_catalog durante la ejecución del controlador
+        app()->instance('master_catalog.auth_connection', $previousConnection);
         DB::setDefaultConnection('master_catalog');
 
         try {
@@ -106,6 +107,7 @@ class SwitchToMasterCatalogConnection
             $response = $next($request);
         } finally {
             DB::setDefaultConnection($previousConnection);
+            app()->forgetInstance('master_catalog.auth_connection');
         }
 
         // 5. Si fue una operación de escritura exitosa en Master, propagar cambios a los tenants
@@ -175,7 +177,7 @@ class SwitchToMasterCatalogConnection
      */
     protected function ensureMasterSchemaReady(string $sourceConn): void
     {
-        $cacheKey = 'master_catalog_aux_tables_ready_v2';
+        $cacheKey = 'master_catalog_aux_tables_ready_v3';
         if (Cache::get($cacheKey) === true) {
             return;
         }
@@ -218,6 +220,30 @@ class SwitchToMasterCatalogConnection
             }
 
             DB::connection('master_catalog')->statement('SET FOREIGN_KEY_CHECKS=1;');
+
+            // Asegurar columnas recientes en product_variants dentro de tovaerp_master (ej. deleted_at para SoftDeletes)
+            $masterSchema = \Illuminate\Support\Facades\Schema::connection('master_catalog');
+            if ($masterSchema->hasTable('product_variants')) {
+                $missingDeletedAt = !$masterSchema->hasColumn('product_variants', 'deleted_at');
+                $missingBarcode = !$masterSchema->hasColumn('product_variants', 'barcode');
+                $missingIsActive = !$masterSchema->hasColumn('product_variants', 'is_active');
+
+                if ($missingDeletedAt || $missingBarcode || $missingIsActive) {
+                    $masterSchema->table('product_variants', function (\Illuminate\Database\Schema\Blueprint $table) use ($missingDeletedAt, $missingBarcode, $missingIsActive) {
+                        if ($missingBarcode) {
+                            $table->string('barcode')->nullable()->after('sku');
+                            $table->index('barcode', 'product_variants_barcode_index');
+                        }
+                        if ($missingIsActive) {
+                            $table->boolean('is_active')->default(true)->after('stock');
+                        }
+                        if ($missingDeletedAt) {
+                            $table->softDeletes();
+                        }
+                    });
+                }
+            }
+
             Cache::put($cacheKey, true, now()->addHours(12));
         } catch (\Throwable $e) {
             Log::warning('Aviso verificando esquema auxiliar en tovaerp_master: ' . $e->getMessage());
