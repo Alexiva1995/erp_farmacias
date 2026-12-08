@@ -25,6 +25,7 @@ class EmployeeResource extends JsonResource
             'email' => $this->user?->email,
             'role' => $this->user?->role,
             'role_id' => $this->user?->role_id,
+            'require_2fa' => (bool) ($this->user?->require_2fa ?? true),
             'user_id' => $this->user_id,
             'photo' => $this->photo,
             'photo_url' => $this->photo_url,

@@ -20,6 +20,7 @@ class StoreEmployeeRequest extends FormRequest
             'email' => 'required|email|unique:users,email',
             'password' => 'required|string|min:3',
             'role' => 'required|integer|exists:roles,id',
+            'require_2fa' => 'nullable|boolean',
         ];
     }
 

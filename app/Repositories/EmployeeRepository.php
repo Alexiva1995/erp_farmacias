@@ -32,6 +32,10 @@ class EmployeeRepository implements EmployeeContract
     $perPage = (int) ($data['perPage'] ?? 10);
     $active = filter_var($data['active'] ?? true, FILTER_VALIDATE_BOOLEAN);
 
+    $userRelation = \Illuminate\Support\Facades\Schema::hasColumn('users', 'require_2fa')
+      ? 'user:id,email,role_id,require_2fa'
+      : 'user:id,email,role_id';
+
     return Employee::query()
       ->select([
         'employees.id',
@@ -46,7 +50,7 @@ class EmployeeRepository implements EmployeeContract
         'employees.created_at',
       ])
       ->with([
-        'user:id,email,role_id',
+        $userRelation,
         'user.role:id,name',
         'resignation:id,employee_id,start_date,effective_date,request_date',
       ])
@@ -74,13 +78,21 @@ class EmployeeRepository implements EmployeeContract
     $password = $data['password'];
     $role_id = Role::find($role)->id;
 
-    $user = User::create([
+    $userPayload = [
       'username' => $username,
       'role_id' => $role_id,
       "email" => $email,
       'is_active' => true,
       'password_hash' => Hash::make($password),
-    ]);
+    ];
+
+    if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'require_2fa')) {
+      $userPayload['require_2fa'] = array_key_exists('require_2fa', $data)
+        ? filter_var($data['require_2fa'], FILTER_VALIDATE_BOOLEAN)
+        : true;
+    }
+
+    $user = User::create($userPayload);
 
     $concept = SalaryConcept::create([
       'name' => 'Bono de Alimentación',
@@ -97,6 +109,7 @@ class EmployeeRepository implements EmployeeContract
     unset($email);
     unset($password);
 
+    unset($data['require_2fa']);
     $data = array_merge($data, ['is_active' => true]);
     $user->employee()->create($data);
 
@@ -131,9 +144,16 @@ class EmployeeRepository implements EmployeeContract
       $userData['password_hash'] = Hash::make($data['password']);
     }
 
+    if (
+      array_key_exists('require_2fa', $data)
+      && \Illuminate\Support\Facades\Schema::hasColumn('users', 'require_2fa')
+    ) {
+      $userData['require_2fa'] = filter_var($data['require_2fa'], FILTER_VALIDATE_BOOLEAN);
+    }
+
     $employee->user()->update($userData);
 
-    unset($data['password'], $data['role']);
+    unset($data['password'], $data['role'], $data['require_2fa']);
 
     if (isset($data['created_at']) && auth()->user()->role_id === 1) {
       $employee->created_at = $data['created_at'];
@@ -147,8 +167,12 @@ class EmployeeRepository implements EmployeeContract
 
   public function profile(Employee $employee): Employee|null
   {
+    $userRelation = \Illuminate\Support\Facades\Schema::hasColumn('users', 'require_2fa')
+      ? 'user:id,username,email,role_id,require_2fa'
+      : 'user:id,username,email,role_id';
+
     return $employee->load([
-      'user:id,username,email,role_id',
+      $userRelation,
       'user.role:id,name',
       'resignation:id,employee_id,start_date,effective_date,request_date',
     ]);

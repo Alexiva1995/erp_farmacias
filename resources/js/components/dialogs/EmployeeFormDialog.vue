@@ -27,6 +27,8 @@ const role = ref(null);
 const showPassword = ref(false);
 const totalPackageUsd = ref("");
 const createdAt = ref("");
+const require2fa = ref(true);
+const isSubmitting = ref(false);
 
 const roleItems = computed(() => {
   const roleNameMap = {
@@ -61,10 +63,13 @@ const handleClearFilters = () => {
   role.value = null;
   totalPackageUsd.value = "";
   createdAt.value = "";
+  require2fa.value = true;
 };
 
 const submitForm = async () => {
+  if (isSubmitting.value) return;
   errors.value = {};
+  isSubmitting.value = true;
 
   try {
     const form = new FormData();
@@ -85,6 +90,10 @@ const submitForm = async () => {
 
     if (isAdmin && createdAt.value) {
       form.append("created_at", createdAt.value);
+    }
+
+    if (props.selectedEmployee == null || isAdmin) {
+      form.append("require_2fa", require2fa.value ? "1" : "0");
     }
 
     if (props.selectedEmployee == null) {
@@ -135,6 +144,8 @@ const submitForm = async () => {
     if (error.response?.status === 422) {
       errors.value = error.response.data.errors;
     }
+  } finally {
+    isSubmitting.value = false;
   }
 };
 
@@ -158,6 +169,7 @@ watch(
       password.value = "";
       totalPackageUsd.value = employee.total_package_usd != null ? String(employee.total_package_usd) : "";
       createdAt.value = employee.created_at || "";
+      require2fa.value = employee?.user?.require_2fa ?? employee?.require_2fa ?? true;
     }
   },
   { immediate: true }
@@ -327,6 +339,18 @@ watch(
                   hide-details="auto"
                 />
               </VCol>
+
+              <VCol v-if="props.selectedEmployee == null || isAdmin" cols="12">
+                <VSwitch
+                  v-model="require2fa"
+                  color="primary"
+                  density="compact"
+                  label="Requerir Google Authenticator (2FA) al iniciar sesión"
+                  hint="Desactivar solo para cuentas de demos o automatización (Playwright)."
+                  persistent-hint
+                  :error-messages="errors.require_2fa"
+                />
+              </VCol>
             </VRow>
           </div>
         </VForm>
@@ -354,6 +378,8 @@ watch(
               height="38"
               class="font-weight-bold rounded-lg px-5 shadow-primary text-none"
               prepend-icon="tabler-device-floppy"
+              :loading="isSubmitting"
+              :disabled="isSubmitting"
               @click="submitForm"
             >
               {{ props.selectedEmployee != null ? 'Actualizar' : 'Registrar' }}

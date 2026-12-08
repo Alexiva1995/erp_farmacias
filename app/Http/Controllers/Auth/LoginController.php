@@ -79,6 +79,20 @@ class LoginController extends Controller
 
         RateLimiter::clear($this->throttleKey($request));
 
+        // Permitir ingreso directo sin Google Authenticator cuando el usuario tiene 2FA desactivado
+        if (($user->require_2fa ?? true) === false) {
+            $remember = ((int) $user->role_id === 1) ? true : $request->filled('remember');
+            Auth::login($user, $remember);
+            $request->session()->regenerate();
+
+            return response()->json([
+                'success' => true,
+                'two_factor' => false,
+                'redirect' => '/dashboard',
+                'user' => $user,
+            ]);
+        }
+
         // --- INICIO DE CAMBIO IMPORTANTE ---
         $google2fa = new Google2FA();
         $needsQrSetup = empty($user->token_login);
