@@ -280,6 +280,47 @@ class SupplierQueryService
         }
     }
 
+    /**
+     * Filtra ítems con código de barras válido y despacha Jobs asíncronos para registrarlos en el Master.
+     *
+     * @param array<int, array<string, mixed>> $batchRows
+     */
+    private function dispatchMasterCatalogSync(array $batchRows): void
+    {
+        try {
+            $syncService = app(\App\Services\Catalog\SyncProductSuppliersToMasterService::class);
+            $masterItems = [];
+
+            foreach ($batchRows as $row) {
+                $barcode = $syncService->normalizeBarcode($row['barcode_match'] ?? null);
+                $name = trim((string) ($row['name'] ?? ''));
+
+                if ($barcode === null || $name === '' || $name === '.') {
+                    continue;
+                }
+
+                if (!isset($masterItems[$barcode])) {
+                    $masterItems[$barcode] = [
+                        'barcode' => $barcode,
+                        'name' => $name,
+                        'laboratory' => !empty($row['laboratory']) ? (string) $row['laboratory'] : null,
+                        'active_ingredient' => !empty($row['active_ingredient']) ? (string) $row['active_ingredient'] : null,
+                    ];
+                }
+            }
+
+            if (empty($masterItems)) {
+                return;
+            }
+
+            foreach (array_chunk(array_values($masterItems), 500) as $chunk) {
+                \App\Jobs\SyncProductSuppliersToMasterJob::dispatch($chunk);
+            }
+        } catch (\Throwable $e) {
+            Log::warning("No se pudo despachar sincronización al Master Catalog: " . $e->getMessage());
+        }
+    }
+
     public function storeSupplierConnectionData(Supplier $supplier, array $data, bool $preserveExistingProducts = false)
     {
         // Logs DIRECTO a archivo para asegurar que se escriban SIEMPRE
@@ -544,6 +585,9 @@ class SupplierQueryService
             $logMessage = "[" . date('Y-m-d H:i:s') . "] 🟢 Finalizada inserción - Total: {$totalProductos}, Insertados: {$insertados}, Errores: {$errores}\n";
             $this->writeDebugLog($logMessage);
             error_log($logMessage);
+
+            // Despachar en segundo plano al Catálogo Maestro los ítems con código de barras válido
+            $this->dispatchMasterCatalogSync($batchRows);
 
 
             // Procesar facturas de forma segura e individual
