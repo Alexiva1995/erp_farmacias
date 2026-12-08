@@ -66,6 +66,36 @@ class InitializeTenancyIfTenantDomain
                     ?? \App\Models\Tenant::find($host);
             }
 
+            // 3. Auto-conciliar solo si la BD física del tenant ya existe en MySQL (creada desde otra instancia central)
+            if (!$tenant && $subdomain !== 'www' && !empty($subdomain)) {
+                $prefix = (string) config('tenancy.database.prefix', 'tovaerp_tenant_');
+                $suffix = (string) config('tenancy.database.suffix', '');
+                $candidates = array_values(array_unique(array_filter([
+                    $subdomain,
+                    $subdomainUnderscore,
+                    $subdomainDash,
+                ])));
+
+                foreach ($candidates as $candidateId) {
+                    $candidateDb = $prefix . $candidateId . $suffix;
+                    $exists = \Illuminate\Support\Facades\DB::selectOne(
+                        'SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?',
+                        [$candidateDb]
+                    );
+
+                    if ($exists) {
+                        $tenant = \App\Models\Tenant::withoutEvents(function () use ($candidateId) {
+                            return \App\Models\Tenant::firstOrCreate(
+                                ['id' => $candidateId],
+                                ['company_name' => ucwords(str_replace(['-', '_'], ' ', $candidateId))]
+                            );
+                        });
+                        Domain::firstOrCreate(['domain' => $host], ['tenant_id' => $tenant->id]);
+                        break;
+                    }
+                }
+            }
+
             if ($tenant) {
                 tenancy()->initialize($tenant);
 
@@ -80,6 +110,8 @@ class InitializeTenancyIfTenantDomain
                     abort(404, 'Empresa o subdominio no encontrado.');
                 }
             }
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+            throw $e;
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error("[InitializeTenancyIfTenantDomain] Error: " . $e->getMessage());
         }
