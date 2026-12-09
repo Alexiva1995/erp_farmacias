@@ -38,6 +38,9 @@ class UpdateProductRequest extends FormRequest
                 $merges[$boolField] = filter_var($this->input($boolField), FILTER_VALIDATE_BOOLEAN);
             }
         }
+        if ($this->has('is_chronic') && $this->input('is_chronic') !== null) {
+            $merges['is_chronic'] = filter_var($this->input('is_chronic'), FILTER_VALIDATE_BOOLEAN);
+        }
 
         if ($canEditPrice) {
             foreach (['iva', 'no_pvp'] as $finBoolField) {
@@ -140,6 +143,8 @@ class UpdateProductRequest extends FormRequest
             'is_novaventa' => 'sometimes|boolean',
             'is_scarce' => 'sometimes|boolean',
             'is_unified_group' => 'sometimes|boolean',
+            'is_chronic' => ['nullable', 'boolean'],
+            'treatment_duration_days' => ['nullable', 'integer', 'min:1', 'max:365'],
             'no_pvp' => 'sometimes|boolean',
             'group_id' => 'nullable|integer|exists:groups_products,id',
             'photo_url' => [

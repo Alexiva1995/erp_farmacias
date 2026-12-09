@@ -37,6 +37,10 @@ class StoreProductRequest extends FormRequest
             'is_unified_group' => filter_var($this->input('is_unified_group'), FILTER_VALIDATE_BOOLEAN),
         ];
 
+        if ($this->has('is_chronic') && $this->input('is_chronic') !== null) {
+            $merges['is_chronic'] = filter_var($this->input('is_chronic'), FILTER_VALIDATE_BOOLEAN);
+        }
+
         if ($canEditPrice) {
             if ($this->has('iva')) {
                 $merges['iva'] = filter_var($this->input('iva'), FILTER_VALIDATE_BOOLEAN);
@@ -177,7 +181,7 @@ class StoreProductRequest extends FormRequest
             'group_id'         => 'nullable|integer|exists:groups_products,id',
             'is_scarce'        => ['sometimes', 'boolean'],
             'is_unified_group' => ['sometimes', 'boolean'],
-            'is_chronic'       => ['sometimes', 'boolean'],
+            'is_chronic'       => ['nullable', 'boolean'],
             'treatment_duration_days' => ['nullable', 'integer', 'min:1', 'max:365'],
             'presentation'     => ['nullable', 'numeric', 'min:0'],
             'purchase_unit_name' => ['nullable', 'string', 'max:50'],
