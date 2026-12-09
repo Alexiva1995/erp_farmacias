@@ -7,6 +7,7 @@ import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductPermissions } from "@/composables/useProductPermissions";
 import Swal from "sweetalert2";
 import { onMounted, onUnmounted, ref, watch, computed } from "vue";
 import { useRoute } from "vue-router";
@@ -20,6 +21,7 @@ const props = defineProps({
 
 const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
+const { canCreate, canEdit, canDelete, canExport } = useProductPermissions();
 const route = useRoute();
 const isMasterMode = computed(() => props.isMaster || route.path.startsWith('/master'));
 const isDemoTenant = computed(() =>
@@ -340,6 +342,7 @@ const handleClearFilters = () => {
 const productTableRef = ref(null);
 
 const handleBulkToggleActive = async () => {
+  if (!canEdit.value) return;
   const selectedIds = productTableRef.value?.selectedProducts || [];
   if (!selectedIds.length) {
     toast.error("Por favor, selecciona al menos un producto de la lista.");
@@ -375,6 +378,7 @@ const handleBulkToggleActive = async () => {
 };
 
 const handleBulkDelete = async () => {
+  if (!canDelete.value) return;
   const selectedIds = productTableRef.value?.selectedProducts || [];
   if (!selectedIds.length) {
     toast.error("Por favor, selecciona al menos un producto de la lista.");
@@ -410,6 +414,7 @@ const handleBulkDelete = async () => {
 };
 
 const handleAddProduct = () => {
+  if (!canCreate.value) return;
   currentProduct.value = {};
   productFormErrors.value = {};
   isEditDialogVisible.value = true;
@@ -420,6 +425,7 @@ const clearFormErrors = () => {
 };
 
 const handleExport = async format => {
+  if (!canExport.value) return;
   const params = {
     q: searchQuery.value || undefined,
     laboratoryId: selectedLaboratory.value || undefined,
@@ -497,7 +503,7 @@ const handleSort = sortOptions => {
       :categories="categories"
       :loading="isLoadingFilters"
       :mode="isMasterMode ? 'master' : 'products'"
-      :showAddButton="!!authStore.user"
+      :showAddButton="canCreate"
       :is-demo-tenant="isDemoTenant"
       :is-syncing-demo="isSyncingDemo"
       @clear="handleClearFilters"

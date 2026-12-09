@@ -85,11 +85,15 @@ class LoginController extends Controller
             Auth::login($user, $remember);
             $request->session()->regenerate();
 
+            $productPermissions = app(\App\Services\Products\ProductPermissionService::class)->getCapabilitiesForUser($user);
+            $user->setAttribute('product_permissions', $productPermissions);
+
             return response()->json([
                 'success' => true,
                 'two_factor' => false,
                 'redirect' => '/dashboard',
                 'user' => $user,
+                'product_permissions' => $productPermissions,
             ]);
         }
 
@@ -166,10 +170,14 @@ class LoginController extends Controller
             $request->session()->regenerate();
             $request->session()->forget('2fa_user_id');
 
+            $productPermissions = app(\App\Services\Products\ProductPermissionService::class)->getCapabilitiesForUser($user);
+            $user->setAttribute('product_permissions', $productPermissions);
+
             return response()->json([
                 'success' => true,
                 'two_factor' => false,
                 'user' => $user,
+                'product_permissions' => $productPermissions,
             ]);
         }
 

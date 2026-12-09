@@ -8,7 +8,8 @@ class UpdateProductGroupRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return app(\App\Services\Products\ProductPermissionService::class)
+            ->hasCapability($this->user(), 'products.edit');
     }
 
     public function rules(): array

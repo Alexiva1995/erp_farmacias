@@ -261,25 +261,33 @@ const fetchProducts = async (page = 1) => {
   }
 }
 
-const toggleFavorite = async (product) => {
+const VISITOR_FAVORITES_KEY = 'tova_visitor_favorites'
+
+const loadVisitorFavoriteIds = () => {
   try {
-    const { data } = await axios.post(`/public/ecommerce/products/${product.id}/toggle-favorite`)
-    if (data.success) {
-      product.is_favorite = data.data.is_favorite
-      // Sincronizar el estado en ambas listas
-      const favProd = favoriteProducts.value.find(p => p.id === product.id)
-      if (favProd) {
-        favProd.is_favorite = data.data.is_favorite
-      }
-      const catProd = products.value.find(p => p.id === product.id)
-      if (catProd) {
-        catProd.is_favorite = data.data.is_favorite
-      }
-      // Recargar favoritos para mantener consistencia
-      await fetchFavorites()
-    }
-  } catch (e) {
-    console.error('Error al cambiar favorito:', e)
+    const raw = localStorage.getItem(VISITOR_FAVORITES_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+const visitorFavoriteIds = ref(loadVisitorFavoriteIds())
+
+const toggleFavorite = (product) => {
+  if (!product?.id) return
+  const current = new Set(visitorFavoriteIds.value)
+  if (current.has(product.id)) {
+    current.delete(product.id)
+  } else {
+    current.add(product.id)
+  }
+  visitorFavoriteIds.value = Array.from(current)
+  try {
+    localStorage.setItem(VISITOR_FAVORITES_KEY, JSON.stringify(visitorFavoriteIds.value))
+  } catch {
+    // Ignorar errores de almacenamiento local
   }
 }
 

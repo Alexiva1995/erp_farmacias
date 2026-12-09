@@ -26,7 +26,8 @@ class ProductController extends Controller
         private ProductQueryService $productQueryService,
         private ProductActionService $productActionService,
         private ProductStatsService $productStatsService,
-        private MasterCatalogBranchService $masterCatalogBranchService
+        private MasterCatalogBranchService $masterCatalogBranchService,
+        private \App\Services\Products\ProductPermissionService $productPermissionService
     ) {
     }
 
@@ -254,9 +255,15 @@ class ProductController extends Controller
 
         $query = $this->productQueryService->getFilteredQuery($request);
         $format = $request->input('format', 'xlsx');
+        $canViewCost = $this->productPermissionService->hasCapability($request->user(), 'products.view_cost');
 
         // Optimizar consulta al máximo: solo las columnas necesarias
-        $query->select(['products.id', 'products.name', 'products.laboratory_id', 'products.unit_cost', 'products.sale_price'])
+        $selectCols = ['products.id', 'products.name', 'products.laboratory_id', 'products.sale_price'];
+        if ($canViewCost) {
+            $selectCols[] = 'products.unit_cost';
+        }
+
+        $query->select($selectCols)
               ->withSum('lots as stock_calculado', 'quantity')
               ->with('laboratory:id,name')
               ->without(['lots', 'origin', 'category', 'group', 'profitability']);
@@ -266,7 +273,7 @@ class ProductController extends Controller
             $products = $query->get();
             
             // Usar DomPDF con opciones de optimización
-            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('exports.products-pdf', compact('products'))
+            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('exports.products-pdf', compact('products', 'canViewCost'))
                 ->setPaper('a4', 'landscape')
                 ->setOption('isPhpEnabled', false) // Deshabilitar PHP interno para ahorrar RAM
                 ->setOption('isRemoteEnabled', false); // Deshabilitar imágenes remotas
@@ -275,7 +282,7 @@ class ProductController extends Controller
         }
 
         $fileName = 'productos-' . now()->format('Y-m-d') . '.' . $format;
-        return Excel::download(new ProductsExport($query), $fileName);
+        return Excel::download(new ProductsExport($query, $canViewCost), $fileName);
     }
 
     public function getStock(Product $product): JsonResponse

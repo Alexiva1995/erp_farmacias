@@ -426,6 +426,11 @@ class OrderActionService
             }
 
             $product = Product::findOrFail($validatedData['product_id']);
+            if ((float) ($validatedData['quantity'] ?? 0) > 0 && !$product->isSellable()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'product_id' => [$product->unsellableMessage()],
+                ]);
+            }
             $hasOrderDetailVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('order_details', 'product_variant_id');
             $hasLotVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id');
             $variantId = $validatedData['product_variant_id'] ?? $validatedData['variant_id'] ?? null;

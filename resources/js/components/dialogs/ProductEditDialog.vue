@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useDisplay } from "vuetify";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductPermissions } from "@/composables/useProductPermissions";
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import ImageCropperDialog from "@/components/dialogs/ImageCropperDialog.vue";
@@ -14,6 +15,7 @@ import ProductEcommercePreviewDialog from "./product-edit/ProductEcommercePrevie
 
 const { xs } = useDisplay();
 const brandingStore = useBrandingStore();
+const { canEdit, canEditPrice } = useProductPermissions();
 
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
@@ -149,6 +151,8 @@ const resetFormData = () => {
     is_scarce: 0,
     is_unified_group: 0,
     no_pvp: 0,
+    is_chronic: 0,
+    treatment_duration_days: 30,
     lots: [],
     photo_url: null,
     presentation: null,
@@ -182,6 +186,8 @@ watch(
       clonedProduct.is_scarce = clonedProduct.is_scarce ? 1 : 0;
       clonedProduct.is_unified_group = clonedProduct.is_unified_group ? 1 : 0;
       clonedProduct.no_pvp = clonedProduct.no_pvp ? 1 : 0;
+      clonedProduct.is_chronic = clonedProduct.is_chronic ? 1 : 0;
+      clonedProduct.treatment_duration_days = clonedProduct.treatment_duration_days ?? 30;
       clonedProduct.purchase_unit_name = clonedProduct.purchase_unit_name || "Paquete";
       clonedProduct.pack_unit_name = clonedProduct.pack_unit_name || "Paquete";
       clonedProduct.units_per_inner_pack = clonedProduct.units_per_inner_pack ? Number(clonedProduct.units_per_inner_pack) : 1;
@@ -360,7 +366,7 @@ const closeDialog = () => {
 };
 
 const submitForm = () => {
-  if (props.isSaving || isSubmitting.value) {
+  if (props.isSaving || isSubmitting.value || (!canEdit.value && !canEditPrice.value)) {
     return;
   }
   isSubmitting.value = true;
@@ -369,9 +375,13 @@ const submitForm = () => {
   emit("clearErrors");
 
   const payload = new FormData();
+  const financialKeys = new Set(["unit_cost", "sale_price", "purchase_cost", "iva", "no_pvp"]);
 
   Object.keys(formData.value).forEach((key) => {
     if (key === "unit_cost" || key === "sale_price" || key === "variants" || key === "initial_stock" || key === "stock" || key === "photo_url") {
+      return;
+    }
+    if (!canEditPrice.value && financialKeys.has(key)) {
       return;
     }
 
@@ -388,6 +398,7 @@ const submitForm = () => {
   }
 
   if (
+    canEditPrice.value &&
     formData.value.unit_cost !== null &&
     formData.value.unit_cost !== undefined &&
     formData.value.unit_cost !== "" &&
@@ -397,6 +408,7 @@ const submitForm = () => {
   }
 
   if (
+    canEditPrice.value &&
     formData.value.sale_price !== null &&
     formData.value.sale_price !== undefined &&
     formData.value.sale_price !== "" &&
@@ -569,24 +581,26 @@ const imagePreviewUrl = computed(() => {
         >
           <!-- Pestaña General Desacoplada -->
           <VWindowItem :value="0" class="pa-2 pt-0">
-            <ProductEditGeneralTab
-              v-model:form-data="formData"
-              :form-errors="formErrors"
-              :laboratories="localLaboratories"
-              :origins="props.origins"
-              :categories="props.categories"
-              :suppliers="props.suppliers"
-              :image-file="imageFile"
-              :image-preview-url="imagePreviewUrl"
-              :is-master-searching="isMasterSearching"
-              :master-found="masterFound"
-              :master-found-product="masterFoundProduct"
-              :xs="xs"
-              @update:image-file="imageFile = $event"
-              @open-lab-dialog="isLabDialogVisible = true"
-              @open-img-preview="imgPreviewOpen = true"
-              @submit="isNewProduct && activeTab !== 2 ? handleNextTab() : submitForm()"
-            />
+            <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
+              <ProductEditGeneralTab
+                v-model:form-data="formData"
+                :form-errors="formErrors"
+                :laboratories="localLaboratories"
+                :origins="props.origins"
+                :categories="props.categories"
+                :suppliers="props.suppliers"
+                :image-file="imageFile"
+                :image-preview-url="imagePreviewUrl"
+                :is-master-searching="isMasterSearching"
+                :master-found="masterFound"
+                :master-found-product="masterFoundProduct"
+                :xs="xs"
+                @update:image-file="imageFile = $event"
+                @open-lab-dialog="isLabDialogVisible = true"
+                @open-img-preview="imgPreviewOpen = true"
+                @submit="isNewProduct && activeTab !== 2 ? handleNextTab() : submitForm()"
+              />
+            </fieldset>
           </VWindowItem>
 
           <!-- Pestaña Inventario Desacoplada -->
@@ -601,27 +615,31 @@ const imagePreviewUrl = computed(() => {
 
           <!-- Pestaña Variaciones Desacoplada -->
           <VWindowItem v-if="brandingStore.settings?.enable_variations" :value="3" class="pa-2 pt-0">
-            <ProductEditVariationsTab
-              :form-data="formData"
-              :xs="xs"
-              @add-variant="addVariantRow"
-              @remove-variant="removeVariantRow"
-            />
+            <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
+              <ProductEditVariationsTab
+                :form-data="formData"
+                :xs="xs"
+                @add-variant="addVariantRow"
+                @remove-variant="removeVariantRow"
+              />
+            </fieldset>
           </VWindowItem>
 
           <!-- Pestaña Relaciones Desacoplada -->
           <VWindowItem :value="2" class="pa-2 pt-0">
-            <ProductEditRelationsTab
-              :form-data="formData"
-              :groups="groups"
-              :suppliers="props.suppliers"
-              :all-products="props.allProducts"
-              :loading-groups="loadingGroups"
-              :selected-group="selectedGroup"
-              :xs="xs"
-              @group-selected="onGroupSelect"
-              @remove-group="removeGroup"
-            />
+            <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
+              <ProductEditRelationsTab
+                :form-data="formData"
+                :groups="groups"
+                :suppliers="props.suppliers"
+                :all-products="props.allProducts"
+                :loading-groups="loadingGroups"
+                :selected-group="selectedGroup"
+                :xs="xs"
+                @group-selected="onGroupSelect"
+                @remove-group="removeGroup"
+              />
+            </fieldset>
           </VWindowItem>
         </VWindow>
       </VCardText>
@@ -651,7 +669,7 @@ const imagePreviewUrl = computed(() => {
               block
               class="font-weight-black rounded-lg shadow-primary text-button uppercase"
               :loading="props.isSaving || isSubmitting"
-              :disabled="props.isSaving || isSubmitting"
+              :disabled="props.isSaving || isSubmitting || (!canEdit && !canEditPrice)"
               @click="isNewProduct && activeTab !== 2 ? handleNextTab() : submitForm()"
             >
               <VIcon

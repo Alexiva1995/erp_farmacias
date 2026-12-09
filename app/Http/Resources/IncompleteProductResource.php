@@ -14,6 +14,9 @@ class IncompleteProductResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $canViewCost = app(\App\Services\Products\ProductPermissionService::class)
+            ->hasCapability($request->user(), 'products.view_cost');
+
         return [
             'id' => $this->id,
             'name' => $this->name,
@@ -23,6 +26,9 @@ class IncompleteProductResource extends JsonResource
             'unit_of_measure' => $this->unit_of_measure,
             'psychotropic' => (bool) $this->psychotropic,
             'iva' => (bool) $this->iva,
+            'no_pvp' => (bool) $this->no_pvp,
+            'sale_price' => $this->sale_price !== null ? (float) $this->sale_price : null,
+            'unit_cost' => $this->when($canViewCost, fn () => $this->unit_cost !== null ? (float) $this->unit_cost : null),
             'is_colombian_origin' => (bool) $this->is_colombian_origin,
             'laboratory_id' => $this->laboratory_id,
             'origin_id' => $this->origin_id,

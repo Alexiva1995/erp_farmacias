@@ -56,6 +56,9 @@ class EcommerceOrderService
                     if (!$product) {
                         throw new Exception("El producto con ID {$item['product_id']} no existe.");
                     }
+                    if (!$product->isSellable()) {
+                        throw new Exception($product->unsellableMessage());
+                    }
 
                     $variant = null;
                     $basePrice = (float) $product->sale_price;

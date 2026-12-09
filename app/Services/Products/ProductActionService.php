@@ -385,31 +385,44 @@ class ProductActionService
         } else {
             unset($validatedData['photo_url']);
         }
-        // Si no se proporcionó sale_price o viene en 0 teniendo costo mayor a 0, calcularlo según rentabilidad
-        $salePriceProvided = isset($validatedData['sale_price']) && 
-            $validatedData['sale_price'] !== null && 
-            $validatedData['sale_price'] !== '' && 
-            (float)$validatedData['sale_price'] > 0;
+        $canEditPrice = !auth()->check() || app(\App\Services\Products\ProductPermissionService::class)
+            ->hasCapability(auth()->user(), 'products.edit_price');
 
-        $innerUnits = isset($validatedData['units_per_inner_pack']) && (float)$validatedData['units_per_inner_pack'] > 0
-            ? (float)$validatedData['units_per_inner_pack']
-            : ((float)$product->units_per_inner_pack > 0 ? (float)$product->units_per_inner_pack : 1.0);
+        if ($canEditPrice) {
+            // Si no se proporcionó sale_price o viene en 0 teniendo costo mayor a 0, calcularlo según rentabilidad
+            $salePriceProvided = isset($validatedData['sale_price']) &&
+                $validatedData['sale_price'] !== null &&
+                $validatedData['sale_price'] !== '' &&
+                (float)$validatedData['sale_price'] > 0;
 
-        if (isset($validatedData['purchase_cost']) && $validatedData['purchase_cost'] !== null && (float)$validatedData['purchase_cost'] > 0) {
-            $validatedData['purchase_cost'] = (float)$validatedData['purchase_cost'];
-            if (!isset($validatedData['unit_cost']) || (float)$validatedData['unit_cost'] <= 0) {
-                $validatedData['unit_cost'] = round($validatedData['purchase_cost'] / $innerUnits, 4);
+            $innerUnits = isset($validatedData['units_per_inner_pack']) && (float)$validatedData['units_per_inner_pack'] > 0
+                ? (float)$validatedData['units_per_inner_pack']
+                : ((float)$product->units_per_inner_pack > 0 ? (float)$product->units_per_inner_pack : 1.0);
+
+            if (isset($validatedData['purchase_cost']) && $validatedData['purchase_cost'] !== null && (float)$validatedData['purchase_cost'] > 0) {
+                $validatedData['purchase_cost'] = (float)$validatedData['purchase_cost'];
+                if (!isset($validatedData['unit_cost']) || (float)$validatedData['unit_cost'] <= 0) {
+                    $validatedData['unit_cost'] = round($validatedData['purchase_cost'] / $innerUnits, 4);
+                }
+            } elseif (isset($validatedData['unit_cost']) && (float)$validatedData['unit_cost'] > 0 && (!isset($validatedData['purchase_cost']) || (float)$validatedData['purchase_cost'] <= 0)) {
+                $validatedData['purchase_cost'] = round((float)$validatedData['unit_cost'] * $innerUnits, 4);
             }
-        } elseif (isset($validatedData['unit_cost']) && (float)$validatedData['unit_cost'] > 0 && (!isset($validatedData['purchase_cost']) || (float)$validatedData['purchase_cost'] <= 0)) {
-            $validatedData['purchase_cost'] = round((float)$validatedData['unit_cost'] * $innerUnits, 4);
-        }
 
-        $unitCost = isset($validatedData['unit_cost']) && $validatedData['unit_cost'] !== null 
-            ? (float)$validatedData['unit_cost'] 
-            : (float)$product->unit_cost;
+            $unitCost = isset($validatedData['unit_cost']) && $validatedData['unit_cost'] !== null
+                ? (float)$validatedData['unit_cost']
+                : (float)$product->unit_cost;
 
-        if (!$salePriceProvided && $unitCost > 0) {
-            $validatedData['sale_price'] = $this->calculateSalePrice($unitCost, $product);
+            if (!$salePriceProvided && $unitCost > 0) {
+                $validatedData['sale_price'] = $this->calculateSalePrice($unitCost, $product);
+            }
+        } else {
+            unset(
+                $validatedData['sale_price'],
+                $validatedData['unit_cost'],
+                $validatedData['purchase_cost'],
+                $validatedData['iva'],
+                $validatedData['no_pvp']
+            );
         }
         
         if (!empty($validatedData['barcode'])) {
@@ -727,6 +740,18 @@ class ProductActionService
             }
             if (isset($data['origin_id'])) {
                 $updateData['origin_id'] = $data['origin_id'];
+            }
+            if (array_key_exists('sale_price', $data) && $data['sale_price'] !== null) {
+                $updateData['sale_price'] = (float) $data['sale_price'];
+            }
+            if (array_key_exists('unit_cost', $data) && $data['unit_cost'] !== null) {
+                $updateData['unit_cost'] = (float) $data['unit_cost'];
+            }
+            if (array_key_exists('iva', $data)) {
+                $updateData['iva'] = (bool) $data['iva'];
+            }
+            if (array_key_exists('no_pvp', $data)) {
+                $updateData['no_pvp'] = (bool) $data['no_pvp'];
             }
 
             if (!empty($updateData)) {

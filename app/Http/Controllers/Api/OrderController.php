@@ -173,6 +173,12 @@ class OrderController extends Controller
                     'product_name' => $e->getProductName(),
                 ]
             );
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return ApiResponse::error(
+                $e->getMessage(),
+                422,
+                $e->errors()
+            );
         } catch (\Throwable $e) {
             Log::error('Error en OrderItemController@store: ' . $e->getMessage(), [
                 'order_id' => $order->id,

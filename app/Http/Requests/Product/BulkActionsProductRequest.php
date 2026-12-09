@@ -8,7 +8,15 @@ class BulkActionsProductRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        $perms = app(\App\Services\Products\ProductPermissionService::class);
+        $user = $this->user();
+        $action = (string) $this->input('action');
+
+        if ($action === 'delete') {
+            return $perms->hasCapability($user, 'products.delete');
+        }
+
+        return $perms->hasCapability($user, 'products.edit');
     }
 
     public function rules(): array

@@ -6,6 +6,16 @@ import { computed, ref } from 'vue';
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref(null)
+  const storedPermissions = (() => {
+    try {
+      const raw = localStorage.getItem('product_permissions')
+      const parsed = raw ? JSON.parse(raw) : []
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  })()
+  const productPermissions = ref(storedPermissions)
   
   const ability = useAbility();
   const isAuthenticated = computed(() => !!user.value)
@@ -50,17 +60,40 @@ export const useAuthStore = defineStore('auth', () => {
     console.log('Reglas de CASL actualizadas para el usuario:', userObject);
   }
 
+  function setProductPermissions(permissions) {
+    const normalized = Array.isArray(permissions) ? permissions : []
+    productPermissions.value = normalized
+    try {
+      localStorage.setItem('product_permissions', JSON.stringify(normalized))
+    } catch {
+      // Ignorar errores de almacenamiento
+    }
+  }
+
+  function clearProductPermissions() {
+    productPermissions.value = []
+    try {
+      localStorage.removeItem('product_permissions')
+    } catch {
+      // Ignorar errores de almacenamiento
+    }
+  }
+
   async function fetchUser() {
     let retries = 3;
     while (retries >= 0) {
       try {
         const response = await axios.get('/user');
         user.value = response.data;
+        if (Array.isArray(response.data?.product_permissions)) {
+          setProductPermissions(response.data.product_permissions);
+        }
         updateAbility(user.value);
         break;
       } catch (error) {
         if (error.response?.status === 401 || error.response?.status === 419) {
           user.value = null;
+          clearProductPermissions();
           updateAbility(null);
           break; // Confirmado no autenticado
         } else if (retries > 0) {
@@ -80,14 +113,33 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await axios.post('/logout')
       user.value = null
+      clearProductPermissions();
       updateAbility(null);
       window.location.href = '/login'
     } catch (error) {
       console.error('Error durante el logout:', error)
       user.value = null
+      clearProductPermissions();
       window.location.href = '/login'
     }
   }
 
-  return { user, isAuthenticated, isAdmin, isVendedor, isSupervisor, isContador, defaultHomeRoute, fetchUser, logout, isLoaded }
+  return {
+    user,
+    productPermissions,
+    isAuthenticated,
+    isAdmin,
+    isVendedor,
+    isSupervisor,
+    isContador,
+    isAsesorComercial,
+    isTelemarketing,
+    isCobranzas,
+    isAlmacenDespacho,
+    defaultHomeRoute,
+    setProductPermissions,
+    fetchUser,
+    logout,
+    isLoaded,
+  }
 })

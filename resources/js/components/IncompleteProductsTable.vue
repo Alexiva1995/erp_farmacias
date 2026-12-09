@@ -5,9 +5,11 @@ import BarcodeScannerDialog from "@/components/dialogs/BarcodeScannerDialog.vue"
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductPermissions } from "@/composables/useProductPermissions";
 import { computed, ref } from "vue";
 
 const brandingStore = useBrandingStore();
+const { canEdit, canEditPrice, canViewCost, canViewPrice } = useProductPermissions();
 const isRestaurant = computed(() => brandingStore.settings.business_type === 'restaurant');
 
 const props = defineProps({
@@ -40,6 +42,10 @@ const editingProductId = ref(null);
 const editingBarcode = ref("");
 const editingLaboratoryId = ref(null);
 const editingOriginId = ref(null);
+const editingSalePrice = ref(null);
+const editingUnitCost = ref(null);
+const editingIva = ref(false);
+const editingNoPvp = ref(false);
 const searchInput = ref("");
 const currentEditingProduct = ref(null);
 const isScannerVisible = ref(false);
@@ -53,12 +59,19 @@ const headers = computed(() => {
       sortable: true,
       cellClass: "font-weight-black text-primary",
     },
-    { title: "PRODUCTO", key: "name", sortable: true, width: "40%" },
+    { title: "PRODUCTO", key: "name", sortable: true, width: "30%" },
     { title: "BARCODE", key: "barcode", sortable: true },
     { title: isRestaurant.value ? "MARCA" : "LABORATORIO", key: "laboratory", sortable: true },
   ];
   if (!isRestaurant.value) {
     list.push({ title: "ORIGEN", key: "origin", sortable: true });
+  }
+  if (canViewCost.value) {
+    list.push({ title: "COSTO", key: "unit_cost", sortable: false, align: "end" });
+  }
+  if (canViewPrice.value || canEditPrice.value) {
+    list.push({ title: "P.V.P", key: "sale_price", sortable: false, align: "end" });
+    list.push({ title: "IVA", key: "iva", sortable: false, align: "center" });
   }
   list.push(
     { title: "ACCIONES", key: "actions", sortable: false, align: "center" }
@@ -71,6 +84,7 @@ const isMissing = (product, field) => {
   if (field === "barcode") return !product.barcode;
   if (field === "laboratory") return !product.laboratory_id;
   if (field === "origin") return !isRestaurant.value && !product.origin_id;
+  if (field === "price") return !product.no_pvp && Number(product.sale_price ?? 0) <= 0;
   return false;
 };
 
@@ -113,14 +127,29 @@ const saveInlineEdit = async (product) => {
     id: product.id,
   };
 
-  if (editingBarcode.value !== undefined && editingBarcode.value !== "") {
-    payload.barcode = editingBarcode.value;
+  if (canEdit.value) {
+    if (editingBarcode.value !== undefined && editingBarcode.value !== "") {
+      payload.barcode = editingBarcode.value;
+    }
+    if (editingLaboratoryId.value !== undefined && editingLaboratoryId.value !== null) {
+      payload.laboratory_id = editingLaboratoryId.value;
+    }
+    if (editingOriginId.value !== undefined && editingOriginId.value !== null) {
+      payload.origin_id = editingOriginId.value;
+    }
   }
-  if (editingLaboratoryId.value !== undefined && editingLaboratoryId.value !== null) {
-    payload.laboratory_id = editingLaboratoryId.value;
-  }
-  if (editingOriginId.value !== undefined && editingOriginId.value !== null) {
-    payload.origin_id = editingOriginId.value;
+
+  if (canEditPrice.value) {
+    if (editingSalePrice.value !== null && editingSalePrice.value !== "" && !isNaN(editingSalePrice.value)) {
+      payload.sale_price = Number(editingSalePrice.value);
+    }
+    if (canViewCost.value && editingUnitCost.value !== null && editingUnitCost.value !== "" && !isNaN(editingUnitCost.value)) {
+      payload.unit_cost = Number(editingUnitCost.value);
+    }
+    payload.iva = Boolean(editingIva.value);
+    if (isRestaurant.value) {
+      payload.no_pvp = Boolean(editingNoPvp.value);
+    }
   }
 
   isSaving.value = true;
@@ -139,6 +168,10 @@ const startEdit = (product) => {
   editingBarcode.value = product.barcode || "";
   editingLaboratoryId.value = product.laboratory_id || null;
   editingOriginId.value = product.origin_id || null;
+  editingSalePrice.value = product.sale_price ?? null;
+  editingUnitCost.value = product.unit_cost ?? null;
+  editingIva.value = Boolean(product.iva);
+  editingNoPvp.value = Boolean(product.no_pvp);
   currentEditingProduct.value = product;
   searchInput.value = "";
 };
@@ -148,6 +181,10 @@ const cancelEdit = () => {
   editingBarcode.value = "";
   editingLaboratoryId.value = null;
   editingOriginId.value = null;
+  editingSalePrice.value = null;
+  editingUnitCost.value = null;
+  editingIva.value = false;
+  editingNoPvp.value = false;
   currentEditingProduct.value = null;
   searchInput.value = "";
   isSaving.value = false;
@@ -266,6 +303,15 @@ const handleScan = (code) => {
                 <span class="text-primary font-weight-black text-uppercase truncate lab-name-max">
                   {{ item.laboratory?.name || 'S/L' }}
                 </span>
+                <VChip
+                  v-if="isMissing(item, 'price')"
+                  size="x-small"
+                  color="error"
+                  variant="tonal"
+                  class="ms-1 font-weight-bold"
+                >
+                  Sin precio
+                </VChip>
               </div>
             </div>
           </div>
@@ -273,7 +319,7 @@ const handleScan = (code) => {
 
         <!-- BARCODE -->
         <template #item.barcode="{ item }">
-          <template v-if="editingProductId === item.id && isMissing(item, 'barcode')">
+          <template v-if="editingProductId === item.id && canEdit && isMissing(item, 'barcode')">
             <div class="d-flex align-center gap-1">
               <VTextField
                 v-model="editingBarcode"
@@ -298,7 +344,7 @@ const handleScan = (code) => {
 
         <!-- LABORATORIO -->
         <template #item.laboratory="{ item }">
-          <template v-if="editingProductId === item.id && isMissing(item, 'laboratory')">
+          <template v-if="editingProductId === item.id && canEdit && isMissing(item, 'laboratory')">
             <VAutocomplete
               v-model="editingLaboratoryId"
               :items="props.laboratories"
@@ -332,7 +378,7 @@ const handleScan = (code) => {
 
         <!-- ORIGEN -->
         <template v-if="!isRestaurant" #item.origin="{ item }">
-          <template v-if="editingProductId === item.id && isMissing(item, 'origin')">
+          <template v-if="editingProductId === item.id && canEdit && isMissing(item, 'origin')">
             <VAutocomplete
               v-model="editingOriginId"
               :items="props.origins"
@@ -364,6 +410,75 @@ const handleScan = (code) => {
           </template>
         </template>
 
+        <!-- COSTO -->
+        <template v-if="canViewCost" #item.unit_cost="{ item }">
+          <template v-if="editingProductId === item.id && canEditPrice">
+            <VTextField
+              v-model.number="editingUnitCost"
+              type="number"
+              step="any"
+              min="0"
+              prefix="$"
+              density="compact"
+              variant="outlined"
+              hide-details
+              style="min-inline-size: 95px; max-inline-size: 120px;"
+            />
+          </template>
+          <template v-else>
+            <span class="text-xs font-weight-medium">${{ Number(item.unit_cost ?? 0).toFixed(2) }}</span>
+          </template>
+        </template>
+
+        <!-- PRECIO (PVP) -->
+        <template v-if="canViewPrice || canEditPrice" #item.sale_price="{ item }">
+          <template v-if="editingProductId === item.id && canEditPrice">
+            <VTextField
+              v-model.number="editingSalePrice"
+              type="number"
+              step="any"
+              min="0"
+              prefix="$"
+              density="compact"
+              variant="outlined"
+              hide-details
+              style="min-inline-size: 95px; max-inline-size: 120px;"
+            />
+          </template>
+          <template v-else>
+            <VChip v-if="isMissing(item, 'price')" size="x-small" color="error" variant="tonal" class="font-weight-bold">
+              Sin precio
+            </VChip>
+            <span v-else class="text-xs font-weight-black text-primary">
+              ${{ Number(item.sale_price ?? 0).toFixed(2) }}
+            </span>
+          </template>
+        </template>
+
+        <!-- IVA / NO PVP -->
+        <template v-if="canViewPrice || canEditPrice" #item.iva="{ item }">
+          <div v-if="editingProductId === item.id && canEditPrice" class="d-flex align-center justify-center gap-2">
+            <VSwitch
+              v-model="editingIva"
+              label="IVA"
+              color="success"
+              density="compact"
+              hide-details
+            />
+            <VSwitch
+              v-if="isRestaurant"
+              v-model="editingNoPvp"
+              label="No PVP"
+              color="error"
+              density="compact"
+              hide-details
+            />
+          </div>
+          <VChip v-else size="x-small" :color="item.iva ? 'success' : 'secondary'" variant="tonal" class="font-weight-bold">
+            {{ item.iva ? 'IVA' : 'Exento' }}
+          </VChip>
+        </template>
+
         <!-- ACCIONES -->
         <template #item.actions="{ item }">
           <div class="d-flex align-center justify-center gap-1">
@@ -389,6 +504,7 @@ const handleScan = (code) => {
             </template>
             <template v-else>
               <IconBtn
+                v-if="canEdit || canEditPrice"
                 color="primary"
                 size="small"
                 @click="startEdit(item)"

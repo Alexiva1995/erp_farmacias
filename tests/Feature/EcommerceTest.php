@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductLot;
 use App\Models\ProductVariant;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -47,6 +48,15 @@ class EcommerceTest extends TestCase
             'attribute_value' => 'Talla 6',
             'price_modifier' => 5000,
             'stock' => 5,
+        ]);
+
+        ProductLot::create([
+            'product_id' => $product->id,
+            'product_variant_id' => $variant->id,
+            'lot_number' => 'LOT-VAR-1',
+            'quantity' => 5,
+            'unit_cost' => 10000,
+            'expiration_date' => now()->addYear()->format('Y-m-d'),
         ]);
 
         $payload = [

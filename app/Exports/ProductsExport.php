@@ -14,11 +14,13 @@ use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 class ProductsExport implements FromQuery, WithHeadings, WithMapping, WithStyles
 {
     protected $query;
+    protected bool $canViewCost;
 
-    public function __construct(Builder $query)
+    public function __construct(Builder $query, bool $canViewCost = false)
     {
         // Recibimos la consulta ya filtrada desde el controlador
         $this->query = $query;
+        $this->canViewCost = $canViewCost;
     }
 
     /**
@@ -34,12 +36,18 @@ class ProductsExport implements FromQuery, WithHeadings, WithMapping, WithStyles
      */
     public function headings(): array
     {
-        return [
+        $headings = [
             'Producto (ID - Nombre - Lab)',
             'Stock',
-            'Costo',
-            'PVP',
         ];
+
+        if ($this->canViewCost) {
+            $headings[] = 'Costo';
+        }
+
+        $headings[] = 'PVP';
+
+        return $headings;
     }
 
     /**
@@ -49,13 +57,19 @@ class ProductsExport implements FromQuery, WithHeadings, WithMapping, WithStyles
     public function map($product): array
     {
         $lab = $product->laboratory->name ?? 'N/A';
-        
-        return [
+
+        $row = [
             $product->id . ' - ' . $product->name . ' (' . $lab . ')',
             $product->stock_calculado ?? 0,
-            $product->unit_cost ?? 0,
-            $product->sale_price,
         ];
+
+        if ($this->canViewCost) {
+            $row[] = $product->unit_cost ?? 0;
+        }
+
+        $row[] = $product->sale_price;
+
+        return $row;
     }
 
     /**

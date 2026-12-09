@@ -1,5 +1,8 @@
 <script setup>
 import { ref } from "vue";
+import { useProductPermissions } from "@/composables/useProductPermissions";
+
+const { canEdit, canDelete } = useProductPermissions();
 
 const props = defineProps({
   selectedProducts: {
@@ -28,7 +31,7 @@ const handleCategoryClick = (categoryId) => {
 
 <template>
   <Transition name="fade-slide">
-    <div v-if="selectedProducts.length > 0" class="bulk-actions-wrapper">
+    <div v-if="selectedProducts.length > 0 && (canEdit || canDelete)" class="bulk-actions-wrapper">
       <VCard class="bulk-actions-bar px-6 py-3 d-flex align-center justify-space-between rounded-pill elevation-10">
         <div class="d-flex align-center gap-3">
           <VChip color="primary" class="font-weight-black">{{ selectedProducts.length }}</VChip>
@@ -37,7 +40,7 @@ const handleCategoryClick = (categoryId) => {
 
         <div class="d-flex align-center gap-2">
           <!-- Cambiar Categoría Masivo -->
-          <VMenu v-model="isBulkCategoryMenuOpen" :close-on-content-click="false" location="top center" offset="12px">
+          <VMenu v-if="canEdit" v-model="isBulkCategoryMenuOpen" :close-on-content-click="false" location="top center" offset="12px">
             <template #activator="{ props: menuProps }">
               <VBtn
                 v-bind="menuProps"
@@ -66,6 +69,7 @@ const handleCategoryClick = (categoryId) => {
 
           <!-- Eliminar Masivo -->
           <VBtn
+            v-if="canDelete"
             color="error"
             class="rounded-pill font-weight-black"
             size="small"
