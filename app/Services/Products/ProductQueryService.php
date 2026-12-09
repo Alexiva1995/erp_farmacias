@@ -34,10 +34,44 @@ class ProductQueryService
             $with[] = 'variants';
         }
 
-        return Product::query()
+        $query = Product::query()
             ->select('products.*')
-            ->selectRaw("COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) AS stock_calculado")
             ->with($with);
+
+        return $this->joinLotAggregates($query)
+            ->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado');
+    }
+
+    /**
+     * Une una subconsulta pre-agrupada de lotes por producto (stock total y última fecha de vencimiento)
+     * evitando duplicar el join si ya fue aplicado al constructor de consultas.
+     */
+    private function joinLotAggregates(Builder $query): Builder
+    {
+        $grammar = $query->getConnection()->getQueryGrammar();
+        $joins = $query->getQuery()->joins ?? [];
+
+        foreach ($joins as $join) {
+            $table = $join->table instanceof \Illuminate\Contracts\Database\Query\Expression
+                ? (string) $join->table->getValue($grammar)
+                : (string) $join->table;
+
+            if (str_contains($table, 'lot_sums')) {
+                return $query;
+            }
+        }
+
+        $lotAggregates = DB::table('product_lots')
+            ->select([
+                'product_id',
+                DB::raw('SUM(quantity) as total_stock'),
+                DB::raw('MAX(expiration_date) as max_expiration_date'),
+            ])
+            ->groupBy('product_id');
+
+        return $query->leftJoinSub($lotAggregates, 'lot_sums', function ($join) {
+            $join->on('products.id', '=', 'lot_sums.product_id');
+        });
     }
 
     /**
@@ -207,12 +241,16 @@ class ProductQueryService
 
         $hasStock = $filters['hasStock'] ?? null;
 
+        if ($hasStock !== null) {
+            $this->joinLotAggregates($query);
+        }
+
         if ($hasStock === false) {
             // Sin stock: verificar que la suma de lotes sea 0
-            $query->whereRaw('COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) <= 0');
+            $query->whereRaw('COALESCE(lot_sums.total_stock, 0) <= 0');
         } elseif ($hasStock === true) {
             // Con stock: verificar que la suma de lotes sea mayor que 0
-            $query->whereRaw('COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) > 0');
+            $query->whereRaw('COALESCE(lot_sums.total_stock, 0) > 0');
         }
 
         // Filtros de fecha de vencimiento para lotes activos con stock
@@ -322,11 +360,10 @@ class ProductQueryService
                     ->orderBy('laboratories.name', $orderBy);
 
             case 'valid_stock':
-                return $query->orderByRaw("COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) $orderBy");
-
             case 'stock_calculado':
-                // Ordenar por stock calculado como número
-                return $query->orderByRaw("CAST(COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) AS UNSIGNED) $orderBy");
+                // Ordenar por stock calculado desde el agregado pre-calculado (compatible con MySQL y SQLite)
+                $this->joinLotAggregates($query);
+                return $query->orderByRaw("COALESCE(lot_sums.total_stock, 0) $orderBy");
 
             case 'next_expiration':
                 $subQuery = '(SELECT MIN(expiration_date) FROM product_lots WHERE product_lots.product_id = products.id AND product_lots.expiration_date >= CURDATE())';
@@ -408,13 +445,15 @@ class ProductQueryService
     public function getIncompleteProductsQuery(Request $request): Builder
     {
         $query = Product::query()
-            ->select(['id', 'name', 'barcode', 'active_ingredient', 'presentation', 'unit_of_measure', 'photo_url', 'psychotropic', 'iva', 'no_pvp', 'sale_price', 'unit_cost', 'is_colombian_origin', 'laboratory_id', 'origin_id', 'category_id'])
-            ->selectRaw("COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) AS stock_calculado")
+            ->select(['products.id', 'products.name', 'products.barcode', 'products.active_ingredient', 'products.presentation', 'products.unit_of_measure', 'products.photo_url', 'products.psychotropic', 'products.iva', 'products.no_pvp', 'products.sale_price', 'products.unit_cost', 'products.is_colombian_origin', 'products.laboratory_id', 'products.origin_id', 'products.category_id'])
             ->with([
                 'laboratory:id,name',
                 'origin:id,name',
                 'category:id,name',
             ]);
+
+        $this->joinLotAggregates($query)
+            ->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado');
 
         $setting = \App\Models\GeneralSetting::first();
         $businessType = strtolower((string) ($setting?->business_type ?? ''));
@@ -537,8 +576,7 @@ class ProductQueryService
     public function getProductsWithoutGroupQuery(Request $request): Builder
     {
         $query = Product::query()
-            ->select(['id', 'name', 'active_ingredient', 'presentation', 'unit_of_measure', 'photo_url', 'psychotropic', 'iva', 'is_colombian_origin', 'laboratory_id', 'group_id'])
-            ->selectRaw("COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) AS stock_calculado")
+            ->select(['products.id', 'products.name', 'products.active_ingredient', 'products.presentation', 'products.unit_of_measure', 'products.photo_url', 'products.psychotropic', 'products.iva', 'products.is_colombian_origin', 'products.laboratory_id', 'products.group_id'])
             ->with([
                 'laboratory:id,name',
                 'group:id,name',
@@ -547,6 +585,9 @@ class ProductQueryService
                           ->where('quantity', '>', 0);
                 },
             ]);
+
+        $this->joinLotAggregates($query)
+            ->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado');
 
         $filters = [
             'q' => $request->q,
@@ -571,12 +612,23 @@ class ProductQueryService
 
     public function subColumn(Builder $query): Builder
     {
-        return $query->selectRaw('COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) as stock_calculado')
-            ->addSelect([
-                'ultima_fecha_vencimiento' => DB::table('product_lots')
-                    ->selectRaw('MAX(expiration_date)')
-                    ->whereColumn('product_lots.product_id', 'products.id'),
-            ]);
+        $this->joinLotAggregates($query);
+
+        $grammar = $query->getConnection()->getQueryGrammar();
+        $columns = collect($query->getQuery()->columns ?? [])
+            ->map(fn ($col) => $col instanceof \Illuminate\Contracts\Database\Query\Expression
+                ? (string) $col->getValue($grammar)
+                : (string) $col);
+
+        if (!$columns->contains(fn (string $col): bool => str_contains($col, 'stock_calculado'))) {
+            $query->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado');
+        }
+
+        if (!$columns->contains(fn (string $col): bool => str_contains($col, 'ultima_fecha_vencimiento'))) {
+            $query->selectRaw('lot_sums.max_expiration_date AS ultima_fecha_vencimiento');
+        }
+
+        return $query;
     }
     public function calculateInventoryValue(): float
     {

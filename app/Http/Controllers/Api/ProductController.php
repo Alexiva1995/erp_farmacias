@@ -257,14 +257,19 @@ class ProductController extends Controller
         $format = $request->input('format', 'xlsx');
         $canViewCost = $this->productPermissionService->hasCapability($request->user(), 'products.view_cost');
 
-        // Optimizar consulta al máximo: solo las columnas necesarias
-        $selectCols = ['products.id', 'products.name', 'products.laboratory_id', 'products.sale_price'];
+        // Optimizar consulta al máximo: solo las columnas necesarias aprovechando lot_sums
+        $selectCols = [
+            'products.id',
+            'products.name',
+            'products.laboratory_id',
+            'products.sale_price',
+            \Illuminate\Support\Facades\DB::raw('COALESCE(lot_sums.total_stock, 0) as stock_calculado'),
+        ];
         if ($canViewCost) {
             $selectCols[] = 'products.unit_cost';
         }
 
         $query->select($selectCols)
-              ->withSum('lots as stock_calculado', 'quantity')
               ->with('laboratory:id,name')
               ->without(['lots', 'origin', 'category', 'group', 'profitability']);
 
