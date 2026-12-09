@@ -12,6 +12,7 @@ enum BusinessVerticalEnum: string
     case MINIMARKET = 'minimarket';
     case DROGUERIA = 'drogueria';
     case SAAS_ADMIN = 'saas_admin';
+    case SPORTS_RENTAL = 'sports_rental';
 
     /**
      * Obtener el nombre legible de la vertical.
@@ -25,6 +26,7 @@ enum BusinessVerticalEnum: string
             self::MINIMARKET => 'Bodegón, Minimarket & Retail',
             self::DROGUERIA => 'Droguería & Distribución Mayorista B2B',
             self::SAAS_ADMIN => 'Administrador de Suscripciones SaaS & Licencias',
+            self::SPORTS_RENTAL => 'Alquiler Deportivo & Canchas',
         };
     }
 
@@ -40,6 +42,7 @@ enum BusinessVerticalEnum: string
             self::MINIMARKET => 'Venta minorista de alta rotación, lectores de código de barras, bultos y promociones por volumen.',
             self::DROGUERIA => 'Ventas mayoristas a farmacias, días de crédito x producto, cupos/topes, cartera de asesores/telemarketing, WMS picking y marketplace B2B.',
             self::SAAS_ADMIN => 'Consola comercial de software: venta de licencias, catálogo de planes, control de vencimientos/cortes, cobros recurrentes y métricas MRR/ARR.',
+            self::SPORTS_RENTAL => 'Gestión de alquileres deportivos, reserva de canchas, control de equipamiento y venta de artículos.',
         };
     }
 

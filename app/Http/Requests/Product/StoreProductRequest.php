@@ -98,8 +98,8 @@ class StoreProductRequest extends FormRequest
     public function rules(): array
     {
         $productId    = $this->route('product') ? $this->route('product')->id : null;
-        $setting      = \App\Models\GeneralSetting::first();
-        $isRestaurant = $setting?->business_type === 'restaurant';
+        $setting    = \App\Models\GeneralSetting::first();
+        $isPharmacy = ($setting?->business_type ?? 'pharmacy') === 'pharmacy';
 
         // Campos habilitados según configuración; si no hay configuración, habilitamos todos
         $enabledFields = $setting?->product_form_fields ?? null;
@@ -114,8 +114,8 @@ class StoreProductRequest extends FormRequest
 
             'description' => ['nullable', 'string'],
 
-            // Principio Activo: solo required cuando no es restaurante Y está habilitado en config
-            'active_ingredient' => ($isRestaurant || !$fieldEnabled('active_ingredient'))
+            // Principio Activo: solo required en farmacia y si está habilitado en config
+            'active_ingredient' => (!$isPharmacy || !$fieldEnabled('active_ingredient'))
                 ? ['nullable', 'string', 'max:255']
                 : ['required', 'string', 'max:255'],
 
@@ -129,8 +129,8 @@ class StoreProductRequest extends FormRequest
                 ? ['required', \App\Models\Category::ensureTypeColumn() ? \Illuminate\Validation\Rule::exists('categories', 'id')->whereIn('type', \App\Enums\CategoryTypeEnum::inventoryValues()) : 'exists:categories,id']
                 : ['nullable', \App\Models\Category::ensureTypeColumn() ? \Illuminate\Validation\Rule::exists('categories', 'id')->whereIn('type', \App\Enums\CategoryTypeEnum::inventoryValues()) : 'exists:categories,id'],
 
-            // Origen: required solo en farmacias y si está habilitado
-            'origin_id' => ($isRestaurant || !$fieldEnabled('origin_id'))
+            // Origen: solo required en farmacia y si está habilitado en config
+            'origin_id' => (!$isPharmacy || !$fieldEnabled('origin_id'))
                 ? ['nullable', 'exists:origins,id']
                 : ['required', 'exists:origins,id'],
 
