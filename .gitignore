@@ -122,3 +122,8 @@ __pycache__/
 
 # SDK de terceros (The Factory HKA), solo local
 /tools/puentes/factory/FACTORY/
+  
+# Archivos autogenerados por Vite/Vue  
+.eslintrc-auto-import.json  
+auto-imports.d.ts  
+typed-router.d.ts 
