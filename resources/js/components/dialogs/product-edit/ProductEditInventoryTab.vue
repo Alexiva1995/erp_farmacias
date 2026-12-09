@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductPermissions } from "@/composables/useProductPermissions";
 import { formatDateSimple } from "@/utils/formatters";
 
 const props = defineProps({
@@ -13,6 +14,7 @@ const props = defineProps({
 
 const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
+const { canViewCost, canViewPrice, canEdit, canEditPrice } = useProductPermissions();
 const isRestaurant = computed(() => brandingStore.settings.business_type === "restaurant");
 const isMiniMarket = computed(() => brandingStore.settings.business_type === "minimarket");
 const isSportsRental = computed(() => brandingStore.settings.business_type === "sports_rental");
@@ -71,6 +73,7 @@ const recipeUnitCost = computed(() => {
           <VCol v-if="!isSportsRental" cols="12">
             <div class="d-flex flex-wrap gap-3 w-100 mb-2">
               <VCard
+                v-if="canEditPrice || !isNewProduct"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
@@ -80,6 +83,7 @@ const recipeUnitCost = computed(() => {
                   label="IVA"
                   :true-value="1"
                   :false-value="0"
+                  :disabled="!canEditPrice"
                   color="success"
                   density="compact"
                   hide-details
@@ -98,6 +102,7 @@ const recipeUnitCost = computed(() => {
                   label="Novaventa"
                   :true-value="1"
                   :false-value="0"
+                  :disabled="!canEdit"
                   color="secondary"
                   density="compact"
                   hide-details
@@ -116,6 +121,7 @@ const recipeUnitCost = computed(() => {
                   label="Psicotrópico"
                   :true-value="1"
                   :false-value="0"
+                  :disabled="!canEdit"
                   color="warning"
                   density="compact"
                   hide-details
@@ -134,6 +140,7 @@ const recipeUnitCost = computed(() => {
                   label="COL"
                   :true-value="1"
                   :false-value="0"
+                  :disabled="!canEdit"
                   color="primary"
                   density="compact"
                   hide-details
@@ -152,6 +159,7 @@ const recipeUnitCost = computed(() => {
                   label="Redundante"
                   :true-value="1"
                   :false-value="0"
+                  :disabled="!canEdit"
                   color="error"
                   density="compact"
                   hide-details
@@ -170,6 +178,7 @@ const recipeUnitCost = computed(() => {
                   label="Unificado"
                   :true-value="1"
                   :false-value="0"
+                  :disabled="!canEdit"
                   color="info"
                   density="compact"
                   hide-details
@@ -188,6 +197,7 @@ const recipeUnitCost = computed(() => {
                   label="Crónico"
                   :true-value="1"
                   :false-value="0"
+                  :disabled="!canEdit"
                   color="purple"
                   density="compact"
                   hide-details
@@ -196,7 +206,7 @@ const recipeUnitCost = computed(() => {
               </VCard>
 
               <VCard
-                v-if="isRestaurant"
+                v-if="isRestaurant && (canEditPrice || !isNewProduct)"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
@@ -206,6 +216,7 @@ const recipeUnitCost = computed(() => {
                   label="NO PVP"
                   :true-value="1"
                   :false-value="0"
+                  :disabled="!canEditPrice"
                   color="error"
                   density="compact"
                   hide-details
@@ -215,12 +226,19 @@ const recipeUnitCost = computed(() => {
             </div>
           </VCol>
 
+          <VCol v-if="isNewProduct && !canEditPrice" cols="12" class="mt-2">
+            <VAlert type="info" variant="tonal" density="compact" icon="tabler-info-circle" class="rounded-lg">
+              No tienes permiso para asignar precios o costos. El producto se creará pendiente de precio en Productos Incompletos.
+            </VAlert>
+          </VCol>
+
           <!-- Días de Duración del Tratamiento Crónico -->
           <VCol v-if="formData.is_chronic" cols="12" md="6" class="mt-2 mb-2">
             <VTextField v-model="formData.treatment_duration_days" label="Días de tratamiento por unidad"
               type="number"
               variant="outlined"
               density="comfortable"
+              :disabled="!canEdit"
               prepend-inner-icon="tabler-calendar-time"
               :error-messages="formErrors.treatment_duration_days"
               class="rounded-lg font-weight-black"
@@ -229,7 +247,7 @@ const recipeUnitCost = computed(() => {
           </VCol>
 
           <!-- Costo de Compra / Empaque Mayorista (Restaurante) -->
-          <template v-if="isRestaurant && (Number(formData.units_per_inner_pack) > 1)">
+          <template v-if="canViewCost && (canEditPrice || !isNewProduct) && isRestaurant && (Number(formData.units_per_inner_pack) > 1)">
             <VCol cols="12" sm="6" :md="isNewProduct ? 3 : 4" class="mt-4">
               <VTextField
                 :model-value="formData.purchase_cost"
@@ -240,7 +258,7 @@ const recipeUnitCost = computed(() => {
                 prefix="$"
                 variant="outlined"
                 density="comfortable"
-                :readonly="!authStore.isAdmin && !isNewProduct"
+                :readonly="!canEditPrice"
                 :error-messages="formErrors.purchase_cost"
                 class="rounded-lg font-weight-black"
                 hide-details="auto"
@@ -257,7 +275,7 @@ const recipeUnitCost = computed(() => {
                 prefix="$"
                 variant="outlined"
                 density="comfortable"
-                :readonly="!authStore.isAdmin && !isNewProduct"
+                :readonly="!canEditPrice"
                 :error-messages="formErrors.unit_cost"
                 class="rounded-lg font-weight-black"
                 hide-details="auto"
@@ -265,7 +283,7 @@ const recipeUnitCost = computed(() => {
             </VCol>
           </template>
 
-          <template v-else>
+          <template v-else-if="canViewCost && (canEditPrice || !isNewProduct)">
             <!-- Costo de Compra Estándar -->
             <VCol v-if="isFieldEnabled('unit_cost')" cols="12" :md="isNewProduct ? 4 : 6" class="mt-4">
               <VTextField
@@ -276,7 +294,7 @@ const recipeUnitCost = computed(() => {
                 prefix="$"
                 variant="outlined"
                 density="comfortable"
-                :readonly="!authStore.isAdmin && !isNewProduct"
+                :readonly="!canEditPrice"
                 :error-messages="formErrors.unit_cost"
                 class="rounded-lg font-weight-black"
                 hide-details="auto"
@@ -285,14 +303,14 @@ const recipeUnitCost = computed(() => {
           </template>
 
           <!-- Precio de Venta -->
-          <VCol v-if="isFieldEnabled('sale_price')" cols="12" :md="isRestaurant && (Number(formData.units_per_inner_pack) > 1) ? (isNewProduct ? 3 : 4) : (isNewProduct ? 4 : 6)" class="mt-4">
+          <VCol v-if="(canEditPrice || (!isNewProduct && canViewPrice)) && isFieldEnabled('sale_price')" cols="12" :md="isRestaurant && (Number(formData.units_per_inner_pack) > 1) ? (isNewProduct ? 3 : 4) : (isNewProduct ? 4 : 6)" class="mt-4">
             <VTextField v-model="formData.sale_price" label="Precio de Venta"
               type="number"
               step="any"
               prefix="$"
               variant="outlined"
               density="comfortable"
-              :readonly="(authStore.isVendedor || authStore.isSupervisor) && !isNewProduct"
+              :readonly="!canEditPrice"
               :error-messages="formErrors.sale_price"
               class="rounded-lg font-weight-black"
               hide-details="auto"
@@ -307,6 +325,7 @@ const recipeUnitCost = computed(() => {
               step="any"
               variant="outlined"
               density="comfortable"
+              :disabled="!canEdit"
               :error-messages="formErrors.initial_stock"
               class="rounded-lg font-weight-black"
               :hint="isRestaurant && Number(formData.presentation) > 0 ? `En paquetes/envases (${formData.presentation} ${formData.unit_of_measure || ''} c/u)` : undefined"
@@ -316,7 +335,7 @@ const recipeUnitCost = computed(() => {
           </VCol>
 
           <!-- Desglose de Costo Unitario de Receta para Restaurante -->
-          <VCol v-if="isRestaurant && Number(formData.presentation) > 0" cols="12" class="pt-2">
+          <VCol v-if="canViewCost && (canEditPrice || !isNewProduct) && isRestaurant && Number(formData.presentation) > 0" cols="12" class="pt-2">
             <div class="pa-2 bg-light rounded-lg border text-xs d-flex align-center justify-space-between flex-wrap text-medium-emphasis">
               <span class="d-flex align-center gap-1">
                 <VIcon icon="tabler-calculator" size="16" color="success" />

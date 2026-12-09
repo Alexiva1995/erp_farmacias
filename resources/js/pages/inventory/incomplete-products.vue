@@ -55,13 +55,14 @@ const getSuccessMessage = (payload) => {
   if (payload.barcode) updatedFields.push("código de barras");
   if (payload.laboratory_id) updatedFields.push("laboratorio");
   if (payload.origin_id) updatedFields.push("origen");
+  if (payload.sale_price !== undefined) updatedFields.push("precio de venta");
+  if (payload.unit_cost !== undefined) updatedFields.push("costo");
+  if (payload.iva !== undefined) updatedFields.push("IVA");
 
-  if (updatedFields.length === 3) {
-    return "Datos faltantes asignados con éxito";
-  } else if (updatedFields.length === 1) {
-    return `Se asignó el ${updatedFields[0]} al producto`;
-  } else if (updatedFields.length === 2) {
-    return `Se asignaron ${updatedFields.join(" y ")}`;
+  if (updatedFields.length === 1) {
+    return `Se asignó ${updatedFields[0]} al producto`;
+  } else if (updatedFields.length > 1) {
+    return `Se actualizaron: ${updatedFields.join(", ")}`;
   }
   return "Producto actualizado correctamente";
 };
@@ -84,6 +85,9 @@ const handleUpdateProduct = async (payload) => {
         errors?.barcode?.[0] ||
         errors?.laboratory_id?.[0] ||
         errors?.origin_id?.[0] ||
+        errors?.sale_price?.[0] ||
+        errors?.unit_cost?.[0] ||
+        errors?.iva?.[0] ||
         Object.values(errors || {})?.[0]?.[0] ||
         err.response.data?.message ||
         "Error de validación al actualizar el producto";
