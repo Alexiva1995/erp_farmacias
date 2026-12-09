@@ -632,7 +632,7 @@ const imagePreviewUrl = computed(() => {
                 :form-data="formData"
                 :groups="groups"
                 :suppliers="props.suppliers"
-                :all-products="props.allProducts"
+                :is-open="props.modelValue"
                 :loading-groups="loadingGroups"
                 :selected-group="selectedGroup"
                 :xs="xs"

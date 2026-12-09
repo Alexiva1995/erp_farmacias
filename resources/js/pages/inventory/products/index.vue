@@ -133,28 +133,32 @@ const handleLaboratoryCreated = (newLab) => {
   fetchSelectOptions();
 };
 
+const buildFilterParams = () => ({
+  q: searchQuery.value || undefined,
+  laboratoryId: selectedLaboratory.value || undefined,
+  originId: selectedOrigin.value || undefined,
+  groupId: selectedGroup.value || undefined,
+  supplierId: selectedSupplier.value || undefined,
+  categoryId: selectedCategory.value || undefined,
+  ...(stockStatusFilter.value !== null && {
+    hasStock: stockStatusFilter.value,
+  }),
+  sortBy: sortBy.value || undefined,
+  orderBy: orderBy.value || undefined,
+  startDate: startDate.value || undefined,
+  endDate: endDate.value || undefined,
+  isStrictSearch: isStrictSearch.value || undefined,
+  ...(productTypeFilter.value && { productType: productTypeFilter.value }),
+  ...(selectedRestaurantType.value && { restaurantType: selectedRestaurantType.value }),
+  ...(isMasterMode.value ? { is_master: 1 } : {}),
+});
+
 const fetchProducts = async () => {
   loading.value = true;
   const params = {
-    q: searchQuery.value || undefined,
-    laboratoryId: selectedLaboratory.value || undefined,
-    originId: selectedOrigin.value || undefined,
-    groupId: selectedGroup.value || undefined,
-    supplierId: selectedSupplier.value || undefined,
-    categoryId: selectedCategory.value || undefined,
-    ...(stockStatusFilter.value !== null && {
-      hasStock: stockStatusFilter.value,
-    }),
+    ...buildFilterParams(),
     page: page.value,
     itemsPerPage: itemsPerPage.value,
-    sortBy: sortBy.value || undefined,
-    orderBy: orderBy.value || undefined,
-    startDate: startDate.value || undefined,
-    endDate: endDate.value || undefined,
-    isStrictSearch: isStrictSearch.value || undefined,
-    ...(productTypeFilter.value && { productType: productTypeFilter.value }),
-    ...(selectedRestaurantType.value && { restaurantType: selectedRestaurantType.value }),
-    ...(isMasterMode.value ? { is_master: 1 } : {}),
   };
 
   try {
@@ -427,24 +431,17 @@ const clearFormErrors = () => {
 const handleExport = async format => {
   if (!canExport.value) return;
   const params = {
-    q: searchQuery.value || undefined,
-    laboratoryId: selectedLaboratory.value || undefined,
-    originId: selectedOrigin.value || undefined,
-    groupId: selectedGroup.value || undefined,
-    categoryId: selectedCategory.value || undefined,
-    ...(stockStatusFilter.value !== null && {
-      hasStock: stockStatusFilter.value,
-    }),
-    startDate: startDate.value || undefined,
-    endDate: endDate.value || undefined,
+    ...buildFilterParams(),
     format,
   };
 
   try {
-    const response = await axios.get("/products/export", {
+    const config = {
       params,
       responseType: "blob",
-    });
+      ...(isMasterMode.value ? { headers: { "X-Master-Catalog-Context": "1" } } : {}),
+    };
+    const response = await axios.get("/products/export", config);
 
     const url = window.URL.createObjectURL(new Blob([response.data]));
     const link = document.createElement("a");

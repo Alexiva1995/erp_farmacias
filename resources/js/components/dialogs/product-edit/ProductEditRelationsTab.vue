@@ -1,5 +1,6 @@
 <script setup>
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import axios from "@/plugins/axios";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { calculateStock } from "@/utils/formatters";
 
@@ -7,7 +8,7 @@ const props = defineProps({
   formData: { type: Object, required: true },
   groups: { type: Array, default: () => [] },
   suppliers: { type: Array, default: () => [] },
-  allProducts: { type: Array, default: () => [] },
+  isOpen: { type: Boolean, default: true },
   loadingGroups: { type: Boolean, default: false },
   selectedGroup: { type: Object, default: null },
   xs: { type: Boolean, default: false },
@@ -22,15 +23,57 @@ const emit = defineEmits([
 const brandingStore = useBrandingStore();
 const isRestaurant = computed(() => brandingStore.settings.business_type === "restaurant");
 
+const groupProducts = ref([]);
+const loadingGroupProducts = ref(false);
+const lastFetchedGroupId = ref(null);
+
+const fetchGroupProducts = async (groupId) => {
+  if (!groupId) {
+    groupProducts.value = [];
+    lastFetchedGroupId.value = null;
+    return;
+  }
+
+  if (lastFetchedGroupId.value === groupId) {
+    return;
+  }
+
+  loadingGroupProducts.value = true;
+  try {
+    const response = await axios.get("/products", {
+      params: { groupId, itemsPerPage: -1 },
+    });
+    groupProducts.value = Array.isArray(response.data?.data) ? response.data.data : [];
+    lastFetchedGroupId.value = groupId;
+  } catch (error) {
+    console.error("Error al cargar productos relacionados del grupo:", error);
+    groupProducts.value = [];
+  } finally {
+    loadingGroupProducts.value = false;
+  }
+};
+
+watch(
+  [() => props.isOpen, () => props.formData.group_id],
+  ([isOpen, groupId]) => {
+    if (!isOpen || !groupId) {
+      groupProducts.value = [];
+      lastFetchedGroupId.value = null;
+      return;
+    }
+
+    fetchGroupProducts(groupId);
+  },
+  { immediate: true },
+);
+
 const assignedGroupName = computed(() => {
   return props.formData.group ? props.formData.group.name : null;
 });
 
 const productsInGroup = computed(() => {
   if (!props.formData.group_id) return [];
-  return props.allProducts.filter(
-    (p) => p.group_id === props.formData.group_id && p.id !== props.formData.id,
-  );
+  return groupProducts.value.filter((p) => p.id !== props.formData.id);
 });
 
 const groupProductsHeaders = [
@@ -160,7 +203,7 @@ const groupProductsHeaders = [
 
     <!-- Productos del mismo grupo -->
     <div
-      v-if="productsInGroup.length > 0"
+      v-if="props.formData.group_id"
       class="d-flex flex-column gap-3"
     >
       <div class="d-flex align-center justify-space-between mb-0">
@@ -182,59 +225,72 @@ const groupProductsHeaders = [
         variant="flat"
         class="bg-surface rounded-xl border shadow-sm overflow-hidden"
       >
-        <!-- Desktop Table -->
-        <div class="d-none d-sm-block">
-          <VDataTable
-            :headers="groupProductsHeaders"
-            :items="productsInGroup"
-            density="comfortable"
-            class="table-standard"
-          >
-            <template #item.lots="{ item }">
-              <VChip
-                size="x-small"
-                color="primary"
-                variant="tonal"
-                class="font-weight-black rounded-lg"
-              >
-                STK: {{ calculateStock(item) }} UNID.
-              </VChip>
-            </template>
-            <template #item.name="{ item }">
-              <span class="text-caption font-weight-black text-medium-emphasis uppercase">{{ item.name }}</span>
-            </template>
-          </VDataTable>
+        <div v-if="loadingGroupProducts" class="pa-4">
+          <VSkeletonLoader type="table-row-divider@3" />
         </div>
 
-        <!-- Mobile Cards -->
-        <div class="d-block d-sm-none pa-3">
-          <div class="d-flex flex-column gap-2">
-            <VCard
-              v-for="item in productsInGroup"
-              :key="item.id"
-              variant="flat"
-              class="pa-3 bg-light rounded-xl border"
+        <div
+          v-else-if="productsInGroup.length === 0"
+          class="pa-6 text-center text-caption text-medium-emphasis font-weight-bold uppercase"
+        >
+          No hay otros productos asociados a este grupo.
+        </div>
+
+        <template v-else>
+          <!-- Desktop Table -->
+          <div class="d-none d-sm-block">
+            <VDataTable
+              :headers="groupProductsHeaders"
+              :items="productsInGroup"
+              density="comfortable"
+              class="table-standard"
             >
-              <div class="d-flex align-center justify-space-between mb-2">
-                <h4 class="text-xs font-weight-black truncate-2-lines flex-grow-1 mr-2 leading-tight uppercase">
-                  <span class="text-primary mr-1">#{{ item.id }}</span>
-                  {{ item.name }}
-                </h4>
+              <template #item.lots="{ item }">
                 <VChip
                   size="x-small"
                   color="primary"
-                  variant="flat"
-                  class="font-weight-black"
+                  variant="tonal"
+                  class="font-weight-black rounded-lg"
                 >
-                  {{ calculateStock(item) }}
+                  STK: {{ calculateStock(item) }} UNID.
                 </VChip>
-              </div>
-              <div class="text-super-xs text-disabled font-weight-black uppercase mt-1 opacity-80 letter-spacing-1">
-                {{ item.laboratory?.name || "SIN LABORATORIO" }}
-              </div>
-            </VCard>
+              </template>
+              <template #item.name="{ item }">
+                <span class="text-caption font-weight-black text-medium-emphasis uppercase">{{ item.name }}</span>
+              </template>
+            </VDataTable>
           </div>
-        </div>
+
+          <!-- Mobile Cards -->
+          <div class="d-block d-sm-none pa-3">
+            <div class="d-flex flex-column gap-2">
+              <VCard
+                v-for="item in productsInGroup"
+                :key="item.id"
+                variant="flat"
+                class="pa-3 bg-light rounded-xl border"
+              >
+                <div class="d-flex align-center justify-space-between mb-2">
+                  <h4 class="text-xs font-weight-black truncate-2-lines flex-grow-1 mr-2 leading-tight uppercase">
+                    <span class="text-primary mr-1">#{{ item.id }}</span>
+                    {{ item.name }}
+                  </h4>
+                  <VChip
+                    size="x-small"
+                    color="primary"
+                    variant="flat"
+                    class="font-weight-black"
+                  >
+                    {{ calculateStock(item) }}
+                  </VChip>
+                </div>
+                <div class="text-super-xs text-disabled font-weight-black uppercase mt-1 opacity-80 letter-spacing-1">
+                  {{ item.laboratory?.name || "SIN LABORATORIO" }}
+                </div>
+              </VCard>
+            </div>
+          </div>
+        </template>
       </VCard>
     </div>
   </div>
