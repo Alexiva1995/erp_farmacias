@@ -49,9 +49,14 @@ class WholesaleOrderService
             ]);
         }
 
-        // 1. Validar topes de unidades y cuotas para cada producto
+        // 1. Validar topes de unidades, cuotas y precio vendible para cada producto
         foreach ($payload['items'] as $item) {
             $product = Product::findOrFail($item['product_id']);
+            if (!$product->isSellable()) {
+                throw ValidationException::withMessages([
+                    'items' => [$product->unsellableMessage()],
+                ]);
+            }
             $this->creditRuleService->validateProductQuota($product, $client, (float) $item['quantity']);
         }
 

@@ -692,4 +692,20 @@ class Product extends Model
 
         return $locations;
     }
+
+    /**
+     * Determina si el producto es vendible (tiene PVP > 0 o está marcado como no_pvp).
+     */
+    public function isSellable(): bool
+    {
+        return (bool) $this->no_pvp || (float) ($this->sale_price ?? 0) > 0;
+    }
+
+    /**
+     * Mensaje estándar cuando un producto no tiene precio de venta configurado.
+     */
+    public function unsellableMessage(): string
+    {
+        return "El producto '{$this->name}' no tiene precio de venta configurado.";
+    }
 }
