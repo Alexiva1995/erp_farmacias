@@ -28,8 +28,6 @@ const props = defineProps({
   showAddButton:      { type: Boolean, default: true },
   addButtonText:      { type: String,  default: "Añadir Producto" },
   isStrictSearch:     Boolean,
-  isScarce:           Boolean,
-  onlyDeleted:        Boolean,
   flat:               { type: Boolean, default: false },
   isDemoTenant:       { type: Boolean, default: false },
   isSyncingDemo:      { type: Boolean, default: false },
@@ -48,8 +46,6 @@ const emit = defineEmits([
   "update:startDate",
   "update:endDate",
   "update:isStrictSearch",
-  "update:isScarce",
-  "update:onlyDeleted",
   "clear",
   "export",
   "add-product",
@@ -149,11 +145,6 @@ const handleSortClick = (sortFilter) => {
 
 onMounted(() => loadSavedSort());
 watch(() => currentUser.value?.id, (newVal) => { if(newVal) loadSavedSort(); }, { immediate: true });
-
-// Sincronizar propiedad sortData externa si existe lógica padre-hijo (retrocompatibilidad)
-watch(() => props.sortData, (newVal) => {
-  if (!newVal || (newVal.key === undefined && newVal.order === undefined)) selectedSort.value = null;
-}, { deep: true });
 
 const hasAdvancedFilters = computed(() => {
   return !!(

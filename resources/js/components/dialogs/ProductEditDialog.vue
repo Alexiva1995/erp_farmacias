@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useDisplay } from "vuetify";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
@@ -131,6 +131,12 @@ watch(
   }
 );
 
+// --- Búsqueda y Auto-completado con Catálogo Maestro ---
+const isMasterSearching = ref(false);
+const masterFound = ref(false);
+const masterFoundProduct = ref(null);
+let barcodeSearchTimer = null;
+
 const resetFormData = () => {
   formData.value = {
     name: "",
@@ -221,12 +227,6 @@ watch(
   },
   { deep: true, immediate: true }
 );
-
-// --- Búsqueda y Auto-completado con Catálogo Maestro ---
-const isMasterSearching = ref(false);
-const masterFound = ref(false);
-const masterFoundProduct = ref(null);
-let barcodeSearchTimer = null;
 
 const checkBarcodeMasterCatalog = async (barcode) => {
   if (!barcode || barcode.length < 4) {
@@ -477,12 +477,31 @@ const submitForm = () => {
   emit("save", payload);
 };
 
-const imagePreviewUrl = computed(() => {
-  if (imageFile.value && imageFile.value instanceof File) {
-    return URL.createObjectURL(imageFile.value);
+const localObjectUrl = ref(null);
+const imagePreviewUrl = ref(null);
+
+const revokeLocalObjectUrl = () => {
+  if (localObjectUrl.value) {
+    URL.revokeObjectURL(localObjectUrl.value);
+    localObjectUrl.value = null;
   }
-  return formData.value?.photo_url || null;
-});
+};
+
+watch(
+  [imageFile, () => formData.value?.photo_url],
+  ([newFile, photoUrl]) => {
+    revokeLocalObjectUrl();
+    if (newFile instanceof File) {
+      localObjectUrl.value = URL.createObjectURL(newFile);
+      imagePreviewUrl.value = localObjectUrl.value;
+    } else {
+      imagePreviewUrl.value = photoUrl || null;
+    }
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(revokeLocalObjectUrl);
 </script>
 
 <template>

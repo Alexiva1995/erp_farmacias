@@ -78,8 +78,6 @@ const selectedRestaurantType = ref(null);
 const startDate = ref(null);
 const endDate = ref(null);
 const isStrictSearch = ref(false);
-const isScarce = ref(false);
-const onlyDeleted = ref(false);
 
 const laboratories = ref([]);
 const origins = ref([]);
@@ -104,7 +102,7 @@ const fetchSelectOptions = async () => {
       axios.get("/origins"),
       axios.get("/categories", { params: { type: "inventory" } }),
       axios.get("/groups/consult-all"),
-      axios.get("/suppliers"),
+      axios.get("/suppliers", { params: { itemsPerPage: -1 } }),
     ]);
     laboratories.value = labResponse.data;
     origins.value = originResponse.data;
@@ -339,8 +337,6 @@ const handleClearFilters = () => {
   startDate.value = null;
   endDate.value = null;
   isStrictSearch.value = false;
-  isScarce.value = false;
-  onlyDeleted.value = false;
 };
 
 const productTableRef = ref(null);
