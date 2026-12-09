@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductPermissions } from "@/composables/useProductPermissions";
 import { formatCurrency } from "@/utils/currencyFormatter";
 
 const props = defineProps({
@@ -33,6 +34,7 @@ const emit = defineEmits([
 
 const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
+const { canViewPrice, canEdit, canEditPrice, canDelete, canMerge } = useProductPermissions();
 
 const isRestaurant = computed(() => brandingStore.settings.business_type === "restaurant");
 const isMiniMarket = computed(() => brandingStore.settings.business_type === "minimarket");
@@ -156,7 +158,7 @@ const getProductLocations = (item) => {
       <div class="d-flex gap-2 align-start">
         <!-- Corazón interactivo de favorito para móvil -->
         <VBtn
-          v-if="mode !== 'master' && ((!isRestaurant && !isSportsRental) || isMiniMarket) && brandingStore.settings.enable_favorites"
+          v-if="mode !== 'master' && canEdit && ((!isRestaurant && !isSportsRental) || isMiniMarket) && brandingStore.settings.enable_favorites"
           icon
           variant="text"
           density="compact"
@@ -270,7 +272,7 @@ const getProductLocations = (item) => {
             {{ formatSecondaryStock(item) }}
           </span>
         </div>
-        <div v-if="!isRestaurant" class="d-flex align-center gap-1.5 text-right">
+        <div v-if="canViewPrice && !isRestaurant" class="d-flex align-center gap-1.5 text-right">
           <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">
             {{ item.iva == 1 ? 'P.V.P (IVA):' : 'P.V.P:' }}
           </span>
@@ -285,7 +287,7 @@ const getProductLocations = (item) => {
     <div class="d-flex align-center border-t border-opacity-10 mobile-actions-bar">
       <template v-if="mode === 'products'">
         <VBtn 
-          v-if="brandingStore.settings.enable_ecommerce_toggle !== false"
+          v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false"
           :color="item.is_active !== false && item.is_active !== 0 ? 'success' : 'error'" 
           variant="text" 
           class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
@@ -294,7 +296,7 @@ const getProductLocations = (item) => {
         >
           <VIcon icon="tabler-power" size="18" />
         </VBtn>
-        <VDivider v-if="brandingStore.settings.enable_ecommerce_toggle !== false" vertical class="border-opacity-10" />
+        <VDivider v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false" vertical class="border-opacity-10" />
         <VBtn 
           color="primary" 
           variant="text" 
@@ -304,8 +306,9 @@ const getProductLocations = (item) => {
         >
           <VIcon icon="tabler-eye" size="18" />
         </VBtn>
-        <VDivider vertical class="border-opacity-10" />
+        <VDivider v-if="canEdit || canEditPrice" vertical class="border-opacity-10" />
         <VBtn 
+          v-if="canEdit || canEditPrice"
           color="warning" 
           variant="text" 
           class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
@@ -314,9 +317,9 @@ const getProductLocations = (item) => {
         >
           <VIcon icon="tabler-edit" size="18" />
         </VBtn>
-        <VDivider v-if="onlyDeleted" vertical class="border-opacity-10" />
+        <VDivider v-if="onlyDeleted && canDelete" vertical class="border-opacity-10" />
         <VBtn 
-          v-if="onlyDeleted"
+          v-if="onlyDeleted && canDelete"
           color="success" 
           variant="text" 
           class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
@@ -325,9 +328,9 @@ const getProductLocations = (item) => {
         >
           <VIcon icon="tabler-rotate-clockwise" size="18" />
         </VBtn>
-        <VDivider v-if="authStore.isAdmin && brandingStore.settings.enable_merge" vertical class="border-opacity-10" />
+        <VDivider v-if="canMerge && brandingStore.settings.enable_merge" vertical class="border-opacity-10" />
         <VBtn 
-          v-if="authStore.isAdmin && brandingStore.settings.enable_merge" 
+          v-if="canMerge && brandingStore.settings.enable_merge" 
           color="info" 
           variant="text" 
           class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
@@ -336,9 +339,9 @@ const getProductLocations = (item) => {
         >
           <VIcon icon="tabler-package" size="18" />
         </VBtn>
-        <VDivider v-if="authStore.isAdmin" vertical class="border-opacity-10" />
+        <VDivider v-if="canDelete" vertical class="border-opacity-10" />
         <VBtn 
-          v-if="authStore.isAdmin" 
+          v-if="canDelete" 
           color="error" 
           variant="text" 
           class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
@@ -351,6 +354,7 @@ const getProductLocations = (item) => {
 
       <template v-else-if="mode === 'master'">
         <VBtn 
+          v-if="canEdit || canEditPrice"
           color="warning" 
           variant="text" 
           class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
@@ -359,9 +363,9 @@ const getProductLocations = (item) => {
         >
           <VIcon icon="tabler-edit" size="18" />
         </VBtn>
-        <VDivider v-if="authStore.isAdmin && brandingStore.settings.enable_merge !== false" vertical class="border-opacity-10" />
+        <VDivider v-if="canMerge && brandingStore.settings.enable_merge !== false" vertical class="border-opacity-10" />
         <VBtn 
-          v-if="authStore.isAdmin && brandingStore.settings.enable_merge !== false" 
+          v-if="canMerge && brandingStore.settings.enable_merge !== false" 
           color="info" 
           variant="text" 
           class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
@@ -370,9 +374,9 @@ const getProductLocations = (item) => {
         >
           <VIcon icon="tabler-package" size="18" />
         </VBtn>
-        <VDivider v-if="authStore.isAdmin" vertical class="border-opacity-10" />
+        <VDivider v-if="canDelete" vertical class="border-opacity-10" />
         <VBtn 
-          v-if="authStore.isAdmin" 
+          v-if="canDelete" 
           color="error" 
           variant="text" 
           class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 

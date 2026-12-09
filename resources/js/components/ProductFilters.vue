@@ -4,6 +4,7 @@ import AppFilterBase from "@/components/AppFilterBase.vue";
 import { useAuthStore } from "@/stores/auth";
 import { computed, ref, onMounted, watch } from "vue";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductPermissions } from "@/composables/useProductPermissions";
 
 const props = defineProps({
   searchQuery:            String,
@@ -102,6 +103,7 @@ const sortOptions = computed(() => {
 });
 
 const authStore = useAuthStore();
+const { canCreate, canEdit, canDelete, canExport } = useProductPermissions();
 const currentUser = computed(() => authStore.user);
 const selectedSort = ref(null);
 const brandingStore = useBrandingStore();
@@ -168,8 +170,8 @@ const hasAdvancedFilters = computed(() => {
 });
 
 // Condiciones de props compuestas
-const canAdd = computed(() => props.showAddButton && (props.mode === 'products' || props.mode === 'minimal'));
-const showExport = computed(() => props.mode === 'products');
+const canAdd = computed(() => props.showAddButton && canCreate.value && (props.mode === 'products' || props.mode === 'minimal'));
+const showExport = computed(() => props.mode === 'products' && canExport.value);
 </script>
 
 <template>
@@ -207,7 +209,7 @@ const showExport = computed(() => props.mode === 'products');
       </VBtn>
 
       <VBtn
-        v-if="props.mode !== 'master' && brandingStore.settings.enable_bulk_toggle_active !== false"
+        v-if="props.mode !== 'master' && canEdit && brandingStore.settings.enable_bulk_toggle_active !== false"
         icon
         variant="tonal"
         color="warning"
@@ -221,7 +223,7 @@ const showExport = computed(() => props.mode === 'products');
 
       <!-- Botón Eliminar Seleccionados (Soft Delete) -->
       <VBtn
-        v-if="authStore.isAdmin"
+        v-if="canDelete"
         icon
         variant="tonal"
         color="error"

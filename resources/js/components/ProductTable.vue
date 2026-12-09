@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductPermissions } from "@/composables/useProductPermissions";
 import { formatDateSimple } from "@/utils/formatters";
 import { formatCurrency } from "@/utils/currencyFormatter";
 import ProductMergeDialog from "@/components/dialogs/ProductMergeDialog.vue";
@@ -15,6 +16,7 @@ import Swal from "sweetalert2";
 
 const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
+const { canViewPrice, canEdit, canEditPrice, canViewCost, canDelete, canMerge } = useProductPermissions();
 const showProductPhotos = computed(() => Boolean(brandingStore.settings?.show_product_photos));
 
 const previewPhoto = ref({
@@ -194,7 +196,7 @@ const headers = computed(() => {
     title: "Costo",
     key: "unit_cost",
     sortable: true,
-    visible: props.mode !== "inventory" && authStore.isAdmin,
+    visible: props.mode !== "inventory" && canViewCost.value,
     cellClass: "d-none d-lg-table-cell",
     headerClass: "d-none d-lg-table-cell",
   },
@@ -202,7 +204,7 @@ const headers = computed(() => {
     title: "P.V.P",
     key: "sale_price",
     sortable: true,
-    visible: props.mode !== "inventory" && authStore.isAdmin && !isRestaurant.value,
+    visible: props.mode !== "inventory" && canViewPrice.value && !isRestaurant.value,
   },
   {
     title: "Acciones",
@@ -450,7 +452,7 @@ const getMergedLots = (lots) => {
         :sort-by="props.sortBy ? [{ key: props.sortBy, order: props.orderBy || 'asc' }] : []"
         class="text-no-wrap"
         density="compact"
-        :show-select="props.mode === 'products' || isMasterMode"
+        :show-select="(props.mode === 'products' && (canEdit || canDelete)) || isMasterMode"
         item-value="id"
         @update:options="(options) => emit('update:options', options)"
       >
@@ -575,7 +577,7 @@ const getMergedLots = (lots) => {
             <!-- Corazón interactivo de favorito para administración -->
             <VBtn
               v-slot:default
-              v-if="!isMasterMode && ((!isRestaurant && !isSportsRental) || isMiniMarket) && brandingStore.settings.enable_favorites"
+              v-if="!isMasterMode && canEdit && ((!isRestaurant && !isSportsRental) || isMiniMarket) && brandingStore.settings.enable_favorites"
               icon
               variant="text"
               density="compact"
@@ -763,7 +765,7 @@ const getMergedLots = (lots) => {
           <div class="d-flex justify-center gap-1">
             <template v-if="mode === 'products'">
               <IconBtn
-                v-if="brandingStore.settings.enable_ecommerce_toggle !== false"
+                v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false"
                 @click="toggleActiveProduct(item)"
                 :color="item.is_active !== false && item.is_active !== 0 ? 'success' : 'error'"
                 size="small"
@@ -777,12 +779,12 @@ const getMergedLots = (lots) => {
                 <VIcon icon="tabler-eye" size="18" />
                 <VTooltip activator="parent">Ver Estadísticas</VTooltip>
               </IconBtn>
-              <IconBtn @click="emit('edit-product', item)" color="warning" size="small">
+              <IconBtn v-if="canEdit || canEditPrice" @click="emit('edit-product', item)" color="warning" size="small">
                 <VIcon icon="tabler-edit" size="18" />
                 <VTooltip activator="parent">Editar</VTooltip>
               </IconBtn>
               <IconBtn
-                v-if="props.onlyDeleted"
+                v-if="props.onlyDeleted && canDelete"
                 @click="emit('restore-product', item.id)"
                 color="success"
                 size="small"
@@ -791,7 +793,7 @@ const getMergedLots = (lots) => {
                 <VTooltip activator="parent">Restaurar</VTooltip>
               </IconBtn>
               <IconBtn
-                v-if="authStore.isAdmin && brandingStore.settings.enable_merge"
+                v-if="canMerge && brandingStore.settings.enable_merge"
                 color="info"
                 size="small"
                 @click="openMergeModal(item)"
@@ -800,8 +802,8 @@ const getMergedLots = (lots) => {
                 <VTooltip activator="parent">Fusionar</VTooltip>
               </IconBtn>
               <IconBtn
+                v-if="canDelete"
                 @click="emit('delete-product', item.id)"
-                v-if="authStore.isAdmin"
                 color="error"
                 size="small"
               >
@@ -811,12 +813,12 @@ const getMergedLots = (lots) => {
             </template>
 
             <template v-else-if="mode === 'master'">
-              <IconBtn @click="emit('edit-product', item)" color="warning" size="small">
+              <IconBtn v-if="canEdit || canEditPrice" @click="emit('edit-product', item)" color="warning" size="small">
                 <VIcon icon="tabler-edit" size="18" />
                 <VTooltip activator="parent">Editar Ficha Maestra</VTooltip>
               </IconBtn>
               <IconBtn
-                v-if="authStore.isAdmin && brandingStore.settings.enable_merge !== false"
+                v-if="canMerge && brandingStore.settings.enable_merge !== false"
                 color="info"
                 size="small"
                 @click="openMergeModal(item)"
@@ -825,7 +827,7 @@ const getMergedLots = (lots) => {
                 <VTooltip activator="parent">Fusionar Productos</VTooltip>
               </IconBtn>
               <IconBtn
-                v-if="authStore.isAdmin"
+                v-if="canDelete"
                 color="error"
                 size="small"
                 @click="emit('delete-product', item.id)"
@@ -911,7 +913,7 @@ const getMergedLots = (lots) => {
 
     <!-- Barra de Acciones Masivas Flotante Desacoplada -->
     <ProductBulkActionsBar
-      v-if="props.mode === 'products'"
+      v-if="props.mode === 'products' && (canEdit || canDelete)"
       :selected-products="selectedProducts"
       :categories="props.categories"
       @change-category="handleBulkChangeCategory"
