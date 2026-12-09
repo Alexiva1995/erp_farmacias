@@ -260,33 +260,46 @@ class ProductQueryService
                 case 'eliminados':
                     $query->withoutGlobalScope('not_deleted')->where('is_deleted', true);
                     break;
+                case 'pvp':
+                case 'ingredients':
+                case 'mixed':
+                    $this->applyRestaurantTypeFilter($query, $filters['product_type']);
+                    break;
             }
         }
 
         if (!empty($filters['restaurant_type'])) {
-            switch ($filters['restaurant_type']) {
-                case 'pvp':
-                    $query->where('no_pvp', '!=', 1);
-                    break;
-                case 'ingredients':
-                    $query->whereExists(function ($q) {
+            $this->applyRestaurantTypeFilter($query, $filters['restaurant_type']);
+        }
+
+        return $query;
+    }
+
+    /**
+     * Aplica el filtro de tipo de producto de restaurante (pvp, ingredients, mixed).
+     */
+    private function applyRestaurantTypeFilter(Builder $query, string $type): void
+    {
+        switch ($type) {
+            case 'pvp':
+                $query->where('no_pvp', '!=', 1);
+                break;
+            case 'ingredients':
+                $query->whereExists(function ($q) {
+                    $q->select(DB::raw(1))
+                        ->from('dish_ingredients')
+                        ->whereColumn('dish_ingredients.product_id', 'products.id');
+                });
+                break;
+            case 'mixed':
+                $query->where('no_pvp', '!=', 1)
+                    ->whereExists(function ($q) {
                         $q->select(DB::raw(1))
                             ->from('dish_ingredients')
                             ->whereColumn('dish_ingredients.product_id', 'products.id');
                     });
-                    break;
-                case 'mixed':
-                    $query->where('no_pvp', '!=', 1)
-                        ->whereExists(function ($q) {
-                            $q->select(DB::raw(1))
-                                ->from('dish_ingredients')
-                                ->whereColumn('dish_ingredients.product_id', 'products.id');
-                        });
-                    break;
-            }
+                break;
         }
-
-        return $query;
     }
 
     /**
