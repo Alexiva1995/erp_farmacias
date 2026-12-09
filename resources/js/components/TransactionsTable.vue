@@ -197,9 +197,17 @@ const groupedByDay = computed(() => {
 
     const existing = map[day].items.find((i) => i._groupKey === groupKey);
     if (existing) {
-      // Acumular en la fila existente
-      existing.amount       += t.amount;
-      existing.balance       = t.balance; // balance final del último registro
+      // Acumular en la fila existente manteniendo el balance del movimiento más reciente
+      existing.amount += t.amount;
+      const tDate = t.transaction_date ?? "";
+      const isNewer =
+        tDate > existing._latestDate ||
+        (tDate === existing._latestDate && Number(t.id) > Number(existing._latestId));
+      if (isNewer) {
+        existing.balance = t.balance;
+        existing._latestDate = tDate;
+        existing._latestId = t.id;
+      }
       existing._ids.push(t.id);
       existing._count++;
     } else {
@@ -208,6 +216,8 @@ const groupedByDay = computed(() => {
         _groupKey: groupKey,
         _ids:      [t.id],
         _count:    1,
+        _latestDate: t.transaction_date ?? "",
+        _latestId: t.id,
       });
     }
 
