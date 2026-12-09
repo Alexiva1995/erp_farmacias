@@ -14,6 +14,18 @@ class UpdateIncompleteProductRequest extends FormRequest
      */
     public function authorize(): bool
     {
+        $perms = app(\App\Services\Products\ProductPermissionService::class);
+        $user = $this->user();
+
+        if (!$perms->hasAnyCapability($user, ['products.edit', 'products.edit_price'])) {
+            return false;
+        }
+
+        $touchesFinancial = $this->hasAny(['sale_price', 'unit_cost', 'iva', 'no_pvp']);
+        if ($touchesFinancial && !$perms->hasCapability($user, 'products.edit_price')) {
+            return false;
+        }
+
         return true;
     }
 
@@ -58,6 +70,10 @@ class UpdateIncompleteProductRequest extends FormRequest
             ],
             'laboratory_id' => ['nullable', 'integer', 'exists:laboratories,id'],
             'origin_id' => ['nullable', 'integer', 'exists:origins,id'],
+            'sale_price' => ['nullable', 'numeric', 'min:0'],
+            'unit_cost' => ['nullable', 'numeric', 'min:0'],
+            'iva' => ['sometimes', 'boolean'],
+            'no_pvp' => ['sometimes', 'boolean'],
         ];
     }
 

@@ -14,6 +14,9 @@ class ProductResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $canViewCost = app(\App\Services\Products\ProductPermissionService::class)
+            ->hasCapability($request->user(), 'products.view_cost');
+
         return [
             'id' => $this->id,
             'name' => $this->name,
@@ -24,7 +27,7 @@ class ProductResource extends JsonResource
             'origin_id' => $this->origin_id,
             'group_id' => $this->group_id,
             'barcode' => $this->barcode,
-            'unit_cost' => $this->unit_cost,
+            'unit_cost' => $this->when($canViewCost, fn () => $this->unit_cost),
             'sale_price' => $this->sale_price,
             'designated_price' => $this->designated_price !== null ? (float) $this->designated_price : null,
             'designated_price_cop' => $this->designated_price_cop !== null ? (float) $this->designated_price_cop : null,
@@ -72,7 +75,10 @@ class ProductResource extends JsonResource
                     'name' => $this->group->name,
                 ] : null;
             }),
-            'profitability' => $this->whenLoaded('profitability', function () {
+            'profitability' => $this->whenLoaded('profitability', function () use ($canViewCost) {
+                if (!$canViewCost) {
+                    return null;
+                }
                 return $this->profitability ? [
                     'id' => $this->profitability->id,
                     'product_id' => $this->profitability->product_id,

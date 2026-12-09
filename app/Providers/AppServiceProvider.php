@@ -528,6 +528,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\Product::class, \App\Policies\ProductPolicy::class);
+
         // Forzar HTTPS en todas las URLs generadas por Laravel
         if ($this->app->environment('production') || str_starts_with(config('app.url'), 'https')) {
             URL::forceScheme('https');

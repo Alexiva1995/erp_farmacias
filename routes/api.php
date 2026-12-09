@@ -165,7 +165,6 @@ Route::post("/public/visits", [\App\Http\Controllers\Api\BookingVisitController:
 Route::get("/public/ecommerce/products", [EcommerceController::class, "getProducts"]);
 Route::get("/public/ecommerce/categories", [EcommerceController::class, "getCategories"]);
 Route::post("/public/ecommerce/checkout", [EcommerceController::class, "checkout"]);
-Route::post("/public/ecommerce/products/{id}/toggle-favorite", [EcommerceController::class, "toggleFavorite"]);
 // Consulta CNE pública para autocompletar datos del cliente en la tienda virtual
 Route::post("/public/clients/cne-verify", [\App\Http\Controllers\Api\ClientController::class, "verifyCne"]);
 Route::get("/public/general-settings", [GeneralSettingController::class, "index"]);
@@ -263,7 +262,14 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
     });
     Route::get("/user", function (Request $request) {
         // Query fresca con eager loading garantizado
-        return \App\Models\User::with(['employee.laboratories', 'role'])->find($request->user()->id);
+        $user = \App\Models\User::with(['employee.laboratories', 'role'])->find($request->user()->id);
+        if ($user) {
+            $user->setAttribute(
+                'product_permissions',
+                app(\App\Services\Products\ProductPermissionService::class)->getCapabilitiesForUser($user)
+            );
+        }
+        return $user;
     });
     Route::get('/user/config', function (Request $request) {
         return $request->user()->load('config');
@@ -273,31 +279,32 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
     Route::post('/user/ui-preferences', [UserPreferenceController::class, 'update']);
     Route::post("/logout", [LoginController::class, "logout"]);
 
-    // Rutas de Productos
-    Route::get('/products', [ProductController::class, 'index']);
-    Route::get('/products/incomplete', [ProductController::class, 'incomplete']);
-    Route::get('/products/without-group', [ProductController::class, 'withoutGroup']);
-    Route::get('/productsAll', [ProductController::class, 'getProducts']);
-    Route::get('/products/autocomplete', [ProductController::class, 'forAutocomplete']);
-    Route::put('/products/{product}', [ProductController::class, 'updateProducts']);
-    Route::get('/products/{product}/stock', [ProductController::class, 'getStock']);
-    Route::patch('/products/incomplete/{product}', [ProductController::class, 'updateIncomplete']);
-    Route::patch('/products/without-group/{product}', [ProductController::class, 'updateProductGroup']);
-    Route::get('/products/{product}/stats', [ProductController::class, 'getStats']);
-    Route::get('/products/{product}/next-lot-number', [ProductController::class, 'getNextLotNumber']);
+    // Rutas de Productos (protegidas por ProductPolicy)
+    Route::get('/products', [ProductController::class, 'index'])->middleware('can:viewAny,App\Models\Product');
+    Route::get('/products/incomplete', [ProductController::class, 'incomplete'])->middleware('can:viewAny,App\Models\Product');
+    Route::get('/products/without-group', [ProductController::class, 'withoutGroup'])->middleware('can:viewAny,App\Models\Product');
+    Route::get('/productsAll', [ProductController::class, 'getProducts'])->middleware('can:viewAny,App\Models\Product');
+    Route::get('/products/autocomplete', [ProductController::class, 'forAutocomplete'])->middleware('can:viewAny,App\Models\Product');
+    Route::put('/products/{product}', [ProductController::class, 'updateProducts'])->middleware('can:update,product');
+    Route::get('/products/{product}/stock', [ProductController::class, 'getStock'])->middleware('can:view,product');
+    Route::patch('/products/incomplete/{product}', [ProductController::class, 'updateIncomplete'])->middleware('can:update,product');
+    Route::patch('/products/without-group/{product}', [ProductController::class, 'updateProductGroup'])->middleware('can:update,product');
+    Route::get('/products/{product}/stats', [ProductController::class, 'getStats'])->middleware('can:view,product');
+    Route::get('/products/{product}/next-lot-number', [ProductController::class, 'getNextLotNumber'])->middleware('can:view,product');
     Route::post('/products/bulk-actions', [ProductController::class, 'bulkActions']);
-    Route::post('/products', [ProductController::class, 'store']);
-    Route::delete('/products/{product}', [ProductController::class, 'destroy']);
-    Route::post('/products/{id}/restore', [ProductController::class, 'restore']);
-    Route::get('/products/export', [ProductController::class, 'export']);
-    Route::post('/products/{product}/toggle-scarce', [ProductController::class, 'toggleScarce']);
-    Route::post('/products/{product}/toggle-active', [ProductController::class, 'toggleActive']);
-    Route::delete('/products/{product}/unassign-group', [ProductController::class, 'unassignProductFromGroup']);
-    Route::get('/products/search-by-barcode', [ProductController::class, 'searchByBarcode']);
+    Route::post('/products', [ProductController::class, 'store'])->middleware('can:create,App\Models\Product');
+    Route::delete('/products/{product}', [ProductController::class, 'destroy'])->middleware('can:delete,product');
+    Route::post('/products/{id}/restore', [ProductController::class, 'restore'])->middleware('can:restore,App\Models\Product');
+    Route::get('/products/export', [ProductController::class, 'export'])->middleware('can:export,App\Models\Product');
+    Route::post('/products/{product}/toggle-scarce', [ProductController::class, 'toggleScarce'])->middleware('can:update,product');
+    Route::post('/products/{product}/toggle-active', [ProductController::class, 'toggleActive'])->middleware('can:update,product');
+    Route::post('/public/ecommerce/products/{id}/toggle-favorite', [EcommerceController::class, 'toggleFavorite'])->middleware('can:update,App\Models\Product');
+    Route::delete('/products/{product}/unassign-group', [ProductController::class, 'unassignProductFromGroup'])->middleware('can:update,product');
+    Route::get('/products/search-by-barcode', [ProductController::class, 'searchByBarcode'])->middleware('can:viewAny,App\Models\Product');
     Route::get('/catalog/master-lookup', [\App\Http\Controllers\Api\CatalogLookupController::class, 'lookup']);
-    Route::get('/products/inventory/value', [ProductController::class, 'getInventoryValue']);
-    Route::post('/products/merge', [ProductController::class, 'merge']);
-    Route::post('/products/demo-sync-from-master', [\App\Http\Controllers\Api\DemoSyncController::class, 'syncProductsFromMaster']);
+    Route::get('/products/inventory/value', [ProductController::class, 'getInventoryValue'])->middleware('can:viewCost,App\Models\Product');
+    Route::post('/products/merge', [ProductController::class, 'merge'])->middleware('can:merge,App\Models\Product');
+    Route::post('/products/demo-sync-from-master', [\App\Http\Controllers\Api\DemoSyncController::class, 'syncProductsFromMaster'])->middleware('can:create,App\Models\Product');
 
     // Rutas de Grupos de Productos
     Route::get("/groups", [GroupController::class, "index"]);

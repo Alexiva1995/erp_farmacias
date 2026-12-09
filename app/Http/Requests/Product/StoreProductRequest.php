@@ -12,7 +12,8 @@ class StoreProductRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return true;
+        return app(\App\Services\Products\ProductPermissionService::class)
+            ->hasCapability($this->user(), 'products.create');
     }
 
     /**
@@ -25,15 +26,31 @@ class StoreProductRequest extends FormRequest
             $this->offsetUnset('photo_url');
         }
 
+        $canEditPrice = app(\App\Services\Products\ProductPermissionService::class)
+            ->hasCapability($this->user(), 'products.edit_price');
+
         $merges = [
             'is_colombian_origin' => filter_var($this->input('is_colombian_origin'), FILTER_VALIDATE_BOOLEAN),
             'is_novaventa' => filter_var($this->input('is_novaventa'), FILTER_VALIDATE_BOOLEAN),
             'psychotropic' => filter_var($this->input('psychotropic'), FILTER_VALIDATE_BOOLEAN),
-            'iva' => filter_var($this->input('iva'), FILTER_VALIDATE_BOOLEAN),
             'is_scarce' => filter_var($this->input('is_scarce'), FILTER_VALIDATE_BOOLEAN),
             'is_unified_group' => filter_var($this->input('is_unified_group'), FILTER_VALIDATE_BOOLEAN),
-            'no_pvp' => filter_var($this->input('no_pvp'), FILTER_VALIDATE_BOOLEAN),
         ];
+
+        if ($canEditPrice) {
+            if ($this->has('iva')) {
+                $merges['iva'] = filter_var($this->input('iva'), FILTER_VALIDATE_BOOLEAN);
+            }
+            if ($this->has('no_pvp')) {
+                $merges['no_pvp'] = filter_var($this->input('no_pvp'), FILTER_VALIDATE_BOOLEAN);
+            }
+        } else {
+            // Sin permiso edit_price: descartar campos financieros para usar defaults de BD/sistema
+            foreach (['sale_price', 'unit_cost', 'purchase_cost', 'iva', 'no_pvp'] as $financialField) {
+                $this->request->remove($financialField);
+                $this->offsetUnset($financialField);
+            }
+        }
 
         if ($this->has('group_id')) {
             $val = $this->input('group_id');
@@ -87,6 +104,9 @@ class StoreProductRequest extends FormRequest
         // Campos habilitados según configuración; si no hay configuración, habilitamos todos
         $enabledFields = $setting?->product_form_fields ?? null;
         $fieldEnabled  = fn(string $key): bool => $enabledFields === null || in_array($key, $enabledFields, true);
+
+        $canEditPrice = app(\App\Services\Products\ProductPermissionService::class)
+            ->hasCapability($this->user(), 'products.edit_price');
 
         return [
             // Nombre: siempre requerido si está habilitado
@@ -146,8 +166,8 @@ class StoreProductRequest extends FormRequest
                 },
             ],
 
-            // Booleanos: required solo si el campo está habilitado en config
-            'iva'              => $fieldEnabled('iva')              ? ['required', 'boolean'] : ['sometimes', 'boolean'],
+            // Booleanos: required solo si el campo está habilitado en config y el rol puede editar precios
+            'iva'              => ($canEditPrice && $fieldEnabled('iva')) ? ['required', 'boolean'] : ['sometimes', 'boolean'],
             'psychotropic'     => $fieldEnabled('psychotropic')     ? ['required', 'boolean'] : ['sometimes', 'boolean'],
             'is_colombian_origin' => $fieldEnabled('is_colombian_origin') ? ['required', 'boolean'] : ['sometimes', 'boolean'],
             'is_novaventa'     => ['sometimes', 'boolean'],
@@ -182,6 +202,9 @@ class StoreProductRequest extends FormRequest
      */
     public function messages(): array
     {
+        $canEditPrice = app(\App\Services\Products\ProductPermissionService::class)
+            ->hasCapability($this->user(), 'products.edit_price');
+
         return [
             'name.required' => 'El nombre del producto es obligatorio.',
             'name.string' => 'El nombre del producto debe ser texto.',

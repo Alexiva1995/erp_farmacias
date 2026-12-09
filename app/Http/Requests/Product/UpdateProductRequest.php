@@ -13,7 +13,8 @@ class UpdateProductRequest extends FormRequest
      */
     public function authorize()
     {
-        return true;
+        return app(\App\Services\Products\ProductPermissionService::class)
+            ->hasAnyCapability($this->user(), ['products.edit', 'products.edit_price']);
     }
 
     /**
@@ -28,15 +29,28 @@ class UpdateProductRequest extends FormRequest
             $this->offsetUnset('photo_url');
         }
 
-        $merges = [
-            'is_colombian_origin' => filter_var($this->input('is_colombian_origin'), FILTER_VALIDATE_BOOLEAN),
-            'is_novaventa' => filter_var($this->input('is_novaventa'), FILTER_VALIDATE_BOOLEAN),
-            'psychotropic' => filter_var($this->input('psychotropic'), FILTER_VALIDATE_BOOLEAN),
-            'iva' => filter_var($this->input('iva'), FILTER_VALIDATE_BOOLEAN),
-            'is_scarce' => filter_var($this->input('is_scarce'), FILTER_VALIDATE_BOOLEAN),
-            'is_unified_group' => filter_var($this->input('is_unified_group'), FILTER_VALIDATE_BOOLEAN),
-            'no_pvp' => filter_var($this->input('no_pvp'), FILTER_VALIDATE_BOOLEAN),
-        ];
+        $canEditPrice = app(\App\Services\Products\ProductPermissionService::class)
+            ->hasCapability($this->user(), 'products.edit_price');
+
+        $merges = [];
+        foreach (['is_colombian_origin', 'is_novaventa', 'psychotropic', 'is_scarce', 'is_unified_group'] as $boolField) {
+            if ($this->has($boolField)) {
+                $merges[$boolField] = filter_var($this->input($boolField), FILTER_VALIDATE_BOOLEAN);
+            }
+        }
+
+        if ($canEditPrice) {
+            foreach (['iva', 'no_pvp'] as $finBoolField) {
+                if ($this->has($finBoolField)) {
+                    $merges[$finBoolField] = filter_var($this->input($finBoolField), FILTER_VALIDATE_BOOLEAN);
+                }
+            }
+        } else {
+            foreach (['sale_price', 'unit_cost', 'purchase_cost', 'iva', 'no_pvp'] as $financialField) {
+                $this->request->remove($financialField);
+                $this->offsetUnset($financialField);
+            }
+        }
 
         if ($this->has('group_id')) {
             $val = $this->input('group_id');

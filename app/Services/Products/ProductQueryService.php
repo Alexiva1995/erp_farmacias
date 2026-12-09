@@ -395,7 +395,7 @@ class ProductQueryService
     public function getIncompleteProductsQuery(Request $request): Builder
     {
         $query = Product::query()
-            ->select(['id', 'name', 'barcode', 'active_ingredient', 'presentation', 'unit_of_measure', 'photo_url', 'psychotropic', 'iva', 'is_colombian_origin', 'laboratory_id', 'origin_id', 'category_id'])
+            ->select(['id', 'name', 'barcode', 'active_ingredient', 'presentation', 'unit_of_measure', 'photo_url', 'psychotropic', 'iva', 'no_pvp', 'sale_price', 'unit_cost', 'is_colombian_origin', 'laboratory_id', 'origin_id', 'category_id'])
             ->selectRaw("COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) AS stock_calculado")
             ->with([
                 'laboratory:id,name',
@@ -403,14 +403,49 @@ class ProductQueryService
                 'category:id,name',
             ]);
 
-        $isRestaurant = \App\Models\GeneralSetting::first()?->business_type === 'restaurant';
+        $setting = \App\Models\GeneralSetting::first();
+        $businessType = strtolower((string) ($setting?->business_type ?? ''));
+        $vertical = (function_exists('tenancy') && tenancy()->initialized)
+            ? strtolower((string) (tenancy()->tenant?->vertical ?? $businessType))
+            : $businessType;
+        $isGastro = in_array($businessType, ['restaurant', 'fast_food'], true)
+            || in_array($vertical, ['restaurant', 'fast_food'], true);
+        $hasDishIngredientsTable = Schema::hasTable('dish_ingredients');
 
-        $query->where(function ($q) use ($isRestaurant) {
+        $query->where(function ($q) use ($isGastro, $hasDishIngredientsTable) {
             $q->whereNull('barcode')
                 ->orWhereNull('laboratory_id');
-            
-            if (!$isRestaurant) {
-                $q->orWhereNull('origin_id');
+
+            if (!$isGastro) {
+                $q->orWhereNull('origin_id')
+                  ->orWhere(function ($priceQ) {
+                      $priceQ->where(function ($p) {
+                          $p->whereNull('sale_price')
+                            ->orWhere('sale_price', '<=', 0);
+                      })->where(function ($np) {
+                          $np->whereNull('no_pvp')
+                            ->orWhere('no_pvp', false);
+                      });
+                  });
+            } else {
+                // En restaurant / fast_food: excluir insumos (no_pvp o usados en dish_ingredients) para no inundar incompletos
+                $q->orWhere(function ($priceQ) use ($hasDishIngredientsTable) {
+                    $priceQ->where(function ($p) {
+                        $p->whereNull('sale_price')
+                          ->orWhere('sale_price', '<=', 0);
+                    })->where(function ($np) {
+                        $np->whereNull('no_pvp')
+                          ->orWhere('no_pvp', false);
+                    });
+
+                    if ($hasDishIngredientsTable) {
+                        $priceQ->whereNotExists(function ($ingQ) {
+                            $ingQ->select(DB::raw(1))
+                                ->from('dish_ingredients')
+                                ->whereColumn('dish_ingredients.product_id', 'products.id');
+                        });
+                    }
+                });
             }
         });
 
