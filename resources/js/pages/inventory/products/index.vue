@@ -7,7 +7,9 @@ import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductCatalogStore } from "@/stores/useProductCatalogStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
+import { storeToRefs } from "pinia";
 import Swal from "sweetalert2";
 import { onMounted, onUnmounted, ref, watch, computed } from "vue";
 import { useRoute } from "vue-router";
@@ -21,6 +23,15 @@ const props = defineProps({
 
 const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
+const catalogStore = useProductCatalogStore();
+const {
+  laboratories,
+  origins,
+  categories,
+  groups,
+  suppliers,
+  isLoading: isLoadingFilters,
+} = storeToRefs(catalogStore);
 const { canCreate, canEdit, canDelete, canExport } = useProductPermissions();
 const route = useRoute();
 const isMasterMode = computed(() => props.isMaster || route.path.startsWith('/master'));
@@ -79,12 +90,6 @@ const startDate = ref(null);
 const endDate = ref(null);
 const isStrictSearch = ref(false);
 
-const laboratories = ref([]);
-const origins = ref([]);
-const suppliers = ref([]);
-const categories = ref([]);
-const groups = ref([]);
-
 const isEditDialogVisible = ref(false);
 const isSavingProduct = ref(false);
 const currentProduct = ref({});
@@ -92,43 +97,29 @@ const productFormErrors = ref({});
 const isStatsDialogVisible = ref(false);
 const selectedProductForStats = ref(null);
 
-const isLoadingFilters = ref(false);
-
-const fetchSelectOptions = async () => {
-  isLoadingFilters.value = true;
+const fetchSelectOptions = async (force = false) => {
   try {
-    const [labResponse, originResponse, categoryResponse, groupsResponse, suppliersResponse] = await Promise.all([
-      axios.get("/laboratories"),
-      axios.get("/origins"),
-      axios.get("/categories", { params: { type: "inventory" } }),
-      axios.get("/groups/consult-all"),
-      axios.get("/suppliers", { params: { itemsPerPage: -1 } }),
-    ]);
-    laboratories.value = labResponse.data;
-    origins.value = originResponse.data;
-    categories.value = categoryResponse.data;
-    groups.value = groupsResponse.data?.data || groupsResponse.data || [];
-    suppliers.value = Array.isArray(suppliersResponse.data) 
-      ? suppliersResponse.data 
-      : (suppliersResponse.data?.data || []);
+    await catalogStore.fetchCatalogs(force);
   } catch (error) {
     console.error("Error al cargar opciones de los selects:", error);
     if (error.response?.status !== 401) {
       toast.error("No se pudieron cargar los filtros.");
     }
-  } finally {
-    isLoadingFilters.value = false;
   }
 };
 
-const handleLaboratoryCreated = (newLab) => {
+const handleLaboratoryCreated = async (newLab) => {
   if (newLab && newLab.id) {
-    const exists = laboratories.value.some((l) => l.id === newLab.id);
-    if (!exists) {
-      laboratories.value.unshift(newLab);
-    }
+    catalogStore.addLaboratory(newLab);
+    return;
   }
-  fetchSelectOptions();
+
+  catalogStore.invalidate("laboratories");
+  try {
+    await catalogStore.refreshLaboratories();
+  } catch (error) {
+    console.error("Error al actualizar laboratorios:", error);
+  }
 };
 
 const buildFilterParams = () => ({

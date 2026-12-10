@@ -100,6 +100,7 @@ const roundQuantitiesAndStock = (obj) => {
 
 let isRefreshingCsrf = false;
 let failedQueue = [];
+let sessionVerifyPromise = null;
 
 const processQueue = (error, token = null) => {
   failedQueue.forEach(prom => {
@@ -186,7 +187,21 @@ axiosInstance.interceptors.response.use(
       const isAuthCheck = originalRequest?.url?.endsWith('/user') || originalRequest?.url === '/user'
 
       if (!isPublicPath && !isAuthCheck) {
-        window.location.href = '/login'
+        // Confirmar con /user antes de expulsar a /login para evitar bucles login -> dashboard por un 401 aislado
+        if (!sessionVerifyPromise) {
+          sessionVerifyPromise = axiosInstance
+            .get('/user')
+            .then(() => true)
+            .catch(() => false)
+            .finally(() => {
+              sessionVerifyPromise = null
+            })
+        }
+
+        const hasValidSession = await sessionVerifyPromise
+        if (!hasValidSession) {
+          window.location.href = '/login'
+        }
       }
       return Promise.reject(error)
     }

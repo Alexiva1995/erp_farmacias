@@ -17,9 +17,16 @@ class ResourceController extends Controller
 {
     public function __construct(private ResourceService $resourceService) {}
 
-    public function getLaboratories()
+    public function getLaboratories(Request $request)
     {
-        $laboratories = $this->resourceService->getLaboratories();
+        $search = trim((string) $request->query('q', ''));
+        $limit = $request->has('limit') ? (int) $request->query('limit', 30) : null;
+
+        $laboratories = $this->resourceService->getLaboratories(
+            $search !== '' ? $search : null,
+            $limit
+        );
+
         return response()->json($laboratories);
     }
 

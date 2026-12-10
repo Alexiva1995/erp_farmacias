@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useDisplay } from "vuetify";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductCatalogStore } from "@/stores/useProductCatalogStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
@@ -287,19 +288,19 @@ watch(
   }
 );
 
-const loadingGroups = ref(false);
+const catalogStore = useProductCatalogStore();
 const selectedGroup = ref(null);
-const groups = ref([]);
+const groups = computed(() => catalogStore.groups);
+const loadingGroups = computed(() => catalogStore.isLoading);
 
 const fetchAllGroups = async () => {
-  loadingGroups.value = true;
+  if (catalogStore.groups.length > 0) {
+    return;
+  }
   try {
-    const response = await axios.get("/groups/consult-all");
-    groups.value = response.data.data || [];
+    await catalogStore.fetchCatalogs();
   } catch (error) {
     console.error("Error al cargar grupos:", error);
-  } finally {
-    loadingGroups.value = false;
   }
 };
 
