@@ -1,10 +1,13 @@
 <script setup>
 import { computed, ref, watch } from "vue";
+import { storeToRefs } from "pinia";
 import axios from "@/plugins/axios";
 import { formatPrice, formatDateSimple } from "@/utils/formatters";
 import VueApexCharts from "vue3-apexcharts";
 import { useDisplay } from "vuetify";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductFormatting } from "@/composables/useProductFormatting";
+import { useProductPermissions } from "@/composables/useProductPermissions";
 
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
@@ -16,8 +19,15 @@ const emit = defineEmits(["update:modelValue"]);
 const { xs } = useDisplay();
 
 const brandingStore = useBrandingStore();
-const isRestaurant = computed(() => false);
-const isMiniMarket = computed(() => false);
+const {
+  isRestaurant,
+  isMiniMarket,
+  isSportsRental,
+  isSaasAdmin,
+  labels,
+} = storeToRefs(brandingStore);
+const { showStock, showExpirations } = useProductFormatting();
+const { canViewPrice } = useProductPermissions();
 
 const loading = ref(false);
 const stats = ref(null);
@@ -133,9 +143,9 @@ const marketShareOptions = computed(() => ({
 
 const series = computed(() => {
   let rawSeries = stats.value?.trend_chart?.series || [];
-  
-  // En minimarket, ocultar competidores del grupo corporativo (solo dejar la serie principal)
-  if (isMiniMarket.value) {
+
+  // Ocultar competidores del grupo en verticales sin comparación competitiva
+  if (isMiniMarket.value || isSaasAdmin.value || isSportsRental.value) {
     rawSeries = rawSeries.filter(s => s.is_main === true);
   }
   
@@ -181,8 +191,15 @@ const isIngredient = computed(() => {
   return isRestaurant.value || props.product?.no_pvp === true || props.product?.no_pvp == 1 || props.product?.no_pvp === '1';
 });
 
+const showCompetitors = computed(() => {
+  return !isMiniMarket.value && !isSaasAdmin.value && !isSportsRental.value && !isIngredient.value;
+});
+
 const ingredientStatusLabel = computed(() => {
   if (!props.product) return 'Inactivo';
+  if (!showStock.value) {
+    return props.product.is_active !== false && props.product.is_active !== 0 ? 'Activo' : 'Inactivo';
+  }
   const stock = Number(props.product.stock_calculado ?? props.product.stock ?? 0);
   if (stock <= 0) return 'Agotado';
   return 'En Stock / Activo';
@@ -190,6 +207,9 @@ const ingredientStatusLabel = computed(() => {
 
 const ingredientStatusColor = computed(() => {
   if (!props.product) return 'grey';
+  if (!showStock.value) {
+    return props.product.is_active !== false && props.product.is_active !== 0 ? 'success' : 'error';
+  }
   const stock = Number(props.product.stock_calculado ?? props.product.stock ?? 0);
   if (stock <= 0) return 'error';
   return 'success';
@@ -294,7 +314,7 @@ const closeDialog = () => {
         </VAvatar>
         <div class="d-flex flex-column">
           <h2 class="text-subtitle-1 font-weight-black text-white leading-tight mb-0 uppercase tracking-wide">
-            Analítica de Producto
+            Analítica de {{ labels.productSingular }}
           </h2>
           <span class="text-white opacity-75 font-weight-bold text-super-xs uppercase tracking-tighter truncate" style="max-inline-size: 600px;">
             {{ props.product.name }} {{ (props.product.laboratory?.name || props.product.laboratory_name || props.product.laboratory) ? `(${props.product.laboratory?.name || props.product.laboratory_name || props.product.laboratory})` : '' }}
@@ -319,7 +339,7 @@ const closeDialog = () => {
             <!-- Lado Izquierdo: KPIs y Market Share o Estado del Producto -->
             <VCol cols="12" md="4" class="d-flex flex-column gap-2">
               <VCard variant="flat" class="pa-4 rounded-lg border shadow-sm bg-surface flex-grow-1 d-flex flex-column align-center justify-center">
-                <template v-if="!isIngredient && props.product?.group_id">
+                <template v-if="showCompetitors && props.product?.group_id">
                   <div class="text-xs font-weight-black text-disabled uppercase mb-2">Preferencia de Compra</div>
                   <VueApexCharts
                     :key="props.product?.id"
@@ -333,7 +353,7 @@ const closeDialog = () => {
                   </div>
                 </template>
                 <template v-else>
-                  <div class="text-xs font-weight-black text-disabled uppercase mb-4">{{ isMiniMarket ? 'Disponibilidad' : 'Estado del Ingrediente' }}</div>
+                  <div class="text-xs font-weight-black text-disabled uppercase mb-4">{{ isIngredient ? 'Estado del Ingrediente' : `Estado del ${labels.productSingular}` }}</div>
                   <div class="d-flex flex-column align-center gap-2 py-4">
                     <VChip
                       :color="ingredientStatusColor"
@@ -345,9 +365,9 @@ const closeDialog = () => {
                       <VIcon start icon="tabler-info-circle" size="18" />
                       {{ ingredientStatusLabel }}
                     </VChip>
-                    <div class="text-xs font-weight-bold text-medium-emphasis mt-2 text-center leading-relaxed">
-                      <div>Stock Actual: <span class="font-weight-black text-high-emphasis">{{ formatIngredientStock(props.product) }}</span></div>
-                      <div class="mt-1">Próximo Vencimiento: <span class="font-weight-black text-high-emphasis">{{ formatIngredientExp(props.product) }}</span></div>
+                    <div v-if="showStock || showExpirations" class="text-xs font-weight-bold text-medium-emphasis mt-2 text-center leading-relaxed">
+                      <div v-if="showStock">Stock Actual: <span class="font-weight-black text-high-emphasis">{{ formatIngredientStock(props.product) }}</span></div>
+                      <div v-if="showExpirations" class="mt-1">Próximo Vencimiento: <span class="font-weight-black text-high-emphasis">{{ formatIngredientExp(props.product) }}</span></div>
                     </div>
                   </div>
                 </template>
@@ -360,7 +380,7 @@ const closeDialog = () => {
                     <span class="text-h6 font-weight-black text-primary">
                       {{ isIngredient ? formatIngredientStockQuantity(stats.total_units_sold) : stats.total_units_sold }}
                     </span>
-                    <span v-if="!isIngredient" class="text-super-xs font-weight-bold text-disabled pt-1">UNDS</span>
+                    <span v-if="!isIngredient && showStock" class="text-super-xs font-weight-bold text-disabled pt-1">UNDS</span>
                   </div>
                 </VCard>
                 <VCard variant="flat" class="pa-3 rounded-lg border shadow-sm bg-surface flex-grow-1">
@@ -383,7 +403,7 @@ const closeDialog = () => {
                   <div class="d-flex align-center gap-2">
                     <div class="header-indicator primary" />
                     <span class="text-xs font-weight-black text-high-emphasis uppercase letter-spacing-1">
-                      {{ isIngredient ? 'Tendencia Histórica de Consumo' : 'Tendencia Histórica vs Competidores' }}
+                      {{ isIngredient ? 'Tendencia Histórica de Consumo' : (showCompetitors ? 'Tendencia Histórica vs Competidores' : 'Tendencia Histórica de Ventas') }}
                     </span>
                   </div>
                 </div>
@@ -415,7 +435,7 @@ const closeDialog = () => {
                       <span class="text-super-xs text-disabled uppercase font-weight-black">Fecha</span>
                       <span class="text-xs font-weight-black text-high-emphasis">{{ formatDateSimple(stats.last_sale.date) }}</span>
                     </div>
-                    <div v-if="!isIngredient" class="d-flex flex-column align-center align-sm-end">
+                    <div v-if="!isIngredient && canViewPrice" class="d-flex flex-column align-center align-sm-end">
                       <span class="text-super-xs text-disabled uppercase font-weight-black">Precio</span>
                       <span class="text-xs font-weight-black text-primary">{{ formatPrice(stats.last_sale.price, stats.last_sale.currency) }}</span>
                     </div>
