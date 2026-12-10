@@ -6,6 +6,7 @@ import { computed, ref, onMounted, onBeforeUnmount, watch } from "vue";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductCatalogStore } from "@/stores/useProductCatalogStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
+import { storeToRefs } from "pinia";
 
 const props = defineProps({
   searchQuery:            String,
@@ -27,7 +28,7 @@ const props = defineProps({
   loading:            { type: Boolean, default: false },
   mode:               { type: String,  default: "products" },
   showAddButton:      { type: Boolean, default: true },
-  addButtonText:      { type: String,  default: "Añadir Producto" },
+  addButtonText:      { type: String,  default: "" },
   isStrictSearch:     Boolean,
   flat:               { type: Boolean, default: false },
   isDemoTenant:       { type: Boolean, default: false },
@@ -89,14 +90,17 @@ const sortOptions = computed(() => {
       { title: "ID Menor", icon: "tabler-arrow-down", key: "id", order: "asc" },
     ];
   }
-  return [
+  const baseOptions = [
     { title: "Precio mayor",    icon: "tabler-arrow-up",      key: "sale_price",      order: "desc" },
     { title: "Precio Menor",    icon: "tabler-arrow-down",    key: "sale_price",      order: "asc"  },
     { title: "Más Vendidos",    icon: "tabler-trending-up",   key: "most_sold",       order: "desc" },
     { title: "Mayor Cantidad",  icon: "tabler-arrow-up",      key: "valid_stock",     order: "desc" },
     { title: "Menor Cantidad",  icon: "tabler-arrow-down",    key: "valid_stock",     order: "asc"  },
-    { title: "Pronto a Vencer", icon: "tabler-calendar-time", key: "next_expiration", order: "asc"  },
   ];
+  if (brandingStore.settings.enable_expirations !== false && brandingStore.settings.enable_lots !== false) {
+    baseOptions.push({ title: "Pronto a Vencer", icon: "tabler-calendar-time", key: "next_expiration", order: "asc" });
+  }
+  return baseOptions;
 });
 
 const authStore = useAuthStore();
@@ -105,9 +109,20 @@ const { canCreate, canEdit, canDelete, canExport } = useProductPermissions();
 const currentUser = computed(() => authStore.user);
 const selectedSort = ref(null);
 const brandingStore = useBrandingStore();
-const isRestaurant = computed(() => brandingStore.settings.business_type === 'restaurant');
-const isMiniMarket = computed(() => brandingStore.settings.business_type === 'minimarket');
-const isSportsRental = computed(() => brandingStore.settings.business_type === 'sports_rental');
+const {
+  isPharmacy,
+  isRestaurant,
+  isMiniMarket,
+  isSportsRental,
+  isSaasAdmin,
+  labels,
+} = storeToRefs(brandingStore);
+
+const isFieldEnabled = (fieldKey) => {
+  const fields = brandingStore.settings?.product_form_fields;
+  if (!fields || !Array.isArray(fields) || fields.length === 0) return true;
+  return fields.includes(fieldKey);
+};
 
 const getStorageKey = () => `product_sort_filter_user_${currentUser.value?.id || "anonymous"}`;
 
@@ -294,8 +309,8 @@ onBeforeUnmount(() => {
     :sort-options="sortOptions"
     :show-export="showExport"
     :show-add="canAdd"
-    :add-button-text="props.addButtonText"
-    :search-placeholder="isRestaurant || isMiniMarket ? 'ID, Producto...' : 'ID, Producto, C. Activo...'"
+    :add-button-text="props.addButtonText || labels.addProduct"
+    :search-placeholder="isPharmacy ? 'ID, Producto, C. Activo...' : `ID, ${labels.productSingular}...`"
     class="py-1"
     @update:search="emit('update:searchQuery', $event)"
     @clear="emit('clear')"
@@ -378,12 +393,12 @@ onBeforeUnmount(() => {
       </VCol>
 
       <!-- Laboratorio / Marca -->
-      <VCol v-if="props.mode !== 'master'" cols="12" sm="6" md="2">
+      <VCol v-if="props.mode !== 'master' && !isSaasAdmin" cols="12" sm="6" md="2">
         <VAutocomplete
           :model-value="props.selectedLaboratory"
           :items="laboratoryItems"
           :loading="props.loading || isSearchingLabs"
-          :placeholder="isRestaurant || isMiniMarket || isSportsRental ? 'Marca' : 'Laboratorio'"
+          :placeholder="labels.laboratorySingular"
           item-title="name"
           item-value="id"
           clearable
@@ -395,8 +410,8 @@ onBeforeUnmount(() => {
         />
       </VCol>
 
-      <!-- Categorías (Mini Market o Master) -->
-      <VCol v-if="isMiniMarket && props.mode !== 'master'" cols="12" sm="6" md="2">
+      <!-- Categorías (cuando category_id aplica a la vertical) -->
+      <VCol v-if="props.mode !== 'master' && isFieldEnabled('category_id')" cols="12" sm="6" md="2">
         <VAutocomplete
           :model-value="props.selectedCategory"
           :items="props.categories"
@@ -412,8 +427,8 @@ onBeforeUnmount(() => {
         />
       </VCol>
 
-      <!-- Origen (Oculto en Restaurante, Mini Market, Sports Rental y Master) -->
-      <VCol v-if="props.mode !== 'master' && !isRestaurant && !isMiniMarket && !isSportsRental" cols="12" sm="6" md="2">
+      <!-- Origen (Oculto en Restaurante, Mini Market, Sports Rental, SaaS Admin y Master) -->
+      <VCol v-if="props.mode !== 'master' && !isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin" cols="12" sm="6" md="2">
         <VAutocomplete
           :model-value="props.selectedOrigin"
           :items="props.origins"
@@ -429,8 +444,8 @@ onBeforeUnmount(() => {
         />
       </VCol>
 
-      <!-- Grupo o Proveedor (si es restaurante, Mini Market o Sports Rental) -->
-      <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental" cols="12" sm="6" md="2">
+      <!-- Grupo -->
+      <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && brandingStore.settings.enable_groups !== false" cols="12" sm="6" md="2">
         <VAutocomplete
           :model-value="props.selectedGroup"
           :items="groupItems"
@@ -447,7 +462,7 @@ onBeforeUnmount(() => {
         />
       </VCol>
       <!-- Proveedor -->
-      <VCol cols="12" sm="6" md="2">
+      <VCol v-if="!isSaasAdmin" cols="12" sm="6" md="2">
         <VAutocomplete
           :model-value="props.selectedSupplier"
           :items="props.suppliers"
@@ -464,7 +479,7 @@ onBeforeUnmount(() => {
       </VCol>
 
       <!-- Estado Stock -->
-      <VCol v-if="props.mode !== 'master'" cols="12" sm="6" md="2">
+      <VCol v-if="props.mode !== 'master' && brandingStore.settings.enable_stock_control !== false" cols="12" sm="6" md="2">
         <VSelect
           :model-value="props.stockStatusFilter"
           placeholder="Estado Stock"

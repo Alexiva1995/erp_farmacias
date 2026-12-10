@@ -36,9 +36,12 @@ const brandingStore = useBrandingStore();
 const { canViewPrice, canEdit, canEditPrice, canDelete, canMerge } = useProductPermissions();
 
 const {
+  isPharmacy,
   isRestaurant,
   isMiniMarket,
   isSportsRental,
+  isSaasAdmin,
+  showStock,
   getStockColor,
   formatPrimaryStock,
   formatSecondaryStock,
@@ -54,7 +57,7 @@ const {
       <div class="d-flex gap-2 align-start">
         <!-- Corazón interactivo de favorito para móvil -->
         <VBtn
-          v-if="mode !== 'master' && canEdit && ((!isRestaurant && !isSportsRental) || isMiniMarket) && brandingStore.settings.enable_favorites"
+          v-if="mode !== 'master' && canEdit && ((!isRestaurant && !isSportsRental && !isSaasAdmin) || isMiniMarket) && brandingStore.settings.enable_favorites"
           icon
           variant="text"
           density="compact"
@@ -80,18 +83,18 @@ const {
             >
               ID: {{ item.id }}
             </a>
-            <template v-if="!isMiniMarket && item.laboratory?.name">
+            <template v-if="!isMiniMarket">
               <span class="text-primary font-weight-bold text-super-xs text-uppercase truncate" style="max-inline-size: 140px;">
-                {{ item.laboratory.name }}
+                {{ item.laboratory?.name || brandingStore.labels.noLabFallback }}
               </span>
             </template>
-            <template v-else-if="isMiniMarket && item.category?.name">
+            <template v-else>
               <span class="text-primary font-weight-bold text-super-xs text-uppercase truncate" style="max-inline-size: 140px;">
-                {{ item.category.name }}
+                {{ item.category?.name || 'SIN CATEGORÍA' }}
               </span>
             </template>
             <VSpacer />
-            <VChip v-if="item.psychotropic" color="warning" size="x-small" label variant="flat" class="text-super-xs flex-shrink-0">PSI</VChip>
+            <VChip v-if="isPharmacy && item.psychotropic" color="warning" size="x-small" label variant="flat" class="text-super-xs flex-shrink-0">PSI</VChip>
           </div>
 
           <h3 class="product-mobile-title font-weight-black text-high-emphasis text-uppercase truncate-2-lines mb-1 text-body-2">
@@ -101,21 +104,21 @@ const {
             <span v-if="item.is_unified_group == 1 || item.is_unified_group === true" class="text-xs text-info font-weight-bold"> (UNIF)</span>
           </h3>
           
-          <div v-if="(!isRestaurant && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation) || getProductLocations(item).length > 0" class="d-flex align-center flex-wrap gap-x-1 text-super-xs">
-            <span v-if="!isRestaurant && item.active_ingredient && item.active_ingredient !== 'N/A'" class="text-medium-emphasis text-truncate" style="max-inline-size: 260px;">
+          <div v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation) || getProductLocations(item).length > 0 || (item.variants && item.variants.length > 0)" class="d-flex align-center flex-wrap gap-x-1 text-super-xs">
+            <span v-if="isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A'" class="text-medium-emphasis text-truncate" style="max-inline-size: 260px;">
               {{ item.active_ingredient }}
             </span>
             <span v-if="isRestaurant && item.presentation" class="text-medium-emphasis text-truncate" style="max-inline-size: 260px;">
               {{ item.presentation }} {{ item.unit_of_measure ? `(${item.unit_of_measure})` : '' }}
             </span>
             <template v-if="getProductLocations(item).length > 0">
-              <span class="text-disabled mx-1">|</span>
+              <span v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation)" class="text-disabled mx-1">|</span>
               <span class="text-success font-weight-black text-uppercase">
                 📍 {{ getProductLocations(item).join(', ') }}
               </span>
             </template>
             <template v-if="item.variants && item.variants.length > 0">
-              <span class="text-disabled mx-1">|</span>
+              <span v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation) || getProductLocations(item).length > 0" class="text-disabled mx-1">|</span>
               <VMenu location="bottom start" offset="6px">
                 <template #activator="{ props: vMenuProps }">
                   <VChip v-bind="vMenuProps" size="x-small" variant="tonal" color="primary" class="font-weight-black px-1" density="compact">
@@ -156,8 +159,8 @@ const {
       </div>
 
       <!-- Caja compacta de Stock y P.V.P -->
-      <div v-if="mode !== 'master'" class="d-flex align-center justify-space-between bg-var-theme-background px-2 py-1 mt-2 rounded border-dashed-thin">
-        <div class="d-flex flex-column">
+      <div v-if="mode !== 'master' && (showStock || (canViewPrice && !isRestaurant))" class="d-flex align-center justify-space-between bg-var-theme-background px-2 py-1 mt-2 rounded border-dashed-thin">
+        <div v-if="showStock" class="d-flex flex-column">
           <div class="d-flex align-center gap-1.5">
             <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">Stock:</span>
             <span :class="`text-${getStockColor(item)}`" class="text-xs font-weight-bold">

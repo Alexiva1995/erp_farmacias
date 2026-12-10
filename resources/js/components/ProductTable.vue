@@ -34,9 +34,14 @@ const openPhotoPreview = (item) => {
   };
 };
 const {
+  isPharmacy,
   isRestaurant,
   isMiniMarket,
   isSportsRental,
+  isSaasAdmin,
+  showStock,
+  showExpirations,
+  showLots,
   getStockColor,
   formatPrimaryStock,
   formatSecondaryStock,
@@ -187,20 +192,20 @@ const headers = computed(() => {
     visible: true,
   },
   {
-    title: "Laboratorio",
+    title: brandingStore.labels.laboratorySingular,
     key: "laboratory.name",
     sortable: true,
     visible: false,
     cellClass: "d-none d-md-table-cell",
     headerClass: "d-none d-md-table-cell",
   },
-  { title: "Exp.", key: "next_expiration", sortable: true, visible: brandingStore.settings.enable_lots !== false },
+  { title: "Exp.", key: "next_expiration", sortable: true, visible: showExpirations.value },
   {
     title: "STOCK",
     key: "stock_calculado",
     sortable: true,
     align: "end",
-    visible: props.mode !== "inventory",
+    visible: props.mode !== "inventory" && showStock.value,
   },
   {
     title: "Costo",
@@ -294,8 +299,8 @@ defineExpose({
       >
         <template #no-data>
           <AppEmptyState
-            title="No se encontraron productos"
-            message="No hay productos disponibles con los filtros actuales o la tabla está vacía."
+            :title="brandingStore.labels.emptyProducts"
+            message="No hay registros disponibles con los filtros actuales o la tabla está vacía."
             icon="tabler-box-off"
           />
         </template>
@@ -413,7 +418,7 @@ defineExpose({
             <!-- Corazón interactivo de favorito para administración -->
             <VBtn
               v-slot:default
-              v-if="!isMasterMode && canEdit && ((!isRestaurant && !isSportsRental) || isMiniMarket) && brandingStore.settings.enable_favorites"
+              v-if="!isMasterMode && canEdit && ((!isRestaurant && !isSportsRental && !isSaasAdmin) || isMiniMarket) && brandingStore.settings.enable_favorites"
               icon
               variant="text"
               density="compact"
@@ -442,14 +447,14 @@ defineExpose({
                 <span v-if="item.is_unified_group == 1 || item.is_unified_group === true" class="text-xs text-info font-weight-bold"> (UNIF)</span>
               </span>
               <div class="d-flex align-center flex-wrap gap-1 text-super-xs mt-0-5">
-                <span v-if="!isRestaurant" class="text-disabled font-weight-normal truncate" style="max-inline-size: 240px;">{{ item.active_ingredient || '—' }}</span>
-                <span v-if="!isRestaurant" class="text-disabled mx-1">|</span>
+                <span v-if="isPharmacy" class="text-disabled font-weight-normal truncate" style="max-inline-size: 240px;">{{ item.active_ingredient || '—' }}</span>
+                <span v-if="isPharmacy" class="text-disabled mx-1">|</span>
                 <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled font-weight-normal truncate" style="max-inline-size: 240px;">
                   {{ item.presentation }} {{ (item.unit_of_measure && isFieldEnabled('unit_of_measure')) ? `(${item.unit_of_measure})` : '' }}
                 </span>
                 <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled mx-1">|</span>
                 <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 180px;">
-                  {{ isMiniMarket ? (item.category?.name || 'SIN CATEGORÍA') : (item.laboratory?.name || 'S/L') }}
+                  {{ isMiniMarket ? (item.category?.name || 'SIN CATEGORÍA') : (item.laboratory?.name || brandingStore.labels.noLabFallback) }}
                 </span>
                 <template v-if="getProductLocations(item).length > 0">
                   <span class="text-disabled mx-1">|</span>
@@ -498,7 +503,7 @@ defineExpose({
               open-on-hover
               location="bottom end"
               offset="8px"
-              v-if="item.lots && item.lots.length > 0 && brandingStore.settings.enable_lots"
+              v-if="item.lots && item.lots.length > 0 && showLots"
             >
               <template #activator="{ props: menuProps }">
                 <VChip
@@ -705,7 +710,7 @@ defineExpose({
       <VProgressLinear v-if="props.loading" indeterminate color="primary" class="mb-2" />
       
       <div v-if="props.products.length === 0 && !props.loading" class="text-center py-8 text-disabled">
-        No se encontraron productos.
+        {{ brandingStore.labels.emptyProducts }}.
       </div>
 
       <div class="d-flex flex-column gap-2">

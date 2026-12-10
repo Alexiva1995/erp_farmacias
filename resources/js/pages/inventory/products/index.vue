@@ -227,9 +227,10 @@ const handleViewStats = product => {
 };
 
 const handleDeleteProduct = async id => {
+  const singularLower = brandingStore.labels.productSingular.toLowerCase();
   const result = await Swal.fire({
     title: "¿Estás seguro?",
-    text: "¡No podrás revertir la eliminación de este producto!",
+    text: `¡No podrás revertir la eliminación de este ${singularLower}!`,
     icon: "warning",
     showCancelButton: true,
     cancelButtonText: "Cancelar",
@@ -240,19 +241,20 @@ const handleDeleteProduct = async id => {
   if (result.isConfirmed) {
     try {
       await axios.delete(`/products/${id}`);
-      toast.success("Producto eliminado con éxito.");
+      toast.success(`${brandingStore.labels.productSingular} eliminado con éxito.`);
       fetchProducts();
     } catch (error) {
-      console.error(`Error al borrar el producto ${id}:`, error);
-      toast.error("No se pudo eliminar el producto.");
+      console.error(`Error al borrar el ${singularLower} ${id}:`, error);
+      toast.error(`No se pudo eliminar el ${singularLower}.`);
     }
   }
 };
 
 const handleRestoreProduct = async id => {
+  const singularLower = brandingStore.labels.productSingular.toLowerCase();
   const result = await Swal.fire({
-    title: "¿Restaurar producto?",
-    text: "Este producto volverá a estar activo en el inventario.",
+    title: `¿Restaurar ${singularLower}?`,
+    text: `Este ${singularLower} volverá a estar activo en el catálogo.`,
     icon: "info",
     showCancelButton: true,
     cancelButtonText: "Cancelar",
@@ -263,11 +265,11 @@ const handleRestoreProduct = async id => {
   if (result.isConfirmed) {
     try {
       await axios.post(`/products/${id}/restore`);
-      toast.success("Producto restaurado con éxito.");
+      toast.success(`${brandingStore.labels.productSingular} restaurado con éxito.`);
       fetchProducts();
     } catch (error) {
-      console.error(`Error al restaurar el producto ${id}:`, error);
-      toast.error("No se pudo restaurar el producto.");
+      console.error(`Error al restaurar el ${singularLower} ${id}:`, error);
+      toast.error(`No se pudo restaurar el ${singularLower}.`);
     }
   }
 };
@@ -289,7 +291,7 @@ const handleSaveProduct = async productFormData => {
       },
     });
 
-    toast.success(`Producto ${isNewProduct ? "creado" : "actualizado"} con éxito`);
+    toast.success(`${brandingStore.labels.productSingular} ${isNewProduct ? "creado" : "actualizado"} con éxito`);
     isEditDialogVisible.value = false;
     await fetchProducts();
   } catch (error) {
@@ -307,7 +309,7 @@ const handleSaveProduct = async productFormData => {
       }
     } else {
       console.error("Error al guardar/crear el producto:", error);
-      const errorMessage = error.response?.data?.message || "Hubo un error al guardar el producto.";
+      const errorMessage = error.response?.data?.message || `Hubo un error al guardar el ${brandingStore.labels.productSingular.toLowerCase()}.`;
       toast.error(errorMessage);
     }
   } finally {
@@ -336,13 +338,13 @@ const handleBulkToggleActive = async () => {
   if (!canEdit.value) return;
   const selectedIds = productTableRef.value?.selectedProducts || [];
   if (!selectedIds.length) {
-    toast.error("Por favor, selecciona al menos un producto de la lista.");
+    toast.error(`Por favor, selecciona al menos un ${brandingStore.labels.productSingular.toLowerCase()} de la lista.`);
     return;
   }
 
   const result = await Swal.fire({
     title: "¿Inhabilitar/Habilitar seleccionados?",
-    text: `Se alternará el estado de activación de ${selectedIds.length} productos seleccionados.`,
+    text: `Se alternará el estado de activación de ${selectedIds.length} registros seleccionados.`,
     icon: "question",
     showCancelButton: true,
     confirmButtonText: "Sí, cambiar estado",
@@ -356,14 +358,14 @@ const handleBulkToggleActive = async () => {
         ids: selectedIds,
         action: "toggle-active"
       });
-      toast.success(response.data.message || "Estado de productos actualizado.");
+      toast.success(response.data.message || `Estado de ${brandingStore.labels.products.toLowerCase()} actualizado.`);
       if (productTableRef.value) {
         productTableRef.value.selectedProducts = [];
       }
       fetchProducts();
     } catch (e) {
       console.error("Error en cambio masivo de estado:", e);
-      toast.error("Ocurrió un error al cambiar el estado de los productos.");
+      toast.error(`Ocurrió un error al cambiar el estado de los ${brandingStore.labels.products.toLowerCase()}.`);
     }
   }
 };
@@ -372,13 +374,13 @@ const handleBulkDelete = async () => {
   if (!canDelete.value) return;
   const selectedIds = productTableRef.value?.selectedProducts || [];
   if (!selectedIds.length) {
-    toast.error("Por favor, selecciona al menos un producto de la lista.");
+    toast.error(`Por favor, selecciona al menos un ${brandingStore.labels.productSingular.toLowerCase()} de la lista.`);
     return;
   }
 
   const result = await Swal.fire({
     title: "¿Eliminar seleccionados?",
-    text: `Se enviarán a la papelera (eliminado suave) ${selectedIds.length} productos seleccionados.`,
+    text: `Se enviarán a la papelera (eliminado suave) ${selectedIds.length} registros seleccionados.`,
     icon: "warning",
     showCancelButton: true,
     confirmButtonText: "Eliminar",
@@ -392,14 +394,14 @@ const handleBulkDelete = async () => {
         ids: selectedIds,
         action: "delete"
       });
-      toast.success("Productos eliminados con éxito.");
+      toast.success(`${brandingStore.labels.products} eliminados con éxito.`);
       if (productTableRef.value) {
         productTableRef.value.selectedProducts = [];
       }
       fetchProducts();
     } catch (e) {
       console.error("Error en eliminación masiva de productos:", e);
-      toast.error("Ocurrió un error al eliminar los productos.");
+      toast.error(`Ocurrió un error al eliminar los ${brandingStore.labels.products.toLowerCase()}.`);
     }
   }
 };
