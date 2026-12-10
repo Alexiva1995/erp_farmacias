@@ -56,8 +56,7 @@ export function useRolePermissions() {
 
   const filteredNavItems = computed(() => {
     const currentVertical = (brandingStore.settings.vertical || brandingStore.settings.business_type || localStorage.getItem('vertical') || localStorage.getItem('business_type') || 'pharmacy').toLowerCase()
-    const isRestaurantVertical = currentVertical === 'restaurant' || currentVertical === 'fast_food'
-    const isDrogueriaVertical = currentVertical === 'drogueria'
+    const isRestaurantVertical = currentVertical === 'restaurant'
     const currentHost = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : ''
     const isMasterAllowedDomain = currentHost.includes('farmaciabs.com') || currentHost === 'localhost' || currentHost === '127.0.0.1' || currentHost.endsWith('.test')
 
@@ -70,9 +69,6 @@ export function useRolePermissions() {
       }
       if (title === 'restaurante' || title === 'operativa' || to.startsWith('restaurant-')) {
         return isRestaurantVertical
-      }
-      if (title === 'droguería b2b' || title === 'drogueria b2b' || to.startsWith('wholesale-')) {
-        return isDrogueriaVertical
       }
       return true
     })

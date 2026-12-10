@@ -23,12 +23,15 @@ class CustomVerticalPresetTest extends TestCase
         Cache::flush();
     }
 
-    public function test_drogueria_preset_is_available_in_presets_list(): void
+    public function test_active_vertical_presets_are_available_in_presets_list(): void
     {
         $presets = $this->presetService->getAvailablePresets();
         $keys = array_column($presets, 'key');
 
-        $this->assertContains('drogueria', $keys);
+        $this->assertContains('pharmacy', $keys);
+        $this->assertContains('minimarket', $keys);
+        $this->assertNotContains('drogueria', $keys);
+        $this->assertNotContains('fast_food', $keys);
     }
 
     public function test_register_and_apply_custom_vertical_preset(): void

@@ -18,7 +18,7 @@ let skipPaginationWatch = false;
 const brandingStore = useBrandingStore();
 const isRestaurant = computed(() => {
   const v = (brandingStore.settings?.vertical || brandingStore.settings?.business_type || '').toLowerCase();
-  return v === 'restaurant' || v === 'fast_food';
+  return v === 'restaurant';
 });
 
 // Filtros encapsulados en un objeto reactivo estructurado

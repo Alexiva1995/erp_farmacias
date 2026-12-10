@@ -94,10 +94,9 @@ class SupplierQueryService
             $bt = $filters["business_type"];
             if ($bt === "all" || $bt === "todos") {
                 // Sin filtro por tipo de negocio
-            } elseif ($bt === "pharmacy" || $bt === "drogueria") {
+            } elseif ($bt === "pharmacy") {
                 $query->where(function ($q) {
                     $q->whereJsonContains("suppliers.business_types", "pharmacy")
-                      ->orWhereJsonContains("suppliers.business_types", "drogueria")
                       ->orWhereNull("suppliers.business_types")
                       ->orWhere("suppliers.business_types", "[]");
                 });
@@ -1966,10 +1965,9 @@ class SupplierQueryService
             $pharmacyCount = 0;
             $restaurantCount = 0;
             $minimarketCount = 0;
-            $fastFoodCount = 0;
             foreach ($allMasterSuppliers as $sup) {
                 $bts = is_string($sup->business_types) ? json_decode($sup->business_types, true) : ($sup->business_types ?? []);
-                if (empty($bts) || in_array('pharmacy', (array) $bts) || in_array('drogueria', (array) $bts)) {
+                if (empty($bts) || in_array('pharmacy', (array) $bts)) {
                     $pharmacyCount++;
                 }
                 if (in_array('restaurant', (array) $bts)) {
@@ -1977,9 +1975,6 @@ class SupplierQueryService
                 }
                 if (in_array('minimarket', (array) $bts)) {
                     $minimarketCount++;
-                }
-                if (in_array('fast_food', (array) $bts)) {
-                    $fastFoodCount++;
                 }
             }
 
@@ -1997,7 +1992,6 @@ class SupplierQueryService
                     'pharmacy' => $pharmacyCount,
                     'restaurant' => $restaurantCount,
                     'minimarket' => $minimarketCount,
-                    'fast_food' => $fastFoodCount,
                 ],
             ];
         }

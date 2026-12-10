@@ -1452,7 +1452,7 @@ class InventoryCycleActionService
         return DB::transaction(function () use ($model, $exemptQuantity, $reason) {
             try {
                 $settings = \App\Models\GeneralSetting::first();
-                $isRestaurant = in_array($settings?->business_type, ['restaurant', 'fast_food'], true)
+                $isRestaurant = $settings?->business_type === 'restaurant'
                     || (bool) ($settings?->enable_dishes ?? false);
                 $maxExempt = abs((float) $model->discrepancy);
                 $hasDecimals = $isRestaurant || abs($maxExempt - round($maxExempt)) > 0.00001;

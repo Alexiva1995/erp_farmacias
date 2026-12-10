@@ -82,12 +82,7 @@ export const useBrandingStore = defineStore('branding', () => {
 
   const isRestaurant = computed(() => {
     const v = (settings.value.vertical || settings.value.business_type || '').toLowerCase()
-    return v === 'restaurant' || v === 'fast_food'
-  })
-
-  const isDrogueria = computed(() => {
-    const v = (settings.value.vertical || settings.value.business_type || '').toLowerCase()
-    return v === 'drogueria'
+    return v === 'restaurant'
   })
 
   const isSaasAdmin = computed(() => {
@@ -108,7 +103,7 @@ export const useBrandingStore = defineStore('branding', () => {
   const isPharmacy = computed(() => {
     const v = (settings.value.vertical || settings.value.business_type || '').toLowerCase()
     if (v === 'pharmacy') return true
-    return !isRestaurant.value && !isDrogueria.value && !isSaasAdmin.value && !isMiniMarket.value && !isSportsRental.value
+    return !isRestaurant.value && !isSaasAdmin.value && !isMiniMarket.value && !isSportsRental.value
   })
 
   const labels = computed(() => {
@@ -341,7 +336,6 @@ export const useBrandingStore = defineStore('branding', () => {
     isRestaurant,
     isMiniMarket,
     isSportsRental,
-    isDrogueria,
     isSaasAdmin,
     labels,
     fetchSettings,

@@ -16,7 +16,7 @@ const brandingStore = useBrandingStore()
 
 const showDishesColumn = computed(() => {
   const enableDishes = brandingStore.settings.enable_dishes ?? false
-  const isRest = brandingStore.settings.business_type === 'restaurant' || brandingStore.settings.business_type === 'fast_food'
+  const isRest = brandingStore.settings.business_type === 'restaurant'
   const types = brandingStore.settings.enabled_product_types || []
   const hasIngredients = Array.isArray(types) && types.includes('ingredients')
   return Boolean(isRest || (enableDishes && hasIngredients))

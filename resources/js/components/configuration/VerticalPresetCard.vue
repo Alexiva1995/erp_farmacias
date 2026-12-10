@@ -18,7 +18,7 @@ const customForm = reactive({
   key: '',
   label: '',
   description: '',
-  base_vertical: 'drogueria',
+  base_vertical: 'pharmacy',
 })
 
 const currentVerticalLabel = computed(() => {
@@ -30,12 +30,8 @@ const getVerticalIcon = (key) => {
   switch (key) {
     case 'pharmacy':
       return 'tabler-pill'
-    case 'drogueria':
-      return 'tabler-truck-delivery'
     case 'restaurant':
       return 'tabler-tools-kitchen-2'
-    case 'fast_food':
-      return 'tabler-burger'
     case 'minimarket':
       return 'tabler-building-store'
     case 'saas_admin':
@@ -49,12 +45,8 @@ const getVerticalColor = (key) => {
   switch (key) {
     case 'pharmacy':
       return 'primary'
-    case 'drogueria':
-      return 'info'
     case 'restaurant':
       return 'success'
-    case 'fast_food':
-      return 'warning'
     case 'minimarket':
       return 'secondary'
     case 'saas_admin':
@@ -79,19 +71,9 @@ const fetchPresets = async () => {
         description: 'Control de lotes FEFO, psicotrópicos, laboratorios, récipes y fechas de vencimiento.',
       },
       {
-        key: 'drogueria',
-        label: 'Droguería & Distribución Mayorista B2B',
-        description: 'Distribución mayorista a farmacias con telemarketing, crédito por producto, topes de compra, picking FEFO y portal B2B.',
-      },
-      {
         key: 'restaurant',
         label: 'Restaurante con Salón (Mesas & Comandas)',
         description: 'Mapa de mesas, estaciones de cocina/KDS, escandallos, recetas, modificadores y división de cuentas.',
-      },
-      {
-        key: 'fast_food',
-        label: 'Comida Rápida, Cafetería o Dark Kitchen',
-        description: 'Comanda directa a cocina, combos, modificadores, empaques CPV y cobro express.',
       },
       {
         key: 'minimarket',

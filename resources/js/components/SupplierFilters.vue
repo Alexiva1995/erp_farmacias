@@ -77,7 +77,6 @@ const businessTypeOptions = [
   { title: "Farmacias", value: "pharmacy" },
   { title: "Restaurantes", value: "restaurant" },
   { title: "Bodegones / Minimarkets", value: "minimarket" },
-  { title: "Comida Rápida / Cafeterías", value: "fast_food" },
 ];
 
 const isRestaurant = computed(() => brandingStore.isRestaurant);

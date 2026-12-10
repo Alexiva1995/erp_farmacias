@@ -465,8 +465,8 @@ class ProductQueryService
         $vertical = (function_exists('tenancy') && tenancy()->initialized)
             ? strtolower((string) (tenancy()->tenant?->vertical ?? $businessType))
             : $businessType;
-        $isGastro = in_array($businessType, ['restaurant', 'fast_food'], true)
-            || in_array($vertical, ['restaurant', 'fast_food'], true);
+        $isGastro = $businessType === 'restaurant'
+            || $vertical === 'restaurant';
         $hasDishIngredientsTable = Schema::hasTable('dish_ingredients');
 
         $query->where(function ($q) use ($isGastro, $hasDishIngredientsTable) {
@@ -485,7 +485,7 @@ class ProductQueryService
                       });
                   });
             } else {
-                // En restaurant / fast_food: excluir insumos (no_pvp o usados en dish_ingredients) para no inundar incompletos
+                // En restaurant: excluir insumos (no_pvp o usados en dish_ingredients) para no inundar incompletos
                 $q->orWhere(function ($priceQ) use ($hasDishIngredientsTable) {
                     $priceQ->where(function ($p) {
                         $p->whereNull('sale_price')

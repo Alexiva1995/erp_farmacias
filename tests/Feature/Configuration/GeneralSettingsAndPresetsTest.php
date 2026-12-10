@@ -85,7 +85,11 @@ class GeneralSettingsAndPresetsTest extends TestCase
         $keys = collect($data)->pluck('key')->toArray();
         $this->assertContains('pharmacy', $keys);
         $this->assertContains('restaurant', $keys);
-        $this->assertContains('drogueria', $keys);
+        $this->assertContains('minimarket', $keys);
+        $this->assertContains('saas_admin', $keys);
+        $this->assertContains('sports_rental', $keys);
+        $this->assertNotContains('drogueria', $keys);
+        $this->assertNotContains('fast_food', $keys);
     }
 
     public function test_can_apply_vertical_preset_preserving_identity(): void

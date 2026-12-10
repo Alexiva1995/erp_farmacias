@@ -263,7 +263,7 @@ const headers = computed(() => {
           <div class="d-flex align-center flex-wrap gap-1">
             <template v-if="item.business_types && item.business_types.length > 0">
               <VChip
-                v-if="item.business_types.includes('pharmacy') || item.business_types.includes('drogueria')"
+                v-if="item.business_types.includes('pharmacy')"
                 size="x-small"
                 color="primary"
                 variant="tonal"
@@ -288,15 +288,6 @@ const headers = computed(() => {
                 prepend-icon="tabler-building-store"
               >
                 Bodegón
-              </VChip>
-              <VChip
-                v-if="item.business_types.includes('fast_food')"
-                size="x-small"
-                color="warning"
-                variant="tonal"
-                prepend-icon="tabler-burger"
-              >
-                Comida Rápida
               </VChip>
             </template>
             <VChip

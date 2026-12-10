@@ -394,7 +394,7 @@ class InventoryCycleQueryService
                 }
 
                 $settings = \App\Models\GeneralSetting::first();
-                $isRestaurant = in_array($settings?->business_type, ['restaurant', 'fast_food'], true)
+                $isRestaurant = $settings?->business_type === 'restaurant'
                     || (bool) ($settings?->enable_dishes ?? false);
 
                 // En restaurante, priorizar SIEMPRE la clasificación ABC (mayor valor inmovilizado y mayor rotación primero)
@@ -472,7 +472,7 @@ class InventoryCycleQueryService
             $this->excludePendingCountsInCycle($query, $activeCycleId);
 
             $settings = \App\Models\GeneralSetting::first();
-            $isRestaurant = in_array($settings?->business_type, ['restaurant', 'fast_food'], true)
+            $isRestaurant = $settings?->business_type === 'restaurant'
                 || (bool) ($settings?->enable_dishes ?? false);
 
             if ($isRestaurant) {
@@ -677,7 +677,7 @@ class InventoryCycleQueryService
         $this->excludePendingCountsInCycle($query, $activeCycleId);
 
         $settings = \App\Models\GeneralSetting::first();
-        $isRestaurant = in_array($settings?->business_type, ['restaurant', 'fast_food'], true)
+        $isRestaurant = $settings?->business_type === 'restaurant'
             || (bool) ($settings?->enable_dishes ?? false);
 
         if ($isRestaurant) {
@@ -773,7 +773,7 @@ class InventoryCycleQueryService
         $this->excludePendingCountsInCycle($query, $activeCycleId);
 
         $settings = \App\Models\GeneralSetting::first();
-        $isRestaurant = in_array($settings?->business_type, ['restaurant', 'fast_food'], true)
+        $isRestaurant = $settings?->business_type === 'restaurant'
             || (bool) ($settings?->enable_dishes ?? false);
 
         if (!$isRestaurant) {

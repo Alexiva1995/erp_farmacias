@@ -42,7 +42,7 @@ const emit = defineEmits([
 const brandingStore = useBrandingStore();
 const isRestaurant = computed(() => {
   const v = (brandingStore.settings?.vertical || brandingStore.settings?.business_type || '').toLowerCase();
-  return v === 'restaurant' || v === 'fast_food';
+  return v === 'restaurant';
 });
 
 const isAdvancedFiltersVisible = ref(false);

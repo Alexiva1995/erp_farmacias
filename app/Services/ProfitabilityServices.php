@@ -372,7 +372,7 @@ class ProfitabilityServices implements Profitability
      */
     private function getPricePrecision(?object $generalSettings): int
     {
-        $isRestaurant = $generalSettings && in_array($generalSettings->business_type ?? null, ['restaurant', 'fast_food'], true);
+        $isRestaurant = $generalSettings && ($generalSettings->business_type ?? null) === 'restaurant';
 
         return $isRestaurant ? 4 : 2;
     }

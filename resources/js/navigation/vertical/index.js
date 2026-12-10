@@ -16,14 +16,12 @@ import reservations from './reservations'
 import restaurant from './restaurant'
 import telegram from './telegram'
 import bots from './bots'
-import wholesale from './wholesale'
 
 export default [
   ...home,
   ...inventory,
   ...cyclicInventory,
   ...restaurant,
-  ...wholesale,
   ...tpv,
   ...crm,
   ...rrhh,

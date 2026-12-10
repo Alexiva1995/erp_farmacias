@@ -18,7 +18,7 @@ class LocationRepository implements LocationContract
     public function getAll(): Collection
     {
         $businessType = \App\Models\GeneralSetting::query()->value('business_type');
-        $isRestaurant = in_array($businessType, ['restaurant', 'fast_food'], true);
+        $isRestaurant = $businessType === 'restaurant';
 
         return Location::query()
             ->select([

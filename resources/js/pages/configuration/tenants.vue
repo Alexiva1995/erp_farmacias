@@ -216,25 +216,11 @@ const defaultVerticalOptions = [
     description: 'Control de medicamentos, lotes FEFO, vencimientos, psicotrópicos y récipes.',
   },
   {
-    title: 'Droguería & Distribución Mayorista B2B',
-    value: 'drogueria',
-    icon: 'tabler-truck-delivery',
-    color: 'info',
-    description: 'Ventas mayoristas a farmacias, crédito x producto, cartera B2B y WMS picking.',
-  },
-  {
     title: 'Restaurante con Salón (Mesas & Comandas)',
     value: 'restaurant',
     icon: 'tabler-tools-kitchen-2',
     color: 'success',
     description: 'Gestión de mesas, comanderas/KDS por estación, recetas y división de cuentas.',
-  },
-  {
-    title: 'Comida Rápida / Dark Kitchen / Cafetería',
-    value: 'fast_food',
-    icon: 'tabler-burger',
-    color: 'warning',
-    description: 'Venta rápida por mostrador/delivery, comanda directa, combos y cobro express.',
   },
   {
     title: 'Bodegón / Minimarket / Retail',
@@ -260,12 +246,8 @@ const selectedVerticalMeta = computed(() => {
 
 const getVerticalBadge = (key) => {
   switch (key) {
-    case 'drogueria':
-      return { label: 'Droguería B2B', color: 'info', icon: 'tabler-truck-delivery' }
     case 'restaurant':
       return { label: 'Restaurante', color: 'success', icon: 'tabler-tools-kitchen-2' }
-    case 'fast_food':
-      return { label: 'Comida Rápida', color: 'warning', icon: 'tabler-burger' }
     case 'minimarket':
       return { label: 'Minimarket', color: 'secondary', icon: 'tabler-building-store' }
     case 'saas_admin':

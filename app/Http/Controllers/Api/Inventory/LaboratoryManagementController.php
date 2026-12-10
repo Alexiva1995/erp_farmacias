@@ -45,7 +45,7 @@ class LaboratoryManagementController extends Controller
         }
 
         $businessType = \App\Models\GeneralSetting::query()->value('business_type');
-        $isRestaurant = in_array($businessType, ['restaurant', 'fast_food'], true);
+        $isRestaurant = $businessType === 'restaurant';
 
         $defaultSort = $isRestaurant ? 'products_count' : 'units_count';
         $sortBy = $request->get('sortBy', $defaultSort);
@@ -80,7 +80,7 @@ class LaboratoryManagementController extends Controller
     public function groups(): JsonResponse
     {
         $businessType = \App\Models\GeneralSetting::query()->value('business_type');
-        $isRestaurant = in_array($businessType, ['restaurant', 'fast_food'], true);
+        $isRestaurant = $businessType === 'restaurant';
 
         $groups = GroupsLaboratory::with(['laboratories:id,name,group_id'])
             ->leftJoin('laboratories', 'groups_laboratories.id', '=', 'laboratories.group_id')

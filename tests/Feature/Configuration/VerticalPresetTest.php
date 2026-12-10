@@ -36,8 +36,11 @@ class VerticalPresetTest extends TestCase
 
         $this->assertContains('pharmacy', $keys);
         $this->assertContains('restaurant', $keys);
-        $this->assertContains('fast_food', $keys);
         $this->assertContains('minimarket', $keys);
+        $this->assertContains('saas_admin', $keys);
+        $this->assertContains('sports_rental', $keys);
+        $this->assertNotContains('fast_food', $keys);
+        $this->assertNotContains('drogueria', $keys);
     }
 
     public function test_apply_pharmacy_preset_configures_pharmacy_flags(): void
@@ -76,19 +79,6 @@ class VerticalPresetTest extends TestCase
         $this->assertTrue($settings->enable_reservations);
         $this->assertContains('presentation', $settings->product_form_fields);
         $this->assertNotContains('active_ingredient', $settings->product_form_fields);
-    }
-
-    public function test_apply_fast_food_preset_disables_tables_and_split_check(): void
-    {
-        $settings = $this->presetService->applyPreset(BusinessVerticalEnum::FAST_FOOD);
-
-        $this->assertEquals('restaurant', $settings->business_type);
-        $this->assertTrue($settings->enable_dishes);
-        $this->assertFalse($settings->enable_tables);
-        $this->assertTrue($settings->enable_kds);
-        $this->assertTrue($settings->enable_modifiers);
-        $this->assertFalse($settings->enable_split_check);
-        $this->assertTrue($settings->enable_flash_checkout);
     }
 
     public function test_apply_preset_preserves_corporate_identity(): void

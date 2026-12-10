@@ -128,7 +128,6 @@ const availableBusinessTypes = [
   { title: "Farmacia & Salud", value: "pharmacy", icon: "tabler-pill", color: "primary" },
   { title: "Restaurante & Comandas", value: "restaurant", icon: "tabler-tools-kitchen-2", color: "success" },
   { title: "Bodegón & Minimarket", value: "minimarket", icon: "tabler-building-store", color: "secondary" },
-  { title: "Comida Rápida & Cafetería", value: "fast_food", icon: "tabler-burger", color: "warning" },
 ];
 
 const isNewSupplier = computed(() => !props.supplier?.id);

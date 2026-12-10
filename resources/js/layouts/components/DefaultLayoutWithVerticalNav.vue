@@ -32,8 +32,7 @@ const processedNavItems = computed(() => {
   const enabledModules = brandingStore.settings.enabled_modules || ['pharmacy'];
 
   const currentVertical = (brandingStore.settings.vertical || brandingStore.settings.business_type || localStorage.getItem('vertical') || localStorage.getItem('business_type') || 'pharmacy').toLowerCase();
-  const isRestaurantVertical = currentVertical === 'restaurant' || currentVertical === 'fast_food';
-  const isDrogueriaVertical = currentVertical === 'drogueria';
+  const isRestaurantVertical = currentVertical === 'restaurant';
   const isSaasAdminVertical = currentVertical === 'saas_admin';
   const currentHost = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
   const isMasterAllowedDomain = currentHost.includes('farmaciabs.com') || currentHost === 'localhost' || currentHost === '127.0.0.1' || currentHost.endsWith('.test');
@@ -62,9 +61,7 @@ const processedNavItems = computed(() => {
         title === 'lotería' ||
         title === 'loteria' ||
         title === 'reservas' ||
-        title === 'restaurante' ||
-        title === 'droguería b2b' ||
-        title === 'drogueria b2b'
+        title === 'restaurante'
       ) {
         return false;
       }
@@ -86,9 +83,6 @@ const processedNavItems = computed(() => {
     }
     if (title === 'facturas' || to === 'invoice' || to.startsWith('invoice-')) {
       return brandingStore.settings.enable_invoices ?? true;
-    }
-    if (title === 'droguería b2b' || title === 'drogueria b2b' || to.startsWith('wholesale-')) {
-      return isDrogueriaVertical;
     }
     return true;
   });

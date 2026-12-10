@@ -301,8 +301,7 @@ router.beforeEach(async (to, from, next) => {
     }
     
     const currentVertical = (brandingStore.settings?.vertical || brandingStore.settings?.business_type || localStorage.getItem('vertical') || localStorage.getItem('business_type') || 'pharmacy').toLowerCase()
-    const isRestaurantVertical = currentVertical === 'restaurant' || currentVertical === 'fast_food'
-    const isDrogueriaVertical = currentVertical === 'drogueria'
+    const isRestaurantVertical = currentVertical === 'restaurant'
     const targetPath = to.path.toLowerCase()
     const currentHost = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : ''
     const isMasterAllowedDomain = currentHost.includes('farmaciabs.com') || currentHost === 'localhost' || currentHost === '127.0.0.1' || currentHost.endsWith('.test')
@@ -317,7 +316,7 @@ router.beforeEach(async (to, from, next) => {
       return safeNext({ path: '/' })
     }
 
-    if (!isDrogueriaVertical && targetPath.startsWith('/wholesale')) {
+    if (targetPath.startsWith('/wholesale')) {
       console.log('[ROUTER] Ruta de droguería no disponible para esta vertical, redirigiendo')
       return safeNext({ path: '/' })
     }

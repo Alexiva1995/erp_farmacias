@@ -321,11 +321,11 @@ class ProductPermissionsTest extends TestCase
         });
     }
 
-    public function test_incomplete_products_excludes_restaurant_and_fast_food_ingredients_without_pvp(): void
+    public function test_incomplete_products_excludes_restaurant_ingredients_without_pvp(): void
     {
         $this->actingAsRole(1);
 
-        foreach (['restaurant', 'fast_food'] as $vertical) {
+        foreach (['restaurant'] as $vertical) {
             GeneralSetting::query()->update(['business_type' => $vertical]);
 
             // Insumo con no_pvp = 1 sin sale_price: NO debe inundar incompletos

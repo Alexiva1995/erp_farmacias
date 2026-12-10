@@ -38,7 +38,7 @@ const brandingStore = useBrandingStore();
 const authStore = useAuthStore();
 const isRestaurant = computed(() => {
   const stored = (localStorage.getItem("business_type") || "").toLowerCase();
-  return brandingStore.isRestaurant || stored === "restaurant" || stored === "fast_food";
+  return brandingStore.isRestaurant || stored === "restaurant";
 });
 
 const props = defineProps({
