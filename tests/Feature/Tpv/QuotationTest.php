@@ -23,7 +23,6 @@ class QuotationTest extends TestCase
         $client = Client::create(['name' => 'Juan Perez', 'identification' => 'V12345678']);
         $product = Product::factory()->create([
             'sale_price' => 10.00,
-            'is_deleted' => 0,
             'is_active' => 1,
         ]);
 

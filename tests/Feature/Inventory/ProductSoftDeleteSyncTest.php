@@ -39,31 +39,32 @@ class ProductSoftDeleteSyncTest extends TestCase
             'laboratory_id' => $this->laboratory->id,
             'origin_id' => $this->origin->id,
             'is_pending_approval' => false,
-            'is_deleted' => false,
         ], $overrides));
     }
 
-    public function test_direct_delete_and_restore_sync_deleted_at_and_is_deleted(): void
+    public function test_direct_delete_and_restore_use_soft_deletes_as_single_source_of_truth(): void
     {
         $product = $this->makeProduct();
 
-        // Borrado lógico directo sin pasar por ProductActionService
+        // Borrado lógico estándar mediante SoftDeletes
         $product->delete();
 
-        $deletedRow = Product::withoutGlobalScopes()->withTrashed()->findOrFail($product->id);
+        $this->assertNull(Product::find($product->id));
+        $deletedRow = Product::withTrashed()->findOrFail($product->id);
         $this->assertNotNull($deletedRow->deleted_at);
-        $this->assertTrue((bool) $deletedRow->is_deleted);
+        $this->assertTrue($deletedRow->trashed());
 
         // Restauración directa
         $deletedRow->restore();
 
         $restoredRow = Product::findOrFail($product->id);
         $this->assertNull($restoredRow->deleted_at);
-        $this->assertFalse((bool) $restoredRow->is_deleted);
+        $this->assertFalse($restoredRow->trashed());
     }
 
-    public function test_deleted_at_indexes_exist_on_products_table(): void
+    public function test_is_deleted_column_was_dropped_and_deleted_at_indexes_exist(): void
     {
+        $this->assertFalse(Schema::hasColumn('products', 'is_deleted'));
         $this->assertTrue(Schema::hasIndex('products', 'idx_products_deleted_at'));
         $this->assertTrue(Schema::hasIndex('products', 'idx_products_stock_deleted_at_lab'));
     }
@@ -72,12 +73,11 @@ class ProductSoftDeleteSyncTest extends TestCase
     {
         $pending = $this->makeProduct([
             'is_pending_approval' => true,
-            'is_deleted' => false,
         ]);
 
         $fresh = Product::withoutGlobalScopes()->withTrashed()->findOrFail($pending->id);
         $this->assertNull($fresh->deleted_at);
-        $this->assertFalse((bool) $fresh->is_deleted);
+        $this->assertFalse($fresh->trashed());
         $this->assertTrue((bool) $fresh->is_pending_approval);
     }
 }

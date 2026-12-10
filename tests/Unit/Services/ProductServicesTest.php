@@ -143,7 +143,7 @@ class ProductServicesTest extends TestCase
         $this->assertNull(Product::find($updated->id));
 
         $restored = $this->actionService->restoreProduct($updated->id);
-        $this->assertFalse((bool) $restored->is_deleted);
+        $this->assertFalse($restored->trashed());
         $this->assertNotNull(Product::find($updated->id));
 
         // Crear un segundo producto y fusionarlo hacia el primero

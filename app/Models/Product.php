@@ -69,20 +69,6 @@ class Product extends Model
             $builder->where('is_pending_approval', false);
         });
 
-        // Espejo temporal: sincronizar is_deleted al usar delete()/restore() directos
-        static::deleting(function (Product $product) {
-            if (!$product->isForceDeleting() && !$product->is_deleted && \Illuminate\Support\Facades\Schema::hasColumn('products', 'is_deleted')) {
-                $product->is_deleted = true;
-                $product->saveQuietly();
-            }
-        });
-
-        static::restoring(function (Product $product) {
-            if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'is_deleted')) {
-                $product->is_deleted = false;
-            }
-        });
-
         static::saving(function ($product) {
             $checkColumns = ['is_chronic', 'treatment_duration_days', 'consumption_type', 'purchase_unit_name', 'pack_unit_name', 'purchase_cost', 'designated_price', 'designated_price_cop'];
             foreach ($checkColumns as $col) {
@@ -129,7 +115,6 @@ class Product extends Model
         'cycle_id',
         'is_ordered',
         'is_scarce',
-        'is_deleted',
         'is_pending_approval',
         'is_active',
         'no_pvp',
@@ -188,7 +173,6 @@ class Product extends Model
         'is_colombian_origin' => 'boolean',
         'is_novaventa' => 'boolean',
         'psychotropic' => 'boolean',
-        'is_deleted' => 'boolean',
         'is_pending_approval' => 'boolean',
         'sale_price' => 'float',
         'designated_price' => 'float',

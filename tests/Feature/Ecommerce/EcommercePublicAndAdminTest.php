@@ -58,7 +58,6 @@ class EcommercePublicAndAdminTest extends TestCase
             'type' => 'product',
             'status' => 'Active',
             'is_active' => true,
-            'is_deleted' => false,
             'is_favorite' => false,
             'iva' => 0,
         ]);

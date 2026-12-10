@@ -204,7 +204,6 @@ class ProductStockQueryPerformanceTest extends TestCase
             'sale_price' => 5.00,
             'no_pvp' => false,
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
     }
 }

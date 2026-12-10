@@ -100,7 +100,6 @@ class InventoryCycleServicesTest extends TestCase
             'category_id' => $category->id,
             'laboratory_id' => $laboratory->id,
             'origin_id' => $origin->id,
-            'is_deleted' => false,
         ]);
 
         $lot = ProductLot::create([
@@ -257,7 +256,6 @@ class InventoryCycleServicesTest extends TestCase
             'units_per_inner_pack' => 1,
             'stock' => 10,
             'category_id' => $env['category']->id,
-            'is_deleted' => false,
         ]);
 
         $filteredCounts = $this->queryService->getFilteredQuery(new Request([

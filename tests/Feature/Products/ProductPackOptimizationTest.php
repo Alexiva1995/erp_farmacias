@@ -26,7 +26,6 @@ class ProductPackOptimizationTest extends TestCase
             'iva' => false,
             'psychotropic' => false,
             'is_colombian_origin' => false,
-            'is_deleted' => false,
             'is_active' => true,
             'stock' => 100,
         ]);
@@ -40,7 +39,6 @@ class ProductPackOptimizationTest extends TestCase
             'iva' => false,
             'psychotropic' => false,
             'is_colombian_origin' => false,
-            'is_deleted' => false,
             'is_active' => true,
             'stock' => 100,
         ]);
@@ -118,7 +116,6 @@ class ProductPackOptimizationTest extends TestCase
             'iva' => false,
             'psychotropic' => false,
             'is_colombian_origin' => false,
-            'is_deleted' => false,
             'is_active' => true,
             'stock' => 100,
         ]);

@@ -221,13 +221,11 @@ class ProductManagementAndCostTest extends TestCase
             'unit_cost' => 1.00,
             'sale_price' => 2.00,
             'is_active' => true,
-            'is_deleted' => false,
         ]);
 
         $response = $this->deleteJson("/api/products/{$product->id}");
         $response->assertStatus(204);
 
-        $product->refresh();
-        $this->assertTrue((bool) $product->is_deleted);
+        $this->assertSoftDeleted('products', ['id' => $product->id]);
     }
 }

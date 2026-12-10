@@ -44,7 +44,6 @@ class IncompleteProductsTest extends TestCase
             'unit_cost' => 10,
             'sale_price' => 15,
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
 
         // Producto incompleto (sin barcode ni laboratorio)
@@ -57,7 +56,6 @@ class IncompleteProductsTest extends TestCase
             'unit_cost' => 10,
             'sale_price' => 15,
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
 
         $response = $this->getJson('/api/products/incomplete');
@@ -96,7 +94,6 @@ class IncompleteProductsTest extends TestCase
             'unit_cost' => 5,
             'sale_price' => 8,
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
 
         $payload = [
@@ -129,7 +126,6 @@ class IncompleteProductsTest extends TestCase
             'unit_cost' => 5,
             'sale_price' => 8,
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
 
         $product = Product::create([
@@ -139,7 +135,6 @@ class IncompleteProductsTest extends TestCase
             'unit_cost' => 5,
             'sale_price' => 8,
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
 
         $payload = [

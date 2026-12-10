@@ -121,7 +121,6 @@ class ExternalCatalogImportTest extends TestCase
             'external_accumulated_sales' => 50.0,
             'external_sales_date' => '2026-05-31',
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
 
         ProductLot::create([

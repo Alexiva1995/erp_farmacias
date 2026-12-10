@@ -87,7 +87,6 @@ class ProductPermissionsTest extends TestCase
             'iva' => false,
             'no_pvp' => false,
             'is_active' => 1,
-            'is_deleted' => 0,
         ], $overrides));
     }
 

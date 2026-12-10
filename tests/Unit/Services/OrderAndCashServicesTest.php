@@ -136,7 +136,6 @@ class OrderAndCashServicesTest extends TestCase
             'category_id' => $category->id,
             'laboratory_id' => $laboratory->id,
             'origin_id' => $origin->id,
-            'is_deleted' => false,
         ]);
 
         $lot = ProductLot::create([

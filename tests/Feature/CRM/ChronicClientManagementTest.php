@@ -45,7 +45,6 @@ class ChronicClientManagementTest extends TestCase
             'unit_cost' => 1.50,
             'sale_price' => 2.20,
             'stock' => 120,
-            'is_deleted' => false,
         ]);
 
         $payload = [

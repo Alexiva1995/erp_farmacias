@@ -37,7 +37,6 @@ class LotServicesTest extends TestCase
             'sale_price' => 3.00,
             'lotification_completed' => false,
             'is_active' => true,
-            'is_deleted' => false,
         ]);
     }
 

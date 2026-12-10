@@ -259,7 +259,6 @@ class ProductStatsPerformanceTest extends TestCase
             'sale_price' => $noPvp ? 0.00 : 5.00,
             'no_pvp' => $noPvp,
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
     }
 

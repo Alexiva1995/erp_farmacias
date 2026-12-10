@@ -94,7 +94,6 @@ class ProductPendingApprovalTest extends TestCase
             'laboratory_id' => $this->laboratory->id,
             'origin_id' => $this->origin->id,
             'is_pending_approval' => false,
-            'is_deleted' => false,
         ]);
 
         $pendingProduct = Product::create([
@@ -102,7 +101,6 @@ class ProductPendingApprovalTest extends TestCase
             'active_ingredient' => 'N/A',
             'barcode' => '750000000002',
             'is_pending_approval' => true,
-            'is_deleted' => false,
         ]);
 
         $invoice = $this->makeInvoice($user, 'FAC-CUAR-001', 50);
@@ -139,7 +137,6 @@ class ProductPendingApprovalTest extends TestCase
             'active_ingredient' => 'N/A',
             'barcode' => '750000000003',
             'is_pending_approval' => true,
-            'is_deleted' => false,
         ]);
 
         $invoice = $this->makeInvoice($user, 'FAC-CUAR-002', 100);
@@ -157,7 +154,6 @@ class ProductPendingApprovalTest extends TestCase
         $fresh = Product::find($pendingProduct->id);
         $this->assertNotNull($fresh);
         $this->assertFalse((bool) $fresh->is_pending_approval);
-        $this->assertFalse((bool) $fresh->is_deleted);
 
         $response = $this->getJson('/api/products');
         $response->assertStatus(200);
@@ -175,7 +171,6 @@ class ProductPendingApprovalTest extends TestCase
             'laboratory_id' => $this->laboratory->id,
             'origin_id' => $this->origin->id,
             'is_pending_approval' => false,
-            'is_deleted' => false,
         ]);
 
         ProductVariant::create([

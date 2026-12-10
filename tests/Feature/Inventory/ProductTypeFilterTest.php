@@ -59,7 +59,6 @@ class ProductTypeFilterTest extends TestCase
             'sale_price' => 2.50,
             'no_pvp' => false,
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
 
         // Producto solo ingrediente (no_pvp = 1, presente en dish_ingredients)
@@ -72,7 +71,6 @@ class ProductTypeFilterTest extends TestCase
             'sale_price' => 0.00,
             'no_pvp' => true,
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
 
         // Producto mixto (no_pvp = 0, presente en dish_ingredients)
@@ -85,7 +83,6 @@ class ProductTypeFilterTest extends TestCase
             'sale_price' => 6.00,
             'no_pvp' => false,
             'is_active' => 1,
-            'is_deleted' => 0,
         ]);
 
         $dish = Dish::create([

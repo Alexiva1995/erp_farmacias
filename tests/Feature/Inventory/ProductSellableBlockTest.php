@@ -69,7 +69,6 @@ class ProductSellableBlockTest extends TestCase
             'no_pvp' => false,
             'iva' => false,
             'is_active' => 1,
-            'is_deleted' => 0,
         ], $overrides));
 
         ProductLot::create([

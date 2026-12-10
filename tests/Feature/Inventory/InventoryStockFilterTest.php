@@ -56,7 +56,6 @@ class InventoryStockFilterTest extends TestCase
             'laboratory_id' => $this->labA->id,
             'category_id' => $category->id,
             'is_active' => true,
-            'is_deleted' => false,
         ]);
 
         ProductLot::create([
@@ -76,7 +75,6 @@ class InventoryStockFilterTest extends TestCase
             'laboratory_id' => $this->labA->id,
             'category_id' => $category->id,
             'is_active' => true,
-            'is_deleted' => false,
         ]);
 
         // Producto 3 en otro laboratorio y con stock
@@ -88,7 +86,6 @@ class InventoryStockFilterTest extends TestCase
             'laboratory_id' => $this->labB->id,
             'category_id' => $category->id,
             'is_active' => true,
-            'is_deleted' => false,
         ]);
 
         ProductLot::create([
