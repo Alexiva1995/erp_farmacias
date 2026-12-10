@@ -1,9 +1,8 @@
 <script setup>
-import { computed } from "vue";
 import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
-import { formatCurrency } from "@/utils/currencyFormatter";
+import { useProductFormatting } from "@/composables/useProductFormatting";
 
 const props = defineProps({
   item: {
@@ -36,120 +35,17 @@ const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
 const { canViewPrice, canEdit, canEditPrice, canDelete, canMerge } = useProductPermissions();
 
-const isRestaurant = computed(() => brandingStore.settings.business_type === "restaurant");
-const isMiniMarket = computed(() => brandingStore.settings.business_type === "minimarket");
-const isSportsRental = computed(() => brandingStore.settings.business_type === "sports_rental");
-
-const getStockColor = (item, customStock = null) => {
-  const stock = Number(customStock !== null ? customStock : (item.stock_calculado ?? 0));
-  if (stock <= 0) return "error";
-
-  if (isRestaurant.value) {
-    const presentation = Number(item.presentation) || 0;
-    const isGramOrMl = item.unit_of_measure === "g" || item.unit_of_measure === "ml";
-    if ((presentation > 1 || isGramOrMl) && stock < 1) {
-      return "warning";
-    }
-  }
-
-  return "success";
-};
-
-const formatPrimaryStock = (item, customStock = null) => {
-  const stock = Number(customStock !== null ? customStock : (item.stock_calculado ?? 0));
-  if (isSportsRental.value || isMiniMarket.value) {
-    return Math.round(stock).toString();
-  }
-  if (!isRestaurant.value) {
-    return stock % 1 === 0 ? stock.toString() : stock.toFixed(2).replace(".", ",");
-  }
-  const presentation = Number(item.presentation) || 1;
-  const unit = item.unit_of_measure || "und";
-
-  if (presentation > 1) {
-    const totalUnits = Math.round(stock * presentation);
-    return `${totalUnits.toLocaleString("es-CO")} ${unit}`;
-  }
-
-  const formatted = stock % 1 === 0 ? stock.toString() : stock.toFixed(2).replace(".", ",");
-  return `${formatted} ${unit}`;
-};
-
-const formatSecondaryStock = (item, customStock = null) => {
-  if (!isRestaurant.value) return null;
-  const stock = Number(customStock !== null ? customStock : (item.stock_calculado ?? 0));
-  const presentation = Number(item.presentation) || 0;
-  if (presentation <= 1) return null;
-
-  const unit = item.unit_of_measure || "und";
-  const totalUnits = Math.round(stock * presentation);
-  if (totalUnits <= 0) return null;
-
-  const fullPackages = Math.floor(totalUnits / presentation);
-  const remainder = totalUnits % presentation;
-
-  if (fullPackages > 0 && remainder > 0) {
-    return `${fullPackages} paq + ${remainder} ${unit}`;
-  }
-  if (fullPackages > 0) {
-    return `${fullPackages} paq ${fullPackages === 1 ? 'completo' : 'completos'}`;
-  }
-  return `0 paq (${remainder} ${unit} abierto)`;
-};
-
-const formatStock = (item, customStock = null) => formatPrimaryStock(item, customStock);
-
-const calculateSalePriceWithIva = (product) => {
-  const isCopPrice = isRestaurant.value && Boolean(product.sale_price_cop);
-  const basePrice = isRestaurant.value
-    ? Number(product.sale_price_cop || 0)
-    : Number(product.sale_price || 0);
-  const finalPrice = product.iva == 1 ? basePrice * 1.16 : basePrice;
-  return { price: finalPrice, isAlreadyConverted: isCopPrice };
-};
-
-const formatPriceWithCurrency = (price, isAlreadyConverted = false) => {
-  const numPrice = Number(price);
-  if (isNaN(numPrice)) return "—";
-
-  const currency = brandingStore.settings?.default_currency || "USD";
-
-  if (isAlreadyConverted || currency === "USD") {
-    return formatCurrency(numPrice, currency);
-  }
-
-  const rates = Array.isArray(brandingStore.exchangeRates) ? brandingStore.exchangeRates : [];
-
-  if (currency === "COP") {
-    const copObj = rates.find((r) => r && r.currency_code === "COP")
-      || rates.find((r) => r && r.currency_code === "COPC");
-    const copRate = Number(copObj?.rate || 4000);
-    const rounded = Math.ceil((numPrice * copRate) / 100) * 100;
-    return formatCurrency(rounded, "COP");
-  }
-
-  if (currency === "BS" || currency === "Bs") {
-    const bsObj = rates.find((r) => r && r.currency_code === "BS");
-    const bsRate = Number(bsObj?.rate || 1);
-    return formatCurrency(numPrice * bsRate, "BS");
-  }
-
-  return formatCurrency(numPrice, currency);
-};
-
-const getProductLocations = (item) => {
-  if (item.lot_locations && Array.isArray(item.lot_locations) && item.lot_locations.length > 0) {
-    return item.lot_locations.filter(Boolean);
-  }
-  if (item.lots && Array.isArray(item.lots)) {
-    const locs = item.lots.map(l => l.location).filter(l => l && String(l).trim() !== '');
-    return [...new Set(locs)];
-  }
-  if (item.location) {
-    return [item.location];
-  }
-  return [];
-};
+const {
+  isRestaurant,
+  isMiniMarket,
+  isSportsRental,
+  getStockColor,
+  formatPrimaryStock,
+  formatSecondaryStock,
+  calculateSalePriceWithIva,
+  formatPriceWithCurrency,
+  getProductLocations,
+} = useProductFormatting();
 </script>
 
 <template>
