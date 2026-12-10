@@ -212,11 +212,25 @@ router.beforeEach(async (to, from, next) => {
     console.log('[ROUTER] Verificación:', { isAuthenticated, requiresAuth })
     
     if (requiresAuth && !isAuthenticated) {
-      console.log('[ROUTER] Redirigiendo a login')
-      return safeNext({ path: '/login' })
+      // Si la verificación inicial de usuario aún no completó, evitar falso negativo hacia /login
+      if (!authStore.isLoaded && fetchUserPromise) {
+        await fetchUserPromise
+      }
+      if (!authStore.isAuthenticated) {
+        console.log('[ROUTER] Redirigiendo a login')
+        return safeNext({ path: '/login', query: to.fullPath && to.fullPath !== '/login' ? { redirect: to.fullPath } : undefined })
+      }
     }
     
-    if (to.path === '/login' && isAuthenticated) {
+    if (to.path === '/login' && authStore.isAuthenticated) {
+      const redirectTarget = typeof to.query?.redirect === 'string' && to.query.redirect.startsWith('/') && !to.query.redirect.startsWith('//')
+        ? to.query.redirect
+        : null
+
+      if (redirectTarget && redirectTarget !== '/login') {
+        return safeNext({ path: redirectTarget })
+      }
+
       console.log('[ROUTER] Redirigiendo según rol')
       const brandingStore = useBrandingStore()
       const isSportsRental = brandingStore.settings?.business_type === 'sports_rental'

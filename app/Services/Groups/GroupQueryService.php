@@ -131,8 +131,16 @@ class GroupQueryService
     /**
      * consultar todos los grupos ordenados por nombre
      */
-    public function consultAll(): Collection
+    public function consultAll(?string $search = null, ?int $limit = null): Collection
     {
-        return GroupsProduct::query()->orderBy("name", "ASC")->get();
+        $query = GroupsProduct::query()->orderBy("name", "ASC");
+
+        if ($search !== null && trim($search) !== '') {
+            $safeLimit = max(1, min($limit ?? 30, 100));
+            $query->where('name', 'like', '%' . trim($search) . '%')
+                ->limit($safeLimit);
+        }
+
+        return $query->get();
     }
 }

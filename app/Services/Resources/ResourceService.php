@@ -36,8 +36,18 @@ class ResourceService
     /**
      * Obtiene una lista de todos los laboratorios con su grupo y conteo de productos, utilizando caché.
      */
-    public function getLaboratories(): Collection
+    public function getLaboratories(?string $search = null, ?int $limit = null): Collection
     {
+        if ($search !== null && trim($search) !== '') {
+            $safeLimit = max(1, min($limit ?? 30, 100));
+
+            return Laboratory::withCount('products')
+                ->where('name', 'like', '%' . trim($search) . '%')
+                ->orderBy('name')
+                ->limit($safeLimit)
+                ->get(['id', 'name', 'group_id']);
+        }
+
         $conn = \Illuminate\Support\Facades\DB::getDefaultConnection();
         return Cache::remember("resources.laboratories.{$conn}", now()->addDay(), function () {
             return Laboratory::withCount('products')

@@ -92,9 +92,16 @@ class GroupController extends Controller
     /**
      * consultat todos los grupos
      */
-    public function consultAll(): JsonResponse
+    public function consultAll(Request $request): JsonResponse
     {
-        $respuesta = $this->queryService->consultAll();
+        $search = trim((string) $request->query('q', ''));
+        $limit = $request->has('limit') ? (int) $request->query('limit', 30) : null;
+
+        $respuesta = $this->queryService->consultAll(
+            $search !== '' ? $search : null,
+            $limit
+        );
+
         return ApiResponse::success($respuesta, "ok", 200);
     }
 

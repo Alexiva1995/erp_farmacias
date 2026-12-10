@@ -2,8 +2,9 @@
 // Filtro principal de Productos (Configuración base global)
 import AppFilterBase from "@/components/AppFilterBase.vue";
 import { useAuthStore } from "@/stores/auth";
-import { computed, ref, onMounted, watch } from "vue";
+import { computed, ref, onMounted, onBeforeUnmount, watch } from "vue";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductCatalogStore } from "@/stores/useProductCatalogStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
 
 const props = defineProps({
@@ -99,6 +100,7 @@ const sortOptions = computed(() => {
 });
 
 const authStore = useAuthStore();
+const catalogStore = useProductCatalogStore();
 const { canCreate, canEdit, canDelete, canExport } = useProductPermissions();
 const currentUser = computed(() => authStore.user);
 const selectedSort = ref(null);
@@ -163,6 +165,125 @@ const hasAdvancedFilters = computed(() => {
 // Condiciones de props compuestas
 const canAdd = computed(() => props.showAddButton && canCreate.value && (props.mode === 'products' || props.mode === 'minimal'));
 const showExport = computed(() => props.mode === 'products' && canExport.value);
+
+// Búsqueda remota con debounce para Laboratorios y Grupos
+const remoteLaboratories = ref(null);
+const isSearchingLabs = ref(false);
+const lastSelectedLabItem = ref(null);
+let labSearchTimer = null;
+
+const remoteGroups = ref(null);
+const isSearchingGroups = ref(false);
+const lastSelectedGroupItem = ref(null);
+let groupSearchTimer = null;
+
+const mergeSelectedOption = (baseList, selectedId, fallbackList, cachedItem) => {
+  if (!selectedId) {
+    return baseList;
+  }
+  const exists = baseList.some((item) => item.id === selectedId);
+  if (exists) {
+    return baseList;
+  }
+  const found = fallbackList.find((item) => item.id === selectedId)
+    || (cachedItem?.id === selectedId ? cachedItem : null);
+  return found ? [found, ...baseList] : baseList;
+};
+
+const laboratoryItems = computed(() => {
+  const base = remoteLaboratories.value !== null ? remoteLaboratories.value : props.laboratories;
+  return mergeSelectedOption(base, props.selectedLaboratory, props.laboratories, lastSelectedLabItem.value);
+});
+
+const groupItems = computed(() => {
+  const base = remoteGroups.value !== null ? remoteGroups.value : props.groups;
+  return mergeSelectedOption(base, props.selectedGroup, props.groups, lastSelectedGroupItem.value);
+});
+
+watch(
+  () => props.selectedLaboratory,
+  (newId) => {
+    if (!newId) {
+      lastSelectedLabItem.value = null;
+      return;
+    }
+    const found = laboratoryItems.value.find((item) => item.id === newId);
+    if (found) {
+      lastSelectedLabItem.value = found;
+    }
+  }
+);
+
+watch(
+  () => props.selectedGroup,
+  (newId) => {
+    if (!newId) {
+      lastSelectedGroupItem.value = null;
+      return;
+    }
+    const found = groupItems.value.find((item) => item.id === newId);
+    if (found) {
+      lastSelectedGroupItem.value = found;
+    }
+  }
+);
+
+const handleLaboratorySearch = (val) => {
+  clearTimeout(labSearchTimer);
+  const term = String(val || "").trim();
+
+  if (!term) {
+    remoteLaboratories.value = null;
+    return;
+  }
+
+  // Evitar búsqueda remota si el texto coincide con el ítem ya seleccionado
+  if (props.selectedLaboratory && lastSelectedLabItem.value?.name === term) {
+    return;
+  }
+
+  labSearchTimer = setTimeout(async () => {
+    isSearchingLabs.value = true;
+    try {
+      remoteLaboratories.value = await catalogStore.searchLaboratories(term, 30);
+    } catch (error) {
+      console.error("Error buscando laboratorios:", error);
+    } finally {
+      isSearchingLabs.value = false;
+    }
+  }, 300);
+};
+
+const handleGroupSearch = (val) => {
+  clearTimeout(groupSearchTimer);
+  const term = String(val || "").trim();
+
+  if (!term) {
+    remoteGroups.value = null;
+    return;
+  }
+
+  // Evitar búsqueda remota si el texto coincide con el ítem ya seleccionado
+  if (props.selectedGroup && lastSelectedGroupItem.value?.name === term) {
+    return;
+  }
+
+  groupSearchTimer = setTimeout(async () => {
+    isSearchingGroups.value = true;
+    try {
+      remoteGroups.value = await catalogStore.searchGroups(term, 30);
+    } catch (error) {
+      console.error("Error buscando grupos:", error);
+    } finally {
+      isSearchingGroups.value = false;
+    }
+  }, 300);
+};
+
+onBeforeUnmount(() => {
+  clearTimeout(labSearchTimer);
+  clearTimeout(groupSearchTimer);
+});
 </script>
 
 <template>
@@ -260,8 +381,8 @@ const showExport = computed(() => props.mode === 'products' && canExport.value);
       <VCol v-if="props.mode !== 'master'" cols="12" sm="6" md="2">
         <VAutocomplete
           :model-value="props.selectedLaboratory"
-          :items="props.laboratories"
-          :loading="props.loading"
+          :items="laboratoryItems"
+          :loading="props.loading || isSearchingLabs"
           :placeholder="isRestaurant || isMiniMarket || isSportsRental ? 'Marca' : 'Laboratorio'"
           item-title="name"
           item-value="id"
@@ -269,6 +390,7 @@ const showExport = computed(() => props.mode === 'products' && canExport.value);
           density="compact"
           hide-details
           prepend-inner-icon="tabler-flask"
+          @update:search="handleLaboratorySearch"
           @update:model-value="emit('update:selectedLaboratory', $event)"
         />
       </VCol>
@@ -311,8 +433,8 @@ const showExport = computed(() => props.mode === 'products' && canExport.value);
       <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental" cols="12" sm="6" md="2">
         <VAutocomplete
           :model-value="props.selectedGroup"
-          :items="props.groups"
-          :loading="props.loading"
+          :items="groupItems"
+          :loading="props.loading || isSearchingGroups"
           placeholder="Grupo"
           item-title="name"
           item-value="id"
@@ -320,6 +442,7 @@ const showExport = computed(() => props.mode === 'products' && canExport.value);
           density="compact"
           hide-details
           prepend-inner-icon="tabler-category-2"
+          @update:search="handleGroupSearch"
           @update:model-value="emit('update:selectedGroup', $event)"
         />
       </VCol>
