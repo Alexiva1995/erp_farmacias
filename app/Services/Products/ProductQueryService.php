@@ -278,7 +278,7 @@ class ProductQueryService
         }
 
         if (!empty($filters['onlyDeleted'])) {
-            $query->withoutGlobalScope('not_deleted')->where('is_deleted', true);
+            $query->onlyTrashed();
         }
 
         if (!empty($filters['product_type'])) {
@@ -301,7 +301,7 @@ class ProductQueryService
                     $query->where('is_novaventa', true);
                     break;
                 case 'eliminados':
-                    $query->withoutGlobalScope('not_deleted')->where('is_deleted', true);
+                    $query->onlyTrashed();
                     break;
                 case 'pvp':
                 case 'ingredients':

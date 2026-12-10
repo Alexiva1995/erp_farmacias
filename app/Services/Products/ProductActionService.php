@@ -102,17 +102,15 @@ class ProductActionService
             $candidateBarcode = trim((string) $validatedData['barcode']);
             $validatedData['barcode'] = $candidateBarcode;
 
-            // Limpiar colisión previa con registros eliminados o soft-deleted (tanto por is_deleted como por trashed)
-            $duplicateProducts = Product::withoutGlobalScopes()
-                ->withTrashed()
+            // Limpiar colisión previa con registros eliminados (SoftDeletes)
+            $duplicateProducts = Product::withoutGlobalScope('not_pending')
+                ->onlyTrashed()
                 ->where('barcode', $candidateBarcode)
                 ->get();
 
             foreach ($duplicateProducts as $dup) {
-                if ($dup->is_deleted || $dup->trashed()) {
-                    $dup->barcode = null;
-                    $dup->save();
-                }
+                $dup->barcode = null;
+                $dup->save();
             }
         }
 
@@ -154,7 +152,7 @@ class ProductActionService
             }
 
             if ($candidateId > 0) {
-                $occupant = Product::withoutGlobalScope('not_deleted')->withTrashed()->where('id', $candidateId)->first();
+                $occupant = Product::withoutGlobalScope('not_pending')->withTrashed()->where('id', $candidateId)->first();
                 if (!$occupant) {
                     $validatedData['id'] = $candidateId;
                 } else {
@@ -805,8 +803,7 @@ class ProductActionService
      */
     public function deleteProduct(Product $product): void
     {
-        $product->update(['is_deleted' => true]);
-        $product->delete(); // SoftDeletes nativo de Laravel
+        $product->delete(); // SoftDeletes nativo de Laravel (listener espejo sincroniza is_deleted)
     }
 
     /**
@@ -817,11 +814,10 @@ class ProductActionService
      */
     public function restoreProduct(int $productId): Product
     {
-        $product = Product::withTrashed()
-            ->withoutGlobalScope('not_deleted')
+        $product = Product::withoutGlobalScope('not_pending')
+            ->withTrashed()
             ->findOrFail($productId);
 
-        $product->update(['is_deleted' => false]);
         $product->restore();
 
         return $product;
@@ -1030,11 +1026,11 @@ class ProductActionService
                 }
             }
 
-            // 5. Marcar el producto fusionado como eliminado (o eliminarlo si no tiene columna is_deleted)
-            if (\Illuminate\Support\Facades\Schema::connection($conn)->hasColumn('products', 'is_deleted')) {
+            // 5. Marcar el producto fusionado como eliminado mediante SoftDeletes (deleted_at)
+            if (\Illuminate\Support\Facades\Schema::connection($conn)->hasColumn('products', 'deleted_at')) {
                 DB::connection($conn)->table('products')
                     ->where('id', $productToDeleteId)
-                    ->update(['is_deleted' => true, 'updated_at' => now()]);
+                    ->update(['deleted_at' => now(), 'updated_at' => now()]);
             } else {
                 DB::connection($conn)->table('products')->where('id', $productToDeleteId)->delete();
             }
@@ -1081,21 +1077,19 @@ class ProductActionService
             return;
         }
 
-        $duplicateProduct = Product::withoutGlobalScopes()
+        $duplicateProduct = Product::withoutGlobalScope('not_pending')
             ->withTrashed()
             ->where('barcode', $barcode)
             ->where('id', '!=', $excludeProductId)
             ->first();
 
-        if ($duplicateProduct) {
-            if ($duplicateProduct->is_deleted || $duplicateProduct->trashed()) {
-                // Liberar el código de barras del producto eliminado para evitar colisión de índice único
-                $duplicateProduct->barcode = null;
-                $duplicateProduct->save();
+        if ($duplicateProduct && $duplicateProduct->trashed()) {
+            // Liberar el código de barras del producto eliminado para evitar colisión de índice único
+            $duplicateProduct->barcode = null;
+            $duplicateProduct->save();
 
-                // Fusionar todas las relaciones e historial del producto eliminado hacia el producto activo
-                $this->mergeProducts($duplicateProduct->id, $excludeProductId, $excludeProductId);
-            }
+            // Fusionar todas las relaciones e historial del producto eliminado hacia el producto activo
+            $this->mergeProducts($duplicateProduct->id, $excludeProductId, $excludeProductId);
         }
     }
 

@@ -65,10 +65,6 @@ class Product extends Model
      */
     protected static function booted(): void
     {
-        static::addGlobalScope('not_deleted', function ($builder) {
-            $builder->where('is_deleted', false);
-        });
-
         static::addGlobalScope('not_pending', function ($builder) {
             $builder->where('is_pending_approval', false);
         });

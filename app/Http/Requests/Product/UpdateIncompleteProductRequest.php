@@ -49,7 +49,7 @@ class UpdateIncompleteProductRequest extends FormRequest
                     }
 
                     // Buscar producto duplicado (incluyendo los no eliminados y los eliminados)
-                    $existingProduct = Product::withoutGlobalScope('not_deleted')
+                    $existingProduct = Product::withoutGlobalScope('not_pending')
                         ->withTrashed()
                         ->with('laboratory')
                         ->where('barcode', $value)
@@ -58,7 +58,7 @@ class UpdateIncompleteProductRequest extends FormRequest
 
                     if ($existingProduct) {
                         // Si el producto existente está eliminado, permitimos la validación para que el servicio lo fusione automáticamente
-                        if ($existingProduct->is_deleted || $existingProduct->trashed()) {
+                        if ($existingProduct->trashed()) {
                             return;
                         }
 

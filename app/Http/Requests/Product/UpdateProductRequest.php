@@ -118,7 +118,7 @@ class UpdateProductRequest extends FormRequest
                     }
 
                     // Buscar si otro producto tiene este código de barras
-                    $existingProduct = \App\Models\Product::withoutGlobalScope('not_deleted')
+                    $existingProduct = \App\Models\Product::withoutGlobalScope('not_pending')
                         ->withTrashed()
                         ->with('laboratory')
                         ->where('barcode', $value)
@@ -127,7 +127,7 @@ class UpdateProductRequest extends FormRequest
 
                     if ($existingProduct) {
                         // Si el producto existente está eliminado, permitimos la validación para que se fusione automáticamente
-                        if ($existingProduct->is_deleted || $existingProduct->trashed()) {
+                        if ($existingProduct->trashed()) {
                             return;
                         }
 

@@ -152,7 +152,7 @@ class StoreProductRequest extends FormRequest
                         return;
                     }
 
-                    $existingProduct = \App\Models\Product::withoutGlobalScope('not_deleted')
+                    $existingProduct = \App\Models\Product::withoutGlobalScope('not_pending')
                         ->withTrashed()
                         ->with('laboratory')
                         ->where('barcode', $value)
@@ -160,7 +160,7 @@ class StoreProductRequest extends FormRequest
                         ->first();
 
                     if ($existingProduct) {
-                        if ($existingProduct->is_deleted || $existingProduct->trashed()) {
+                        if ($existingProduct->trashed()) {
                             return;
                         }
 
