@@ -9,6 +9,7 @@ use App\Models\ProfitabilitySetting;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class ProductActionService
 {
@@ -942,7 +943,7 @@ class ProductActionService
             return;
         }
 
-        DB::connection($conn)->statement('SET FOREIGN_KEY_CHECKS = 0');
+        Schema::connection($conn)->disableForeignKeyConstraints();
 
         try {
             // 1. Enriquecer el producto ganador con atributos que tenga vacíos y que existan en el producto a eliminar
@@ -969,14 +970,16 @@ class ProductActionService
 
             // 2. Actualizar en cascada todas las tablas que existan físicamente en esta base de datos
             $relations = $homologation->discoverProductForeignRelations($conn);
+            $driver = DB::connection($conn)->getDriverName();
             foreach ($relations as $rel) {
                 $table = $rel['table'];
                 $col = $rel['column'];
 
-                DB::connection($conn)->update(
-                    "UPDATE IGNORE `{$table}` SET `{$col}` = ? WHERE `{$col}` = ?",
-                    [$productToKeepId, $productToDeleteId]
-                );
+                $updateSql = $driver === 'sqlite'
+                    ? "UPDATE OR IGNORE \"{$table}\" SET \"{$col}\" = ? WHERE \"{$col}\" = ?"
+                    : "UPDATE IGNORE `{$table}` SET `{$col}` = ? WHERE `{$col}` = ?";
+
+                DB::connection($conn)->update($updateSql, [$productToKeepId, $productToDeleteId]);
 
                 // Limpiar remanentes que colisionaron por restricción UNIQUE (ej. product_profitability, product_suppliers)
                 DB::connection($conn)->table($table)->where($col, $productToDeleteId)->delete();
@@ -1035,7 +1038,7 @@ class ProductActionService
                 DB::connection($conn)->table('products')->where('id', $productToDeleteId)->delete();
             }
         } finally {
-            DB::connection($conn)->statement('SET FOREIGN_KEY_CHECKS = 1');
+            Schema::connection($conn)->enableForeignKeyConstraints();
         }
     }
 

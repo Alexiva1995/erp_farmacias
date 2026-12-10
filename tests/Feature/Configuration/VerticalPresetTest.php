@@ -56,7 +56,7 @@ class VerticalPresetTest extends TestCase
         $this->assertTrue($settings->enable_lots);
         $this->assertTrue($settings->enable_expirations);
         $this->assertContains('active_ingredient', $settings->product_form_fields);
-        $this->assertContains('laboratory', $settings->product_form_fields);
+        $this->assertContains('laboratory_id', $settings->product_form_fields);
     }
 
     public function test_apply_restaurant_preset_configures_restaurant_flags(): void

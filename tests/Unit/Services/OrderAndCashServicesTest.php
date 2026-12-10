@@ -279,10 +279,40 @@ class OrderAndCashServicesTest extends TestCase
         $this->assertNotEmpty($this->orderQueryService->getEmployeeSalesByAmount((int) now()->year));
         $this->assertNotEmpty($this->orderQueryService->getEmployeeSalesByUnits((int) now()->year));
 
-        // Cancelar orden completada con caja abierta -> debe revertir el stock del lote
-        $cancelled = $this->orderActionService->cancelledOrder($usdOrder->fresh());
+        // Regla fiscal SENIAT: una orden con factura fiscal emitida (F-0001) NO puede cancelarse
+        $fiscalExceptionThrown = false;
+        try {
+            $this->orderActionService->cancelledOrder($usdOrder->fresh());
+        } catch (\Exception $e) {
+            $fiscalExceptionThrown = str_contains($e->getMessage(), 'F-0001');
+        }
+        $this->assertTrue($fiscalExceptionThrown);
+        $this->assertSame('Completed', $usdOrder->fresh()->status);
+
+        // Cancelar orden completada sin factura fiscal y con caja abierta -> debe revertir el stock del lote
+        $cancellableOrder = $this->orderActionService->createOrder([
+            'client_id' => $client->id,
+            'seller_id' => $seller->id,
+            'currency' => 'USD',
+        ]);
+        $this->orderActionService->addUpdateOrderItems($cancellableOrder, [
+            'product_id' => $product->id,
+            'quantity' => 2,
+            'price_at_product' => 5.00,
+            'currency_at_order' => 'USD',
+            'price_usd_unit' => 5.00,
+        ]);
+        $this->orderActionService->complete($cancellableOrder->fresh(), new Request([
+            'payments' => [
+                ['method' => 'cash_usd', 'amount' => 10.00, 'currency' => 'USD'],
+            ],
+            'changeAmount' => 0.00,
+        ]), $seller->id);
+        $this->assertSame(24, (int) $lot->fresh()->quantity);
+
+        $cancelled = $this->orderActionService->cancelledOrder($cancellableOrder->fresh());
         $this->assertSame('Cancelled', $cancelled->status);
-        $this->assertSame(30, (int) $lot->fresh()->quantity);
+        $this->assertSame(26, (int) $lot->fresh()->quantity);
 
         // Si la caja está cerrada, intentar cancelar orden completada lanza excepción
         $completedOrder3 = $this->orderActionService->createOrder([
