@@ -119,3 +119,9 @@ Requisitos implícitos de toda entrega (`.vue`, controlador, servicio o recurso)
 ## 10. REGLA DE NEGOCIO INMUTABLE — CIERRE DE CAJA (`cop_delivered`)
 - `cop_delivered` en `CashClosing` debe sumar únicamente el efectivo en COP recibido por las ventas (`cop_cash`, abonos y recaudos), sin restar vueltos en COP (`money_returns` en COP).
 - Solo se descuenta de `cop_delivered` si hubo un vuelto entregado en dólares (o conversión explícita). Prohibido modificar esta lógica para restar vueltos en COP.
+
+## 11. ESTÁNDARES DEL MÓDULO DE PRODUCTOS
+- **Borrado lógico único:** `products` usa exclusivamente `SoftDeletes` (`deleted_at`); la columna `is_deleted` fue eliminada.
+- **Cuarentena de facturas / FTP / API:** usar `is_pending_approval` (protegido por `GlobalScope('not_pending')`), nunca `deleted_at`.
+- **Permisos y serialización:** `ProductResource` controla exposición de costos/precios en backend y `useProductPermissions()` en frontend.
+- **Multi-vertical en UI:** consumir banderas (`isPharmacy`, `isRestaurant`, `isMiniMarket`, `isSportsRental`, `isSaasAdmin`) y `labels` desde `useBrandingStore()`, y capacidades (`showStock`, `showExpirations`, `showLots`) desde `useProductFormatting()`.

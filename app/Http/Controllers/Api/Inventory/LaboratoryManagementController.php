@@ -147,7 +147,7 @@ class LaboratoryManagementController extends Controller
     {
         // Desvincular productos antes de borrar (dejar laboratory_id en NULL)
         // Se usa withoutGlobalScopes() para asegurar que incluso productos borrados suavemente 
-        // o filtrados por scopes personalizados (como not_deleted) se desvinculen
+        // o filtrados por scopes personalizados (como not_pending) se desvinculen
         // y no causen errores de integridad referencial.
         $laboratory->products()->withoutGlobalScopes()->update(['laboratory_id' => null]);
 

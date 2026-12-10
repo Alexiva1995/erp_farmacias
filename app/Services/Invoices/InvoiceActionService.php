@@ -328,7 +328,7 @@ class InvoiceActionService
             }
             $invoice->update($finalizeData);
 
-            // Activar productos suspendidos (is_deleted = 1) al finalizar la carga
+            // Activar productos pendientes de aprobación (is_pending_approval = true) al finalizar la carga
             foreach ($invoice->details as $detail) {
                 if ($detail->product && $detail->product->is_pending_approval) {
                     $detail->product->update([
@@ -379,7 +379,7 @@ class InvoiceActionService
                 }
             }
 
-            // Activar productos pendientes (is_deleted = 1)
+            // Activar productos pendientes de aprobación (is_pending_approval = true)
             foreach ($invoice->details as $detail) {
                 if ($detail->product && $detail->product->is_pending_approval) {
                     $detail->product->update([

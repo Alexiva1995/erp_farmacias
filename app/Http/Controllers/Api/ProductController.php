@@ -41,7 +41,7 @@ class ProductController extends Controller
             || $request->boolean('is_master')
             || config('database.default') === 'master_catalog';
 
-        // Búsqueda directa por ID: evita filtros (q, hasStock, is_deleted, etc.)
+        // Búsqueda directa por ID: evita filtros (q, hasStock, etc.)
         $productId = $request->input('product_id') ?? $request->input('productId') ?? $request->input('id');
         if ($productId && is_numeric($productId)) {
             $product = $this->productQueryService->findByIdForListing(

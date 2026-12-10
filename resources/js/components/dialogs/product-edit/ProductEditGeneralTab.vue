@@ -1,5 +1,5 @@
 <script setup>
-import { computed, watch } from "vue";
+import { watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 

@@ -803,7 +803,7 @@ class ProductActionService
      */
     public function deleteProduct(Product $product): void
     {
-        $product->delete(); // SoftDeletes nativo de Laravel (listener espejo sincroniza is_deleted)
+        $product->delete(); // SoftDeletes nativo de Laravel
     }
 
     /**
