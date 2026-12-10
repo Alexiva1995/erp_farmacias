@@ -5,8 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Products;
 
 use App\Models\Product;
+use App\Models\ProductLot;
+use App\Services\Catalog\MasterCatalogBranchService;
+use App\Services\Resources\ResourceService;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -752,5 +757,415 @@ class ProductQueryService
         } catch (\Throwable) {
             // Ignorar si no existe conexión master_catalog
         }
+    }
+
+    /**
+     * Busca un producto por ID para el listado principal, aplicando contexto maestro o tenant.
+     */
+    public function findByIdForListing(int $productId, bool $includeSubRecipes, bool $isMasterContext): ?Product
+    {
+        $productQuery = Product::with(['category', 'laboratory', 'origin', 'group', 'profitability', 'lots', 'productSuppliers', 'variants'])
+            ->where('id', $productId);
+
+        if (!$includeSubRecipes) {
+            $productQuery->where(function ($q) {
+                $q->where('is_sub_recipe', false)->orWhereNull('is_sub_recipe');
+            });
+        }
+
+        $product = $productQuery->first();
+        if (!$product) {
+            return null;
+        }
+
+        $product->stock_calculado = $product->lots->sum('quantity');
+        if ($isMasterContext) {
+            app(MasterCatalogBranchService::class)->attachActiveBranches([$product]);
+        } else {
+            self::attachMasterPhotos([$product]);
+        }
+
+        return $product;
+    }
+
+    /**
+     * Prepara la consulta optimizada para exportación aprovechando lot_sums.
+     */
+    public function getExportQuery(Request $request, bool $canViewCost): Builder
+    {
+        $query = $this->getFilteredQuery($request);
+
+        $selectCols = [
+            'products.id',
+            'products.name',
+            'products.laboratory_id',
+            'products.sale_price',
+            DB::raw('COALESCE(lot_sums.total_stock, 0) as stock_calculado'),
+        ];
+        if ($canViewCost) {
+            $selectCols[] = 'products.unit_cost';
+        }
+
+        return $query->select($selectCols)
+            ->with('laboratory:id,name')
+            ->without(['lots', 'origin', 'category', 'group', 'profitability']);
+    }
+
+    /**
+     * Calcula el resumen de stock físico y bruto de un producto.
+     */
+    public function getPhysicalStockSummary(Product $product): array
+    {
+        $rawStock = (float) $product->lots()->sum('quantity');
+
+        // Para auditoría y conteos físicos, las existencias reales no pueden ser negativas.
+        return [
+            'stock' => max(0.0, $rawStock),
+            'raw_stock' => $rawStock,
+        ];
+    }
+
+    /**
+     * Calcula el siguiente número correlativo de lote compatible con MySQL y SQLite.
+     */
+    public function getNextLotNumber(Product $product): string
+    {
+        $lotNumbers = ProductLot::where('product_id', $product->id)
+            ->orderByDesc('id')
+            ->pluck('lot_number');
+
+        $maxNumeric = null;
+        foreach ($lotNumbers as $lotNumber) {
+            $trimmed = trim((string) $lotNumber);
+            if ($trimmed !== '' && ctype_digit($trimmed)) {
+                $num = (int) $trimmed;
+                if ($maxNumeric === null || $num > $maxNumeric) {
+                    $maxNumeric = $num;
+                }
+            }
+        }
+
+        if ($maxNumeric !== null) {
+            return (string) ($maxNumeric + 1);
+        }
+
+        $lastLot = $lotNumbers->first();
+        if ($lastLot !== null && is_numeric($lastLot)) {
+            return (string) (((int) $lastLot) + 1);
+        }
+
+        return '1';
+    }
+
+    /**
+     * Obtiene productos para autocomplete (packs y recetas), manteniendo compatibilidad con dishes.vue.
+     */
+    public function getAutocompleteProducts(?string $term, bool $includeSubRecipes): Collection
+    {
+        \App\Models\Dish::ensureRestaurantSchema();
+
+        $q = trim((string) $term);
+        $query = Product::with(['lots', 'laboratory']);
+
+        if (!$includeSubRecipes) {
+            $query->where(function ($subQ) {
+                $subQ->where('is_sub_recipe', false)->orWhereNull('is_sub_recipe');
+            });
+        }
+
+        if ($q !== '') {
+            $query->where(function ($queryBuilder) use ($q) {
+                $queryBuilder->where('name', 'like', "%{$q}%")
+                    ->orWhere('active_ingredient', 'like', "%{$q}%")
+                    ->orWhere('barcode', 'like', "%{$q}%");
+            });
+        }
+
+        $products = $query->orderBy('name', 'asc')
+            ->limit(50)
+            ->get();
+
+        $formattedProducts = $products->map(function ($product) {
+            $activeLots = $product->lots->filter(fn ($lot) => $lot->quantity > 0);
+            $nextLot = $activeLots->sortBy('expiration_date')->first();
+
+            $unitCost = (float) $product->unit_cost;
+            $isSubRecipe = (bool) $product->is_sub_recipe;
+
+            // Resolver costo dinámico si el producto es o está vinculado a una sub-receta
+            if ($unitCost <= 0 || !empty($product->is_sub_recipe)) {
+                try {
+                    $baseDishQuery = \App\Models\Dish::with('ingredients');
+                    if (Schema::hasColumn('dishes', 'output_product_id')) {
+                        $baseDishQuery->where(function ($queryBuilder) use ($product, $isSubRecipe) {
+                            $queryBuilder->where('output_product_id', $product->id);
+                            if ($isSubRecipe) {
+                                $queryBuilder->orWhere(function ($subQ) use ($product) {
+                                    $subQ->whereNull('output_product_id')
+                                        ->whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim((string) $product->name))])
+                                        ->where('status', 3);
+                                });
+                            }
+                        });
+                    } else {
+                        $baseDishQuery->whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim((string) $product->name))])
+                            ->where('status', 3);
+                    }
+
+                    $baseDish = $baseDishQuery->first();
+                    $dishIngredientIds = $baseDish && $baseDish->ingredients
+                        ? $baseDish->ingredients->pluck('id')->map(fn ($id) => (int) $id)->toArray()
+                        : [];
+
+                    if ($baseDish && !in_array((int) $product->id, $dishIngredientIds, true)) {
+                        $isSubRecipe = true;
+                        $yield = (float) ($baseDish->expected_yield_quantity ?: 1.0);
+                        $safeYield = $yield > 0 ? $yield : 1.0;
+
+                        $rawDishCost = 0.0;
+                        if ($baseDish->ingredients && $baseDish->ingredients->isNotEmpty()) {
+                            foreach ($baseDish->ingredients as $ing) {
+                                if ((int) $ing->id === (int) $product->id) {
+                                    continue;
+                                }
+                                $pPortion = (float) ($ing->pivot?->portion ?? 0);
+                                $pUnitCost = (float) ($ing->unit_cost ?? 0);
+                                $pPres = (float) ($ing->presentation ?? 1);
+                                $pPresSafe = $pPres > 0 ? $pPres : 1.0;
+                                $rawDishCost += ($pUnitCost > 0)
+                                    ? round(($pPortion * $pUnitCost) / $pPresSafe, 4)
+                                    : (float) ($ing->pivot?->designated_cost ?? 0);
+                            }
+                        }
+                        $dishCost = $rawDishCost > 0 ? round($rawDishCost * 1.05, 4) : (float) $baseDish->cost_price;
+                        if ($dishCost > 0) {
+                            $unitCost = round($dishCost / $safeYield, 4);
+                            $product->updateQuietly([
+                                'unit_cost' => $unitCost,
+                                'sale_price' => $unitCost,
+                                'is_sub_recipe' => true,
+                            ]);
+                            if (empty($baseDish->output_product_id)) {
+                                $baseDish->updateQuietly(['output_product_id' => $product->id]);
+                            }
+                        }
+                    } elseif ($unitCost <= 0) {
+                        $lotWithCost = $activeLots->first(fn ($l) => (float) $l->unit_cost > 0);
+                        if ($lotWithCost) {
+                            $unitCost = (float) $lotWithCost->unit_cost;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                }
+            }
+
+            return [
+                'id' => $product->id,
+                'is_base_dish' => false,
+                'is_sub_recipe' => $isSubRecipe,
+                'name' => $product->name,
+                'active_ingredient' => $product->active_ingredient,
+                'presentation' => $product->presentation ?: 1,
+                'unit_of_measure' => $product->unit_of_measure ?: 'und',
+                'stock' => $product->stock,
+                'available_stock' => $activeLots->sum('quantity'),
+                'sale_price' => (float) ($product->sale_price ?: $unitCost),
+                'unit_cost' => $unitCost,
+                'next_expiration' => $nextLot ? $this->formatLotDate($nextLot->expiration_date) : null,
+                'expiration_status' => $this->getExpirationStatus($nextLot),
+                'laboratory' => $product->laboratory ? $product->laboratory->name : null,
+                'formatted_details' => $product->formatted_details,
+                'has_stock' => $product->stock > 0,
+                'is_available' => true,
+                'lots' => $activeLots
+                    ->sortBy('expiration_date')
+                    ->values()
+                    ->map(function ($lot) {
+                        return [
+                            'id' => $lot->id,
+                            'lot_number' => $lot->lot_number,
+                            'expiration_date' => $this->formatLotDate($lot->expiration_date),
+                            'quantity' => $lot->quantity,
+                            'is_expiring_soon' => $lot->is_expiring_soon,
+                            'expiration_status' => $this->getLotExpirationStatus($lot),
+                        ];
+                    }),
+            ];
+        });
+
+        // Deduplicar solo si comparten el mismo nombre normalizado y el mismo tipo (insumo o sub-receta)
+        $groupedByNameAndType = $formattedProducts->groupBy(function ($item) {
+            $normName = strtolower(trim(preg_replace('/\s+/', ' ', (string) $item['name'])));
+            $typeFlag = !empty($item['is_sub_recipe']) ? 'sub' : 'raw';
+
+            return $normName . '|' . $typeFlag;
+        });
+
+        return $groupedByNameAndType->map(fn ($group) => $group->first())->values();
+    }
+
+    /**
+     * Obtiene el catálogo completo de productos vendibles para TPV (/productsAll) evitando N+1.
+     */
+    public function getProductsForPos(): Collection
+    {
+        $products = Product::where('no_pvp', '!=', 1)
+            ->where(function ($q) {
+                $q->where('is_sub_recipe', false)->orWhereNull('is_sub_recipe');
+            })
+            ->with(['laboratory', 'category', 'lots'])
+            ->withSum('lots as stock_calculado', 'quantity')
+            ->orderBy('name', 'asc')
+            ->get();
+
+        $copRate = (float) app(ResourceService::class)->getExchangeRate('COP');
+
+        return $products->map(fn (Product $product) => $this->formatProductResponse($product, $copRate));
+    }
+
+    /**
+     * Obtiene productos con lotes próximos a expirar (3 meses) formateados.
+     */
+    public function getExpiringSoonProducts(): Collection
+    {
+        $products = Product::with(['lots', 'laboratory', 'category'])
+            ->whereHas('lots', function ($query) {
+                $query->where('quantity', '>', 0)
+                    ->where('expiration_date', '<=', now()->addMonths(3))
+                    ->where('expiration_date', '>', now());
+            })
+            ->orderBy('name', 'asc')
+            ->get();
+
+        $copRate = (float) app(ResourceService::class)->getExchangeRate('COP');
+
+        return $products->map(fn (Product $product) => $this->formatProductResponse($product, $copRate));
+    }
+
+    /**
+     * Formatea la respuesta del producto usando los lotes ya cargados (sin consultas N+1).
+     */
+    public function formatProductResponse(Product $product, ?float $copRate = null): array
+    {
+        $rate = $copRate ?? (float) app(ResourceService::class)->getExchangeRate('COP');
+
+        $availableLots = $product->lots
+            ->filter(fn ($lot) => (float) $lot->quantity > 0)
+            ->sortBy('expiration_date')
+            ->values();
+
+        $nextExpiringLot = $availableLots->first();
+        $availableStock = $availableLots->sum('quantity');
+
+        return [
+            'id' => $product->id,
+            'name' => $product->name,
+            'active_ingredient' => $product->active_ingredient,
+            'presentation' => $product->presentation,
+            'unit_of_measure' => $product->unit_of_measure,
+            'formatted_details' => $product->formatted_details,
+            'stock' => $product->stock_calculado ?? 0,
+            'available_stock' => $availableStock,
+            'sale_price' => (float) $product->sale_price,
+            'designated_price' => $product->designated_price !== null ? (float) $product->designated_price : null,
+            'designated_price_cop' => $product->designated_price_cop !== null ? (float) $product->designated_price_cop : null,
+            'price_cop' => (float) $product->price_cop,
+            'price_bs' => (float) $product->price_bs,
+            'unit_cost' => (float) $product->unit_cost,
+            'sale_price_cop' => (float) $product->price_cop,
+            'unit_cost_cop' => (float) (ceil($product->unit_cost * $rate / 100) * 100),
+            'barcode' => $product->barcode,
+            'next_expiration' => $nextExpiringLot ? $this->formatLotDate($nextExpiringLot->expiration_date) : null,
+            'expiration_status' => $this->getExpirationStatus($nextExpiringLot),
+            'has_expiring_lots' => $availableLots->where('is_expiring_soon', true)->isNotEmpty(),
+            'lots' => $availableLots->map(function ($lot) {
+                return [
+                    'id' => $lot->id,
+                    'lot_number' => $lot->lot_number,
+                    'expiration_date' => $this->formatLotDate($lot->expiration_date),
+                    'quantity' => $lot->quantity,
+                    'location' => $lot->location,
+                    'is_expiring_soon' => $lot->is_expiring_soon,
+                    'months_to_expiration' => $lot->months_to_expiration,
+                    'expiration_status' => $this->getLotExpirationStatus($lot),
+                ];
+            })->values(),
+            'laboratory' => $product->laboratory ? [
+                'id' => $product->laboratory->id,
+                'name' => $product->laboratory->name,
+            ] : null,
+            'category' => $product->category ? [
+                'id' => $product->category->id,
+                'name' => $product->category->name,
+            ] : null,
+            'photo_url' => $product->photo_url,
+            'psychotropic' => (bool) $product->psychotropic,
+            'is_active' => (bool) $product->is_active,
+            'has_stock' => $availableStock > 0,
+            'is_available' => $product->is_active && $availableStock > 0,
+            'created_at' => $product->created_at?->format('Y-m-d H:i:s'),
+            'updated_at' => $product->updated_at?->format('Y-m-d H:i:s'),
+        ];
+    }
+
+    private function formatLotDate(mixed $date): ?string
+    {
+        if (!$date) {
+            return null;
+        }
+
+        return $date instanceof \DateTimeInterface
+            ? $date->format('Y-m-d')
+            : Carbon::parse($date)->format('Y-m-d');
+    }
+
+    /**
+     * Determinar el estado de expiración del producto.
+     */
+    private function getExpirationStatus($lot): string
+    {
+        if (!$lot) {
+            return 'no-expiration';
+        }
+
+        $monthsToExpire = $lot->months_to_expiration;
+
+        if ($monthsToExpire <= 1) {
+            return 'expiring-soon';
+        }
+        if ($monthsToExpire <= 3) {
+            return 'expiring';
+        }
+
+        return 'good';
+    }
+
+    /**
+     * Determinar el estado de expiración de un lote específico.
+     */
+    private function getLotExpirationStatus($lot): string
+    {
+        if (!$lot) {
+            return 'no-expiration';
+        }
+
+        $expirationDate = $lot->expiration_date instanceof \DateTimeInterface
+            ? Carbon::instance($lot->expiration_date)
+            : Carbon::parse($lot->expiration_date);
+
+        if ($expirationDate->isPast()) {
+            return 'expired';
+        }
+
+        $monthsToExpire = $expirationDate->diffInMonths(now());
+
+        if ($monthsToExpire <= 1) {
+            return 'expiring-soon';
+        }
+        if ($monthsToExpire <= 3) {
+            return 'expiring';
+        }
+
+        return 'good';
     }
 }

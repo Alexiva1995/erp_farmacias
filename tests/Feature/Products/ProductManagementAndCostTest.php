@@ -77,6 +77,7 @@ class ProductManagementAndCostTest extends TestCase
             'units_per_inner_pack' => 10,
             'purchase_cost' => 12.50,
             'barcode' => '7591234567890',
+            'iva' => false,
             'is_active' => true,
         ];
 

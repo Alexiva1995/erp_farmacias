@@ -1115,5 +1115,53 @@ class ProductActionService
         return app(\App\Services\ProfitabilityServices::class)
             ->calculateSalePriceForProduct($product ?? new Product(), $unitCost);
     }
+
+    /**
+     * Ejecuta acciones masivas sobre una lista de productos.
+     *
+     * @throws \InvalidArgumentException
+     */
+    public function executeBulkAction(array $ids, string $action, mixed $value = null): string
+    {
+        return match ($action) {
+            'delete' => DB::transaction(function () use ($ids) {
+                $products = Product::whereIn('id', $ids)->get();
+                foreach ($products as $product) {
+                    $this->deleteProduct($product);
+                }
+
+                return 'Productos eliminados en lote correctamente.';
+            }),
+            'change-category' => (function () use ($ids, $value) {
+                Product::whereIn('id', $ids)->update(['category_id' => $value]);
+
+                return 'Categoría de productos actualizada en lote correctamente.';
+            })(),
+            'change-laboratory' => (function () use ($ids, $value) {
+                Product::whereIn('id', $ids)->update(['laboratory_id' => $value]);
+
+                return 'Marca/Laboratorio de productos actualizada en lote correctamente.';
+            })(),
+            'toggle-active' => DB::transaction(function () use ($ids) {
+                $productsToToggle = Product::whereIn('id', $ids)->get();
+                foreach ($productsToToggle as $product) {
+                    $product->update(['is_active' => !$product->is_active]);
+                }
+
+                return 'Estado de productos alternado correctamente.';
+            }),
+            default => throw new \InvalidArgumentException('Acción masiva no soportada.'),
+        };
+    }
+
+    /**
+     * Alterna el estado activo (e-commerce) de un producto.
+     */
+    public function toggleActiveProduct(Product $product): Product
+    {
+        $product->update(['is_active' => !$product->is_active]);
+
+        return $product;
+    }
 }
 
