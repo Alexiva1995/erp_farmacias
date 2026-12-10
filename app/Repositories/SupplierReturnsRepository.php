@@ -50,7 +50,7 @@ class SupplierReturnsRepository implements SupplierReturnsRepositoryInterface
             ->where('product_lots.expiration_date', '>=', now()->toDateString())
             ->where('product_lots.expiration_date', '<=', now()->addDays($days)->toDateString())
             ->whereNull('products.deleted_at')
-            ->where('products.is_deleted', false)
+            ->where('products.is_pending_approval', false)
             ->orderBy('laboratories.name')
             ->orderBy('product_lots.expiration_date');
 

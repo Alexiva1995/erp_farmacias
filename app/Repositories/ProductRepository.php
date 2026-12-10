@@ -235,10 +235,7 @@ class ProductRepository
                 ->groupBy(DB::raw('COALESCE(CONCAT("g_", products.group_id), CONCAT("p_", products.id))'));
         }
 
-        $consulta->where(function ($q) {
-                $q->whereNull('is_deleted')->orWhere('is_deleted', 0);
-            })
-            ->when(!($filtros['show_ignored'] ?? false), function ($q) {
+        $consulta->when(!($filtros['show_ignored'] ?? false), function ($q) {
                 $nowStr = now()->format('Y-m-d H:i:s');
                 $q->where(function ($sq) use ($nowStr) {
                     $sq->whereNull('products.ignore_until')
@@ -647,7 +644,6 @@ class ProductRepository
 
         $consulta = Product::select($columnas)
             ->with(["laboratory", "lots", "group"])
-            ->where('is_deleted', false)
             ->where('is_scarce', false)
             ->when(!($filtros['show_ignored'] ?? false), function ($q) {
                 $nowStr = now()->format('Y-m-d H:i:s');
@@ -952,7 +948,7 @@ class ProductRepository
 
 
         $consulta = Product::select($columnas);
-        $consulta->where('is_deleted', false)->where('is_scarce', false)
+        $consulta->where('is_scarce', false)
             ->where(function ($q) {
                 $q->whereNull('products.group_id')
                   ->orWhere(function ($uq) {
@@ -962,7 +958,7 @@ class ProductRepository
                              FROM products as u 
                              WHERE u.group_id = products.group_id 
                              AND u.is_unified_group = 1 
-                             AND u.is_deleted = 0 
+                             AND u.deleted_at IS NULL AND COALESCE(u.is_pending_approval, 0) = 0 
                              AND u.is_scarce = 0
                          )');
                   })
@@ -976,7 +972,8 @@ class ProductRepository
                               ->from('products as u')
                               ->whereColumn('u.group_id', 'products.group_id')
                               ->where('u.is_unified_group', '=', 1)
-                              ->where('u.is_deleted', false)
+                              ->whereNull('u.deleted_at')
+                              ->where('u.is_pending_approval', false)
                               ->where('u.is_scarce', false);
                       });
                   });
@@ -1390,7 +1387,7 @@ class ProductRepository
         ];
 
         $consulta = Product::select($columnas);
-        $consulta->where('is_deleted', false)->where('is_scarce', false)
+        $consulta->where('is_scarce', false)
             ->where(function ($q) {
                 $q->whereNull('products.group_id')
                   ->orWhere(function ($uq) {
@@ -1400,7 +1397,7 @@ class ProductRepository
                              FROM products as u 
                              WHERE u.group_id = products.group_id 
                              AND u.is_unified_group = 1 
-                             AND u.is_deleted = 0 
+                             AND u.deleted_at IS NULL AND COALESCE(u.is_pending_approval, 0) = 0 
                              AND u.is_scarce = 0
                          )');
                   })
@@ -1414,7 +1411,8 @@ class ProductRepository
                               ->from('products as u')
                               ->whereColumn('u.group_id', 'products.group_id')
                               ->where('u.is_unified_group', '=', 1)
-                              ->where('u.is_deleted', false)
+                              ->whereNull('u.deleted_at')
+                              ->where('u.is_pending_approval', false)
                               ->where('u.is_scarce', false);
                       });
                   });
@@ -1737,7 +1735,7 @@ class ProductRepository
                 JOIN products as u_p ON u_p.id = product_lots.product_id
                 WHERE u_p.group_id = products.group_id 
                 AND u_p.is_unified_group = 1
-                AND u_p.is_deleted = 0 
+                AND u_p.deleted_at IS NULL AND COALESCE(u_p.is_pending_approval, 0) = 0 
                 AND u_p.is_scarce = 0
             )
             ELSE (
@@ -1756,7 +1754,7 @@ class ProductRepository
                 JOIN products as u_p ON u_p.id = ps.product_id
                 WHERE u_p.group_id = products.group_id
                 AND u_p.is_unified_group = 1
-                AND u_p.is_deleted = 0 
+                AND u_p.deleted_at IS NULL AND COALESCE(u_p.is_pending_approval, 0) = 0 
                 AND u_p.is_scarce = 0
                 AND ao.status IN (0, 1)
                 AND aod.status = 0
@@ -1784,7 +1782,7 @@ class ProductRepository
                 JOIN products as u_p ON u_p.id = order_details.product_id
                 WHERE u_p.group_id = products.group_id
                 AND u_p.is_unified_group = 1
-                AND u_p.is_deleted = 0 
+                AND u_p.deleted_at IS NULL AND COALESCE(u_p.is_pending_approval, 0) = 0 
                 AND u_p.is_scarce = 0
                 AND COALESCE(orders.order_date, orders.created_at) BETWEEN \'' . ($filtros["previousDate"] ?? date('Y-m-d', strtotime('-30 days'))) . '\' AND \'' . ($filtros["dateToday"] ?? date('Y-m-d H:i:s')) . '\'
                 AND orders.status IN (' . self::VALID_SALE_ORDER_STATUSES_SQL . ')
@@ -1807,7 +1805,7 @@ class ProductRepository
                 FROM products as u_p
                 WHERE u_p.group_id = products.group_id
                 AND u_p.is_unified_group = 1
-                AND u_p.is_deleted = 0 
+                AND u_p.deleted_at IS NULL AND COALESCE(u_p.is_pending_approval, 0) = 0 
                 AND u_p.is_scarce = 0
             )
             ELSE products.sales_average
@@ -1838,7 +1836,7 @@ class ProductRepository
                     FROM products as u_p
                     WHERE u_p.group_id = products.group_id
                     AND u_p.is_unified_group = 1
-                    AND u_p.is_deleted = 0 
+                    AND u_p.deleted_at IS NULL AND COALESCE(u_p.is_pending_approval, 0) = 0 
                     AND u_p.is_scarce = 0
                 )
                 ELSE COALESCE(NULLIF(products.sales_average_weighted, 0), products.sales_average, 0)
@@ -1876,7 +1874,6 @@ class ProductRepository
 
         // 2. Construir Query
         $query = Product::query()
-            ->where('is_deleted', false)
             ->where('is_scarce', false)
             ->where(function ($q) {
                 $q->whereNull('products.group_id')
@@ -1887,7 +1884,7 @@ class ProductRepository
                              FROM products as u 
                              WHERE u.group_id = products.group_id 
                              AND u.is_unified_group = 1 
-                             AND u.is_deleted = 0 
+                             AND u.deleted_at IS NULL AND COALESCE(u.is_pending_approval, 0) = 0 
                              AND u.is_scarce = 0
                          )');
                   })
@@ -1901,7 +1898,8 @@ class ProductRepository
                               ->from('products as u')
                               ->whereColumn('u.group_id', 'products.group_id')
                               ->where('u.is_unified_group', '=', 1)
-                              ->where('u.is_deleted', false)
+                              ->whereNull('u.deleted_at')
+                              ->where('u.is_pending_approval', false)
                               ->where('u.is_scarce', false);
                       });
                   });

@@ -400,7 +400,8 @@ class InventoryBookRepository implements InventoryBookContract
         // 6. Cargar productos activos sin sobrecarga de hidratación Eloquent (toBase)
         // EXCLUSIÓN ESTRICTA: Servicios, Zoom, fletes o códigos virtuales no inventariables
         $products = DB::table('products')
-            ->where('is_deleted', false)
+            ->whereNull('deleted_at')
+            ->where('is_pending_approval', false)
             ->where(function ($q) {
                 $q->whereNull('barcode')
                   ->orWhere(function ($q2) {

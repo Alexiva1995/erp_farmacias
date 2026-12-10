@@ -50,7 +50,7 @@ class ExpiryReportRepository implements ExpiryReportRepositoryInterface
                 DB::raw('SUM(expired_logs.expired_quantity * products.unit_cost) as total_cost')
             )
             ->whereNull('products.deleted_at')
-            ->where('products.is_deleted', false)
+            ->where('products.is_pending_approval', false)
             ->groupBy('month')
             ->orderBy('month', 'desc')
             ->limit(12);
@@ -130,9 +130,9 @@ class ExpiryReportRepository implements ExpiryReportRepositoryInterface
 
     private function applyFilters($query, array $filters): void
     {
-        // Excluir productos eliminados (SoftDeletes e is_deleted)
+        // Excluir productos eliminados (SoftDeletes) y pendientes de aprobación
         $query->whereNull('products.deleted_at')
-              ->where('products.is_deleted', false);
+              ->where('products.is_pending_approval', false);
 
         if (!empty($filters['search'])) {
             $query->where(function ($q) use ($filters) {

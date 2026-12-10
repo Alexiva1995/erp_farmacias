@@ -400,7 +400,8 @@ class ProductMasterReportRepository implements ProductMasterReportRepositoryInte
                 DB::raw('SUM(CASE WHEN sales_average > 0 AND (stock / sales_average) < 7 THEN GREATEST(0, (sales_average * 30) - stock) ELSE 0 END) as estimated_30d_demand')
             )
             ->where('is_active', true)
-            ->where('is_deleted', false)
+            ->whereNull('deleted_at')
+            ->where('is_pending_approval', false)
             ->when($filters['laboratory_id'] ?? null, fn($q, $id) => $q->where('laboratory_id', $id))
             ->when($filters['group_id']      ?? null, fn($q, $id) => $q->where('group_id', $id))
             ->first();

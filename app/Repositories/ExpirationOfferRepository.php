@@ -90,9 +90,7 @@ class ExpirationOfferRepository implements ExpirationOfferRepositoryInterface
         return ProductLot::with(['product:id,name', 'supplier:id,name'])
             ->where('quantity', '>', 0)
             ->where('expiration_date', '>', now())
-            ->whereHas('product', function ($query) {
-                $query->where('is_deleted', false);
-            })
+            ->whereHas('product')
             ->whereDoesntHave('expirationOffers', function ($query) {
                 $query->where('is_active', true);
             })
@@ -135,10 +133,6 @@ class ExpirationOfferRepository implements ExpirationOfferRepositoryInterface
             ->where('quantity', '>', 0)
             ->where('expiration_date', '>', now())
             ->whereHas('product', function ($q) use ($search) {
-                $q->where(function ($sub) {
-                    $sub->whereNull('is_deleted')->orWhere('is_deleted', false);
-                });
-
                 if ($search) {
                     $q->where(function ($sub) use ($search) {
                         $sub->where('name', 'like', "%{$search}%")

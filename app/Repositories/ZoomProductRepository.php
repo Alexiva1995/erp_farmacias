@@ -29,7 +29,8 @@ class ZoomProductRepository implements ZoomProductRepositoryInterface
         $iva = $isTaxable ? 1 : 0;
         $lotNumber = $isTaxable ? self::ZOOM_LOT_NUMBER_TAXABLE : self::ZOOM_LOT_NUMBER_EXEMPT;
 
-        $product = Product::withoutGlobalScope('not_deleted')
+        $product = Product::withoutGlobalScope('not_pending')
+            ->withTrashed()
             ->where(function ($query) use ($barcode, $name) {
                 $query->where('barcode', $barcode)
                     ->orWhere('name', $name);
@@ -45,12 +46,13 @@ class ZoomProductRepository implements ZoomProductRepositoryInterface
                 'iva' => $iva,
                 'sale_price' => 0.00,
                 'unit_cost' => 0.00,
-                'is_deleted' => false,
             ]);
         } else {
-            // Asegurar que no esté marcado como eliminado y mantenga el IVA correspondiente
-            if ($product->is_deleted || (int) $product->iva !== $iva) {
-                $product->is_deleted = false;
+            // Restaurar si estaba eliminado lógicamente y mantener el IVA correspondiente
+            if ($product->trashed()) {
+                $product->restore();
+            }
+            if ((int) $product->iva !== $iva) {
                 $product->iva = $iva;
                 $product->save();
             }
