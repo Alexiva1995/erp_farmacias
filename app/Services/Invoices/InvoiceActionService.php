@@ -330,8 +330,11 @@ class InvoiceActionService
 
             // Activar productos suspendidos (is_deleted = 1) al finalizar la carga
             foreach ($invoice->details as $detail) {
-                if ($detail->product && $detail->product->is_deleted) {
-                    $detail->product->update(['is_deleted' => 0]);
+                if ($detail->product && ($detail->product->is_pending_approval || $detail->product->is_deleted)) {
+                    $detail->product->update([
+                        'is_pending_approval' => false,
+                        'is_deleted' => false,
+                    ]);
                 }
             }
 
@@ -379,8 +382,11 @@ class InvoiceActionService
 
             // Activar productos pendientes (is_deleted = 1)
             foreach ($invoice->details as $detail) {
-                if ($detail->product && $detail->product->is_deleted) {
-                    $detail->product->update(['is_deleted' => 0]);
+                if ($detail->product && ($detail->product->is_pending_approval || $detail->product->is_deleted)) {
+                    $detail->product->update([
+                        'is_pending_approval' => false,
+                        'is_deleted' => false,
+                    ]);
                 }
             }
 

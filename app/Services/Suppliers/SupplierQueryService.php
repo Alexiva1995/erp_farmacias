@@ -715,26 +715,62 @@ class SupplierQueryService
                         foreach ($lines as $line) {
                             $lineData = Arr::only($line, InvoiceDetail::FILLABLEDETAILS);
 
-                            // 🔍 Vincular producto por barcode si no tiene product_id
-                            if (empty($lineData['product_id']) && !empty($line['barcode'])) {
+                            // Vincular producto por barcode normalizado si no tiene product_id
+                            $normalizedBarcode = !empty($line['barcode']) ? trim((string) $line['barcode']) : '';
+                            if (empty($lineData['product_id']) && $normalizedBarcode !== '') {
                                 try {
-                                    $product = Product::withoutGlobalScope('not_deleted')
+                                    $product = Product::withoutGlobalScopes()
                                         ->withTrashed()
-                                        ->where('barcode', $line['barcode'])
+                                        ->where('barcode', $normalizedBarcode)
                                         ->first();
-                                    
+
+                                    if (!$product && \Illuminate\Support\Facades\Schema::hasTable('product_variants')) {
+                                        $variant = \App\Models\ProductVariant::where('barcode', $normalizedBarcode)->first();
+                                        if ($variant && $variant->product_id) {
+                                            $product = Product::withoutGlobalScopes()
+                                                ->withTrashed()
+                                                ->find($variant->product_id);
+                                        }
+                                    }
+
                                     if ($product) {
                                         if ($product->trashed()) {
                                             $product->restore();
                                         }
                                     } elseif (!empty($line['name']) || !empty($line['descripcion_producto'])) {
-                                        // 🆕 Crear producto en modo borrador (no visible hasta finalizar factura)
+                                        $productName = $line['name'] ?? $line['descripcion_producto'] ?? 'PRODUCTO';
+                                        $activeIngredient = 'N/A';
+
+                                        // Intentar pre-poblar desde catálogo maestro si está disponible
+                                        try {
+                                            if (\Illuminate\Support\Facades\Schema::connection('master_catalog')->hasTable('products')) {
+                                                $masterProduct = \Illuminate\Support\Facades\DB::connection('master_catalog')
+                                                    ->table('products')
+                                                    ->select(['name', 'active_ingredient'])
+                                                    ->where('barcode', $normalizedBarcode)
+                                                    ->first();
+                                                if ($masterProduct) {
+                                                    if (!empty($masterProduct->name) && $productName === 'PRODUCTO') {
+                                                        $productName = $masterProduct->name;
+                                                    }
+                                                    if (!empty($masterProduct->active_ingredient)) {
+                                                        $activeIngredient = $masterProduct->active_ingredient;
+                                                    }
+                                                }
+                                            }
+                                        } catch (\Throwable) {
+                                            // Ignorar si no existe conexión master_catalog
+                                        }
+
+                                        // Crear producto en cuarentena pendiente de aprobación
                                         $product = Product::create([
-                                            'name'       => $line['name'] ?? $line['descripcion_producto'] ?? 'PRODUCTO',
-                                            'barcode'    => $line['barcode'],
-                                            'unit_cost'  => floatval($line['unit_cost'] ?? 0),
+                                            'name' => $productName,
+                                            'active_ingredient' => $activeIngredient,
+                                            'barcode' => $normalizedBarcode,
+                                            'unit_cost' => floatval($line['unit_cost'] ?? 0),
                                             'sale_price' => floatval($line['unit_cost'] ?? 0),
-                                            'is_deleted' => true,
+                                            'is_pending_approval' => true,
+                                            'is_deleted' => false,
                                         ]);
                                     }
 

@@ -1261,13 +1261,14 @@ class SupplierConnectionService
                 $quantity = intval($lineData["quantity"] ?? 0);
                 $lineData["total_cost"] = number_format($unitCost * $quantity, 2, '.', '');
 
-                $barcode = $lineData['barcode'] ?? null;
+                $rawBarcode = $lineData['barcode'] ?? null;
+                $barcode = $rawBarcode !== null ? trim((string) $rawBarcode) : null;
 
-                // ✅ Buscar o crear producto
-                if ($barcode) {
+                // Buscar o crear producto (incluyendo variantes y productos pendientes)
+                if ($barcode !== null && $barcode !== '') {
+                    $lineData['barcode'] = $barcode;
                     $product = $products->get($barcode);
                     if (!$product) {
-                        // Crear producto si no existe
                         $product = $this->createProductFromInvoice($lineData, $connection->supplier_id);
                         if ($product) {
                             $products->put($barcode, $product);
@@ -1489,10 +1490,12 @@ class SupplierConnectionService
                         $lineData['lot_number'] = trim((string)$cols[9]);
                     }
 
-                    $barcode = $lineData["barcode"] ?? null;
+                    $rawBarcode = $lineData["barcode"] ?? null;
+                    $barcode = $rawBarcode !== null ? trim((string) $rawBarcode) : null;
 
-                    // ✅ Solo crear producto si no existe
-                    if ($barcode) {
+                    // Buscar o crear producto si no existe (incluyendo variantes y pendientes)
+                    if ($barcode !== null && $barcode !== '') {
+                        $lineData["barcode"] = $barcode;
                         $product = $products->get($barcode);
                         if (!$product) {
                             $product = $this->createProductFromInvoice($lineData, $connection->supplier_id);
@@ -1527,14 +1530,14 @@ class SupplierConnectionService
 
     private function createProductFromInvoice(array $lineData, int $supplierId): ?Product
     {
-        $barcode = $lineData['barcode'] ?? null;
+        $barcode = isset($lineData['barcode']) ? trim((string) $lineData['barcode']) : '';
 
-        if (!$barcode) {
+        if ($barcode === '') {
             return null;
         }
 
-        // Verificar si ya existe (incluyendo los eliminados lógicos y físicos para evitar fallos de integridad)
-        $existingProduct = Product::withoutGlobalScope('not_deleted')->withTrashed()->where('barcode', $barcode)->first();
+        // Verificar si ya existe en products (incluyendo pendientes, eliminados lógicos y físicos)
+        $existingProduct = Product::withoutGlobalScopes()->withTrashed()->where('barcode', $barcode)->first();
         if ($existingProduct) {
             if ($existingProduct->trashed()) {
                 $existingProduct->restore();
@@ -1542,13 +1545,49 @@ class SupplierConnectionService
             return $existingProduct;
         }
 
+        // Buscar coincidencia en código de barras de variantes para reutilizar el producto padre
+        if (\Illuminate\Support\Facades\Schema::hasTable('product_variants')) {
+            $variant = \App\Models\ProductVariant::where('barcode', $barcode)->first();
+            if ($variant && $variant->product_id) {
+                $parentProduct = Product::withoutGlobalScopes()->withTrashed()->find($variant->product_id);
+                if ($parentProduct) {
+                    if ($parentProduct->trashed()) {
+                        $parentProduct->restore();
+                    }
+                    return $parentProduct;
+                }
+            }
+        }
+
         try {
             $productName = $lineData['descripcion_producto'] ?? $lineData['name'] ?? $lineData['descripcion'] ?? 'Producto desde factura';
+            $activeIngredient = 'N/A';
+
+            // Intentar pre-poblar nombre y principio activo desde catálogo maestro si está disponible
+            try {
+                if (\Illuminate\Support\Facades\Schema::connection('master_catalog')->hasTable('products')) {
+                    $masterProduct = \Illuminate\Support\Facades\DB::connection('master_catalog')
+                        ->table('products')
+                        ->select(['name', 'active_ingredient'])
+                        ->where('barcode', $barcode)
+                        ->first();
+                    if ($masterProduct) {
+                        if (!empty($masterProduct->name) && $productName === 'Producto desde factura') {
+                            $productName = $masterProduct->name;
+                        }
+                        if (!empty($masterProduct->active_ingredient)) {
+                            $activeIngredient = $masterProduct->active_ingredient;
+                        }
+                    }
+                }
+            } catch (\Throwable) {
+                // Ignorar si no existe conexión master_catalog (ej. SQLite en tests)
+            }
 
             $newProduct = Product::create([
                 'barcode' => $barcode,
                 'name' => $productName,
-                'active_ingredient' => 'N/A',
+                'active_ingredient' => $activeIngredient,
                 'laboratory_id' => null,
                 'origin_id' => null,
                 'category_id' => null,
@@ -1560,8 +1599,8 @@ class SupplierConnectionService
                 'psychotropic' => false,
                 'stock' => 0,
                 'sales_average' => 0,
-                // 'is_active' => false, // Column missing in DB
-                'is_deleted' => true, // Pending approval
+                'is_pending_approval' => true,
+                'is_deleted' => false,
             ]);
 
             return $newProduct;

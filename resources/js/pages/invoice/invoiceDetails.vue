@@ -147,10 +147,10 @@ const getRowProps = (data) => {
     };
   }
 
-  // Check if product is "new" (pending approval / is_deleted)
+  // Resaltar productos pendientes de aprobación (cuarentena de factura/FTP)
   if (
     item.product &&
-    (item.product.is_deleted == 1 || item.product.is_deleted === true)
+    Boolean(item.product?.is_pending_approval)
   ) {
     return {
       class: "new-product-row",

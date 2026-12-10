@@ -202,6 +202,7 @@ class InvoiceQueryService
                     'products.id as product_id',
                     'products.name as product_name',
                     'products.is_deleted',
+                    'products.is_pending_approval',
                     'suppliers_config_products.price as supplier_price'
                 )
                 ->get();
@@ -214,6 +215,7 @@ class InvoiceQueryService
                         'id' => $productData->product_id,
                         'name' => $productData->product_name,
                         'is_deleted' => (bool) $productData->is_deleted,
+                        'is_pending_approval' => (bool) $productData->is_pending_approval,
                     ],
                     'quantity' => 1,
                     'unit_cost' => $productData->supplier_price,
