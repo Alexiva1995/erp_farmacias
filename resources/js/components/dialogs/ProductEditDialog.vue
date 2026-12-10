@@ -533,14 +533,14 @@ onBeforeUnmount(revokeLocalObjectUrl);
           </VAvatar>
           <div class="d-flex flex-column leading-none">
             <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
-              {{ isNewProduct ? (props.isMaster ? "Añadir Producto al Master" : "Añadir Nuevo Producto") : (props.isMaster ? "Editar Ficha Maestra" : "Editar Producto") }}
+              {{ isNewProduct ? (props.isMaster ? "Añadir Producto al Master" : `Añadir Nuevo ${brandingStore.labels.productSingular}`) : (props.isMaster ? "Editar Ficha Maestra" : `Editar ${brandingStore.labels.productSingular}`) }}
             </h2>
             <div class="d-flex align-center gap-2 mt-1">
               <span
                 class="text-white opacity-75 uppercase font-weight-bold"
                 style="font-size: 0.6rem; letter-spacing: 0.05em;"
               >
-                {{ props.isMaster ? "Catálogo Maestro Global (tovaerp_master)" : (isNewProduct ? "Registro Maestro" : "Gestión de Ficha") + " de Producto" }}
+                {{ props.isMaster ? "Catálogo Maestro Global (tovaerp_master)" : `${isNewProduct ? "Registro Maestro" : "Gestión de Ficha"} de ${brandingStore.labels.productSingular}` }}
               </span>
             </div>
           </div>

@@ -1,5 +1,6 @@
 <script setup>
-import { computed, ref } from "vue";
+import { ref } from "vue";
+import { storeToRefs } from "pinia";
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import { useBrandingStore } from "@/stores/useBrandingStore";
@@ -11,7 +12,7 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue", "created"]);
 
 const brandingStore = useBrandingStore();
-const isRestaurant = computed(() => brandingStore.settings?.business_type === "restaurant");
+const { isPharmacy, labels } = storeToRefs(brandingStore);
 
 const newLabName = ref("");
 const isSavingLab = ref(false);
@@ -30,14 +31,14 @@ const createLaboratory = async () => {
       name: newLabName.value,
     });
 
-    toast.success("Laboratorio / Marca creada con éxito");
+    toast.success(`${labels.value.laboratorySingular} registrado con éxito`);
     emit("created", response.data.laboratory);
     closeDialog();
   } catch (error) {
     if (error.response && error.response.status === 422) {
       toast.error(error.response.data.errors?.name?.[0] || "Error de validación");
     } else {
-      toast.error("Error al crear el laboratorio / marca");
+      toast.error(`Error al crear ${labels.value.laboratorySingular.toLowerCase()}`);
     }
   } finally {
     isSavingLab.value = false;
@@ -69,7 +70,7 @@ const createLaboratory = async () => {
           </VAvatar>
           <div class="d-flex flex-column leading-none text-white">
             <h2 class="text-subtitle-1 font-weight-black leading-tight mb-0 uppercase">
-              {{ isRestaurant ? 'Nueva Marca' : 'Nuevo Laboratorio' }}
+              {{ isPharmacy ? 'Nuevo Laboratorio' : `Nueva ${labels.laboratorySingular}` }}
             </h2>
             <span class="text-super-xs opacity-75 font-weight-bold uppercase letter-spacing-1">Registro Maestro</span>
           </div>
@@ -88,11 +89,11 @@ const createLaboratory = async () => {
       <VCardText class="pa-6 bg-light">
         <VCard variant="flat" class="pa-5 bg-white rounded-xl border shadow-sm">
           <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">
-            {{ isRestaurant ? 'Nombre Oficial de la Marca' : 'Nombre Oficial del Laboratorio' }}
+            {{ isPharmacy ? 'Nombre Oficial del Laboratorio' : `Nombre Oficial de la ${labels.laboratorySingular}` }}
           </span>
           <VTextField
             v-model="newLabName"
-            :placeholder="isRestaurant ? 'EJ: MARCA NESTLÉ' : 'EJ: LABORATORIOS GOVIMAR'"
+            :placeholder="isPharmacy ? 'EJ: LABORATORIOS GOVIMAR' : `EJ: ${labels.laboratorySingular.toUpperCase()} EJEMPLO`"
             variant="outlined"
             density="comfortable"
             autofocus

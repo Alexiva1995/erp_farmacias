@@ -76,12 +76,12 @@ const productsInGroup = computed(() => {
   return groupProducts.value.filter((p) => p.id !== props.formData.id);
 });
 
-const groupProductsHeaders = [
+const groupProductsHeaders = computed(() => [
   { title: "ID", key: "id", sortable: false },
-  { title: "PRODUCTO", key: "name", sortable: false },
-  { title: "LABORATORIO", key: "laboratory.name", sortable: false },
+  { title: brandingStore.labels.productSingular.toUpperCase(), key: "name", sortable: false },
+  { title: brandingStore.labels.laboratorySingular.toUpperCase(), key: "laboratory.name", sortable: false },
   { title: "STOCK", key: "lots", sortable: false },
-];
+]);
 </script>
 
 <template>

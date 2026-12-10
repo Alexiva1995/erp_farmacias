@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from "vue";
+import { storeToRefs } from "pinia";
 import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
@@ -15,9 +16,7 @@ const props = defineProps({
 const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
 const { canViewCost, canViewPrice, canEdit, canEditPrice } = useProductPermissions();
-const isRestaurant = computed(() => brandingStore.settings.business_type === "restaurant");
-const isMiniMarket = computed(() => brandingStore.settings.business_type === "minimarket");
-const isSportsRental = computed(() => brandingStore.settings.business_type === "sports_rental");
+const { isRestaurant, isMiniMarket, isSportsRental, isSaasAdmin } = storeToRefs(brandingStore);
 
 const isFieldEnabled = (fieldKey) => {
   const fields = brandingStore.settings?.product_form_fields;
@@ -60,7 +59,7 @@ const recipeUnitCost = computed(() => {
 <template>
   <div :class="[xs ? 'gap-4' : 'gap-6', 'd-flex flex-column']">
     <div class="d-flex flex-column gap-3">
-      <div v-if="!isSportsRental" class="d-flex align-center gap-2">
+      <div class="d-flex align-center gap-2">
         <div class="header-indicator primary shadow-sm" />
         <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Configuración Logística</span>
       </div>
@@ -70,7 +69,7 @@ const recipeUnitCost = computed(() => {
         :class="[xs ? 'pa-3' : 'pa-5', 'bg-surface rounded-xl border shadow-sm']"
       >
         <VRow dense>
-          <VCol v-if="!isSportsRental" cols="12">
+          <VCol cols="12">
             <div class="d-flex flex-wrap gap-3 w-100 mb-2">
               <VCard
                 v-if="canEditPrice || !isNewProduct"
@@ -92,7 +91,7 @@ const recipeUnitCost = computed(() => {
               </VCard>
 
               <VCard
-                v-if="!isRestaurant && !isMiniMarket"
+                v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
@@ -111,7 +110,7 @@ const recipeUnitCost = computed(() => {
               </VCard>
 
               <VCard
-                v-if="!isRestaurant && !isMiniMarket"
+                v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
@@ -130,7 +129,7 @@ const recipeUnitCost = computed(() => {
               </VCard>
 
               <VCard
-                v-if="!isRestaurant && !isMiniMarket"
+                v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
@@ -149,7 +148,7 @@ const recipeUnitCost = computed(() => {
               </VCard>
 
               <VCard
-                v-if="!isMiniMarket"
+                v-if="!isMiniMarket && !isSportsRental && !isSaasAdmin"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
@@ -168,7 +167,7 @@ const recipeUnitCost = computed(() => {
               </VCard>
 
               <VCard
-                v-if="!isMiniMarket"
+                v-if="!isMiniMarket && !isSportsRental && !isSaasAdmin"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
@@ -187,7 +186,7 @@ const recipeUnitCost = computed(() => {
               </VCard>
 
               <VCard
-                v-if="!isRestaurant && !isMiniMarket && !isSportsRental"
+                v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
@@ -353,7 +352,7 @@ const recipeUnitCost = computed(() => {
 
     <!-- Lotes y Ubicación -->
     <div
-      v-if="!isNewProduct && formData.lots?.length > 0"
+      v-if="!isNewProduct && formData.lots?.length > 0 && brandingStore.settings?.enable_lots !== false"
       class="d-flex flex-column gap-3"
     >
       <div class="d-flex align-center justify-space-between mb-0">

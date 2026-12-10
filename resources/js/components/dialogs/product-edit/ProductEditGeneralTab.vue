@@ -1,5 +1,6 @@
 <script setup>
 import { computed, watch } from "vue";
+import { storeToRefs } from "pinia";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 
 const props = defineProps({
@@ -26,9 +27,7 @@ const emit = defineEmits([
 ]);
 
 const brandingStore = useBrandingStore();
-const isRestaurant = computed(() => brandingStore.settings.business_type === "restaurant");
-const isMiniMarket = computed(() => brandingStore.settings.business_type === "minimarket");
-const isSportsRental = computed(() => brandingStore.settings.business_type === "sports_rental");
+const { isRestaurant, isMiniMarket, isSportsRental, isSaasAdmin, labels } = storeToRefs(brandingStore);
 
 const isFieldEnabled = (fieldKey) => {
   const fields = brandingStore.settings?.product_form_fields;
@@ -63,7 +62,7 @@ watch(
     <div class="d-flex flex-column gap-3">
       <div class="d-flex align-center gap-2">
         <div class="header-indicator primary shadow-sm" />
-        <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Información General del Producto</span>
+        <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Información General del {{ labels.productSingular }}</span>
       </div>
 
       <VCard
@@ -142,7 +141,7 @@ watch(
             </VCol>
 
             <!-- Principio Activo -->
-            <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && isFieldEnabled('active_ingredient')" cols="12" md="4">
+            <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && isFieldEnabled('active_ingredient')" cols="12" md="4">
               <VTextField v-model="formData.active_ingredient" label="Principio Activo"
                 variant="outlined"
                 density="comfortable"
@@ -153,8 +152,8 @@ watch(
             </VCol>
 
             <!-- Laboratorio / Marca -->
-            <VCol v-if="isFieldEnabled('laboratory_id')" cols="12" :md="!isRestaurant && !isMiniMarket && !isSportsRental ? 4 : 4">
-              <VAutocomplete v-model="formData.laboratory_id" :label="isRestaurant || isMiniMarket || isSportsRental ? 'Marca' : 'Laboratorio'"
+            <VCol v-if="isFieldEnabled('laboratory_id')" cols="12" :md="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin ? 4 : 4">
+              <VAutocomplete v-model="formData.laboratory_id" :label="labels.laboratorySingular"
                 :items="laboratories"
                 item-title="name"
                 item-value="id"
@@ -179,7 +178,7 @@ watch(
             </VCol>
 
             <!-- Categoría -->
-            <VCol v-if="isFieldEnabled('category_id')" cols="12" :md="!isRestaurant && !isMiniMarket && !isSportsRental ? 4 : 4">
+            <VCol v-if="isFieldEnabled('category_id')" cols="12" md="4">
               <VAutocomplete v-model="formData.category_id" label="Categoría"
                 :items="categories"
                 item-title="name"
@@ -194,7 +193,7 @@ watch(
             </VCol>
 
             <!-- Origen -->
-            <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && isFieldEnabled('origin_id')" cols="12" md="4">
+            <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && isFieldEnabled('origin_id')" cols="12" md="4">
               <VAutocomplete v-model="formData.origin_id" label="Origen"
                 :items="origins"
                 item-title="name"
