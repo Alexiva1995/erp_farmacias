@@ -95,6 +95,22 @@ export const useBrandingStore = defineStore('branding', () => {
     return v === 'saas_admin'
   })
 
+  const isMiniMarket = computed(() => {
+    const v = (settings.value.vertical || settings.value.business_type || '').toLowerCase()
+    return v === 'minimarket'
+  })
+
+  const isSportsRental = computed(() => {
+    const v = (settings.value.vertical || settings.value.business_type || '').toLowerCase()
+    return v === 'sports_rental'
+  })
+
+  const isPharmacy = computed(() => {
+    const v = (settings.value.vertical || settings.value.business_type || '').toLowerCase()
+    if (v === 'pharmacy') return true
+    return !isRestaurant.value && !isDrogueria.value && !isSaasAdmin.value && !isMiniMarket.value && !isSportsRental.value
+  })
+
   const labels = computed(() => {
     if (isSaasAdmin.value) {
       return {
@@ -103,15 +119,70 @@ export const useBrandingStore = defineStore('branding', () => {
         products: 'Planes y Servicios de Software',
         suppliers: 'Proveedores de Infraestructura / Cloud',
         laboratories: 'Líneas de Producto',
+        productSingular: 'Plan',
+        laboratorySingular: 'Línea',
+        addProduct: 'Añadir Plan',
+        emptyProducts: 'No se encontraron planes',
+        noLabFallback: 'SIN LÍNEA',
       }
     }
-    const isRest = isRestaurant.value
+
+    if (isRestaurant.value) {
+      return {
+        businessName: 'Datos del Restaurante',
+        catalog: 'Menú y Platos',
+        products: 'Insumos y Mercancía',
+        suppliers: 'Proveedores de Insumos',
+        laboratories: 'Marcas / Líneas',
+        productSingular: 'Insumo',
+        laboratorySingular: 'Marca',
+        addProduct: 'Añadir Producto',
+        emptyProducts: 'No se encontraron productos',
+        noLabFallback: 'SIN MARCA',
+      }
+    }
+
+    if (isMiniMarket.value) {
+      return {
+        businessName: 'Datos del Minimarket',
+        catalog: 'Catálogo de Productos',
+        products: 'Productos y Mercancía',
+        suppliers: 'Proveedores',
+        laboratories: 'Marcas',
+        productSingular: 'Producto',
+        laboratorySingular: 'Marca',
+        addProduct: 'Añadir Producto',
+        emptyProducts: 'No se encontraron productos',
+        noLabFallback: 'SIN MARCA',
+      }
+    }
+
+    if (isSportsRental.value) {
+      return {
+        businessName: 'Datos del Complejo Deportivo',
+        catalog: 'Catálogo Deportivo y Alquiler',
+        products: 'Artículos y Equipamiento',
+        suppliers: 'Proveedores',
+        laboratories: 'Marcas',
+        productSingular: 'Producto',
+        laboratorySingular: 'Marca',
+        addProduct: 'Añadir Producto',
+        emptyProducts: 'No se encontraron productos',
+        noLabFallback: 'SIN MARCA',
+      }
+    }
+
     return {
-      businessName: isRest ? 'Datos del Restaurante' : 'Datos de la Farmacia',
-      catalog: isRest ? 'Menú y Platos' : 'Catálogo de Medicamentos',
-      products: isRest ? 'Insumos y Mercancía' : 'Medicamentos y Productos',
-      suppliers: isRest ? 'Proveedores de Insumos' : 'Droguerías y Proveedores',
-      laboratories: isRest ? 'Marcas / Líneas' : 'Laboratorios',
+      businessName: 'Datos de la Farmacia',
+      catalog: 'Catálogo de Medicamentos',
+      products: 'Medicamentos y Productos',
+      suppliers: 'Droguerías y Proveedores',
+      laboratories: 'Laboratorios',
+      productSingular: 'Producto',
+      laboratorySingular: 'Laboratorio',
+      addProduct: 'Añadir Producto',
+      emptyProducts: 'No se encontraron productos',
+      noLabFallback: 'S/L',
     }
   })
 
@@ -266,7 +337,10 @@ export const useBrandingStore = defineStore('branding', () => {
     exchangeRates,
     isLoading,
     isLoaded,
+    isPharmacy,
     isRestaurant,
+    isMiniMarket,
+    isSportsRental,
     isDrogueria,
     isSaasAdmin,
     labels,

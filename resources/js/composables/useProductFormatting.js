@@ -1,4 +1,5 @@
 import { computed } from "vue";
+import { storeToRefs } from "pinia";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { formatCurrency } from "@/utils/currencyFormatter";
 import { formatDateSimple } from "@/utils/formatters";
@@ -10,10 +11,20 @@ import { formatDateSimple } from "@/utils/formatters";
 export function useProductFormatting() {
   const brandingStore = useBrandingStore();
 
-  // Banderas de vertical de negocio
-  const isRestaurant = computed(() => brandingStore.settings?.business_type === "restaurant");
-  const isMiniMarket = computed(() => brandingStore.settings?.business_type === "minimarket");
-  const isSportsRental = computed(() => brandingStore.settings?.business_type === "sports_rental");
+  // Banderas de vertical de negocio y visibilidad operativa desde brandingStore
+  const {
+    isPharmacy,
+    isRestaurant,
+    isMiniMarket,
+    isSportsRental,
+    isSaasAdmin,
+  } = storeToRefs(brandingStore);
+
+  const showStock = computed(() => brandingStore.settings?.enable_stock_control !== false);
+  const showExpirations = computed(
+    () => brandingStore.settings?.enable_expirations !== false && brandingStore.settings?.enable_lots !== false,
+  );
+  const showLots = computed(() => brandingStore.settings?.enable_lots !== false);
 
   /**
    * Determina el color del indicador de stock según disponibilidad y vertical.
@@ -215,9 +226,14 @@ export function useProductFormatting() {
   };
 
   return {
+    isPharmacy,
     isRestaurant,
     isMiniMarket,
     isSportsRental,
+    isSaasAdmin,
+    showStock,
+    showExpirations,
+    showLots,
     getStockColor,
     formatPrimaryStock,
     formatSecondaryStock,
