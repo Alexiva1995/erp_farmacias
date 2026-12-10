@@ -22,8 +22,7 @@ class CalculateStockoutsCommand extends Command
         $dateM3 = $now->copy()->subDays(90);
         $date90dStr = $dateM3->format('Y-m-d H:i:s');
 
-        Product::where('is_deleted', 0)
-            ->where('is_scarce', 0)
+        Product::where('is_scarce', 0)
             ->chunk(200, function ($products) use ($dateM1, $dateM2, $dateM3, $date90dStr, $now) {
                 $productIds = $products->pluck('id')->toArray();
 

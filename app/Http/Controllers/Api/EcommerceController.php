@@ -80,8 +80,7 @@ class EcommerceController extends Controller
                         ->orWhere('expiration_date', '>=', now()->format('Y-m-d'));
                 });
             }], 'quantity')
-            ->where('is_active', true)
-            ->where('is_deleted', false);
+            ->where('is_active', true);
 
         // Si se solicita filtrar únicamente favoritos
         if ($request->boolean('favorites_only')) {
@@ -181,7 +180,7 @@ class EcommerceController extends Controller
         // Obtener categorías reales de inventario con conteo de productos activos
         $categories = Category::forInventory()
             ->withCount(['products' => function ($q) {
-                $q->where('is_active', true)->where('is_deleted', false);
+                $q->where('is_active', true);
             }])
             ->select('id', 'name')
             ->get()

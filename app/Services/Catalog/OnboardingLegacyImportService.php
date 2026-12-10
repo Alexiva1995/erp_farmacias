@@ -71,13 +71,13 @@ class OnboardingLegacyImportService
         }
 
         // 5. Pre-cargar datos locales para optimizar queries
-        $existingProducts = Product::withoutGlobalScope('not_deleted')
+        $existingProducts = Product::withoutGlobalScope('not_pending')
             ->withTrashed()
             ->whereIn('barcode', $barcodes)
             ->get()
             ->keyBy('barcode');
 
-        $existingIds = Product::withoutGlobalScope('not_deleted')
+        $existingIds = Product::withoutGlobalScope('not_pending')
             ->withTrashed()
             ->pluck('id')
             ->flip()
@@ -469,14 +469,13 @@ class OnboardingLegacyImportService
             'unit_of_measure'        => $item['unit_of_measure'],
             'lotification_completed' => true,
             'is_active'              => true,
-            'is_deleted'             => false,
             'sales_average'          => 0.0,
         ];
 
         // 5. Asignar ID oficial unificado si viene del Master o reutilizar producto existente
         $existingProduct = $existingProducts->get($barcode);
         if (!$existingProduct) {
-            $existingProduct = Product::withoutGlobalScope('not_deleted')
+            $existingProduct = Product::withoutGlobalScope('not_pending')
                 ->withTrashed()
                 ->where('barcode', $barcode)
                 ->first();
@@ -486,7 +485,7 @@ class OnboardingLegacyImportService
 
         if ($isNew && !empty($masterProduct['id'])) {
             $targetId = (int) $masterProduct['id'];
-            if (!isset($existingIds[$targetId]) && !Product::withoutGlobalScope('not_deleted')->withTrashed()->where('id', $targetId)->exists()) {
+            if (!isset($existingIds[$targetId]) && !Product::withoutGlobalScope('not_pending')->withTrashed()->where('id', $targetId)->exists()) {
                 $productData['id'] = $targetId;
                 $existingIds[$targetId] = true;
             }
@@ -500,7 +499,7 @@ class OnboardingLegacyImportService
                 if (isset($productData['id'])) {
                     unset($productData['id']);
                 }
-                $product = Product::withoutGlobalScope('not_deleted')
+                $product = Product::withoutGlobalScope('not_pending')
                     ->withTrashed()
                     ->where('barcode', $barcode)
                     ->first();

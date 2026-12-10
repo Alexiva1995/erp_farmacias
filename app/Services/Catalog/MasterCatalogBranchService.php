@@ -55,13 +55,20 @@ class MasterCatalogBranchService
                 }
 
                 $hasIsActive = Schema::connection($connKey)->hasColumn('products', 'is_active');
-                $hasIsDeleted = Schema::connection($connKey)->hasColumn('products', 'is_deleted');
+                $hasDeletedAt = Schema::connection($connKey)->hasColumn('products', 'deleted_at');
+                $hasIsPending = Schema::connection($connKey)->hasColumn('products', 'is_pending_approval');
                 $hasBarcode = !empty($barcodes) && Schema::connection($connKey)->hasColumn('products', 'barcode');
 
                 $query = DB::connection($connKey)->table('products');
 
-                if ($hasIsDeleted) {
-                    $query->where('is_deleted', 0);
+                if ($hasDeletedAt) {
+                    $query->whereNull('deleted_at');
+                }
+
+                if ($hasIsPending) {
+                    $query->where(function ($q) {
+                        $q->where('is_pending_approval', 0)->orWhereNull('is_pending_approval');
+                    });
                 }
 
                 if ($hasIsActive) {

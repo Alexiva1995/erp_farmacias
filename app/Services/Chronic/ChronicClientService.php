@@ -58,7 +58,8 @@ class ChronicClientService
             ->whereNotNull('orders.client_id')
             ->whereIn('products.consumption_type', ['chronic', 'single_treatment', 'sporadic'])
             ->whereNull('clients.deleted_at')
-            ->where('products.is_deleted', false)
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->whereNotNull('clients.phone')
             ->where('clients.phone', '!=', '')
             ->whereRaw('LENGTH(REGEXP_REPLACE(clients.phone, "[^0-9]", "")) >= 10');
@@ -559,7 +560,8 @@ class ChronicClientService
         $query = DB::table('products')
             ->leftJoin('laboratories', 'laboratories.id', '=', 'products.laboratory_id')
             ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
-            ->where('products.is_deleted', false)
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->whereIn('products.id', $productIdsWithOrders)
             ->select([
                 'products.id',
@@ -635,7 +637,8 @@ class ChronicClientService
         // Verificar que el producto existe y no está eliminado
         $exists = DB::table('products')
             ->where('id', $productId)
-            ->where('is_deleted', false)
+            ->whereNull('deleted_at')
+            ->where('is_pending_approval', false)
             ->exists();
 
         if (!$exists) {
@@ -737,8 +740,7 @@ class ChronicClientService
      */
     public function syncChronicProductsWithAi(): array
     {
-        $products = Product::withoutGlobalScope('not_deleted')
-            ->where('is_deleted', false)
+        $products = Product::query()
             ->get(['id', 'name', 'active_ingredient', 'description', 'category_id', 'is_chronic', 'consumption_type', 'treatment_duration_days']);
 
         $chronicCategoryIds        = [1, 6, 10];

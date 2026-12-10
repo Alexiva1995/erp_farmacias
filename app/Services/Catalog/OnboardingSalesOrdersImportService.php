@@ -74,8 +74,7 @@ class OnboardingSalesOrdersImportService
                     }
                 }
             }
-            $productsByBarcode = Product::withoutGlobalScope('not_deleted')
-                ->whereIn('barcode', array_unique($allBarcodes))
+            $productsByBarcode = Product::whereIn('barcode', array_unique($allBarcodes))
                 ->get()
                 ->keyBy('barcode');
 
@@ -492,8 +491,7 @@ class OnboardingSalesOrdersImportService
                 }
             }
         }
-        $existingProducts = Product::withoutGlobalScope('not_deleted')
-            ->select(['id', 'barcode', 'name', 'unit_cost', 'sale_price'])
+        $existingProducts = Product::select(['id', 'barcode', 'name', 'unit_cost', 'sale_price'])
             ->whereIn('barcode', array_unique($allBarcodes))
             ->get()
             ->keyBy('barcode');

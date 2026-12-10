@@ -799,7 +799,6 @@ class IaAssistantReportService
 
         // 3. Consultar todos los productos pertenecientes a estos grupos
         $allGroupProducts = \App\Models\Product::whereIn('group_id', $groupIds)
-            ->where('is_deleted', false)
             ->where('is_scarce', false)
             ->get(['id', 'group_id', 'sales_average', 'sales_average_weighted', 'unit_cost', 'sale_price', 'is_colombian_origin'])
             ->groupBy('group_id');
@@ -1084,7 +1083,6 @@ class IaAssistantReportService
         }
 
         $allGroupProducts = \App\Models\Product::whereIn('group_id', $groupIds)
-            ->where('is_deleted', false)
             ->where('is_scarce', false)
             ->get(['id', 'group_id', 'sales_average', 'sales_average_weighted', 'unit_cost', 'sale_price', 'is_colombian_origin'])
             ->groupBy('group_id');
@@ -2302,7 +2300,6 @@ class IaAssistantReportService
 
         // 1. Obtener todos los productos de estos grupos en una sola query
         $allGroupProducts = \App\Models\Product::whereIn('group_id', $groupIds)
-            ->where('is_deleted', false)
             ->where('is_scarce', false)
             ->where('is_unified_group', true)
             ->get()
@@ -2314,7 +2311,8 @@ class IaAssistantReportService
             ->select('products.group_id', \Illuminate\Support\Facades\DB::raw('SUM(product_lots.quantity) as total_quantity'))
             ->whereIn('products.group_id', $groupIds)
             ->where('products.is_unified_group', 1)
-            ->where('products.is_deleted', 0)
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->where('products.is_scarce', 0)
             ->where(function($q) {
                 $q->where('product_lots.expiration_date', '>=', now()->toDateString())
@@ -2330,7 +2328,8 @@ class IaAssistantReportService
             ->select('products.group_id', \Illuminate\Support\Facades\DB::raw('SUM(order_details.quantity) as total_quantity'))
             ->whereIn('products.group_id', $groupIds)
             ->where('products.is_unified_group', 1)
-            ->where('products.is_deleted', 0)
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->where('products.is_scarce', 0)
             ->whereIn('orders.status', self::VALID_SALE_ORDER_STATUSES)
             ->whereRaw('COALESCE(orders.order_date, orders.created_at) BETWEEN ? AND ?', [$filtros['previousDate'], $filtros['dateToday']])
@@ -2345,7 +2344,8 @@ class IaAssistantReportService
             ->select('products.group_id', \Illuminate\Support\Facades\DB::raw('SUM(auto_order_details.quantity) as total_quantity'))
             ->whereIn('products.group_id', $groupIds)
             ->where('products.is_unified_group', 1)
-            ->where('products.is_deleted', 0)
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->where('products.is_scarce', 0)
             ->whereIn('auto_orders.status', [0, 1])
             ->where('auto_order_details.status', 0)
@@ -2365,7 +2365,8 @@ class IaAssistantReportService
             ->select('products.group_id', 'laboratories.name')
             ->whereIn('products.group_id', $groupIds)
             ->where('products.is_unified_group', 1)
-            ->where('products.is_deleted', 0)
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->where('products.is_scarce', 0)
             ->get()
             ->groupBy('group_id')
@@ -2514,7 +2515,6 @@ class IaAssistantReportService
 
         // 1. Obtener todos los productos de estos grupos en una sola query
         $allGroupProducts = \App\Models\Product::whereIn('group_id', $groupIds)
-            ->where('is_deleted', false)
             ->where('is_scarce', false)
             ->where('is_unified_group', true)
             ->get()
@@ -2526,7 +2526,8 @@ class IaAssistantReportService
             ->select('products.group_id', \Illuminate\Support\Facades\DB::raw('SUM(product_lots.quantity) as total_quantity'))
             ->whereIn('products.group_id', $groupIds)
             ->where('products.is_unified_group', 1)
-            ->where('products.is_deleted', 0)
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->where('products.is_scarce', 0)
             ->where(function($q) {
                 $q->where('product_lots.expiration_date', '>=', now()->toDateString())
@@ -2542,7 +2543,8 @@ class IaAssistantReportService
             ->select('products.group_id', \Illuminate\Support\Facades\DB::raw('SUM(order_details.quantity) as total_quantity'))
             ->whereIn('products.group_id', $groupIds)
             ->where('products.is_unified_group', 1)
-            ->where('products.is_deleted', 0)
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->where('products.is_scarce', 0)
             ->whereIn('orders.status', self::VALID_SALE_ORDER_STATUSES)
             ->whereRaw('COALESCE(orders.order_date, orders.created_at) BETWEEN ? AND ?', [$filtros['previousDate'], $filtros['dateToday']])
@@ -2557,7 +2559,8 @@ class IaAssistantReportService
             ->select('products.group_id', \Illuminate\Support\Facades\DB::raw('SUM(auto_order_details.quantity) as total_quantity'))
             ->whereIn('products.group_id', $groupIds)
             ->where('products.is_unified_group', 1)
-            ->where('products.is_deleted', 0)
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->where('products.is_scarce', 0)
             ->whereIn('auto_orders.status', [0, 1])
             ->where('auto_order_details.status', 0)
@@ -2577,7 +2580,8 @@ class IaAssistantReportService
             ->select('products.group_id', 'laboratories.name')
             ->whereIn('products.group_id', $groupIds)
             ->where('products.is_unified_group', 1)
-            ->where('products.is_deleted', 0)
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->where('products.is_scarce', 0)
             ->get()
             ->groupBy('group_id')

@@ -215,7 +215,7 @@ class ExpirationQueryService
 
         return InventoryMovement::with([
             'product' => function ($q) {
-                $q->withTrashed()->withoutGlobalScope('not_deleted')->with('laboratory');
+                $q->withTrashed()->withoutGlobalScope('not_pending')->with('laboratory');
             },
             'productLot',
             'user.employee'

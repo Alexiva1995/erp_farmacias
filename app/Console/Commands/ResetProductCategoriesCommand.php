@@ -26,8 +26,8 @@ class ResetProductCategoriesCommand extends Command
     public function handle()
     {
         try {
-            $count = \App\Models\Product::withoutGlobalScope('not_deleted')->whereNotNull('category_id')->count();
-            \App\Models\Product::withoutGlobalScope('not_deleted')->update(['category_id' => null]);
+            $count = \App\Models\Product::whereNotNull('category_id')->count();
+            \App\Models\Product::query()->update(['category_id' => null]);
             $this->info("¡Listo! Se dejaron todos los productos sin categoría (Total reseteados: {$count}).");
 
             // Asegurar que las 17 categorías existan

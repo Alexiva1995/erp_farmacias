@@ -1600,7 +1600,6 @@ class SupplierConnectionService
                 'stock' => 0,
                 'sales_average' => 0,
                 'is_pending_approval' => true,
-                'is_deleted' => false,
             ]);
 
             return $newProduct;

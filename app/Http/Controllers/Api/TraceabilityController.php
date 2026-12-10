@@ -268,9 +268,6 @@ class TraceabilityController extends Controller
         $now = Carbon::now();
 
         $products = Product::query()
-            ->where(function ($q) {
-                $q->whereNull('is_deleted')->orWhere('is_deleted', 0);
-            })
             ->withSum('lots as total_stock', 'quantity')
             ->get();
 

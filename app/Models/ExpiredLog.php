@@ -19,7 +19,7 @@ class ExpiredLog extends Model
     {
         return $this->belongsTo(Product::class)
             ->withTrashed()
-            ->withoutGlobalScope('not_deleted');
+            ->withoutGlobalScope('not_pending');
     }
     public function donativeLog()
     {

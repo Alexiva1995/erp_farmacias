@@ -61,7 +61,7 @@ class ExternalCatalogImportService
         $masterMap = $this->masterClient->lookupBulk($allBarcodes);
 
         // 2. Pre-cargar productos locales existentes en memoria (1 sola query SQL)
-        $existingProducts = Product::withoutGlobalScope('not_deleted')
+        $existingProducts = Product::withoutGlobalScope('not_pending')
             ->withTrashed()
             ->whereIn('barcode', $allBarcodes)
             ->get()
@@ -73,7 +73,7 @@ class ExternalCatalogImportService
             ->keyBy('product_id');
 
         // 4. Pre-cargar conjunto de IDs existentes en memoria para evitar queries O(N)
-        $existingIds = Product::withoutGlobalScope('not_deleted')->withTrashed()->pluck('id')->flip()->toArray();
+        $existingIds = Product::withoutGlobalScope('not_pending')->withTrashed()->pluck('id')->flip()->toArray();
 
         // 5. Pre-cargar llaves foráneas válidas del tenant para prevenir violaciones de integridad
         $validCategoryIds   = DB::table('categories')->pluck('id')->flip()->toArray();
@@ -268,7 +268,6 @@ class ExternalCatalogImportService
             'is_novaventa'               => false,
             'psychotropic'               => false,
             'is_active'                  => true,
-            'is_deleted'                 => false,
             'is_favorite'                => false,
             'no_pvp'                     => false,
             'lotification_completed'     => true,

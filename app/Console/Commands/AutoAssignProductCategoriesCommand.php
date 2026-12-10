@@ -143,7 +143,7 @@ class AutoAssignProductCategoriesCommand extends Command
             ],
         ];
 
-        $products = \App\Models\Product::withoutGlobalScope('not_deleted')->get();
+        $products = \App\Models\Product::all();
         $this->info("Iniciando clasificación de {$products->count()} productos...");
 
         $assignedCount = 0;

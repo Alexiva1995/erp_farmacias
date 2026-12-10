@@ -141,10 +141,8 @@ class WholesaleMarketBenchmarkService
         // Obtener productos locales con sus laboratorios
         $localProducts = DB::table('products')
             ->leftJoin('laboratories', 'laboratories.id', '=', 'products.laboratory_id')
-            ->where(function ($q) {
-                $q->whereNull('products.is_deleted')
-                  ->orWhere('products.is_deleted', 0);
-            })
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->select(
                 'products.id',
                 'products.barcode',

@@ -159,9 +159,8 @@ class QuotationQueryService
                 DB::raw($discountPercentageRaw),
                 DB::raw($discountTypeRaw),
             ])
-            ->where(function ($q) {
-                $q->whereNull('products.is_deleted')->orWhere('products.is_deleted', 0);
-            })
+            ->whereNull('products.deleted_at')
+            ->where('products.is_pending_approval', false)
             ->whereNotNull('products.name')
             ->whereRaw("TRIM(products.name) NOT IN ('', '.')")
             ->where('products.no_pvp', $isRestaurant ? 1 : 0);

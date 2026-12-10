@@ -47,9 +47,6 @@ class AlignTraceabilityStockCommand extends Command
         $adminUserId = $adminUser ? $adminUser->id : 1;
 
         $query = Product::query()
-            ->where(function ($q) {
-                $q->whereNull('is_deleted')->orWhere('is_deleted', 0);
-            })
             ->with(['lots' => function ($q) {
                 $q->where('quantity', '>', 0);
             }]);

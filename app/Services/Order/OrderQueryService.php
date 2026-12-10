@@ -442,7 +442,7 @@ class OrderQueryService
                 $hasProdDesignatedCop ? 'products.designated_price_cop' : DB::raw('NULL as designated_price_cop'),
             ])
             ->where(function ($q) {
-                $q->whereNull('products.is_deleted')->orWhere('products.is_deleted', 0);
+                $q->whereNull('products.deleted_at')->where('products.is_pending_approval', false);
             })
             ->whereNotNull('products.name')
             ->whereRaw("TRIM(products.name) NOT IN ('', '.')");

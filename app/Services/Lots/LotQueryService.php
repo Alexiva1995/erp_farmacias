@@ -361,7 +361,7 @@ class LotQueryService
                 }
             ])
             ->where('products.lotification_completed', false)
-            ->where('products.is_deleted', false)
+            ->whereNotNull('products.id')
             ->where('products.is_active', true)
             ->where(function ($q) {
                 $q->where('products.is_sub_recipe', false)->orWhereNull('products.is_sub_recipe');

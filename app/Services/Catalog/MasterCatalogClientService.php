@@ -187,7 +187,6 @@ class MasterCatalogClientService
                 'iva'               => (float) ($masterData['iva'] ?? 0),
                 'photo_url'         => $masterData['photo_url'] ?? null,
                 'is_active'         => true,
-                'is_deleted'        => false,
                 'created_at'        => now(),
                 'updated_at'        => now(),
             ];

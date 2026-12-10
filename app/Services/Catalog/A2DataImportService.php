@@ -446,7 +446,7 @@ class A2DataImportService
                     }
                 }
 
-                $existingProducts = Product::withoutGlobalScope('not_deleted')
+                $existingProducts = Product::withoutGlobalScope('not_pending')
                     ->withTrashed()
                     ->whereIn('barcode', $barcodes)
                     ->get()
@@ -493,7 +493,6 @@ class A2DataImportService
                         'is_novaventa' => false,
                         'psychotropic' => false,
                         'is_active' => true,
-                        'is_deleted' => false,
                         'is_favorite' => false,
                         'no_pvp' => false,
                         'lotification_completed' => true,
@@ -839,8 +838,7 @@ class A2DataImportService
                     }
                 }
 
-                $products = Product::withoutGlobalScope('not_deleted')
-                    ->whereIn('barcode', array_values(array_unique($allBarcodes)))
+                $products = Product::whereIn('barcode', array_values(array_unique($allBarcodes)))
                     ->get()
                     ->keyBy('barcode');
 

@@ -42,8 +42,7 @@ class AiCategorizeProductsCommand extends Command
         $batchSize = (int) $this->option('batch');
         $limit = (int) $this->option('limit');
 
-        $query = \App\Models\Product::withoutGlobalScope('not_deleted')
-            ->whereNull('category_id');
+        $query = \App\Models\Product::whereNull('category_id');
 
         if ($limit > 0) {
             $query->limit($limit);
@@ -60,8 +59,7 @@ class AiCategorizeProductsCommand extends Command
         $processed = 0;
 
         while (true) {
-            $products = \App\Models\Product::withoutGlobalScope('not_deleted')
-                ->whereNull('category_id')
+            $products = \App\Models\Product::whereNull('category_id')
                 ->take($batchSize)
                 ->get(['id', 'name', 'active_ingredient', 'description']);
 
@@ -116,8 +114,7 @@ IMPORTANTE: Responde ÚNICAMENTE un JSON válido (sin markdown, sin bloques ```j
                     if (is_array($assignments)) {
                         foreach ($assignments as $item) {
                             if (!empty($item['id']) && !empty($item['category_id'])) {
-                                \App\Models\Product::withoutGlobalScope('not_deleted')
-                                    ->where('id', $item['id'])
+                                \App\Models\Product::where('id', $item['id'])
                                     ->update(['category_id' => $item['category_id']]);
                             }
                         }

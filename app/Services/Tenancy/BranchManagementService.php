@@ -278,7 +278,8 @@ class BranchManagementService implements BranchManagementServiceInterface
             $matriz->run(function () use (&$productsToClone) {
                 if (Schema::hasTable('products')) {
                     $productsToClone = DB::table('products')
-                        ->where('is_deleted', 0)
+                        ->whereNull('deleted_at')
+                        ->where('is_pending_approval', 0)
                         ->where('is_active', 1)
                         ->limit(5000)
                         ->get()

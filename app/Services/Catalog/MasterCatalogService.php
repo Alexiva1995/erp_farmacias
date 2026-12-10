@@ -284,7 +284,6 @@ class MasterCatalogService
             'photo_url'         => $data['photo_url'] ?? null,
             'psychotropic'      => (bool) ($data['psychotropic'] ?? false),
             'iva'               => (float) ($data['iva'] ?? 0),
-            'is_deleted'        => false,
             'is_active'         => true,
             'created_at'        => now(),
             'updated_at'        => now(),

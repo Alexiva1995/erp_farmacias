@@ -770,7 +770,6 @@ class SupplierQueryService
                                             'unit_cost' => floatval($line['unit_cost'] ?? 0),
                                             'sale_price' => floatval($line['unit_cost'] ?? 0),
                                             'is_pending_approval' => true,
-                                            'is_deleted' => false,
                                         ]);
                                     }
 

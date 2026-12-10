@@ -616,9 +616,6 @@ class InitMasterCatalogCommand extends Command
                             if (isset($masterProdCols['group_id'])) {
                                 $item['group_id'] = $masterGrpId;
                             }
-                            if (isset($masterProdCols['is_deleted'])) {
-                                $item['is_deleted'] = 0;
-                            }
                             if (isset($masterProdCols['is_active'])) {
                                 $item['is_active'] = 1;
                             }

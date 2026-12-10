@@ -184,9 +184,6 @@ class SyncProductSuppliersToMasterService
                 if (isset($columns['stock'])) {
                     $row['stock'] = 0;
                 }
-                if (isset($columns['is_deleted'])) {
-                    $row['is_deleted'] = false;
-                }
                 if (isset($columns['iva'])) {
                     $row['iva'] = false;
                 }
