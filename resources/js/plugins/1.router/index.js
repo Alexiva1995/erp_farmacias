@@ -316,11 +316,6 @@ router.beforeEach(async (to, from, next) => {
       return safeNext({ path: '/' })
     }
 
-    if (targetPath.startsWith('/wholesale')) {
-      console.log('[ROUTER] Ruta de droguería no disponible para esta vertical, redirigiendo')
-      return safeNext({ path: '/' })
-    }
-
     const isMiniMarket = brandingStore.settings?.business_type === 'minimarket'
     if (isMiniMarket) {
       const path = to.path.toLowerCase()

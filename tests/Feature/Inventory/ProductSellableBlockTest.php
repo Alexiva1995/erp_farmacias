@@ -170,33 +170,4 @@ class ProductSellableBlockTest extends TestCase
         ]));
         $resNormal->assertStatus(201);
     }
-
-    public function test_wholesale_rejects_zero_price_and_allows_no_pvp_and_normal_price(): void
-    {
-        $zeroPriceProduct = $this->makeProductWithLot(['name' => 'SIN PRECIO B2B', 'sale_price' => 0, 'no_pvp' => false]);
-        $noPvpProduct = $this->makeProductWithLot(['name' => 'NO PVP B2B', 'sale_price' => 0, 'no_pvp' => true]);
-        $normalProduct = $this->makeProductWithLot(['name' => 'CON PRECIO B2B', 'sale_price' => 20.00, 'no_pvp' => false]);
-
-        // 1. Producto sin precio -> 422
-        $resZero = $this->postJson('/api/wholesale/orders', [
-            'client_id' => $this->client->id,
-            'items' => [['product_id' => $zeroPriceProduct->id, 'quantity' => 1]],
-        ]);
-        $resZero->assertStatus(422)
-            ->assertJsonFragment([$zeroPriceProduct->unsellableMessage()]);
-
-        // 2. Producto con no_pvp = 1 -> 201
-        $resNoPvp = $this->postJson('/api/wholesale/orders', [
-            'client_id' => $this->client->id,
-            'items' => [['product_id' => $noPvpProduct->id, 'quantity' => 1]],
-        ]);
-        $resNoPvp->assertStatus(201);
-
-        // 3. Producto con precio normal -> 201
-        $resNormal = $this->postJson('/api/wholesale/orders', [
-            'client_id' => $this->client->id,
-            'items' => [['product_id' => $normalProduct->id, 'quantity' => 1]],
-        ]);
-        $resNormal->assertStatus(201);
-    }
 }

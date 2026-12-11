@@ -19,7 +19,9 @@ return new class extends Migration
         }
 
         $hasMenuPermissions = Schema::hasColumn('roles', 'menu_permissions');
-        $drogueriaRoles = RoleEnum::defaultDrogueriaMenuPermissions();
+        $drogueriaRoles = method_exists(RoleEnum::class, 'defaultDrogueriaMenuPermissions')
+            ? RoleEnum::defaultDrogueriaMenuPermissions()
+            : [];
 
         foreach ($drogueriaRoles as $roleName => $defaultPermissions) {
             $existing = DB::table('roles')->where('name', $roleName)->first();
@@ -52,7 +54,7 @@ return new class extends Migration
      */
     public function down(): void
     {
-        if (Schema::hasTable('roles')) {
+        if (Schema::hasTable('roles') && method_exists(RoleEnum::class, 'defaultDrogueriaMenuPermissions')) {
             DB::table('roles')
                 ->whereIn('name', array_keys(RoleEnum::defaultDrogueriaMenuPermissions()))
                 ->delete();
