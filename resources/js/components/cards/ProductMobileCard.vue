@@ -1,5 +1,4 @@
 <script setup>
-import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
 import { useProductFormatting } from "@/composables/useProductFormatting";
@@ -31,7 +30,6 @@ const emit = defineEmits([
   "add-to-invoice",
 ]);
 
-const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
 const { canViewPrice, canEdit, canEditPrice, canDelete, canMerge } = useProductPermissions();
 
@@ -42,6 +40,7 @@ const {
   isSportsRental,
   isSaasAdmin,
   showStock,
+  showLocations,
   getStockColor,
   formatPrimaryStock,
   formatSecondaryStock,
@@ -97,28 +96,31 @@ const {
             <VChip v-if="isPharmacy && item.psychotropic" color="warning" size="x-small" label variant="flat" class="text-super-xs flex-shrink-0">PSI</VChip>
           </div>
 
-          <h3 class="product-mobile-title font-weight-black text-high-emphasis text-uppercase truncate-2-lines mb-1 text-body-2">
+          <h3
+            class="product-mobile-title font-weight-black text-high-emphasis text-uppercase truncate-2-lines mb-1 text-body-2"
+            :class="{ 'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true) }"
+          >
             {{ item.name.toUpperCase() }}
             <span v-if="item.iva == 1 || item.iva === true" class="text-xs text-disabled font-weight-regular"> (G)</span>
-            <span v-if="mode !== 'master' && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-disabled font-weight-regular"> (COL)</span>
-            <span v-if="item.is_unified_group == 1 || item.is_unified_group === true" class="text-xs text-info font-weight-bold"> (UNIF)</span>
+            <span v-if="mode !== 'master' && isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-disabled font-weight-regular"> (COL)</span>
+            <span v-if="isPharmacy && (item.is_unified_group == 1 || item.is_unified_group === true)" class="text-xs text-info font-weight-bold"> (UNIF)</span>
           </h3>
           
-          <div v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation) || getProductLocations(item).length > 0 || (item.variants && item.variants.length > 0)" class="d-flex align-center flex-wrap gap-x-1 text-super-xs">
+          <div v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation) || (showLocations && getProductLocations(item).length > 0) || (item.variants && item.variants.length > 0)" class="d-flex align-center flex-wrap gap-x-1 text-super-xs">
             <span v-if="isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A'" class="text-medium-emphasis text-truncate" style="max-inline-size: 260px;">
               {{ item.active_ingredient }}
             </span>
             <span v-if="isRestaurant && item.presentation" class="text-medium-emphasis text-truncate" style="max-inline-size: 260px;">
               {{ item.presentation }} {{ item.unit_of_measure ? `(${item.unit_of_measure})` : '' }}
             </span>
-            <template v-if="getProductLocations(item).length > 0">
+            <template v-if="showLocations && getProductLocations(item).length > 0">
               <span v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation)" class="text-disabled mx-1">|</span>
               <span class="text-success font-weight-black text-uppercase">
                 📍 {{ getProductLocations(item).join(', ') }}
               </span>
             </template>
             <template v-if="item.variants && item.variants.length > 0">
-              <span v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation) || getProductLocations(item).length > 0" class="text-disabled mx-1">|</span>
+              <span v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation) || (showLocations && getProductLocations(item).length > 0)" class="text-disabled mx-1">|</span>
               <VMenu location="bottom start" offset="6px">
                 <template #activator="{ props: vMenuProps }">
                   <VChip v-bind="vMenuProps" size="x-small" variant="tonal" color="primary" class="font-weight-black px-1" density="compact">

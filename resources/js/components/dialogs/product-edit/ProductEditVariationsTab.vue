@@ -1,8 +1,29 @@
 <script setup>
+import { computed } from "vue";
+import { storeToRefs } from "pinia";
+import { useBrandingStore } from "@/stores/useBrandingStore";
+
 const props = defineProps({
   formData: { type: Object, required: true },
   xs: { type: Boolean, default: false },
 });
+
+const brandingStore = useBrandingStore();
+const { isSportsRental } = storeToRefs(brandingStore);
+
+const sectionTitle = computed(() =>
+  isSportsRental.value ? "Tallas y Variantes" : "Variantes y Presentaciones"
+);
+
+const valueLabel = computed(() =>
+  isSportsRental.value ? "Talla / Modelo" : "Valor / Variante"
+);
+
+const valuePlaceholder = computed(() =>
+  isSportsRental.value
+    ? "Ej: Talla M / Modelo Pro"
+    : "Ej: Presentación 500ml / Rojo / Talla M"
+);
 
 const attributeTypeOptions = [
   { title: "Tono / Color", value: "shade" },
@@ -49,7 +70,7 @@ const removeVariantPhoto = (variant, index) => {
       <div class="d-flex align-center justify-space-between">
         <div class="d-flex align-center gap-2">
           <div class="header-indicator primary shadow-sm" />
-          <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Variaciones de Tonos y Colores</span>
+          <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">{{ sectionTitle }}</span>
         </div>
         <VBtn
           color="primary"
@@ -59,7 +80,7 @@ const removeVariantPhoto = (variant, index) => {
           class="font-weight-black rounded-lg shadow-sm"
           @click="emit('add-variant')"
         >
-          Añadir Tono
+          Añadir Variante
         </VBtn>
       </div>
 
@@ -69,7 +90,7 @@ const removeVariantPhoto = (variant, index) => {
       >
         <div v-if="!formData.variants || formData.variants.length === 0" class="text-center py-6">
           <VIcon icon="tabler-palette" size="48" class="text-disabled mb-2" />
-          <p class="text-caption font-weight-black text-disabled uppercase mb-0">No se han registrado variaciones de tono para este producto.</p>
+          <p class="text-caption font-weight-black text-disabled uppercase mb-0">No se han registrado variantes para este producto.</p>
         </div>
 
         <div v-else class="d-flex flex-column gap-4">
@@ -97,10 +118,10 @@ const removeVariantPhoto = (variant, index) => {
 
             <!-- Nombre de la Variante -->
             <VCol cols="12" sm="3">
-              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Valor / Tono</span>
+              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">{{ valueLabel }}</span>
               <AppTextField
                 v-model="variant.attribute_value"
-                placeholder="Ej: Bomb Nude 01 / Talla M"
+                :placeholder="valuePlaceholder"
                 variant="outlined"
                 density="comfortable"
                 hide-details="auto"
