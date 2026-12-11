@@ -361,7 +361,7 @@ class ProductQueryService
         switch ($sortBy) {
             case 'laboratory':
             case 'laboratory.name':
-                return $query->join('laboratories', 'products.laboratory_id', '=', 'laboratories.id')
+                return $query->leftJoin('laboratories', 'products.laboratory_id', '=', 'laboratories.id')
                     ->orderBy('laboratories.name', $orderBy);
 
             case 'valid_stock':
@@ -438,6 +438,7 @@ class ProductQueryService
             'restaurant_type'=> $request->input('restaurant_type') ?? $request->input('restaurantType'),
             'include_sub_recipes' => filter_var($request->get('include_sub_recipes'), FILTER_VALIDATE_BOOLEAN),
             'is_sub_recipe'  => $request->has('is_sub_recipe') ? filter_var($request->get('is_sub_recipe'), FILTER_VALIDATE_BOOLEAN) : null,
+            'null_barcodes'  => filter_var($request->get('null_barcodes'), FILTER_VALIDATE_BOOLEAN),
         ];
 
         $this->applyFilters($query, $filters);
@@ -517,7 +518,6 @@ class ProductQueryService
             'startDate' => $request->startDate,
             'endDate' => $request->endDate,
             'isStrictSearch' => filter_var($request->get('isStrictSearch'), FILTER_VALIDATE_BOOLEAN),
-            'is_pending' => true,
             'product_type'   => $request->input('product_type') ?? $request->input('productType'),
         ];
 

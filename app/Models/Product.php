@@ -146,7 +146,6 @@ class Product extends Model
         'purchase_cost',
         'requires_cold_chain',
         'sanitary_registration',
-        'cost_price',
         'is_sub_recipe',
         'yield_percentage',
         'exclude_from_promotions',
@@ -253,14 +252,6 @@ class Product extends Model
                 return \Illuminate\Support\Facades\Storage::url($url);
             }
         );
-    }
-
-    /**
-     * Un producto pertenece a un proveedor.
-     */
-    public function supplier(): BelongsTo
-    {
-        return $this->belongsTo(Supplier::class);
     }
 
     /**
