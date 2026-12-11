@@ -1,4 +1,5 @@
 import axios from '@/plugins/axios'
+import { useBrandingStore } from '@/stores/useBrandingStore'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
@@ -11,9 +12,15 @@ export const useProductCatalogStore = defineStore('productCatalog', () => {
   const groups = ref([])
   const suppliers = ref([])
   const lastFetchedAt = ref(null)
+  const lastVertical = ref(null)
   const isLoading = ref(false)
 
   let inFlightPromise = null
+
+  const getCurrentVertical = () => {
+    const brandingStore = useBrandingStore()
+    return String(brandingStore.settings?.vertical || brandingStore.settings?.business_type || 'pharmacy').toLowerCase()
+  }
 
   const normalizeList = (payload) => {
     if (Array.isArray(payload)) {
@@ -25,8 +32,8 @@ export const useProductCatalogStore = defineStore('productCatalog', () => {
     return []
   }
 
-  const isCacheValid = () => {
-    if (!lastFetchedAt.value) {
+  const isCacheValid = (currentVertical) => {
+    if (!lastFetchedAt.value || lastVertical.value !== currentVertical) {
       return false
     }
     return Date.now() - lastFetchedAt.value < CATALOG_TTL_MS
@@ -34,10 +41,13 @@ export const useProductCatalogStore = defineStore('productCatalog', () => {
 
   /**
    * Carga los catálogos base de productos con caché en memoria (TTL 5 min)
-   * y deduplicación de promesas simultáneas.
+   * y deduplicación de promesas simultáneas, adaptándose a la vertical activa.
    */
   const fetchCatalogs = async (force = false) => {
-    if (!force && isCacheValid()) {
+    const brandingStore = useBrandingStore()
+    const currentVertical = getCurrentVertical()
+
+    if (!force && isCacheValid(currentVertical)) {
       return
     }
 
@@ -45,28 +55,55 @@ export const useProductCatalogStore = defineStore('productCatalog', () => {
       return inFlightPromise
     }
 
+    const isPharmacy = brandingStore.isPharmacy
+    const isSaasAdmin = brandingStore.isSaasAdmin
+    const enableGroups = brandingStore.settings?.enable_groups !== false
+
     isLoading.value = true
     inFlightPromise = (async () => {
       try {
-        const [
-          labResponse,
-          originResponse,
-          categoryResponse,
-          groupsResponse,
-          suppliersResponse,
-        ] = await Promise.all([
-          axios.get('/laboratories'),
-          axios.get('/origins'),
-          axios.get('/categories', { params: { type: 'inventory' } }),
-          axios.get('/groups/consult-all'),
-          axios.get('/suppliers', { params: { itemsPerPage: -1 } }),
-        ])
+        const requests = [
+          axios.get('/categories', { params: { type: 'inventory' } }).then((res) => {
+            categories.value = normalizeList(res.data)
+          }),
+        ]
 
-        laboratories.value = normalizeList(labResponse.data)
-        origins.value = normalizeList(originResponse.data)
-        categories.value = normalizeList(categoryResponse.data)
-        groups.value = normalizeList(groupsResponse.data)
-        suppliers.value = normalizeList(suppliersResponse.data)
+        if (isPharmacy) {
+          requests.push(
+            axios.get('/origins').then((res) => {
+              origins.value = normalizeList(res.data)
+            })
+          )
+        } else {
+          origins.value = []
+        }
+
+        if (!isSaasAdmin) {
+          requests.push(
+            axios.get('/laboratories').then((res) => {
+              laboratories.value = normalizeList(res.data)
+            }),
+            axios.get('/suppliers', { params: { itemsPerPage: -1 } }).then((res) => {
+              suppliers.value = normalizeList(res.data)
+            })
+          )
+        } else {
+          laboratories.value = []
+          suppliers.value = []
+        }
+
+        if (!isSaasAdmin && enableGroups) {
+          requests.push(
+            axios.get('/groups/consult-all').then((res) => {
+              groups.value = normalizeList(res.data)
+            })
+          )
+        } else {
+          groups.value = []
+        }
+
+        await Promise.all(requests)
+        lastVertical.value = currentVertical
         lastFetchedAt.value = Date.now()
       } finally {
         isLoading.value = false
@@ -110,6 +147,7 @@ export const useProductCatalogStore = defineStore('productCatalog', () => {
   const invalidate = (catalogKey = null) => {
     if (!catalogKey) {
       lastFetchedAt.value = null
+      lastVertical.value = null
       return
     }
 

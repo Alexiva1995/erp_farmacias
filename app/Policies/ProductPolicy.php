@@ -39,6 +39,11 @@ class ProductPolicy
         return $this->permissionService->hasCapability($user, 'products.edit');
     }
 
+    public function updateOrEditPrice(User $user, ?Product $product = null): bool
+    {
+        return $this->permissionService->hasAnyCapability($user, ['products.edit', 'products.edit_price']);
+    }
+
     public function editPrice(User $user): bool
     {
         return $this->permissionService->hasCapability($user, 'products.edit_price');

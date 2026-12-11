@@ -378,14 +378,25 @@ class ProductActionService
      */
     public function updateProduct(Product $product, array $validatedData): Product
     {
-        $newPath = $this->handlePhotoUpload($validatedData, $product);
-        if ($newPath) {
-            $validatedData['photo_url'] = $newPath;
+        $permissionService = app(\App\Services\Products\ProductPermissionService::class);
+        $canEdit = !auth()->check() || $permissionService->hasCapability(auth()->user(), 'products.edit');
+        $canEditPrice = !auth()->check() || $permissionService->hasCapability(auth()->user(), 'products.edit_price');
+
+        $newPath = null;
+        if ($canEdit) {
+            $newPath = $this->handlePhotoUpload($validatedData, $product);
+            if ($newPath) {
+                $validatedData['photo_url'] = $newPath;
+            } else {
+                unset($validatedData['photo_url']);
+            }
         } else {
-            unset($validatedData['photo_url']);
+            // Si el usuario solo tiene products.edit_price, limitar actualización estrictamente a campos financieros
+            $validatedData = array_intersect_key(
+                $validatedData,
+                array_flip(['sale_price', 'unit_cost', 'purchase_cost', 'iva', 'no_pvp'])
+            );
         }
-        $canEditPrice = !auth()->check() || app(\App\Services\Products\ProductPermissionService::class)
-            ->hasCapability(auth()->user(), 'products.edit_price');
 
         if ($canEditPrice) {
             // Si no se proporcionó sale_price o viene en 0 teniendo costo mayor a 0, calcularlo según rentabilidad
@@ -449,7 +460,7 @@ class ProductActionService
         $product->update($validatedData);
 
         // Si cambió el costo o presentación del producto, sincronizar recetas vinculadas
-        if ($product->wasChanged('unit_cost') || $product->wasChanged('cost_price') || $product->wasChanged('presentation')) {
+        if ($product->wasChanged('unit_cost') || $product->wasChanged('presentation')) {
             try {
                 if (\Illuminate\Support\Facades\Schema::hasTable('dish_ingredients')) {
                     $isIngredient = \Illuminate\Support\Facades\DB::table('dish_ingredients')
@@ -485,8 +496,10 @@ class ProductActionService
             }
         }
 
-        // Sincronizar las variantes solo si están presentes en la request
-        $variantsInput = $validatedData['variants'] ?? (request()->has('variants') ? request()->input('variants') : null);
+        // Sincronizar las variantes solo si el usuario tiene permiso de edición y están presentes en la request
+        $variantsInput = $canEdit
+            ? ($validatedData['variants'] ?? (request()->has('variants') ? request()->input('variants') : null))
+            : null;
         if ($variantsInput !== null) {
             $variantsData = is_string($variantsInput) ? json_decode($variantsInput, true) : $variantsInput;
             $variantsData = is_array($variantsData) ? $variantsData : [];
@@ -835,13 +848,35 @@ class ProductActionService
         $product->is_scarce = !$product->is_scarce;
         $product->save();
 
-        // Limpiar caché del asistente de IA para forzar recálculo
-        // Como las llaves son dinámicas (MD5), lo más seguro es usar un patrón 
-        // o limpiar la caché si no se usan tags.
-        // En este sistema, usaremos una aproximación segura para invalidar reportes de IA.
-        \Illuminate\Support\Facades\Cache::flush(); // Opción drástica pero segura para este ERP
+        // Invalidación acotada a las claves de caché de productos/catálogo del tenant actual
+        $this->clearProductCatalogCache();
 
         return $product;
+    }
+
+    /**
+     * Invalida únicamente las claves de caché asociadas al catálogo de productos del tenant/conexión actual.
+     */
+    private function clearProductCatalogCache(): void
+    {
+        $conn = DB::getDefaultConnection();
+        $tenantId = (function_exists('tenancy') && tenancy()->initialized && tenancy()->tenant)
+            ? (string) tenancy()->tenant->getTenantKey()
+            : 'central';
+
+        $keys = [
+            'all_products_id_name_name_ASC',
+            'all_products_id_name_name_DESC',
+            'all_products_id_name_id_ASC',
+            'all_products_id_name_id_DESC',
+            "products.scarce.{$tenantId}",
+            "products.catalog.{$conn}",
+            "products.catalog.{$tenantId}",
+        ];
+
+        foreach ($keys as $key) {
+            \Illuminate\Support\Facades\Cache::forget($key);
+        }
     }
 
     /**

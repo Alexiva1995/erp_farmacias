@@ -26,6 +26,8 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class ProductController extends Controller
 {
+    public const MAX_ITEMS_PER_PAGE = 500;
+
     public function __construct(
         private ProductQueryService $productQueryService,
         private ProductActionService $productActionService,
@@ -56,10 +58,11 @@ class ProductController extends Controller
         }
 
         $query = $this->productQueryService->getFilteredQuery($request);
-        $perPage = $request->input('itemsPerPage', 10);
+        $perPage = (int) $request->input('itemsPerPage', 10);
 
         if ($perPage < 1) {
-            $items = $query->get();
+            // Limitar resultados sin paginación a un tope seguro para evitar descargas masivas sin control
+            $items = $query->limit(self::MAX_ITEMS_PER_PAGE)->get();
             if ($isMasterContext) {
                 $this->masterCatalogBranchService->attachActiveBranches($items);
             } else {
@@ -68,6 +71,7 @@ class ProductController extends Controller
             return response()->json(['data' => ProductResource::collection($items), 'total' => $items->count()]);
         }
 
+        $perPage = min($perPage, self::MAX_ITEMS_PER_PAGE);
         $paginatedResult = $query->paginate($perPage);
         if ($isMasterContext) {
             $this->masterCatalogBranchService->attachActiveBranches($paginatedResult->items());

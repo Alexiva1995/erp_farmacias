@@ -1,6 +1,7 @@
 ﻿<script setup>
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
+import { useBrandingStore } from "@/stores/useBrandingStore";
 import { ref, watch } from "vue";
 
 const props = defineProps({
@@ -9,6 +10,8 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["update:modelValue", "merged"]);
+
+const brandingStore = useBrandingStore();
 
 const isModalVisible = ref(false);
 const isProductModalVisible = ref(false);
@@ -51,14 +54,33 @@ const closeProductModal = () => {
 
 const fetchSelectOptions = async () => {
   try {
-    const [labResponse, originResponse, categoryResponse] = await Promise.all([
-      axios.get("/laboratories"),
-      axios.get("/origins"),
-      axios.get("/categories"),
-    ]);
-    laboratories.value = labResponse.data || [];
-    origins.value = originResponse.data || [];
-    categories.value = categoryResponse.data || [];
+    const requests = [
+      axios.get("/categories").then((res) => {
+        categories.value = res.data || [];
+      }),
+    ];
+
+    if (!brandingStore.isSaasAdmin) {
+      requests.push(
+        axios.get("/laboratories").then((res) => {
+          laboratories.value = res.data || [];
+        })
+      );
+    } else {
+      laboratories.value = [];
+    }
+
+    if (brandingStore.isPharmacy) {
+      requests.push(
+        axios.get("/origins").then((res) => {
+          origins.value = res.data || [];
+        })
+      );
+    } else {
+      origins.value = [];
+    }
+
+    await Promise.all(requests);
   } catch (error) {
     console.error("Error al cargar opciones:", error);
   }
@@ -87,7 +109,7 @@ const handleSubmit = async () => {
       return;
     }
 
-    if (laboratories.value.length === 0) {
+    if (categories.value.length === 0) {
       await fetchSelectOptions();
     }
 
@@ -413,7 +435,7 @@ const handleMerge = async () => {
                             <span class="text-disabled font-weight-black uppercase">Nombre:</span>
                             <span class="font-weight-black text-high-emphasis uppercase truncate">{{ selectedProduct.name }}</span>
                           </div>
-                          <div class="d-flex flex-column text-xs">
+                          <div v-if="brandingStore.isPharmacy" class="d-flex flex-column text-xs">
                             <span class="text-disabled font-weight-black uppercase">P. Activo:</span>
                             <span class="font-weight-black text-medium-emphasis uppercase truncate">{{ selectedProduct.active_ingredient }}</span>
                           </div>
@@ -459,7 +481,7 @@ const handleMerge = async () => {
                             <span class="text-disabled font-weight-black uppercase">Nombre:</span>
                             <span class="font-weight-black text-high-emphasis uppercase truncate">{{ productToMerge.name }}</span>
                           </div>
-                          <div class="d-flex flex-column text-xs">
+                          <div v-if="brandingStore.isPharmacy" class="d-flex flex-column text-xs">
                             <span class="text-disabled font-weight-black uppercase">P. Activo:</span>
                             <span class="font-weight-black text-medium-emphasis uppercase truncate">{{ productToMerge.active_ingredient }}</span>
                           </div>
@@ -479,16 +501,16 @@ const handleMerge = async () => {
                 
                 <VCard variant="flat" class="pa-5 bg-surface rounded-xl border shadow-sm">
                   <VRow dense>
-                    <VCol cols="12" md="6">
+                    <VCol cols="12" :md="brandingStore.isPharmacy ? 6 : 12">
                       <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Nombre Maestro</span>
                       <VTextField v-model="mergeFormData.name" variant="outlined" density="comfortable" class="rounded-lg font-weight-black" hide-details="auto" />
                     </VCol>
-                    <VCol cols="12" md="6">
+                    <VCol v-if="brandingStore.isPharmacy" cols="12" md="6">
                       <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Principio Activo</span>
                       <VTextField v-model="mergeFormData.active_ingredient" variant="outlined" density="comfortable" class="rounded-lg font-weight-black" hide-details="auto" />
                     </VCol>
                     <VCol cols="12" md="4">
-                      <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Laboratorio</span>
+                      <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">{{ brandingStore.labels.laboratorySingular }}</span>
                       <VSelect v-model="mergeFormData.laboratory_id" :items="laboratories" item-title="name" item-value="id" variant="outlined" density="comfortable" class="rounded-lg font-weight-black" hide-details="auto" />
                     </VCol>
                     <VCol cols="12" md="4">
@@ -497,8 +519,10 @@ const handleMerge = async () => {
                     </VCol>
                     <VCol cols="12" md="4">
                       <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Configuración</span>
-                      <VCard variant="flat" class="pa-2 bg-light rounded-lg border-dashed d-flex align-center h-100 min-height-44">
+                      <VCard variant="flat" class="pa-2 bg-light rounded-lg border-dashed d-flex flex-wrap align-center gap-2 h-100 min-height-44">
                         <VCheckbox v-model="mergeFormData.iva" :true-value="1" :false-value="0" label="APLICA IVA" class="font-weight-black scale-90" hide-details />
+                        <VCheckbox v-if="brandingStore.isPharmacy" v-model="mergeFormData.psychotropic" :true-value="1" :false-value="0" label="PSICOTRÓPICO" class="font-weight-black scale-90" hide-details />
+                        <VCheckbox v-if="brandingStore.isPharmacy" v-model="mergeFormData.is_colombian_origin" :true-value="1" :false-value="0" label="ORIGEN COL" class="font-weight-black scale-90" hide-details />
                       </VCard>
                     </VCol>
                   </VRow>

@@ -332,11 +332,32 @@ class ResourceService
     public function getProductByBarcode(string $barcode): Product
     {
         $foundProduct = Product::where('barcode', $barcode)->first();
+        $matchedVariant = null;
+
+        if (!$foundProduct && \Illuminate\Support\Facades\Schema::hasTable('product_variants')) {
+            $matchedVariant = \App\Models\ProductVariant::query()
+                ->where('barcode', $barcode)
+                ->where('is_active', true)
+                ->first();
+
+            if ($matchedVariant) {
+                $foundProduct = Product::find($matchedVariant->product_id);
+            }
+        }
+
         if (!$foundProduct) {
             throw new ModelNotFoundException("Producto con código de barras '{$barcode}' no encontrado.");
         }
 
-        return $this->loadProductDetails($foundProduct);
+        $product = $this->loadProductDetails($foundProduct);
+
+        if ($matchedVariant) {
+            // Adjuntar la variante coincidente sin alterar el contrato base esperado por el POS
+            $product->setAttribute('matched_variant', $matchedVariant);
+            $product->setAttribute('matched_variant_id', $matchedVariant->id);
+        }
+
+        return $product;
     }
 
     public function loadProductDetails(Product $product): Product

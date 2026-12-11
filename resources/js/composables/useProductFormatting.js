@@ -25,6 +25,7 @@ export function useProductFormatting() {
     () => brandingStore.settings?.enable_expirations !== false && brandingStore.settings?.enable_lots !== false,
   );
   const showLots = computed(() => brandingStore.settings?.enable_lots !== false);
+  const showLocations = computed(() => brandingStore.settings?.enable_locations !== false);
 
   /**
    * Determina el color del indicador de stock según disponibilidad y vertical.
@@ -234,6 +235,7 @@ export function useProductFormatting() {
     showStock,
     showExpirations,
     showLots,
+    showLocations,
     getStockColor,
     formatPrimaryStock,
     formatSecondaryStock,

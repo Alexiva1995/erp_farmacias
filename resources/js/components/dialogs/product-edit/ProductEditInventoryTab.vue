@@ -1,7 +1,6 @@
 <script setup>
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
 import { formatDateSimple } from "@/utils/formatters";
@@ -13,10 +12,11 @@ const props = defineProps({
   xs: { type: Boolean, default: false },
 });
 
-const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
 const { canViewCost, canViewPrice, canEdit, canEditPrice } = useProductPermissions();
 const { isRestaurant, isMiniMarket, isSportsRental, isSaasAdmin } = storeToRefs(brandingStore);
+const showLocations = computed(() => brandingStore.settings?.enable_locations !== false);
+const showExpirations = computed(() => brandingStore.settings?.enable_expirations !== false);
 
 const isFieldEnabled = (fieldKey) => {
   const fields = brandingStore.settings?.product_form_fields;
@@ -24,12 +24,22 @@ const isFieldEnabled = (fieldKey) => {
   return fields.includes(fieldKey);
 };
 
-const lotHeaders = [
-  { title: "Nº DE LOTE", key: "lot_number", sortable: false },
-  { title: "CANTIDAD", key: "quantity", sortable: false },
-  { title: "FECHA EXPIRACIÓN", key: "expiration_date", sortable: false },
-  { title: "UBICACIÓN", key: "location", sortable: false },
-];
+const lotHeaders = computed(() => {
+  const headers = [
+    { title: "Nº DE LOTE", key: "lot_number", sortable: false },
+    { title: "CANTIDAD", key: "quantity", sortable: false },
+  ];
+
+  if (showExpirations.value) {
+    headers.push({ title: "FECHA EXPIRACIÓN", key: "expiration_date", sortable: false });
+  }
+
+  if (showLocations.value) {
+    headers.push({ title: "UBICACIÓN", key: "location", sortable: false });
+  }
+
+  return headers;
+});
 
 const onPurchaseCostChange = (val) => {
   const pCost = parseFloat(val) || 0;
@@ -358,7 +368,9 @@ const recipeUnitCost = computed(() => {
       <div class="d-flex align-center justify-space-between mb-0">
         <div class="d-flex align-center gap-2">
           <div class="header-indicator secondary shadow-sm" />
-          <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Lotes y Ubicación</span>
+          <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">
+            {{ showLocations ? 'Lotes y Ubicación' : 'Lotes Activos' }}
+          </span>
         </div>
         <VChip
           size="x-small"
@@ -419,12 +431,15 @@ const recipeUnitCost = computed(() => {
                   {{ item.quantity }} <small class="ml-1 font-weight-bold">UNDS</small>
                 </VChip>
               </div>
-              <div class="d-flex justify-space-between text-super-xs text-medium-emphasis mt-2 border-t pt-2 opacity-80">
-                <span class="d-flex align-center gap-1">
+              <div
+                v-if="showLocations || showExpirations"
+                class="d-flex justify-space-between text-super-xs text-medium-emphasis mt-2 border-t pt-2 opacity-80"
+              >
+                <span v-if="showLocations" class="d-flex align-center gap-1">
                   <VIcon icon="tabler-map-pin" size="12" color="primary" />
                   {{ item.location || "SIN UBICACIÓN" }}
                 </span>
-                <span class="d-flex align-center gap-1">
+                <span v-if="showExpirations" class="d-flex align-center gap-1">
                   <VIcon icon="tabler-calendar" size="12" color="primary" />
                   {{ formatDateSimple(item.expiration_date) }}
                 </span>

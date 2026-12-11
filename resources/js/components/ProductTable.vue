@@ -1,6 +1,5 @@
 <script setup>
 import { computed, ref } from "vue";
-import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
 import { useProductFormatting } from "@/composables/useProductFormatting";
@@ -14,7 +13,6 @@ import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import Swal from "sweetalert2";
 
-const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
 const { canViewPrice, canEdit, canEditPrice, canViewCost, canDelete, canMerge } = useProductPermissions();
 const showProductPhotos = computed(() => Boolean(brandingStore.settings?.show_product_photos));
@@ -42,6 +40,7 @@ const {
   showStock,
   showExpirations,
   showLots,
+  showLocations,
   getStockColor,
   formatPrimaryStock,
   formatSecondaryStock,
@@ -436,15 +435,15 @@ defineExpose({
               <span
                 class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
                 :class="{ 
-                  'text-warning': item.psychotropic == 1 || item.psychotropic === true
+                  'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true)
                 }"
                 style="max-inline-size: 420px;"
                 :title="item.name"
               >
                 {{ item.name?.toUpperCase() || "—" }}
                 <span v-if="item.iva == 1 || item.iva === true" class="text-xs text-disabled font-weight-regular"> (G)</span>
-                <span v-if="!isMasterMode && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-disabled font-weight-regular"> (COL)</span>
-                <span v-if="item.is_unified_group == 1 || item.is_unified_group === true" class="text-xs text-info font-weight-bold"> (UNIF)</span>
+                <span v-if="!isMasterMode && isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-disabled font-weight-regular"> (COL)</span>
+                <span v-if="isPharmacy && (item.is_unified_group == 1 || item.is_unified_group === true)" class="text-xs text-info font-weight-bold"> (UNIF)</span>
               </span>
               <div class="d-flex align-center flex-wrap gap-1 text-super-xs mt-0-5">
                 <span v-if="isPharmacy" class="text-disabled font-weight-normal truncate" style="max-inline-size: 240px;">{{ item.active_ingredient || '—' }}</span>
@@ -456,7 +455,7 @@ defineExpose({
                 <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 180px;">
                   {{ isMiniMarket ? (item.category?.name || 'SIN CATEGORÍA') : (item.laboratory?.name || brandingStore.labels.noLabFallback) }}
                 </span>
-                <template v-if="getProductLocations(item).length > 0">
+                <template v-if="showLocations && getProductLocations(item).length > 0">
                   <span class="text-disabled mx-1">|</span>
                   <span class="text-success font-weight-black text-uppercase">
                     📍 {{ getProductLocations(item).join(', ') }}
