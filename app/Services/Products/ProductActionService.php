@@ -177,7 +177,13 @@ class ProductActionService
         }
 
         $initialStock = (float) ($validatedData['initial_stock'] ?? $validatedData['stock'] ?? 0);
-        unset($validatedData['stock'], $validatedData['initial_stock']);
+        $initialLotNumber = !empty($validatedData['initial_lot_number'])
+            ? trim((string) $validatedData['initial_lot_number'])
+            : 'LOTE-INICIAL';
+        $initialExpirationDate = !empty($validatedData['initial_expiration_date'])
+            ? \Carbon\Carbon::parse($validatedData['initial_expiration_date'])->format('Y-m-d')
+            : now()->addYears(5)->format('Y-m-d');
+        unset($validatedData['stock'], $validatedData['initial_stock'], $validatedData['initial_lot_number'], $validatedData['initial_expiration_date']);
 
         // Evitar duplicación por doble envío concurrente (idéntica solicitud en ventana de 2 segundos)
         $recentDuplicate = Product::withoutGlobalScopes()
@@ -198,10 +204,10 @@ class ProductActionService
             // Si el duplicado detectado no tiene lotes y se envió stock inicial, crear el lote correspondiente
             if ($initialStock > 0 && !$recentDuplicate->lots()->exists()) {
                 $lot = $recentDuplicate->lots()->create([
-                    'lot_number'      => 'LOTE-INICIAL',
+                    'lot_number'      => $initialLotNumber,
                     'quantity'        => $initialStock,
                     'unit_cost'       => $recentDuplicate->unit_cost ?? 0,
-                    'expiration_date' => now()->addYears(5)->format('Y-m-d'),
+                    'expiration_date' => $initialExpirationDate,
                     'created_at'      => now(),
                     'updated_at'      => now(),
                 ]);
@@ -294,10 +300,10 @@ class ProductActionService
 
         if ($initialStock > 0 && !$variantsHaveInitialStock) {
             $lot = $product->lots()->create([
-                'lot_number'      => 'LOTE-INICIAL',
+                'lot_number'      => $initialLotNumber,
                 'quantity'        => $initialStock,
                 'unit_cost'       => $product->unit_cost ?? 0,
-                'expiration_date' => now()->addYears(5)->format('Y-m-d'),
+                'expiration_date' => $initialExpirationDate,
                 'created_at'      => now(),
                 'updated_at'      => now(),
             ]);

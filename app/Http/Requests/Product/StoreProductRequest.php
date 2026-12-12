@@ -40,6 +40,19 @@ class StoreProductRequest extends FormRequest
         if ($this->has('is_chronic') && $this->input('is_chronic') !== null) {
             $merges['is_chronic'] = filter_var($this->input('is_chronic'), FILTER_VALIDATE_BOOLEAN);
         }
+        foreach (['requires_cold_chain', 'exclude_from_promotions'] as $boolField) {
+            if ($this->has($boolField) && $this->input($boolField) !== null) {
+                $merges[$boolField] = filter_var($this->input($boolField), FILTER_VALIDATE_BOOLEAN);
+            }
+        }
+        if ($this->has('initial_lot_number')) {
+            $val = $this->input('initial_lot_number');
+            $merges['initial_lot_number'] = ($val === null || $val === '' || $val === 'null' || $val === 'undefined') ? null : trim((string) $val);
+        }
+        if ($this->has('initial_expiration_date')) {
+            $val = $this->input('initial_expiration_date');
+            $merges['initial_expiration_date'] = ($val === null || $val === '' || $val === 'null' || $val === 'undefined') ? null : trim((string) $val);
+        }
 
         if ($canEditPrice) {
             if ($this->has('iva')) {
@@ -183,6 +196,10 @@ class StoreProductRequest extends FormRequest
             'is_unified_group' => ['sometimes', 'boolean'],
             'is_chronic'       => ['nullable', 'boolean'],
             'treatment_duration_days' => ['nullable', 'integer', 'min:1', 'max:365'],
+            'requires_cold_chain'     => ['nullable', 'boolean'],
+            'exclude_from_promotions' => ['nullable', 'boolean'],
+            'initial_lot_number'      => ['nullable', 'string', 'max:100'],
+            'initial_expiration_date' => ['nullable', 'date'],
             'presentation'     => ['nullable', 'numeric', 'min:0'],
             'purchase_unit_name' => ['nullable', 'string', 'max:50'],
             'pack_unit_name'     => ['nullable', 'string', 'max:50'],

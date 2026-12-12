@@ -15,6 +15,10 @@ const props = defineProps({
   isMasterSearching: { type: Boolean, default: false },
   masterFound: { type: Boolean, default: false },
   masterFoundProduct: { type: Object, default: null },
+  showGroupSelector: { type: Boolean, default: false },
+  groups: { type: Array, default: () => [] },
+  loadingGroups: { type: Boolean, default: false },
+  selectedGroup: { type: Object, default: null },
   xs: { type: Boolean, default: false },
 });
 
@@ -23,6 +27,8 @@ const emit = defineEmits([
   "update:imageFile",
   "open-lab-dialog",
   "open-img-preview",
+  "group-selected",
+  "remove-group",
   "submit",
 ]);
 
@@ -204,6 +210,41 @@ watch(
                 :error-messages="formErrors.origin_id"
                 class="rounded-lg font-weight-black"
                 hide-details="auto"
+              />
+            </VCol>
+
+            <!-- Grupo (integrado en Ficha y Precios para Farmacia) -->
+            <VCol v-if="showGroupSelector && brandingStore.settings?.enable_groups !== false" cols="12" md="4">
+              <div v-if="formData.group?.name" class="d-flex align-center h-100">
+                <VChip
+                  color="primary"
+                  variant="tonal"
+                  label
+                  closable
+                  class="font-weight-black px-3 rounded-lg w-100 justify-space-between"
+                  height="46"
+                  @click:close="emit('remove-group')"
+                >
+                  <span class="text-truncate">GRUPO: {{ formData.group.name }}</span>
+                </VChip>
+              </div>
+              <VAutocomplete
+                v-else
+                :model-value="selectedGroup"
+                :items="groups"
+                item-title="name"
+                item-value="id"
+                label="Grupo (Terapéutico / Equivalentes)"
+                placeholder="Buscar grupo..."
+                variant="outlined"
+                density="comfortable"
+                clearable
+                return-object
+                :loading="loadingGroups"
+                :error-messages="formErrors.group_id"
+                class="rounded-lg font-weight-black"
+                hide-details="auto"
+                @update:model-value="emit('group-selected', $event)"
               />
             </VCol>
 

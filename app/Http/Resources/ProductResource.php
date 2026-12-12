@@ -42,6 +42,8 @@ class ProductResource extends JsonResource
             'is_favorite' => (bool) $this->is_favorite,
             'is_chronic' => (bool) $this->is_chronic,
             'treatment_duration_days' => (int) ($this->treatment_duration_days ?? 30),
+            'requires_cold_chain' => (bool) $this->requires_cold_chain,
+            'exclude_from_promotions' => (bool) $this->exclude_from_promotions,
             'is_active' => $this->is_active !== 0 && $this->is_active !== false,
             'no_pvp' => (bool) $this->no_pvp,
             'presentation' => $this->presentation,
