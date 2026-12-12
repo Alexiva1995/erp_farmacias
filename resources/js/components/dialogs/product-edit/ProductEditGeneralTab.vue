@@ -1,7 +1,8 @@
 <script setup>
-import { watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { toast } from "@/plugins/sweetalert";
 
 const props = defineProps({
   formData: { type: Object, required: true },
@@ -33,7 +34,65 @@ const emit = defineEmits([
 ]);
 
 const brandingStore = useBrandingStore();
-const { isRestaurant, isMiniMarket, isSportsRental, isSaasAdmin, labels } = storeToRefs(brandingStore);
+const { isPharmacy, isRestaurant, isMiniMarket, isSportsRental, isSaasAdmin, labels } = storeToRefs(brandingStore);
+
+const showAlternateBarcodes = ref(false);
+const newAltBarcode = ref("");
+const newAltLabel = ref("");
+
+const hasAlternateBarcodes = computed(() => {
+  return Array.isArray(props.formData.alternate_barcodes) && props.formData.alternate_barcodes.length > 0;
+});
+
+const alternateBarcodesError = computed(() => {
+  const errs = props.formErrors || {};
+  if (errs.alternate_barcodes) return errs.alternate_barcodes;
+  const nestedKey = Object.keys(errs).find((k) => k.startsWith("alternate_barcodes."));
+  return nestedKey ? errs[nestedKey] : null;
+});
+
+const toggleAlternateBarcodes = () => {
+  showAlternateBarcodes.value = !showAlternateBarcodes.value;
+};
+
+const addAlternateBarcode = () => {
+  const code = (newAltBarcode.value || "").trim();
+  if (!code) {
+    toast.error("Ingresa un código de barras alterno válido.");
+    return;
+  }
+
+  const mainCode = (props.formData.barcode || "").trim();
+  if (mainCode && code === mainCode) {
+    toast.error("El código alterno no puede ser igual al código de barras principal.");
+    return;
+  }
+
+  if (!Array.isArray(props.formData.alternate_barcodes)) {
+    props.formData.alternate_barcodes = [];
+  }
+
+  const alreadyExists = props.formData.alternate_barcodes.some(
+    (item) => (item.barcode || "").trim() === code
+  );
+  if (alreadyExists) {
+    toast.error("Este código de barras alterno ya fue agregado.");
+    return;
+  }
+
+  props.formData.alternate_barcodes.push({
+    barcode: code,
+    label: (newAltLabel.value || "").trim() || null,
+  });
+
+  newAltBarcode.value = "";
+  newAltLabel.value = "";
+};
+
+const removeAlternateBarcode = (index) => {
+  if (!Array.isArray(props.formData.alternate_barcodes)) return;
+  props.formData.alternate_barcodes.splice(index, 1);
+};
 
 const isFieldEnabled = (fieldKey) => {
   const fields = brandingStore.settings?.product_form_fields;
@@ -131,19 +190,111 @@ watch(
                 class="rounded-lg font-weight-black"
                 hide-details="auto"
               >
-                <template #append-inner v-if="masterFound">
-                  <VChip
-                    size="x-small"
-                    color="success"
-                    variant="elevated"
-                    class="font-weight-bold cursor-pointer"
-                    title="Producto homologado en el Catálogo Maestro"
-                  >
-                    <VIcon start size="13" icon="tabler-cloud-check" />
-                    ID #{{ masterFoundProduct?.id }}
-                  </VChip>
+                <template #append-inner>
+                  <div class="d-flex align-center gap-1">
+                    <VChip
+                      v-if="masterFound"
+                      size="x-small"
+                      color="success"
+                      variant="elevated"
+                      class="font-weight-bold cursor-pointer"
+                      title="Producto homologado en el Catálogo Maestro"
+                    >
+                      <VIcon start size="13" icon="tabler-cloud-check" />
+                      ID #{{ masterFoundProduct?.id }}
+                    </VChip>
+                    <VBtn
+                      v-if="isPharmacy"
+                      icon="tabler-plus"
+                      variant="tonal"
+                      color="primary"
+                      size="x-small"
+                      class="rounded-lg"
+                      title="Añadir código de barras alterno"
+                      @click.stop="toggleAlternateBarcodes"
+                    />
+                  </div>
                 </template>
               </VTextField>
+            </VCol>
+
+            <!-- Códigos de Barras Alternos (solo cuando se pulsa + o ya existen) -->
+            <VCol
+              v-if="isPharmacy && isFieldEnabled('barcode') && (showAlternateBarcodes || hasAlternateBarcodes || alternateBarcodesError)"
+              cols="12"
+            >
+              <div class="pa-3 bg-light rounded-xl border-dashed-2 d-flex flex-column gap-2">
+                <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                  <span class="text-caption font-weight-black text-primary uppercase letter-spacing-1">
+                    Códigos de Barras Alternos ({{ formData.alternate_barcodes?.length || 0 }}/15)
+                  </span>
+                  <VAlert
+                    v-if="alternateBarcodesError"
+                    type="error"
+                    variant="tonal"
+                    density="compact"
+                    class="py-1 px-2 text-caption mb-0"
+                  >
+                    {{ Array.isArray(alternateBarcodesError) ? alternateBarcodesError[0] : alternateBarcodesError }}
+                  </VAlert>
+                </div>
+
+                <div v-if="hasAlternateBarcodes" class="d-flex flex-wrap gap-2">
+                  <VChip
+                    v-for="(alt, idx) in formData.alternate_barcodes"
+                    :key="`${alt.barcode}-${idx}`"
+                    color="primary"
+                    variant="tonal"
+                    size="small"
+                    closable
+                    class="font-weight-bold"
+                    @click:close="removeAlternateBarcode(idx)"
+                  >
+                    <VIcon icon="tabler-barcode" size="14" class="me-1" />
+                    {{ alt.barcode }}
+                    <span v-if="alt.label" class="ms-1 text-medium-emphasis">({{ alt.label }})</span>
+                  </VChip>
+                </div>
+
+                <VRow dense class="align-center">
+                  <VCol cols="12" sm="5">
+                    <VTextField
+                      v-model="newAltBarcode"
+                      label="Código alterno"
+                      placeholder="Escanea o escribe el código"
+                      variant="outlined"
+                      density="compact"
+                      hide-details
+                      class="bg-surface rounded-lg"
+                      @keydown.enter.prevent="addAlternateBarcode"
+                    />
+                  </VCol>
+                  <VCol cols="12" sm="5">
+                    <VTextField
+                      v-model="newAltLabel"
+                      label="Etiqueta (opcional)"
+                      placeholder="Ej: Empaque promo, Versión COL"
+                      variant="outlined"
+                      density="compact"
+                      hide-details
+                      class="bg-surface rounded-lg"
+                      @keydown.enter.prevent="addAlternateBarcode"
+                    />
+                  </VCol>
+                  <VCol cols="12" sm="2">
+                    <VBtn
+                      color="primary"
+                      variant="flat"
+                      size="small"
+                      block
+                      class="rounded-lg font-weight-bold"
+                      @click="addAlternateBarcode"
+                    >
+                      Agregar
+                    </VBtn>
+                  </VCol>
+                </VRow>
+              </div>
             </VCol>
 
             <!-- Principio Activo -->

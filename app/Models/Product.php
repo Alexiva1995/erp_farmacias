@@ -149,6 +149,13 @@ class Product extends Model
         'is_sub_recipe',
         'yield_percentage',
         'exclude_from_promotions',
+        'min_stock',
+        'max_stock',
+        'reorder_point',
+        'allow_fractional_sale',
+        'fraction_unit_name',
+        'fractions_per_box',
+        'fraction_sale_price',
     ];
 
     /**
@@ -200,6 +207,12 @@ class Product extends Model
         'units_per_master_box' => 'integer',
         'requires_cold_chain' => 'boolean',
         'is_sub_recipe' => 'boolean',
+        'min_stock' => 'float',
+        'max_stock' => 'float',
+        'reorder_point' => 'float',
+        'allow_fractional_sale' => 'boolean',
+        'fractions_per_box' => 'integer',
+        'fraction_sale_price' => 'float',
     ];
 
 
@@ -215,6 +228,14 @@ class Product extends Model
     public function laboratory(): BelongsTo
     {
         return $this->belongsTo(Laboratory::class);
+    }
+
+    /**
+     * Un producto puede tener múltiples códigos de barras alternos.
+     */
+    public function barcodes(): HasMany
+    {
+        return $this->hasMany(ProductBarcode::class);
     }
 
     /**

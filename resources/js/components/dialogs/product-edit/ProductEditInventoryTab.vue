@@ -18,9 +18,26 @@ const props = defineProps({
 
 const brandingStore = useBrandingStore();
 const { canViewCost, canViewPrice, canEdit, canEditPrice } = useProductPermissions();
-const { isRestaurant, isMiniMarket, isSportsRental, isSaasAdmin } = storeToRefs(brandingStore);
+const { isPharmacy, isRestaurant, isMiniMarket, isSportsRental, isSaasAdmin } = storeToRefs(brandingStore);
 const showLocations = computed(() => brandingStore.settings?.enable_locations !== false);
 const showExpirations = computed(() => brandingStore.settings?.enable_expirations !== false);
+
+const fractionUnitSuggestions = ["Blíster", "Sobre", "Ampolla", "Unidad"];
+
+const suggestedFractionPrice = computed(() => {
+  const salePrice = Number(props.formData.sale_price);
+  const perBox = Number(props.formData.fractions_per_box);
+  if (!Number.isFinite(salePrice) || salePrice <= 0 || !Number.isFinite(perBox) || perBox < 2) {
+    return null;
+  }
+  return Number((salePrice / perBox).toFixed(4));
+});
+
+const applySuggestedFractionPrice = () => {
+  if (suggestedFractionPrice.value !== null && canEditPrice.value) {
+    props.formData.fraction_sale_price = suggestedFractionPrice.value;
+  }
+};
 
 const isFieldEnabled = (fieldKey) => {
   const fields = brandingStore.settings?.product_form_fields;
@@ -309,6 +326,155 @@ const liveMargin = computed(() => {
               hide-details="auto"
             />
           </VCol>
+
+          <!-- Umbrales de Stock y Venta Fraccionada (Farmacia) -->
+          <template v-if="showSwitches && isPharmacy">
+            <VCol cols="12" class="mt-3">
+              <div class="pa-3 bg-light rounded-xl border-dashed-2">
+                <div class="d-flex align-center gap-2 mb-3">
+                  <VIcon icon="tabler-adjustments-horizontal" size="18" color="primary" />
+                  <span class="text-caption font-weight-black text-high-emphasis uppercase letter-spacing-1">
+                    Umbrales de Reposición de Stock
+                  </span>
+                </div>
+                <VRow dense>
+                  <VCol cols="12" sm="4">
+                    <VTextField
+                      v-model="formData.min_stock"
+                      label="Stock Mínimo"
+                      type="number"
+                      step="any"
+                      min="0"
+                      variant="outlined"
+                      density="compact"
+                      :disabled="!canEdit"
+                      :error-messages="formErrors.min_stock"
+                      class="bg-surface rounded-lg font-weight-bold"
+                      hide-details="auto"
+                    />
+                  </VCol>
+                  <VCol cols="12" sm="4">
+                    <VTextField
+                      v-model="formData.reorder_point"
+                      label="Punto de Reorden"
+                      type="number"
+                      step="any"
+                      min="0"
+                      variant="outlined"
+                      density="compact"
+                      :disabled="!canEdit"
+                      :error-messages="formErrors.reorder_point"
+                      class="bg-surface rounded-lg font-weight-bold"
+                      hide-details="auto"
+                    />
+                  </VCol>
+                  <VCol cols="12" sm="4">
+                    <VTextField
+                      v-model="formData.max_stock"
+                      label="Stock Máximo"
+                      type="number"
+                      step="any"
+                      min="0"
+                      variant="outlined"
+                      density="compact"
+                      :disabled="!canEdit"
+                      :error-messages="formErrors.max_stock"
+                      class="bg-surface rounded-lg font-weight-bold"
+                      hide-details="auto"
+                    />
+                  </VCol>
+                </VRow>
+              </div>
+            </VCol>
+
+            <VCol cols="12" class="mt-2">
+              <div class="pa-3 bg-light rounded-xl border-dashed-2">
+                <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                  <VSwitch
+                    v-model="formData.allow_fractional_sale"
+                    label="Permitir venta fraccionada / por blíster"
+                    :true-value="1"
+                    :false-value="0"
+                    :disabled="!canEdit"
+                    color="primary"
+                    density="compact"
+                    hide-details
+                    class="font-weight-black"
+                  />
+                  <VChip
+                    v-if="formData.allow_fractional_sale && Number(formData.fractions_per_box) >= 2"
+                    size="x-small"
+                    color="info"
+                    variant="tonal"
+                    class="font-weight-bold"
+                  >
+                    1 caja = {{ formData.fractions_per_box }} {{ formData.fraction_unit_name || 'fracciones' }} (listo para IA/crónicos)
+                  </VChip>
+                </div>
+
+                <VRow v-if="formData.allow_fractional_sale" dense class="mt-3">
+                  <VCol cols="12" sm="4">
+                    <VCombobox
+                      v-model="formData.fraction_unit_name"
+                      :items="fractionUnitSuggestions"
+                      label="Unidad de fracción"
+                      placeholder="Ej: Blíster, Sobre"
+                      variant="outlined"
+                      density="compact"
+                      :disabled="!canEdit"
+                      :error-messages="formErrors.fraction_unit_name"
+                      class="bg-surface rounded-lg font-weight-bold"
+                      hide-details="auto"
+                    />
+                  </VCol>
+                  <VCol cols="12" sm="4">
+                    <VTextField
+                      v-model.number="formData.fractions_per_box"
+                      label="Fracciones por caja"
+                      type="number"
+                      min="2"
+                      max="1000"
+                      variant="outlined"
+                      density="compact"
+                      :disabled="!canEdit"
+                      :error-messages="formErrors.fractions_per_box"
+                      class="bg-surface rounded-lg font-weight-bold"
+                      hide-details="auto"
+                    />
+                  </VCol>
+                  <VCol cols="12" sm="4">
+                    <VTextField
+                      v-model="formData.fraction_sale_price"
+                      label="Precio por fracción"
+                      type="number"
+                      step="any"
+                      min="0"
+                      prefix="$"
+                      variant="outlined"
+                      density="compact"
+                      :readonly="!canEditPrice"
+                      :error-messages="formErrors.fraction_sale_price"
+                      :hint="suggestedFractionPrice !== null ? `Sugerido: $${suggestedFractionPrice}` : undefined"
+                      :persistent-hint="suggestedFractionPrice !== null"
+                      class="bg-surface rounded-lg font-weight-bold"
+                      hide-details="auto"
+                    >
+                      <template v-if="suggestedFractionPrice !== null && canEditPrice" #append-inner>
+                        <VBtn
+                          icon="tabler-wand"
+                          variant="text"
+                          size="x-small"
+                          color="primary"
+                          title="Aplicar precio sugerido"
+                          @click="applySuggestedFractionPrice"
+                        />
+                      </template>
+                    </VTextField>
+                  </VCol>
+                </VRow>
+              </div>
+            </VCol>
+          </template>
 
           <template v-if="showPricingAndStock">
             <VCol v-if="isNewProduct && !canEditPrice" cols="12" class="mt-2">

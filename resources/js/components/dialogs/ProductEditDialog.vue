@@ -102,6 +102,7 @@ const fieldToTabMap = computed(() => {
       stock: 0,
       initial_lot_number: 0,
       initial_expiration_date: 0,
+      alternate_barcodes: 0,
       psychotropic: 1,
       requires_cold_chain: 1,
       exclude_from_promotions: 1,
@@ -111,6 +112,13 @@ const fieldToTabMap = computed(() => {
       is_novaventa: 1,
       is_scarce: 1,
       is_unified_group: 1,
+      min_stock: 1,
+      max_stock: 1,
+      reorder_point: 1,
+      allow_fractional_sale: 1,
+      fraction_unit_name: 1,
+      fractions_per_box: 1,
+      fraction_sale_price: 1,
       variants: brandingStore.settings?.enable_variations ? 3 : 0,
     };
   }
@@ -238,6 +246,14 @@ const resetFormData = () => {
     treatment_duration_days: 30,
     requires_cold_chain: 0,
     exclude_from_promotions: 0,
+    min_stock: null,
+    max_stock: null,
+    reorder_point: null,
+    allow_fractional_sale: 0,
+    fraction_unit_name: "",
+    fractions_per_box: null,
+    fraction_sale_price: null,
+    alternate_barcodes: [],
     lots: [],
     photo_url: null,
     presentation: null,
@@ -277,6 +293,20 @@ watch(
       clonedProduct.treatment_duration_days = clonedProduct.treatment_duration_days ?? 30;
       clonedProduct.requires_cold_chain = clonedProduct.requires_cold_chain ? 1 : 0;
       clonedProduct.exclude_from_promotions = clonedProduct.exclude_from_promotions ? 1 : 0;
+      clonedProduct.allow_fractional_sale = clonedProduct.allow_fractional_sale ? 1 : 0;
+      clonedProduct.fraction_unit_name = clonedProduct.fraction_unit_name || "";
+      clonedProduct.fractions_per_box = clonedProduct.fractions_per_box ?? null;
+      clonedProduct.fraction_sale_price = clonedProduct.fraction_sale_price ?? null;
+      clonedProduct.min_stock = clonedProduct.min_stock ?? null;
+      clonedProduct.max_stock = clonedProduct.max_stock ?? null;
+      clonedProduct.reorder_point = clonedProduct.reorder_point ?? null;
+      clonedProduct.alternate_barcodes = Array.isArray(clonedProduct.alternate_barcodes)
+        ? clonedProduct.alternate_barcodes.map((b) => ({
+            id: b.id || null,
+            barcode: b.barcode || "",
+            label: b.label || null,
+          }))
+        : [];
       clonedProduct.initial_lot_number = "";
       clonedProduct.initial_expiration_date = "";
       clonedProduct.purchase_unit_name = clonedProduct.purchase_unit_name || "Paquete";
@@ -518,6 +548,16 @@ const submitForm = () => {
     formData.value.supplier_ids.forEach((id) => {
       payload.append("supplier_ids[]", id);
     });
+  }
+
+  if (Array.isArray(formData.value.alternate_barcodes)) {
+    const cleanedBarcodes = formData.value.alternate_barcodes
+      .map((item) => ({
+        barcode: String(item?.barcode || "").trim(),
+        label: item?.label ? String(item.label).trim() : null,
+      }))
+      .filter((item) => item.barcode !== "");
+    payload.append("alternate_barcodes", JSON.stringify(cleanedBarcodes));
   }
 
   if (Array.isArray(formData.value.variants) && formData.value.variants.length > 0) {

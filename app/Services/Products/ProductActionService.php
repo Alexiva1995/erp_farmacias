@@ -176,6 +176,17 @@ class ProductActionService
             }
         }
 
+        $alternateBarcodes = $validatedData['alternate_barcodes'] ?? null;
+        if (array_key_exists('alternate_barcodes', $validatedData)) {
+            unset($validatedData['alternate_barcodes']);
+        }
+
+        if (array_key_exists('allow_fractional_sale', $validatedData) && !$validatedData['allow_fractional_sale']) {
+            $validatedData['fraction_unit_name'] = null;
+            $validatedData['fractions_per_box'] = null;
+            $validatedData['fraction_sale_price'] = null;
+        }
+
         $initialStock = (float) ($validatedData['initial_stock'] ?? $validatedData['stock'] ?? 0);
         $initialLotNumber = !empty($validatedData['initial_lot_number'])
             ? trim((string) $validatedData['initial_lot_number'])
@@ -370,7 +381,15 @@ class ProductActionService
             }
         }
 
-        $product->load(['category', 'laboratory', 'origin', 'lots', 'group', 'productSuppliers', 'variants']);
+        if ($alternateBarcodes !== null) {
+            $this->syncAlternateBarcodes($product, $alternateBarcodes);
+        }
+
+        $relations = ['category', 'laboratory', 'origin', 'lots', 'group', 'productSuppliers', 'variants'];
+        if (Schema::hasTable('product_barcodes')) {
+            $relations[] = 'barcodes';
+        }
+        $product->load($relations);
 
         return $product;
     }
@@ -458,6 +477,18 @@ class ProductActionService
                 $supplierIds[] = $singleSupplierId;
                 $supplierIds = array_unique($supplierIds);
             }
+        }
+
+        $alternateBarcodes = null;
+        if ($canEdit && array_key_exists('alternate_barcodes', $validatedData)) {
+            $alternateBarcodes = $validatedData['alternate_barcodes'] ?? [];
+            unset($validatedData['alternate_barcodes']);
+        }
+
+        if ($canEdit && array_key_exists('allow_fractional_sale', $validatedData) && !$validatedData['allow_fractional_sale']) {
+            $validatedData['fraction_unit_name'] = null;
+            $validatedData['fractions_per_box'] = null;
+            $validatedData['fraction_sale_price'] = null;
         }
 
         // Extraer variantes antes de actualizar
@@ -613,11 +644,54 @@ class ProductActionService
             }
         }
 
+        if ($canEdit && $alternateBarcodes !== null) {
+            $this->syncAlternateBarcodes($product, $alternateBarcodes);
+        }
+
         $product = $this->syncUpdatedProductWithMaster($product, $newPath !== null);
 
-        $product->load(['category', 'laboratory', 'origin', 'lots', 'group', 'productSuppliers', 'variants']);
+        $relations = ['category', 'laboratory', 'origin', 'lots', 'group', 'productSuppliers', 'variants'];
+        if (Schema::hasTable('product_barcodes')) {
+            $relations[] = 'barcodes';
+        }
+        $product->load($relations);
 
         return $product;
+    }
+
+    /**
+     * Sincroniza los códigos de barras alternos de un producto sin duplicados.
+     */
+    private function syncAlternateBarcodes(Product $product, array $barcodes): void
+    {
+        if (!Schema::hasTable('product_barcodes')) {
+            return;
+        }
+
+        $normalized = [];
+        foreach ($barcodes as $entry) {
+            $code = is_array($entry) ? trim((string) ($entry['barcode'] ?? '')) : trim((string) $entry);
+            if ($code === '' || $code === $product->barcode) {
+                continue;
+            }
+            $label = is_array($entry) && isset($entry['label']) ? trim((string) $entry['label']) : null;
+            $normalized[$code] = ($label === '' || $label === 'null') ? null : $label;
+        }
+
+        $codes = array_keys($normalized);
+        if (empty($codes)) {
+            $product->barcodes()->delete();
+            return;
+        }
+
+        $product->barcodes()->whereNotIn('barcode', $codes)->delete();
+
+        foreach ($normalized as $code => $label) {
+            $product->barcodes()->updateOrCreate(
+                ['barcode' => $code],
+                ['label' => $label]
+            );
+        }
     }
 
     /**

@@ -732,6 +732,15 @@ class SupplierQueryService
                                         }
                                     }
 
+                                    if (!$product && \Illuminate\Support\Facades\Schema::hasTable('product_barcodes')) {
+                                        $altBarcode = \App\Models\ProductBarcode::where('barcode', $normalizedBarcode)->first();
+                                        if ($altBarcode && $altBarcode->product_id) {
+                                            $product = Product::withoutGlobalScopes()
+                                                ->withTrashed()
+                                                ->find($altBarcode->product_id);
+                                        }
+                                    }
+
                                     if ($product) {
                                         if ($product->trashed()) {
                                             $product->restore();

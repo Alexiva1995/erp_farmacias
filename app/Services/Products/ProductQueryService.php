@@ -38,6 +38,9 @@ class ProductQueryService
         if (Schema::hasTable('product_variants')) {
             $with[] = 'variants';
         }
+        if (Schema::hasTable('product_barcodes')) {
+            $with[] = 'barcodes:id,product_id,barcode,label';
+        }
 
         $query = Product::query()
             ->select('products.*')
@@ -125,8 +128,9 @@ class ProductQueryService
 
             $hasVariantsTable = Schema::hasTable('product_variants');
             $hasVariantsSkuCol = $hasVariantsTable && Schema::hasColumn('product_variants', 'sku');
+            $hasBarcodesTable = Schema::hasTable('product_barcodes');
 
-            $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch, $hasVariantsTable, $hasVariantsSkuCol) {
+            $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch, $hasVariantsTable, $hasVariantsSkuCol, $hasBarcodesTable) {
 
                 if ($isStrictSearch) {
                     // Búsqueda estricta: usar REGEXP con límites de palabra para coincidencias exactas
@@ -140,6 +144,11 @@ class ProductQueryService
                     if ($hasVariantsTable) {
                         $subQuery->orWhereHas('variants', function ($vQuery) use ($searchTerm) {
                             $vQuery->where('barcode', '=', $searchTerm);
+                        });
+                    }
+                    if ($hasBarcodesTable) {
+                        $subQuery->orWhereHas('barcodes', function ($bQuery) use ($searchTerm) {
+                            $bQuery->where('barcode', '=', $searchTerm);
                         });
                     }
                 } else {
@@ -160,6 +169,11 @@ class ProductQueryService
                                 }
                             });
                         }
+                        if ($hasBarcodesTable) {
+                            $subQuery->orWhereHas('barcodes', function ($bQuery) use ($searchTerm) {
+                                $bQuery->where('barcode', 'like', "%{$searchTerm}%");
+                            });
+                        }
                         $subQuery->orWhereHas('laboratory', function ($labQuery) use ($searchTerm) {
                             $labQuery->where('name', 'like', "%{$searchTerm}%");
                         });
@@ -169,7 +183,7 @@ class ProductQueryService
                         foreach ($words as $word) {
                             if (empty($word)) continue;
                             $wordPattern = "%{$word}%";
-                            $subQuery->where(function ($wordQuery) use ($wordPattern, $word) {
+                            $subQuery->where(function ($wordQuery) use ($wordPattern, $word, $hasBarcodesTable) {
                                 // Para palabras numéricas: ID exacto; para el resto: LIKE
                                 $wordQuery->where('name', 'like', $wordPattern)
                                     ->orWhere('active_ingredient', 'like', $wordPattern)
@@ -177,6 +191,11 @@ class ProductQueryService
                                     ->orWhereHas('laboratory', function ($labQuery) use ($wordPattern) {
                                         $labQuery->where('name', 'like', $wordPattern);
                                     });
+                                if ($hasBarcodesTable) {
+                                    $wordQuery->orWhereHas('barcodes', function ($bQuery) use ($wordPattern) {
+                                        $bQuery->where('barcode', 'like', $wordPattern);
+                                    });
+                                }
                                 if (ctype_digit($word)) {
                                     $wordQuery->orWhere('id', '=', (int) $word);
                                 } else {
@@ -400,7 +419,15 @@ class ProductQueryService
 
     public function searchBarcodeProduct(Request $request)
     {
-        $product = Product::where('barcode', $request->barcode)
+        $barcode = trim((string) $request->barcode);
+        $hasBarcodesTable = Schema::hasTable('product_barcodes');
+
+        $product = Product::where(function ($q) use ($barcode, $hasBarcodesTable) {
+                $q->where('barcode', $barcode);
+                if ($hasBarcodesTable) {
+                    $q->orWhereHas('barcodes', fn ($bQuery) => $bQuery->where('barcode', $barcode));
+                }
+            })
             ->where('no_pvp', '!=', 1)
             ->where(function ($q) {
                 $q->where('products.is_sub_recipe', false)
@@ -764,7 +791,11 @@ class ProductQueryService
      */
     public function findByIdForListing(int $productId, bool $includeSubRecipes, bool $isMasterContext): ?Product
     {
-        $productQuery = Product::with(['category', 'laboratory', 'origin', 'group', 'profitability', 'lots', 'productSuppliers', 'variants'])
+        $with = ['category', 'laboratory', 'origin', 'group', 'profitability', 'lots', 'productSuppliers', 'variants'];
+        if (Schema::hasTable('product_barcodes')) {
+            $with[] = 'barcodes:id,product_id,barcode,label';
+        }
+        $productQuery = Product::with($with)
             ->where('id', $productId);
 
         if (!$includeSubRecipes) {
@@ -808,7 +839,7 @@ class ProductQueryService
 
         return $query->select($selectCols)
             ->with('laboratory:id,name')
-            ->without(['lots', 'origin', 'category', 'group', 'profitability']);
+            ->without(['lots', 'origin', 'category', 'group', 'profitability', 'barcodes']);
     }
 
     /**
