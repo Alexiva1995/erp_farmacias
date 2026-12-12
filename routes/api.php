@@ -281,6 +281,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
 
     // Rutas de Productos (protegidas por ProductPolicy)
     Route::get('/products', [ProductController::class, 'index'])->middleware('can:viewAny,App\Models\Product');
+    Route::get('/products/kpis', [ProductController::class, 'kpis'])->middleware('can:viewAny,App\Models\Product');
     Route::get('/products/incomplete', [ProductController::class, 'incomplete'])->middleware('can:viewAny,App\Models\Product');
     Route::get('/products/without-group', [ProductController::class, 'withoutGroup'])->middleware('can:viewAny,App\Models\Product');
     Route::get('/productsAll', [ProductController::class, 'getProducts'])->middleware('can:viewAny,App\Models\Product');
@@ -290,12 +291,14 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
     Route::patch('/products/incomplete/{product}', [ProductController::class, 'updateIncomplete'])->middleware('can:update,product');
     Route::patch('/products/without-group/{product}', [ProductController::class, 'updateProductGroup'])->middleware('can:update,product');
     Route::get('/products/{product}/stats', [ProductController::class, 'getStats'])->middleware('can:view,product');
+    Route::get('/products/{product}/price-history', [ProductController::class, 'priceHistory'])->middleware('can:view,product');
     Route::get('/products/{product}/next-lot-number', [ProductController::class, 'getNextLotNumber'])->middleware('can:view,product');
     Route::post('/products/bulk-actions', [ProductController::class, 'bulkActions']);
     Route::post('/products', [ProductController::class, 'store'])->middleware('can:create,App\Models\Product');
     Route::delete('/products/{product}', [ProductController::class, 'destroy'])->middleware('can:delete,product');
     Route::post('/products/{id}/restore', [ProductController::class, 'restore'])->middleware('can:restore,App\Models\Product');
     Route::get('/products/export', [ProductController::class, 'export'])->middleware('can:export,App\Models\Product');
+    Route::post('/products/shelf-labels', [ProductController::class, 'shelfLabels'])->middleware('can:viewAny,App\Models\Product');
     Route::post('/products/{product}/toggle-scarce', [ProductController::class, 'toggleScarce'])->middleware('can:update,product');
     Route::post('/products/{product}/toggle-active', [ProductController::class, 'toggleActive'])->middleware('can:update,product');
     Route::post('/public/ecommerce/products/{id}/toggle-favorite', [EcommerceController::class, 'toggleFavorite'])->middleware('can:update,App\Models\Product');

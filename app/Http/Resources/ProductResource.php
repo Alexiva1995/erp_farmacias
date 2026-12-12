@@ -42,6 +42,15 @@ class ProductResource extends JsonResource
             'is_favorite' => (bool) $this->is_favorite,
             'is_chronic' => (bool) $this->is_chronic,
             'treatment_duration_days' => (int) ($this->treatment_duration_days ?? 30),
+            'requires_cold_chain' => (bool) $this->requires_cold_chain,
+            'exclude_from_promotions' => (bool) $this->exclude_from_promotions,
+            'min_stock' => $this->min_stock !== null ? (float) $this->min_stock : null,
+            'max_stock' => $this->max_stock !== null ? (float) $this->max_stock : null,
+            'reorder_point' => $this->reorder_point !== null ? (float) $this->reorder_point : null,
+            'allow_fractional_sale' => (bool) $this->allow_fractional_sale,
+            'fraction_unit_name' => $this->fraction_unit_name,
+            'fractions_per_box' => $this->fractions_per_box !== null ? (int) $this->fractions_per_box : null,
+            'fraction_sale_price' => $this->fraction_sale_price !== null ? (float) $this->fraction_sale_price : null,
             'is_active' => $this->is_active !== 0 && $this->is_active !== false,
             'no_pvp' => (bool) $this->no_pvp,
             'presentation' => $this->presentation,
@@ -115,6 +124,15 @@ class ProductResource extends JsonResource
                         'is_active' => $variant->is_active ?? true,
                     ];
                 });
+            }),
+            'alternate_barcodes' => $this->whenLoaded('barcodes', function () {
+                return $this->barcodes->map(function ($item) {
+                    return [
+                        'id' => $item->id,
+                        'barcode' => $item->barcode,
+                        'label' => $item->label,
+                    ];
+                })->values();
             }),
         ];
     }

@@ -40,6 +40,38 @@ class StoreProductRequest extends FormRequest
         if ($this->has('is_chronic') && $this->input('is_chronic') !== null) {
             $merges['is_chronic'] = filter_var($this->input('is_chronic'), FILTER_VALIDATE_BOOLEAN);
         }
+        foreach (['requires_cold_chain', 'exclude_from_promotions', 'allow_fractional_sale'] as $boolField) {
+            if ($this->has($boolField) && $this->input($boolField) !== null) {
+                $merges[$boolField] = filter_var($this->input($boolField), FILTER_VALIDATE_BOOLEAN);
+            }
+        }
+        if ($this->has('alternate_barcodes')) {
+            $rawBarcodes = $this->input('alternate_barcodes');
+            if (is_string($rawBarcodes)) {
+                $decoded = json_decode($rawBarcodes, true);
+                $rawBarcodes = is_array($decoded) ? $decoded : [];
+            }
+            if (is_array($rawBarcodes)) {
+                $merges['alternate_barcodes'] = array_values(array_map(function ($item) {
+                    if (!is_array($item)) {
+                        return ['barcode' => trim((string) $item), 'label' => null];
+                    }
+                    $label = isset($item['label']) ? trim((string) $item['label']) : null;
+                    return [
+                        'barcode' => isset($item['barcode']) ? trim((string) $item['barcode']) : '',
+                        'label' => ($label === '' || $label === 'null') ? null : $label,
+                    ];
+                }, $rawBarcodes));
+            }
+        }
+        if ($this->has('initial_lot_number')) {
+            $val = $this->input('initial_lot_number');
+            $merges['initial_lot_number'] = ($val === null || $val === '' || $val === 'null' || $val === 'undefined') ? null : trim((string) $val);
+        }
+        if ($this->has('initial_expiration_date')) {
+            $val = $this->input('initial_expiration_date');
+            $merges['initial_expiration_date'] = ($val === null || $val === '' || $val === 'null' || $val === 'undefined') ? null : trim((string) $val);
+        }
 
         if ($canEditPrice) {
             if ($this->has('iva')) {
@@ -166,6 +198,16 @@ class StoreProductRequest extends FormRequest
 
                         $labName = $existingProduct->laboratory?->name ?? 'Sin Laboratorio';
                         $fail("El código de barras '{$value}' ya está asignado al producto ID #{$existingProduct->id} - {$existingProduct->name} (Lab: {$labName}).");
+                        return;
+                    }
+
+                    if (\Illuminate\Support\Facades\Schema::hasTable('product_barcodes')) {
+                        $altConflict = \App\Models\ProductBarcode::where('barcode', $value)
+                            ->when($productId, fn ($q) => $q->where('product_id', '!=', $productId))
+                            ->first();
+                        if ($altConflict) {
+                            $fail("El código de barras '{$value}' ya está registrado como código alterno en el producto ID #{$altConflict->product_id}.");
+                        }
                     }
                 },
             ],
@@ -183,6 +225,62 @@ class StoreProductRequest extends FormRequest
             'is_unified_group' => ['sometimes', 'boolean'],
             'is_chronic'       => ['nullable', 'boolean'],
             'treatment_duration_days' => ['nullable', 'integer', 'min:1', 'max:365'],
+            'requires_cold_chain'     => ['nullable', 'boolean'],
+            'exclude_from_promotions' => ['nullable', 'boolean'],
+            'initial_lot_number'      => ['nullable', 'string', 'max:100'],
+            'initial_expiration_date' => ['nullable', 'date'],
+            'min_stock'               => ['nullable', 'numeric', 'min:0'],
+            'max_stock'               => [
+                'nullable',
+                'numeric',
+                'min:0',
+                function ($attribute, $value, $fail) {
+                    $min = $this->input('min_stock');
+                    if ($value !== null && $value !== '' && $min !== null && $min !== '' && (float) $value < (float) $min) {
+                        $fail('El stock máximo debe ser mayor o igual al stock mínimo.');
+                    }
+                },
+            ],
+            'reorder_point'           => ['nullable', 'numeric', 'min:0'],
+            'allow_fractional_sale'   => ['nullable', 'boolean'],
+            'fraction_unit_name'      => ['nullable', 'string', 'max:50', 'required_if:allow_fractional_sale,1,true'],
+            'fractions_per_box'       => ['nullable', 'integer', 'min:2', 'max:1000', 'required_if:allow_fractional_sale,1,true'],
+            'fraction_sale_price'     => ['nullable', 'numeric', 'min:0'],
+            'alternate_barcodes'      => ['nullable', 'array', 'max:15'],
+            'alternate_barcodes.*.barcode' => [
+                'required',
+                'string',
+                'max:100',
+                'distinct',
+                function ($attribute, $value, $fail) use ($productId) {
+                    $code = trim((string) $value);
+                    if ($code === '') {
+                        return;
+                    }
+                    $mainBarcode = trim((string) ($this->input('barcode') ?? ''));
+                    if ($mainBarcode !== '' && $code === $mainBarcode) {
+                        $fail("El código alterno '{$code}' no puede ser igual al código de barras principal.");
+                        return;
+                    }
+                    $existingMain = \App\Models\Product::withoutGlobalScope('not_pending')
+                        ->where('barcode', $code)
+                        ->when($productId, fn ($q) => $q->where('id', '!=', $productId))
+                        ->first();
+                    if ($existingMain) {
+                        $fail("El código alterno '{$code}' ya pertenece al producto ID #{$existingMain->id}.");
+                        return;
+                    }
+                    if (\Illuminate\Support\Facades\Schema::hasTable('product_barcodes')) {
+                        $existingAlt = \App\Models\ProductBarcode::where('barcode', $code)
+                            ->when($productId, fn ($q) => $q->where('product_id', '!=', $productId))
+                            ->first();
+                        if ($existingAlt) {
+                            $fail("El código alterno '{$code}' ya está registrado en el producto ID #{$existingAlt->product_id}.");
+                        }
+                    }
+                },
+            ],
+            'alternate_barcodes.*.label' => ['nullable', 'string', 'max:80'],
             'presentation'     => ['nullable', 'numeric', 'min:0'],
             'purchase_unit_name' => ['nullable', 'string', 'max:50'],
             'pack_unit_name'     => ['nullable', 'string', 'max:50'],

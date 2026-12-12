@@ -1,6 +1,7 @@
 <script setup>
 import ProductEditDialog from "@/components/dialogs/ProductEditDialog.vue";
 import ProductFilters from "@/components/ProductFilters.vue";
+import ProductKpiBar from "@/components/inventory/ProductKpiBar.vue";
 import ProductStatsDialog from "@/components/dialogs/ProductStatsDialog.vue";
 import ProductTable from "@/components/ProductTable.vue";
 import axios from "@/plugins/axios";
@@ -12,7 +13,7 @@ import { useProductPermissions } from "@/composables/useProductPermissions";
 import { storeToRefs } from "pinia";
 import Swal from "sweetalert2";
 import { onMounted, onUnmounted, ref, watch, computed } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 
 const props = defineProps({
   isMaster: {
@@ -34,7 +35,9 @@ const {
 } = storeToRefs(catalogStore);
 const { canCreate, canEdit, canDelete, canExport } = useProductPermissions();
 const route = useRoute();
+const router = useRouter();
 const isMasterMode = computed(() => props.isMaster || route.path.startsWith('/master'));
+const showKpiBar = computed(() => !isMasterMode.value && !brandingStore.isSaasAdmin);
 const isDemoTenant = computed(() =>
   typeof window !== "undefined" && window.location.hostname.toLowerCase().startsWith("demo."),
 );
@@ -71,9 +74,18 @@ const handleSyncDemoFromMaster = async () => {
 const products = ref([]);
 const totalProduct = ref(0);
 const loading = ref(false);
+const kpis = ref({
+  active_skus: 0,
+  out_of_stock: 0,
+  expiring_soon: 0,
+  low_reorder: 0,
+  inventory_value: null,
+});
+const loadingKpis = ref(false);
+const locations = ref([]);
 
 const page = ref(1);
-const itemsPerPage = ref(10);
+const itemsPerPage = ref(25);
 const sortBy = ref("name");
 const orderBy = ref("asc");
 
@@ -89,6 +101,30 @@ const selectedRestaurantType = ref(null);
 const startDate = ref(null);
 const endDate = ref(null);
 const isStrictSearch = ref(false);
+const lowReorder = ref(false);
+const requiresColdChain = ref(false);
+const isPsychotropic = ref(false);
+const isChronic = ref(false);
+const isActiveFilter = ref(null);
+const selectedLocation = ref(null);
+const noSalesDays = ref(null);
+
+const DENSITY_STORAGE_KEY = "products_table_density";
+const tableDensity = ref(
+  typeof window !== "undefined" && window.localStorage.getItem(DENSITY_STORAGE_KEY) === "comfortable"
+    ? "comfortable"
+    : "compact"
+);
+
+watch(tableDensity, (val) => {
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(DENSITY_STORAGE_KEY, val);
+  }
+});
+
+const prefillBarcode = ref("");
+const prefillName = ref("");
+const isHydrated = ref(false);
 
 const isEditDialogVisible = ref(false);
 const isSavingProduct = ref(false);
@@ -137,10 +173,122 @@ const buildFilterParams = () => ({
   startDate: startDate.value || undefined,
   endDate: endDate.value || undefined,
   isStrictSearch: isStrictSearch.value || undefined,
+  low_reorder: lowReorder.value ? 1 : undefined,
+  requires_cold_chain: requiresColdChain.value ? 1 : undefined,
+  is_psychotropic: isPsychotropic.value ? 1 : undefined,
+  is_chronic: isChronic.value ? 1 : undefined,
+  ...(isActiveFilter.value !== null && isActiveFilter.value !== "" ? { is_active: isActiveFilter.value } : {}),
+  location_id: selectedLocation.value || undefined,
+  no_sales_days: noSalesDays.value || undefined,
   ...(productTypeFilter.value && { productType: productTypeFilter.value }),
   ...(selectedRestaurantType.value && { restaurantType: selectedRestaurantType.value }),
   ...(isMasterMode.value ? { is_master: 1 } : {}),
 });
+
+const fetchKpis = async () => {
+  if (!showKpiBar.value) return;
+  loadingKpis.value = true;
+  try {
+    const { data } = await axios.get("/products/kpis");
+    if (data?.data) {
+      kpis.value = data.data;
+    }
+  } catch (error) {
+    console.error("Error al obtener KPIs de inventario:", error);
+  } finally {
+    loadingKpis.value = false;
+  }
+};
+
+const fetchLocations = async () => {
+  if (isMasterMode.value || brandingStore.isSaasAdmin) return;
+  try {
+    const { data } = await axios.get("/locations");
+    locations.value = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
+  } catch (error) {
+    locations.value = [];
+  }
+};
+
+const syncQueryParams = () => {
+  if (!isHydrated.value) return;
+  const query = {};
+  if (searchQuery.value) query.q = searchQuery.value;
+  if (selectedLaboratory.value) query.lab = String(selectedLaboratory.value);
+  if (selectedOrigin.value) query.origin = String(selectedOrigin.value);
+  if (selectedGroup.value) query.group = String(selectedGroup.value);
+  if (selectedSupplier.value) query.supplier = String(selectedSupplier.value);
+  if (selectedCategory.value) query.category = String(selectedCategory.value);
+  if (stockStatusFilter.value !== null) query.hasStock = stockStatusFilter.value ? "1" : "0";
+  if (productTypeFilter.value) query.type = productTypeFilter.value;
+  if (startDate.value) query.startDate = startDate.value;
+  if (endDate.value) query.endDate = endDate.value;
+  if (isStrictSearch.value) query.strict = "1";
+  if (lowReorder.value) query.low_reorder = "1";
+  if (requiresColdChain.value) query.cold = "1";
+  if (isPsychotropic.value) query.psi = "1";
+  if (isChronic.value) query.chronic = "1";
+  if (isActiveFilter.value !== null && isActiveFilter.value !== "") query.active = isActiveFilter.value;
+  if (selectedLocation.value) query.loc = String(selectedLocation.value);
+  if (noSalesDays.value) query.no_sales_days = String(noSalesDays.value);
+  if (page.value > 1) query.page = String(page.value);
+  if (sortBy.value && sortBy.value !== "name") query.sortBy = sortBy.value;
+  if (orderBy.value && orderBy.value !== "asc") query.orderBy = orderBy.value;
+
+  router.replace({ query }).catch(() => {});
+};
+
+const hydrateFromQuery = () => {
+  const q = route.query;
+  if (q.q) searchQuery.value = String(q.q);
+  if (q.laboratoryId || q.lab) selectedLaboratory.value = Number(q.laboratoryId || q.lab);
+  if (q.origin) selectedOrigin.value = Number(q.origin);
+  if (q.group) selectedGroup.value = Number(q.group);
+  if (q.supplier) selectedSupplier.value = Number(q.supplier);
+  if (q.category) selectedCategory.value = Number(q.category);
+  if (q.hasStock === "1" || q.hasStock === "true") stockStatusFilter.value = true;
+  if (q.hasStock === "0" || q.hasStock === "false") stockStatusFilter.value = false;
+  if (q.type) productTypeFilter.value = String(q.type);
+  if (q.startDate) startDate.value = String(q.startDate);
+  if (q.endDate) endDate.value = String(q.endDate);
+  if (q.strict === "1") isStrictSearch.value = true;
+  if (q.low_reorder === "1") lowReorder.value = true;
+  if (q.cold === "1") requiresColdChain.value = true;
+  if (q.psi === "1") isPsychotropic.value = true;
+  if (q.chronic === "1") isChronic.value = true;
+  if (q.active === "1" || q.active === "0") isActiveFilter.value = String(q.active);
+  if (q.loc) selectedLocation.value = Number(q.loc);
+  if (q.no_sales_days) noSalesDays.value = Number(q.no_sales_days);
+  if (q.page && Number(q.page) > 0) page.value = Number(q.page);
+  if (q.sortBy) sortBy.value = String(q.sortBy);
+  if (q.orderBy) orderBy.value = String(q.orderBy);
+};
+
+const activeKpiKey = computed(() => {
+  if (lowReorder.value) return "low_reorder";
+  if (stockStatusFilter.value === false) return "out_of_stock";
+  if (sortBy.value === "next_expiration" && orderBy.value === "asc") return "expiring_soon";
+  return null;
+});
+
+const handleKpiSelect = (key) => {
+  if (key === "active_skus") {
+    stockStatusFilter.value = null;
+    lowReorder.value = false;
+    productTypeFilter.value = null;
+    sortBy.value = "name";
+    orderBy.value = "asc";
+  } else if (key === "out_of_stock") {
+    lowReorder.value = false;
+    stockStatusFilter.value = stockStatusFilter.value === false ? null : false;
+  } else if (key === "expiring_soon") {
+    sortBy.value = "next_expiration";
+    orderBy.value = "asc";
+  } else if (key === "low_reorder") {
+    stockStatusFilter.value = null;
+    lowReorder.value = !lowReorder.value;
+  }
+};
 
 const fetchProducts = async () => {
   loading.value = true;
@@ -180,9 +328,18 @@ watch(
     startDate,
     endDate,
     isStrictSearch,
+    lowReorder,
+    requiresColdChain,
+    isPsychotropic,
+    isChronic,
+    isActiveFilter,
+    selectedLocation,
+    noSalesDays,
   ],
   () => {
+    if (!isHydrated.value) return;
     page.value = 1;
+    syncQueryParams();
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => fetchProducts(), 300);
   }
@@ -190,20 +347,35 @@ watch(
 
 // Watcher directo para paginación y ordenamiento
 watch([page, itemsPerPage, sortBy, orderBy], () => {
+  if (!isHydrated.value) return;
+  syncQueryParams();
   fetchProducts();
 });
 
+const handleProductsRefresh = () => {
+  fetchProducts();
+  fetchKpis();
+};
+
 onMounted(async () => {
-  if (route.query.laboratoryId) {
-    selectedLaboratory.value = Number(route.query.laboratoryId);
+  hydrateFromQuery();
+  isHydrated.value = true;
+  if (typeof window !== "undefined") {
+    window.addEventListener("products:refresh", handleProductsRefresh);
   }
   await brandingStore.fetchSettings();
   await brandingStore.fetchExchangeRates();
   fetchSelectOptions();
-  await fetchProducts();
+  fetchLocations();
+  await Promise.all([fetchProducts(), fetchKpis()]);
 });
 
-onUnmounted(() => clearTimeout(debounceTimer));
+onUnmounted(() => {
+  clearTimeout(debounceTimer);
+  if (typeof window !== "undefined") {
+    window.removeEventListener("products:refresh", handleProductsRefresh);
+  }
+});
 
 const updateTableOptions = options => {
   page.value = options.page;
@@ -216,7 +388,20 @@ const updateTableOptions = options => {
 };
 
 const handleEditProduct = product => {
+  prefillBarcode.value = "";
+  prefillName.value = "";
   currentProduct.value = { ...product };
+  productFormErrors.value = {};
+  isEditDialogVisible.value = true;
+};
+
+const handleCreateFromSearch = (term) => {
+  if (!canCreate.value) return;
+  const clean = String(term || "").trim();
+  const isBarcodeLike = /^\d{4,}$/.test(clean);
+  prefillBarcode.value = isBarcodeLike ? clean : "";
+  prefillName.value = isBarcodeLike ? "" : clean;
+  currentProduct.value = {};
   productFormErrors.value = {};
   isEditDialogVisible.value = true;
 };
@@ -228,9 +413,15 @@ const handleViewStats = product => {
 
 const handleDeleteProduct = async id => {
   const singularLower = brandingStore.labels.productSingular.toLowerCase();
+  const target = products.value.find((p) => p.id === id);
+  const currentStock = Number(target?.stock_calculado ?? 0);
+  const stockWarning = currentStock > 0
+    ? ` ¡Atención! Este ${singularLower} tiene ${currentStock} unidades en stock actual.`
+    : "";
+
   const result = await Swal.fire({
-    title: "¿Estás seguro?",
-    text: `¡No podrás revertir la eliminación de este ${singularLower}!`,
+    title: currentStock > 0 ? `¿Eliminar ${singularLower} con stock?` : "¿Estás seguro?",
+    text: `Se enviará a la papelera este ${singularLower}.${stockWarning}`,
     icon: "warning",
     showCancelButton: true,
     cancelButtonText: "Cancelar",
@@ -243,6 +434,7 @@ const handleDeleteProduct = async id => {
       await axios.delete(`/products/${id}`);
       toast.success(`${brandingStore.labels.productSingular} eliminado con éxito.`);
       fetchProducts();
+      fetchKpis();
     } catch (error) {
       console.error(`Error al borrar el ${singularLower} ${id}:`, error);
       toast.error(`No se pudo eliminar el ${singularLower}.`);
@@ -267,6 +459,7 @@ const handleRestoreProduct = async id => {
       await axios.post(`/products/${id}/restore`);
       toast.success(`${brandingStore.labels.productSingular} restaurado con éxito.`);
       fetchProducts();
+      fetchKpis();
     } catch (error) {
       console.error(`Error al restaurar el ${singularLower} ${id}:`, error);
       toast.error(`No se pudo restaurar el ${singularLower}.`);
@@ -293,7 +486,7 @@ const handleSaveProduct = async productFormData => {
 
     toast.success(`${brandingStore.labels.productSingular} ${isNewProduct ? "creado" : "actualizado"} con éxito`);
     isEditDialogVisible.value = false;
-    await fetchProducts();
+    await Promise.all([fetchProducts(), fetchKpis()]);
   } catch (error) {
     if (error.response && error.response.status === 422) {
       productFormErrors.value = error.response.data.errors;
@@ -330,6 +523,15 @@ const handleClearFilters = () => {
   startDate.value = null;
   endDate.value = null;
   isStrictSearch.value = false;
+  lowReorder.value = false;
+  requiresColdChain.value = false;
+  isPsychotropic.value = false;
+  isChronic.value = false;
+  isActiveFilter.value = null;
+  selectedLocation.value = null;
+  noSalesDays.value = null;
+  sortBy.value = "name";
+  orderBy.value = "asc";
 };
 
 const productTableRef = ref(null);
@@ -363,6 +565,7 @@ const handleBulkToggleActive = async () => {
         productTableRef.value.selectedProducts = [];
       }
       fetchProducts();
+      fetchKpis();
     } catch (e) {
       console.error("Error en cambio masivo de estado:", e);
       toast.error(`Ocurrió un error al cambiar el estado de los ${brandingStore.labels.products.toLowerCase()}.`);
@@ -378,9 +581,20 @@ const handleBulkDelete = async () => {
     return;
   }
 
+  const selectedWithStock = products.value.filter(
+    (p) => selectedIds.includes(p.id) && Number(p.stock_calculado ?? 0) > 0
+  );
+  const totalStockUnits = selectedWithStock.reduce(
+    (acc, p) => acc + Number(p.stock_calculado ?? 0),
+    0
+  );
+  const stockWarning = selectedWithStock.length > 0
+    ? ` ¡Atención! ${selectedWithStock.length} de ellos tienen stock positivo (${totalStockUnits} unidades en total).`
+    : "";
+
   const result = await Swal.fire({
-    title: "¿Eliminar seleccionados?",
-    text: `Se enviarán a la papelera (eliminado suave) ${selectedIds.length} registros seleccionados.`,
+    title: selectedWithStock.length > 0 ? "¿Eliminar seleccionados con stock?" : "¿Eliminar seleccionados?",
+    text: `Se enviarán a la papelera (eliminado suave) ${selectedIds.length} registros seleccionados.${stockWarning}`,
     icon: "warning",
     showCancelButton: true,
     confirmButtonText: "Eliminar",
@@ -399,6 +613,7 @@ const handleBulkDelete = async () => {
         productTableRef.value.selectedProducts = [];
       }
       fetchProducts();
+      fetchKpis();
     } catch (e) {
       console.error("Error en eliminación masiva de productos:", e);
       toast.error(`Ocurrió un error al eliminar los ${brandingStore.labels.products.toLowerCase()}.`);
@@ -408,6 +623,8 @@ const handleBulkDelete = async () => {
 
 const handleAddProduct = () => {
   if (!canCreate.value) return;
+  prefillBarcode.value = "";
+  prefillName.value = "";
   currentProduct.value = {};
   productFormErrors.value = {};
   isEditDialogVisible.value = true;
@@ -469,6 +686,14 @@ const handleSort = sortOptions => {
 
 <template>
   <div>
+    <ProductKpiBar
+      v-if="showKpiBar"
+      :kpis="kpis"
+      :loading="loadingKpis"
+      :active-key="activeKpiKey"
+      @select="handleKpiSelect"
+    />
+
     <ProductFilters
       v-model:searchQuery="searchQuery"
       v-model:selectedLaboratory="selectedLaboratory"
@@ -482,6 +707,16 @@ const handleSort = sortOptions => {
       v-model:startDate="startDate"
       v-model:endDate="endDate"
       v-model:isStrictSearch="isStrictSearch"
+      v-model:lowReorder="lowReorder"
+      v-model:requiresColdChain="requiresColdChain"
+      v-model:isPsychotropic="isPsychotropic"
+      v-model:isChronic="isChronic"
+      v-model:isActiveFilter="isActiveFilter"
+      v-model:selectedLocation="selectedLocation"
+      v-model:noSalesDays="noSalesDays"
+      v-model:tableDensity="tableDensity"
+      :locations="locations"
+      :dialog-open="isEditDialogVisible || isStatsDialogVisible"
       :laboratories="laboratories"
       :origins="origins"
       :groups="groups"
@@ -513,12 +748,15 @@ const handleSort = sortOptions => {
       :mode="isMasterMode ? 'master' : 'products'"
       :only-deleted="productTypeFilter === 'eliminados'"
       :categories="categories"
+      :density="tableDensity"
+      :search-query="searchQuery"
       @update:options="updateTableOptions"
       @edit-product="handleEditProduct"
       @delete-product="handleDeleteProduct"
       @restore-product="handleRestoreProduct"
-      @product-merged="fetchProducts"
+      @product-merged="() => { fetchProducts(); fetchKpis(); }"
       @view-stats="handleViewStats"
+      @create-from-search="handleCreateFromSearch"
     />
 
     <ProductEditDialog
@@ -532,6 +770,8 @@ const handleSort = sortOptions => {
       :errors="productFormErrors"
       :is-saving="isSavingProduct"
       :is-master="isMasterMode"
+      :prefill-barcode="prefillBarcode"
+      :prefill-name="prefillName"
       @save="handleSaveProduct"
       @clear-errors="clearFormErrors"
       @laboratory-created="handleLaboratoryCreated"

@@ -231,12 +231,13 @@ class ProductController extends Controller
 
         $format = $request->input('format', 'xlsx');
         $canViewCost = $this->productPermissionService->hasCapability($request->user(), 'products.view_cost');
-        $query = $this->productQueryService->getExportQuery($request, $canViewCost);
+        $canViewPrice = $this->productPermissionService->hasCapability($request->user(), 'products.view_price');
+        $query = $this->productQueryService->getExportQuery($request, $canViewCost, $canViewPrice);
 
         if ($format === 'pdf') {
             $products = $query->get();
 
-            $pdf = Pdf::loadView('exports.products-pdf', compact('products', 'canViewCost'))
+            $pdf = Pdf::loadView('exports.products-pdf', compact('products', 'canViewCost', 'canViewPrice'))
                 ->setPaper('a4', 'landscape')
                 ->setOption('isPhpEnabled', false)
                 ->setOption('isRemoteEnabled', false);
@@ -245,7 +246,82 @@ class ProductController extends Controller
         }
 
         $fileName = 'productos-' . now()->format('Y-m-d') . '.' . $format;
-        return Excel::download(new ProductsExport($query, $canViewCost), $fileName);
+        return Excel::download(new ProductsExport($query, $canViewCost, $canViewPrice), $fileName);
+    }
+
+    /**
+     * Genera habladores de anaquel / etiquetas PDF para los productos seleccionados.
+     */
+    public function shelfLabels(Request $request)
+    {
+        if (!$request->user() || !$request->user()->can('viewPrice', Product::class)) {
+            abort(403, 'No tienes permiso para ver precios.');
+        }
+
+        $validated = $request->validate([
+            'product_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'product_ids.*' => ['integer', 'exists:products,id'],
+            'format' => ['nullable', 'string', 'in:letter,thermal'],
+            'currency' => ['nullable', 'string', 'in:USD,COP,BS'],
+        ]);
+
+        $format = $validated['format'] ?? 'letter';
+        $currency = $validated['currency'] ?? (\App\Models\GeneralSetting::first()?->default_currency ?? 'USD');
+        $currency = in_array($currency, ['USD', 'COP', 'BS'], true) ? $currency : 'USD';
+
+        $productsById = Product::with('laboratory:id,name')
+            ->whereIn('id', $validated['product_ids'])
+            ->get()
+            ->keyBy('id');
+
+        $labels = [];
+        foreach ($validated['product_ids'] as $id) {
+            $product = $productsById->get($id);
+            if (!$product) {
+                continue;
+            }
+
+            $basePrice = (float) ($product->sale_price ?? 0);
+            if ($currency === 'COP' && (float) ($product->price_cop ?? 0) > 0) {
+                $basePrice = (float) $product->price_cop;
+            } elseif ($currency === 'BS' && (float) ($product->price_bs ?? 0) > 0) {
+                $basePrice = (float) $product->price_bs;
+            }
+
+            $hasIva = (bool) $product->iva;
+            $finalPrice = $hasIva ? ($basePrice * 1.16) : $basePrice;
+
+            $labels[] = [
+                'id' => $product->id,
+                'name' => $product->name,
+                'subtitle' => $product->laboratory?->name ?: ($product->active_ingredient ?: ''),
+                'barcode' => $product->barcode ?: ('#' . $product->id),
+                'has_iva' => $hasIva,
+                'currency' => $currency,
+                'formatted_price' => $currency === 'COP'
+                    ? 'COP ' . number_format($finalPrice, 0, ',', '.')
+                    : ($currency === 'BS'
+                        ? 'Bs. ' . number_format($finalPrice, 2, ',', '.')
+                        : '$' . number_format($finalPrice, 2, '.', ',')),
+            ];
+        }
+
+        $pdf = Pdf::loadView('pdf.shelf_labels', [
+            'labels' => $labels,
+            'format' => $format,
+            'currency' => $currency,
+        ]);
+
+        if ($format === 'thermal') {
+            $pdf->setPaper([0, 0, 226.77, 841.89], 'portrait');
+        } else {
+            $pdf->setPaper('letter', 'portrait');
+        }
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="habladores-anaquel-' . $format . '.pdf"',
+        ]);
     }
 
     public function getStock(Product $product): JsonResponse
@@ -365,6 +441,18 @@ class ProductController extends Controller
         ], 200);
     }
 
+    public function kpis(Request $request): JsonResponse
+    {
+        $canViewCost = $request->user()?->can('viewCost', Product::class) ?? false;
+        $isMasterContext = $request->header('X-Master-Catalog-Context') === '1'
+            || $request->boolean('is_master')
+            || config('database.default') === 'master_catalog';
+
+        return response()->json([
+            'data' => $this->productQueryService->getInventoryKpis($canViewCost, $isMasterContext),
+        ]);
+    }
+
     public function merge(MergeProductsRequest $request)
     {
         try {
@@ -402,6 +490,22 @@ class ProductController extends Controller
                 'message' => 'Error al obtener estadísticas: ' . $e->getMessage()
             ], 500);
         }
+    }
+
+    /**
+     * Obtiene el historial de cambios de costo y precio de venta con blindaje por permisos.
+     */
+    public function priceHistory(Request $request, Product $product): JsonResponse
+    {
+        $canViewCost = $request->user()?->can('viewCost', Product::class) ?? false;
+        $canViewPrice = $request->user()?->can('viewPrice', Product::class) ?? false;
+
+        $history = $this->productQueryService->getProductPriceHistory($product, $canViewCost, $canViewPrice);
+
+        return response()->json([
+            'success' => true,
+            'data' => $history,
+        ]);
     }
 
     /**

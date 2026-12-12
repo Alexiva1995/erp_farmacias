@@ -1559,6 +1559,20 @@ class SupplierConnectionService
             }
         }
 
+        // Buscar coincidencia en códigos de barras alternos para evitar duplicados en cuarentena
+        if (\Illuminate\Support\Facades\Schema::hasTable('product_barcodes')) {
+            $altBarcode = \App\Models\ProductBarcode::where('barcode', $barcode)->first();
+            if ($altBarcode && $altBarcode->product_id) {
+                $parentProduct = Product::withoutGlobalScopes()->withTrashed()->find($altBarcode->product_id);
+                if ($parentProduct) {
+                    if ($parentProduct->trashed()) {
+                        $parentProduct->restore();
+                    }
+                    return $parentProduct;
+                }
+            }
+        }
+
         try {
             $productName = $lineData['descripcion_producto'] ?? $lineData['name'] ?? $lineData['descripcion'] ?? 'Producto desde factura';
             $activeIngredient = 'N/A';

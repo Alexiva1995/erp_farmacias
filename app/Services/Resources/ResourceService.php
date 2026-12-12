@@ -345,6 +345,13 @@ class ResourceService
             }
         }
 
+        if (!$foundProduct && \Illuminate\Support\Facades\Schema::hasTable('product_barcodes')) {
+            $altBarcode = \App\Models\ProductBarcode::where('barcode', $barcode)->first();
+            if ($altBarcode) {
+                $foundProduct = Product::find($altBarcode->product_id);
+            }
+        }
+
         if (!$foundProduct) {
             throw new ModelNotFoundException("Producto con código de barras '{$barcode}' no encontrado.");
         }

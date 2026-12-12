@@ -11,6 +11,9 @@ const props = defineProps({
   isOpen: { type: Boolean, default: true },
   loadingGroups: { type: Boolean, default: false },
   selectedGroup: { type: Object, default: null },
+  showGroupSelector: { type: Boolean, default: true },
+  showSuppliers: { type: Boolean, default: true },
+  showRelatedProducts: { type: Boolean, default: true },
   xs: { type: Boolean, default: false },
 });
 
@@ -87,7 +90,7 @@ const groupProductsHeaders = computed(() => [
 <template>
   <div :class="[xs ? 'gap-4' : 'gap-6', 'd-flex flex-column']">
     <!-- Jerarquía y Agrupación -->
-    <div v-if="brandingStore.settings.enable_groups" class="d-flex flex-column gap-3">
+    <div v-if="showGroupSelector && brandingStore.settings.enable_groups" class="d-flex flex-column gap-3">
       <div class="d-flex align-center gap-2">
         <div class="header-indicator primary shadow-sm" />
         <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Jerarquía y Agrupación</span>
@@ -164,7 +167,7 @@ const groupProductsHeaders = computed(() => [
     </div>
 
     <!-- Proveedores Asociados (Solo Restaurante) -->
-    <div v-if="isRestaurant" class="d-flex flex-column gap-3">
+    <div v-if="showSuppliers && isRestaurant" class="d-flex flex-column gap-3">
       <div class="d-flex align-center gap-2">
         <div class="header-indicator primary shadow-sm" />
         <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Proveedores del Producto</span>
@@ -203,7 +206,7 @@ const groupProductsHeaders = computed(() => [
 
     <!-- Productos del mismo grupo -->
     <div
-      v-if="props.formData.group_id"
+      v-if="showRelatedProducts && props.formData.group_id"
       class="d-flex flex-column gap-3"
     >
       <div class="d-flex align-center justify-space-between mb-0">

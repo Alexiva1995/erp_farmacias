@@ -33,6 +33,8 @@ const formFieldsOptions = [
   { label: 'Origen Colombiano (COL)',   value: 'is_colombian_origin'},
   { label: 'Novaventa Flag',            value: 'is_novaventa'       },
   { label: 'Control Psicotrópico',      value: 'psychotropic'       },
+  { label: 'Cadena de Frío',            value: 'requires_cold_chain'},
+  { label: 'Excluir de Promociones',    value: 'exclude_from_promotions'},
   { label: 'No PVP (Sin precio venta)', value: 'no_pvp'             },
   { label: 'Presentación',              value: 'presentation'       },
   { label: 'Unidad de Medida',          value: 'unit_of_measure'    },

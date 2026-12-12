@@ -29,6 +29,8 @@ const props = defineProps({
   errors: { type: Object, default: () => ({}) },
   isSaving: { type: Boolean, default: false },
   isMaster: { type: Boolean, default: false },
+  prefillBarcode: { type: String, default: "" },
+  prefillName: { type: String, default: "" },
 });
 
 const emit = defineEmits([
@@ -80,45 +82,118 @@ watch(
   { deep: true, immediate: true }
 );
 
-const handleNextTab = () => {
-  if (props.isMaster) {
-    if (activeTab.value === 0) {
-      activeTab.value = 2;
-    }
-    return;
-  }
-  if (activeTab.value === 0) {
-    activeTab.value = brandingStore.settings?.enable_variations ? 3 : 1;
-  } else if (activeTab.value === 3) {
-    activeTab.value = 1;
-  } else if (activeTab.value === 1) {
-    activeTab.value = 2;
-  }
-};
-
-const onLaboratoryCreated = (lab) => {
-  if (lab && lab.id) {
-    const exists = localLaboratories.value.some((l) => l.id === lab.id);
-    if (!exists) {
-      localLaboratories.value.unshift(lab);
-    }
-    formData.value.laboratory_id = lab.id;
-  }
-  emit("laboratory-created", lab);
-};
-
+const isPharmacyLayout = computed(() => brandingStore.isPharmacy && !props.isMaster);
 const isNewProduct = computed(() => !formData.value.id);
+
+const fieldToTabMap = computed(() => {
+  if (isPharmacyLayout.value) {
+    return {
+      name: 0,
+      photo_url: 0,
+      barcode: 0,
+      active_ingredient: 0,
+      laboratory_id: 0,
+      category_id: 0,
+      origin_id: 0,
+      group_id: 0,
+      description: 0,
+      unit_cost: 0,
+      sale_price: 0,
+      iva: 0,
+      initial_stock: 0,
+      stock: 0,
+      initial_lot_number: 0,
+      initial_expiration_date: 0,
+      alternate_barcodes: 0,
+      psychotropic: 1,
+      requires_cold_chain: 1,
+      exclude_from_promotions: 1,
+      is_chronic: 1,
+      treatment_duration_days: 1,
+      is_colombian_origin: 1,
+      is_novaventa: 1,
+      is_scarce: 1,
+      is_unified_group: 1,
+      min_stock: 1,
+      max_stock: 1,
+      reorder_point: 1,
+      allow_fractional_sale: 1,
+      fraction_unit_name: 1,
+      fractions_per_box: 1,
+      fraction_sale_price: 1,
+      variants: brandingStore.settings?.enable_variations ? 3 : 0,
+    };
+  }
+
+  return {
+    name: 0,
+    photo_url: 0,
+    barcode: 0,
+    active_ingredient: 0,
+    laboratory_id: 0,
+    category_id: 0,
+    origin_id: 0,
+    supplier_id: 0,
+    purchase_unit_name: 0,
+    units_per_inner_pack: 0,
+    pack_unit_name: 0,
+    presentation: 0,
+    unit_of_measure: 0,
+    description: 0,
+    unit_cost: 1,
+    purchase_cost: 1,
+    sale_price: 1,
+    iva: 1,
+    no_pvp: 1,
+    initial_stock: 1,
+    stock: 1,
+    initial_lot_number: 1,
+    initial_expiration_date: 1,
+    psychotropic: 1,
+    requires_cold_chain: 1,
+    exclude_from_promotions: 1,
+    is_chronic: 1,
+    treatment_duration_days: 1,
+    is_colombian_origin: 1,
+    is_novaventa: 1,
+    is_scarce: 1,
+    is_unified_group: 1,
+    group_id: 2,
+    supplier_ids: 2,
+    variants: brandingStore.settings?.enable_variations ? 3 : 0,
+  };
+});
+
+const tabErrorCounts = computed(() => {
+  const counts = { 0: 0, 1: 0, 2: 0, 3: 0 };
+  const errs = formErrors.value || {};
+  Object.keys(errs).forEach((key) => {
+    const baseKey = key.split(".")[0];
+    const tab = fieldToTabMap.value[baseKey] ?? 0;
+    counts[tab] = (counts[tab] || 0) + 1;
+  });
+  return counts;
+});
 
 const assignedGroupName = computed(() => {
   return formData.value.group ? formData.value.group.name : null;
 });
 
-// Sincronizar errores
+// Sincronizar errores y enfocar el primer tab con error
 watch(
   () => props.errors,
   (newErrors) => {
     formErrors.value = newErrors || {};
     isSubmitting.value = false;
+
+    const keys = Object.keys(formErrors.value);
+    if (keys.length > 0) {
+      const firstKey = keys[0].split(".")[0];
+      const targetTab = fieldToTabMap.value[firstKey];
+      if (targetTab !== undefined) {
+        activeTab.value = targetTab;
+      }
+    }
   },
   { deep: true, immediate: true }
 );
@@ -131,6 +206,17 @@ watch(
     }
   }
 );
+
+const onLaboratoryCreated = (lab) => {
+  if (lab && lab.id) {
+    const exists = localLaboratories.value.some((l) => l.id === lab.id);
+    if (!exists) {
+      localLaboratories.value.unshift(lab);
+    }
+    formData.value.laboratory_id = lab.id;
+  }
+  emit("laboratory-created", lab);
+};
 
 // --- Búsqueda y Auto-completado con Catálogo Maestro ---
 const isMasterSearching = ref(false);
@@ -160,10 +246,22 @@ const resetFormData = () => {
     no_pvp: 0,
     is_chronic: 0,
     treatment_duration_days: 30,
+    requires_cold_chain: 0,
+    exclude_from_promotions: 0,
+    min_stock: null,
+    max_stock: null,
+    reorder_point: null,
+    allow_fractional_sale: 0,
+    fraction_unit_name: "",
+    fractions_per_box: null,
+    fraction_sale_price: null,
+    alternate_barcodes: [],
     lots: [],
     photo_url: null,
     presentation: null,
     initial_stock: null,
+    initial_lot_number: "",
+    initial_expiration_date: "",
     unit_of_measure: null,
     purchase_unit_name: "Paquete",
     pack_unit_name: "Paquete",
@@ -195,6 +293,24 @@ watch(
       clonedProduct.no_pvp = clonedProduct.no_pvp ? 1 : 0;
       clonedProduct.is_chronic = clonedProduct.is_chronic ? 1 : 0;
       clonedProduct.treatment_duration_days = clonedProduct.treatment_duration_days ?? 30;
+      clonedProduct.requires_cold_chain = clonedProduct.requires_cold_chain ? 1 : 0;
+      clonedProduct.exclude_from_promotions = clonedProduct.exclude_from_promotions ? 1 : 0;
+      clonedProduct.allow_fractional_sale = clonedProduct.allow_fractional_sale ? 1 : 0;
+      clonedProduct.fraction_unit_name = clonedProduct.fraction_unit_name || "";
+      clonedProduct.fractions_per_box = clonedProduct.fractions_per_box ?? null;
+      clonedProduct.fraction_sale_price = clonedProduct.fraction_sale_price ?? null;
+      clonedProduct.min_stock = clonedProduct.min_stock ?? null;
+      clonedProduct.max_stock = clonedProduct.max_stock ?? null;
+      clonedProduct.reorder_point = clonedProduct.reorder_point ?? null;
+      clonedProduct.alternate_barcodes = Array.isArray(clonedProduct.alternate_barcodes)
+        ? clonedProduct.alternate_barcodes.map((b) => ({
+            id: b.id || null,
+            barcode: b.barcode || "",
+            label: b.label || null,
+          }))
+        : [];
+      clonedProduct.initial_lot_number = "";
+      clonedProduct.initial_expiration_date = "";
       clonedProduct.purchase_unit_name = clonedProduct.purchase_unit_name || "Paquete";
       clonedProduct.pack_unit_name = clonedProduct.pack_unit_name || "Paquete";
       clonedProduct.units_per_inner_pack = clonedProduct.units_per_inner_pack ? Number(clonedProduct.units_per_inner_pack) : 1;
@@ -311,6 +427,13 @@ watch(
       activeTab.value = 0;
       if (!props.product || Object.keys(props.product).length === 0) {
         resetFormData();
+        if (props.prefillBarcode) {
+          formData.value.barcode = props.prefillBarcode;
+          checkBarcodeMasterCatalog(props.prefillBarcode);
+        }
+        if (props.prefillName) {
+          formData.value.name = props.prefillName;
+        }
       }
       fetchAllGroups();
     }
@@ -338,7 +461,7 @@ const addVariantRow = () => {
     formData.value.variants = [];
   }
   formData.value.variants.push({
-    attribute_type: "shade",
+    attribute_type: "variant",
     attribute_value: "",
     sku: "",
     barcode: "",
@@ -436,10 +559,20 @@ const submitForm = () => {
     });
   }
 
+  if (Array.isArray(formData.value.alternate_barcodes)) {
+    const cleanedBarcodes = formData.value.alternate_barcodes
+      .map((item) => ({
+        barcode: String(item?.barcode || "").trim(),
+        label: item?.label ? String(item.label).trim() : null,
+      }))
+      .filter((item) => item.barcode !== "");
+    payload.append("alternate_barcodes", JSON.stringify(cleanedBarcodes));
+  }
+
   if (Array.isArray(formData.value.variants) && formData.value.variants.length > 0) {
     for (const v of formData.value.variants) {
       if (!v.attribute_value || !v.attribute_value.trim()) {
-        toast.error("Debe ingresar el nombre del tono para todas las variaciones.");
+        toast.error("Debe ingresar el valor del atributo para todas las variaciones.");
         isSubmitting.value = false;
         return;
       }
@@ -458,7 +591,7 @@ const submitForm = () => {
         id: v.id || null,
         sku: v.sku || null,
         barcode: v.barcode || null,
-        attribute_type: v.attribute_type || "shade",
+        attribute_type: v.attribute_type || "variant",
         attribute_value: v.attribute_value,
         color_hex: v.color_hex,
         price_modifier: v.price_modifier,
@@ -515,9 +648,9 @@ onBeforeUnmount(revokeLocalObjectUrl);
     content-class="d-flex"
     :fullscreen="xs"
   >
-    <VCard v-if="formData" :class="[xs ? 'rounded-0 d-flex flex-column justify-start' : 'detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface']">
+    <VCard v-if="formData" :class="[xs ? 'rounded-0 d-flex flex-column h-100' : 'detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column']">
       <!-- Cabecera Premium -->
-      <VCardTitle class="pa-0">
+      <VCardTitle class="pa-0 flex-shrink-0">
         <div :class="[xs ? 'pa-2' : 'pa-4', 'header-gradient d-flex align-center shadow-sm']">
           <VAvatar
             color="white"
@@ -567,74 +700,145 @@ onBeforeUnmount(revokeLocalObjectUrl);
         </div>
       </VCardTitle>
 
-      <VCardText :class="['pa-0 bg-light', xs ? '' : 'd-flex flex-column justify-start']">
+      <VCardText :class="['pa-0 bg-light d-flex flex-column', xs ? 'flex-grow-1 overflow-y-auto' : 'justify-start']">
         <!-- Pestañas -->
         <VTabs
           v-model="activeTab"
           grow
           color="primary"
-          class="border-b mb-0"
+          class="border-b mb-0 flex-shrink-0"
           :height="xs ? 44 : 54"
         >
           <VTab :value="0" class="text-button font-weight-black">
             <VIcon icon="tabler-info-circle" class="me-2" size="18" />
-            General
+            {{ isPharmacyLayout ? 'Ficha y Precios' : 'General' }}
+            <VBadge
+              v-if="tabErrorCounts[0] > 0"
+              :content="tabErrorCounts[0]"
+              color="error"
+              inline
+              class="ms-2"
+            />
           </VTab>
           <VTab v-if="brandingStore.settings?.enable_variations && !props.isMaster" :value="3" class="text-button font-weight-black">
             <VIcon icon="tabler-palette" class="me-2" size="18" />
             Variaciones
+            <VBadge
+              v-if="tabErrorCounts[3] > 0"
+              :content="tabErrorCounts[3]"
+              color="error"
+              inline
+              class="ms-2"
+            />
           </VTab>
           <VTab v-if="!props.isMaster" :value="1" class="text-button font-weight-black">
-            <VIcon icon="tabler-database" class="me-2" size="18" />
-            Inventario
+            <VIcon :icon="isPharmacyLayout ? 'tabler-shield-check' : 'tabler-database'" class="me-2" size="18" />
+            {{ isPharmacyLayout ? 'Control, Reglas y Lotes' : 'Inventario' }}
+            <VBadge
+              v-if="tabErrorCounts[1] > 0"
+              :content="tabErrorCounts[1]"
+              color="error"
+              inline
+              class="ms-2"
+            />
           </VTab>
-          <VTab :value="2" class="text-button font-weight-black">
+          <VTab v-if="!isPharmacyLayout" :value="2" class="text-button font-weight-black">
             <VIcon icon="tabler-hierarchy-2" class="me-2" size="18" />
             Relaciones
+            <VBadge
+              v-if="tabErrorCounts[2] > 0"
+              :content="tabErrorCounts[2]"
+              color="error"
+              inline
+              class="ms-2"
+            />
           </VTab>
         </VTabs>
 
         <VWindow
           v-model="activeTab"
-          :class="[xs ? 'pa-0' : 'pa-4 pa-sm-6', 'product-edit-window']"
-          :style="xs ? 'min-block-size: auto !important;' : 'max-block-size: 60vh; overflow-y: auto;'"
+          :class="[xs ? 'pa-2 flex-grow-1 overflow-y-auto' : 'pa-4 pa-sm-6', 'product-edit-window']"
+          :style="xs ? 'min-block-size: auto !important;' : 'max-block-size: 62vh; overflow-y: auto;'"
         >
-          <!-- Pestaña General Desacoplada -->
+          <!-- Pestaña General (en Farmacia incluye Grupo y bloque compacto de Precios/Stock) -->
           <VWindowItem :value="0" class="pa-2 pt-0">
-            <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
-              <ProductEditGeneralTab
-                v-model:form-data="formData"
+            <div class="d-flex flex-column gap-4">
+              <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
+                <ProductEditGeneralTab
+                  v-model:form-data="formData"
+                  :form-errors="formErrors"
+                  :laboratories="localLaboratories"
+                  :origins="props.origins"
+                  :categories="props.categories"
+                  :suppliers="props.suppliers"
+                  :image-file="imageFile"
+                  :image-preview-url="imagePreviewUrl"
+                  :is-master-searching="isMasterSearching"
+                  :master-found="masterFound"
+                  :master-found-product="masterFoundProduct"
+                  :show-group-selector="isPharmacyLayout"
+                  :groups="groups"
+                  :loading-groups="loadingGroups"
+                  :selected-group="selectedGroup"
+                  :xs="xs"
+                  @update:image-file="imageFile = $event"
+                  @open-lab-dialog="isLabDialogVisible = true"
+                  @open-img-preview="imgPreviewOpen = true"
+                  @group-selected="onGroupSelect"
+                  @remove-group="removeGroup"
+                  @submit="submitForm()"
+                />
+              </fieldset>
+
+              <ProductEditInventoryTab
+                v-if="isPharmacyLayout"
+                :form-data="formData"
                 :form-errors="formErrors"
-                :laboratories="localLaboratories"
-                :origins="props.origins"
-                :categories="props.categories"
-                :suppliers="props.suppliers"
-                :image-file="imageFile"
-                :image-preview-url="imagePreviewUrl"
-                :is-master-searching="isMasterSearching"
-                :master-found="masterFound"
-                :master-found-product="masterFoundProduct"
+                :is-new-product="isNewProduct"
+                :show-switches="false"
+                :show-pricing-and-stock="true"
+                :show-lots="false"
+                :compact-pricing="true"
                 :xs="xs"
-                @update:image-file="imageFile = $event"
-                @open-lab-dialog="isLabDialogVisible = true"
-                @open-img-preview="imgPreviewOpen = true"
-                @submit="isNewProduct && activeTab !== 2 ? handleNextTab() : submitForm()"
               />
-            </fieldset>
+            </div>
           </VWindowItem>
 
-          <!-- Pestaña Inventario Desacoplada -->
+          <!-- Pestaña Inventario / Control, Reglas y Lotes -->
           <VWindowItem :value="1" class="pa-2 pt-0">
-            <ProductEditInventoryTab
-              :form-data="formData"
-              :form-errors="formErrors"
-              :is-new-product="isNewProduct"
-              :xs="xs"
-            />
+            <div class="d-flex flex-column gap-4">
+              <ProductEditInventoryTab
+                :form-data="formData"
+                :form-errors="formErrors"
+                :is-new-product="isNewProduct"
+                :show-switches="true"
+                :show-pricing-and-stock="!isPharmacyLayout"
+                :show-lots="true"
+                :compact-pricing="isPharmacyLayout"
+                :xs="xs"
+              />
+
+              <fieldset v-if="isPharmacyLayout" :disabled="!canEdit" class="border-0 pa-0 ma-0">
+                <ProductEditRelationsTab
+                  :form-data="formData"
+                  :groups="groups"
+                  :suppliers="props.suppliers"
+                  :is-open="props.modelValue"
+                  :loading-groups="loadingGroups"
+                  :selected-group="selectedGroup"
+                  :show-group-selector="false"
+                  :show-suppliers="false"
+                  :show-related-products="true"
+                  :xs="xs"
+                  @group-selected="onGroupSelect"
+                  @remove-group="removeGroup"
+                />
+              </fieldset>
+            </div>
           </VWindowItem>
 
           <!-- Pestaña Variaciones Desacoplada -->
-          <VWindowItem v-if="brandingStore.settings?.enable_variations" :value="3" class="pa-2 pt-0">
+          <VWindowItem v-if="brandingStore.settings?.enable_variations && !props.isMaster" :value="3" class="pa-2 pt-0">
             <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
               <ProductEditVariationsTab
                 :form-data="formData"
@@ -645,8 +849,8 @@ onBeforeUnmount(revokeLocalObjectUrl);
             </fieldset>
           </VWindowItem>
 
-          <!-- Pestaña Relaciones Desacoplada -->
-          <VWindowItem :value="2" class="pa-2 pt-0">
+          <!-- Pestaña Relaciones Desacoplada (otras verticales y Master) -->
+          <VWindowItem v-if="!isPharmacyLayout" :value="2" class="pa-2 pt-0">
             <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
               <ProductEditRelationsTab
                 :form-data="formData"
@@ -667,7 +871,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
       <VDivider />
 
       <!-- Acciones de Modal -->
-      <VCardActions :class="[xs ? 'pa-2' : 'pa-4 pa-sm-6', 'bg-surface border-t']">
+      <VCardActions :class="[xs ? 'pa-2' : 'pa-4 pa-sm-6', 'bg-surface border-t flex-shrink-0']">
         <VRow dense class="w-100 ma-0">
           <VCol cols="6" class="pa-1">
             <VBtn
@@ -690,14 +894,14 @@ onBeforeUnmount(revokeLocalObjectUrl);
               class="font-weight-black rounded-lg shadow-primary text-button uppercase"
               :loading="props.isSaving || isSubmitting"
               :disabled="props.isSaving || isSubmitting || (!canEdit && !canEditPrice)"
-              @click="isNewProduct && activeTab !== 2 ? handleNextTab() : submitForm()"
+              @click="submitForm()"
             >
               <VIcon
-                :icon="isNewProduct ? (activeTab === 2 ? 'tabler-circle-check' : 'tabler-arrow-right') : 'tabler-device-floppy'"
+                :icon="isNewProduct ? 'tabler-circle-check' : 'tabler-device-floppy'"
                 size="18"
                 class="me-2"
               />
-              {{ isNewProduct ? (activeTab === 2 ? "Crear" : "Siguiente") : "Guardar" }}
+              {{ isNewProduct ? "Crear" : "Guardar" }}
             </VBtn>
           </VCol>
         </VRow>

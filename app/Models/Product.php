@@ -20,6 +20,12 @@ class Product extends Model
     protected static array $designatedPriceSchemaEnsured = [];
 
     /**
+     * Contexto opcional de origen para el historial de precios (no se persiste en products).
+     */
+    public ?string $priceHistorySource = null;
+    public ?string $priceHistoryNotes = null;
+
+    /**
      * Asegura que las columnas de precio designado existan en la conexión activa (soporte multi-tenant).
      */
     public static function ensureDesignatedPriceSchema($connection = null): void
@@ -75,6 +81,40 @@ class Product extends Model
                 if (array_key_exists($col, $product->attributes) && !\Illuminate\Support\Facades\Schema::hasColumn('products', $col)) {
                     unset($product->attributes[$col]);
                 }
+            }
+        });
+
+        static::updated(function (Product $product) {
+            $oldCostRaw = $product->getOriginal('unit_cost');
+            $newCostRaw = $product->getAttribute('unit_cost');
+            $oldPriceRaw = $product->getOriginal('sale_price');
+            $newPriceRaw = $product->getAttribute('sale_price');
+
+            $costChanged = round((float) ($oldCostRaw ?? 0), 4) !== round((float) ($newCostRaw ?? 0), 4);
+            $priceChanged = round((float) ($oldPriceRaw ?? 0), 4) !== round((float) ($newPriceRaw ?? 0), 4);
+
+            if (!$costChanged && !$priceChanged) {
+                return;
+            }
+
+            try {
+                $conn = $product->getConnection();
+                if (!$conn->getSchemaBuilder()->hasTable('product_price_histories')) {
+                    return;
+                }
+
+                ProductPriceHistory::create([
+                    'product_id' => $product->id,
+                    'user_id' => auth()->id(),
+                    'old_unit_cost' => $oldCostRaw !== null ? round((float) $oldCostRaw, 4) : null,
+                    'new_unit_cost' => $newCostRaw !== null ? round((float) $newCostRaw, 4) : null,
+                    'old_sale_price' => $oldPriceRaw !== null ? round((float) $oldPriceRaw, 4) : null,
+                    'new_sale_price' => $newPriceRaw !== null ? round((float) $newPriceRaw, 4) : null,
+                    'source' => $product->priceHistorySource ?: 'manual',
+                    'notes' => $product->priceHistoryNotes,
+                ]);
+            } catch (\Throwable $e) {
+                // Silenciar si la tabla aún no existe en entornos heredados o migraciones en curso
             }
         });
     }
@@ -149,6 +189,13 @@ class Product extends Model
         'is_sub_recipe',
         'yield_percentage',
         'exclude_from_promotions',
+        'min_stock',
+        'max_stock',
+        'reorder_point',
+        'allow_fractional_sale',
+        'fraction_unit_name',
+        'fractions_per_box',
+        'fraction_sale_price',
     ];
 
     /**
@@ -200,6 +247,12 @@ class Product extends Model
         'units_per_master_box' => 'integer',
         'requires_cold_chain' => 'boolean',
         'is_sub_recipe' => 'boolean',
+        'min_stock' => 'float',
+        'max_stock' => 'float',
+        'reorder_point' => 'float',
+        'allow_fractional_sale' => 'boolean',
+        'fractions_per_box' => 'integer',
+        'fraction_sale_price' => 'float',
     ];
 
 
@@ -215,6 +268,24 @@ class Product extends Model
     public function laboratory(): BelongsTo
     {
         return $this->belongsTo(Laboratory::class);
+    }
+
+    /**
+     * Un producto puede tener múltiples códigos de barras alternos.
+     */
+    public function barcodes(): HasMany
+    {
+        return $this->hasMany(ProductBarcode::class);
+    }
+
+    /**
+     * Historial de cambios de costos y precios del producto.
+     */
+    public function priceHistories(): HasMany
+    {
+        return $this->hasMany(ProductPriceHistory::class)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
     }
 
     /**

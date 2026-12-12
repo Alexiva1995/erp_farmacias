@@ -20,6 +20,16 @@ const props = defineProps({
   selectedCategory:       [Number, String, null],
   startDate:              [String, null],
   endDate:                [String, null],
+  lowReorder:             Boolean,
+  requiresColdChain:      Boolean,
+  isPsychotropic:         Boolean,
+  isChronic:              Boolean,
+  isActiveFilter:         [String, null],
+  selectedLocation:       [Number, String, null],
+  noSalesDays:            [Number, String, null],
+  locations:              { type: Array,   default: () => [] },
+  tableDensity:           { type: String,  default: "compact" },
+  dialogOpen:             { type: Boolean, default: false },
   laboratories:           { type: Array,   default: () => [] },
   origins:            { type: Array,   default: () => [] },
   groups:             { type: Array,   default: () => [] },
@@ -48,6 +58,14 @@ const emit = defineEmits([
   "update:startDate",
   "update:endDate",
   "update:isStrictSearch",
+  "update:lowReorder",
+  "update:requiresColdChain",
+  "update:isPsychotropic",
+  "update:isChronic",
+  "update:isActiveFilter",
+  "update:selectedLocation",
+  "update:noSalesDays",
+  "update:tableDensity",
   "clear",
   "export",
   "add-product",
@@ -173,8 +191,68 @@ const hasAdvancedFilters = computed(() => {
     props.stockStatusFilter !== null ||
     props.productTypeFilter ||
     props.startDate ||
-    props.endDate
+    props.endDate ||
+    props.isActiveFilter !== null ||
+    props.selectedLocation ||
+    props.isChronic
   );
+});
+
+const activeFilterOptions = [
+  { title: "Activos (E-commerce)", value: "1" },
+  { title: "Inactivos (E-commerce)", value: "0" },
+];
+
+const showLocationsFilter = computed(() => brandingStore.settings?.enable_locations !== false);
+const showStockFilter = computed(() => brandingStore.settings?.enable_stock_control !== false);
+
+const toggleDensity = () => {
+  const next = props.tableDensity === "compact" ? "comfortable" : "compact";
+  emit("update:tableDensity", next);
+};
+
+// Atajos de teclado para lector de códigos de barra (/ o F2 enfoca buscador; Esc limpia)
+const searchInputRef = ref(null);
+
+const focusSearchInput = () => {
+  const root = searchInputRef.value?.$el || searchInputRef.value;
+  const input = root?.querySelector ? root.querySelector("input") : null;
+  if (input) {
+    input.focus();
+    input.select();
+  }
+};
+
+const handleSearchEsc = () => {
+  if (props.searchQuery) {
+    emit("update:searchQuery", "");
+  }
+};
+
+const handleGlobalKeydown = (event) => {
+  if (props.dialogOpen) return;
+
+  const target = event.target;
+  const tag = target?.tagName?.toUpperCase();
+  const isEditable =
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    Boolean(target?.isContentEditable);
+
+  if (isEditable) return;
+
+  if (event.key === "/" || event.key === "F2") {
+    event.preventDefault();
+    event.stopPropagation();
+    focusSearchInput();
+  }
+};
+
+onMounted(() => {
+  if (typeof window !== "undefined") {
+    window.addEventListener("keydown", handleGlobalKeydown, true);
+  }
 });
 
 // Condiciones de props compuestas
@@ -298,10 +376,14 @@ const handleGroupSearch = (val) => {
 onBeforeUnmount(() => {
   clearTimeout(labSearchTimer);
   clearTimeout(groupSearchTimer);
+  if (typeof window !== "undefined") {
+    window.removeEventListener("keydown", handleGlobalKeydown, true);
+  }
 });
 </script>
 
 <template>
+  <div>
   <AppFilterBase
     :search="props.searchQuery"
     :has-advanced-filters="hasAdvancedFilters"
@@ -310,7 +392,7 @@ onBeforeUnmount(() => {
     :show-export="showExport"
     :show-add="canAdd"
     :add-button-text="props.addButtonText || labels.addProduct"
-    :search-placeholder="isPharmacy ? 'ID, Producto, C. Activo...' : `ID, ${labels.productSingular}...`"
+    :search-placeholder="isPharmacy ? 'ID, Producto, C. Activo, Barcode...' : `ID, ${labels.productSingular}...`"
     class="py-1"
     @update:search="emit('update:searchQuery', $event)"
     @clear="emit('clear')"
@@ -318,7 +400,65 @@ onBeforeUnmount(() => {
     @add="emit('add-product')"
     @sort="handleSortClick"
   >
+    <template #search>
+      <div class="d-flex align-center gap-2 w-100">
+        <AppTextField
+          ref="searchInputRef"
+          :model-value="props.searchQuery"
+          :placeholder="isPharmacy ? 'ID, Producto, C. Activo, Barcode...' : `ID, ${labels.productSingular}...`"
+          prepend-inner-icon="tabler-search"
+          clearable
+          density="compact"
+          persistent-placeholder
+          hide-details
+          class="flex-grow-1"
+          @update:model-value="emit('update:searchQuery', $event)"
+          @keydown.esc="handleSearchEsc"
+        >
+          <template #append-inner>
+            <VChip
+              size="x-small"
+              variant="tonal"
+              color="secondary"
+              class="d-none d-md-inline-flex font-weight-bold px-1.5"
+              title="Presiona / o F2 para buscar"
+            >
+              /
+            </VChip>
+          </template>
+        </AppTextField>
+
+        <!-- Checkbox Estricta visible tanto en móvil como en escritorio -->
+        <VCheckbox
+          :model-value="props.isStrictSearch"
+          label="Estricta"
+          color="primary"
+          density="compact"
+          hide-details
+          class="flex-shrink-0"
+          @update:model-value="emit('update:isStrictSearch', $event)"
+        />
+      </div>
+    </template>
+
     <template #prepend-actions>
+      <!-- Toggle Densidad Tabla -->
+      <VBtn
+        v-if="props.mode === 'products'"
+        icon
+        variant="tonal"
+        color="secondary"
+        size="38"
+        rounded="circle"
+        class="d-none d-md-inline-flex"
+        @click="toggleDensity"
+      >
+        <VIcon :icon="props.tableDensity === 'compact' ? 'tabler-layout-rows' : 'tabler-spacing-vertical'" />
+        <VTooltip activator="parent" location="top">
+          Densidad: {{ props.tableDensity === 'compact' ? 'Compacta' : 'Cómoda' }}
+        </VTooltip>
+      </VBtn>
+
       <!-- Botón Sincronizar Catálogo Master (Solo Demo) -->
       <VBtn
         v-if="props.isDemoTenant && props.mode !== 'master'"
@@ -363,33 +503,9 @@ onBeforeUnmount(() => {
       </VBtn>
     </template>
 
-    <template #search-extra>
-      <!-- Búsqueda Estricta -->
-      <VCol cols="auto" class="d-none d-sm-flex">
-        <VCheckbox
-          :model-value="props.isStrictSearch"
-          label="Estricta"
-          color="primary"
-          density="compact"
-          hide-details
-          @update:model-value="emit('update:isStrictSearch', $event)"
-        />
-      </VCol>
-    </template>
-
     <template #advanced-filters>
-      <!-- Tipo de Producto Unificado (Condicionado por la configuración de branding) -->
-      <VCol v-if="brandingStore.settings.enable_product_types" cols="12" sm="6" md="2">
-        <VSelect
-          :model-value="props.productTypeFilter"
-          placeholder="Tipo"
-          :items="productTypeOptions"
-          clearable
-          density="compact"
-          hide-details
-          prepend-inner-icon="tabler-tags"
-          @update:model-value="emit('update:productTypeFilter', $event)"
-        />
+      <VCol cols="12" class="pb-1">
+        <span class="text-caption font-weight-black text-primary uppercase">1. Clasificación</span>
       </VCol>
 
       <!-- Laboratorio / Marca -->
@@ -427,6 +543,24 @@ onBeforeUnmount(() => {
         />
       </VCol>
 
+      <!-- Grupo -->
+      <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && brandingStore.settings.enable_groups !== false" cols="12" sm="6" md="2">
+        <VAutocomplete
+          :model-value="props.selectedGroup"
+          :items="groupItems"
+          :loading="props.loading || isSearchingGroups"
+          placeholder="Grupo"
+          item-title="name"
+          item-value="id"
+          clearable
+          density="compact"
+          hide-details
+          prepend-inner-icon="tabler-hierarchy-2"
+          @update:search="handleGroupSearch"
+          @update:model-value="emit('update:selectedGroup', $event)"
+        />
+      </VCol>
+
       <!-- Origen (Oculto en Restaurante, Mini Market, Sports Rental, SaaS Admin y Master) -->
       <VCol v-if="props.mode !== 'master' && !isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin" cols="12" sm="6" md="2">
         <VAutocomplete
@@ -444,23 +578,6 @@ onBeforeUnmount(() => {
         />
       </VCol>
 
-      <!-- Grupo -->
-      <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && brandingStore.settings.enable_groups !== false" cols="12" sm="6" md="2">
-        <VAutocomplete
-          :model-value="props.selectedGroup"
-          :items="groupItems"
-          :loading="props.loading || isSearchingGroups"
-          placeholder="Grupo"
-          item-title="name"
-          item-value="id"
-          clearable
-          density="compact"
-          hide-details
-          prepend-inner-icon="tabler-category-2"
-          @update:search="handleGroupSearch"
-          @update:model-value="emit('update:selectedGroup', $event)"
-        />
-      </VCol>
       <!-- Proveedor -->
       <VCol v-if="!isSaasAdmin" cols="12" sm="6" md="2">
         <VAutocomplete
@@ -478,8 +595,26 @@ onBeforeUnmount(() => {
         />
       </VCol>
 
+      <VCol cols="12" class="pt-2 pb-1">
+        <span class="text-caption font-weight-black text-primary uppercase">2. Reglas y Estado</span>
+      </VCol>
+
+      <!-- Tipo de Producto Unificado -->
+      <VCol v-if="brandingStore.settings.enable_product_types" cols="12" sm="6" md="2">
+        <VSelect
+          :model-value="props.productTypeFilter"
+          placeholder="Tipo"
+          :items="productTypeOptions"
+          clearable
+          density="compact"
+          hide-details
+          prepend-inner-icon="tabler-tags"
+          @update:model-value="emit('update:productTypeFilter', $event)"
+        />
+      </VCol>
+
       <!-- Estado Stock -->
-      <VCol v-if="props.mode !== 'master' && brandingStore.settings.enable_stock_control !== false" cols="12" sm="6" md="2">
+      <VCol v-if="props.mode !== 'master' && showStockFilter" cols="12" sm="6" md="2">
         <VSelect
           :model-value="props.stockStatusFilter"
           placeholder="Estado Stock"
@@ -490,6 +625,52 @@ onBeforeUnmount(() => {
           prepend-inner-icon="tabler-package"
           @update:model-value="emit('update:stockStatusFilter', $event)"
         />
+      </VCol>
+
+      <!-- Activo / Inactivo en E-commerce -->
+      <VCol v-if="props.mode === 'products'" cols="12" sm="6" md="2">
+        <VSelect
+          :model-value="props.isActiveFilter"
+          placeholder="Estado E-commerce"
+          :items="activeFilterOptions"
+          clearable
+          density="compact"
+          hide-details
+          prepend-inner-icon="tabler-power"
+          @update:model-value="emit('update:isActiveFilter', $event)"
+        />
+      </VCol>
+
+      <!-- Ubicación -->
+      <VCol v-if="props.mode === 'products' && showLocationsFilter && props.locations.length > 0" cols="12" sm="6" md="2">
+        <VAutocomplete
+          :model-value="props.selectedLocation"
+          :items="props.locations"
+          placeholder="Ubicación"
+          item-title="name"
+          item-value="id"
+          clearable
+          density="compact"
+          hide-details
+          prepend-inner-icon="tabler-map-pin"
+          @update:model-value="emit('update:selectedLocation', $event)"
+        />
+      </VCol>
+
+      <!-- Crónico (solo Farmacia) -->
+      <VCol v-if="props.mode === 'products' && isPharmacy" cols="12" sm="6" md="2" class="d-flex align-center">
+        <VCheckbox
+          :model-value="props.isChronic"
+          label="Solo Crónicos"
+          color="purple"
+          density="compact"
+          hide-details
+          @update:model-value="emit('update:isChronic', Boolean($event))"
+        />
+      </VCol>
+
+      <VCol cols="12" class="pt-2 pb-1">
+        <span class="text-caption font-weight-black text-primary uppercase">3. Fechas de Vencimiento</span>
       </VCol>
 
       <!-- Fecha Inicial -->
@@ -521,4 +702,65 @@ onBeforeUnmount(() => {
       </VCol>
     </template>
   </AppFilterBase>
+
+  <!-- Chips rápidos de 1 clic -->
+  <div v-if="props.mode === 'products' && showStockFilter" class="d-flex flex-wrap align-center gap-2 mb-3">
+    <VChip
+      size="small"
+      :variant="props.lowReorder ? 'flat' : 'tonal'"
+      :color="props.lowReorder ? 'info' : 'secondary'"
+      class="font-weight-bold cursor-pointer"
+      @click="emit('update:lowReorder', !props.lowReorder)"
+    >
+      <VIcon icon="tabler-alert-circle" size="15" class="me-1" />
+      Bajo Reorden
+    </VChip>
+
+    <VChip
+      v-if="isPharmacy"
+      size="small"
+      :variant="props.isPsychotropic ? 'flat' : 'tonal'"
+      :color="props.isPsychotropic ? 'warning' : 'secondary'"
+      class="font-weight-bold cursor-pointer"
+      @click="emit('update:isPsychotropic', !props.isPsychotropic)"
+    >
+      <VIcon icon="tabler-pill" size="15" class="me-1" />
+      Psicotrópico
+    </VChip>
+
+    <VChip
+      v-if="isPharmacy"
+      size="small"
+      :variant="props.requiresColdChain ? 'flat' : 'tonal'"
+      :color="props.requiresColdChain ? 'info' : 'secondary'"
+      class="font-weight-bold cursor-pointer"
+      @click="emit('update:requiresColdChain', !props.requiresColdChain)"
+    >
+      <VIcon icon="tabler-snowflake" size="15" class="me-1" />
+      Cadena de Frío
+    </VChip>
+
+    <VChip
+      size="small"
+      :variant="props.stockStatusFilter === false ? 'flat' : 'tonal'"
+      :color="props.stockStatusFilter === false ? 'error' : 'secondary'"
+      class="font-weight-bold cursor-pointer"
+      @click="emit('update:stockStatusFilter', props.stockStatusFilter === false ? null : false)"
+    >
+      <VIcon icon="tabler-package-off" size="15" class="me-1" />
+      Sin Stock
+    </VChip>
+
+    <VChip
+      size="small"
+      :variant="Number(props.noSalesDays) === 90 ? 'flat' : 'tonal'"
+      :color="Number(props.noSalesDays) === 90 ? 'warning' : 'secondary'"
+      class="font-weight-bold cursor-pointer"
+      @click="emit('update:noSalesDays', Number(props.noSalesDays) === 90 ? null : 90)"
+    >
+      <VIcon icon="tabler-clock-pause" size="15" class="me-1" />
+      Sin venta 90d
+    </VChip>
+  </div>
+  </div>
 </template>

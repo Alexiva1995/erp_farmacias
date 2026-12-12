@@ -44,27 +44,43 @@
     <table>
         <thead>
             <tr>
-                <th style="width: 55%;">Producto (ID - Nombre - Laboratorio)</th>
-                <th style="width: 15%;" class="text-right">Stock</th>
+                <th style="width: 11%;">Código</th>
+                <th style="width: 24%;">Nombre</th>
+                <th style="width: 13%;">P. Activo</th>
+                <th style="width: 12%;">Laboratorio</th>
+                <th style="width: 10%;">Grupo</th>
+                <th style="width: 5%;">PSI</th>
+                <th style="width: 5%;">Frío</th>
+                <th style="width: 6%;" class="text-right">Reord.</th>
+                <th style="width: 7%;" class="text-right">Stock</th>
+                <th style="width: 8%;">Venc.</th>
                 @if(!empty($canViewCost))
-                    <th style="width: 15%;" class="text-right">Costo</th>
+                    <th style="width: 8%;" class="text-right">Costo</th>
                 @endif
-                <th style="width: 15%;" class="text-right">PVP</th>
+                @if(!empty($canViewPrice))
+                    <th style="width: 8%;" class="text-right">P.V.P</th>
+                @endif
             </tr>
         </thead>
         <tbody>
             @foreach($products as $product)
                 <tr>
-                    <td>
-                        <span class="text-bold">{{ $product->id }}</span> - 
-                        {{ $product->name }} 
-                        <span>({{ $product->laboratory->name ?? 'N/A' }})</span>
-                    </td>
-                    <td class="text-right">{{ number_format($product->stock_calculado ?? 0, 0) }}</td>
+                    <td>{{ $product->barcode ?: $product->id }}</td>
+                    <td class="text-bold">{{ $product->name }}</td>
+                    <td>{{ $product->active_ingredient ?: '—' }}</td>
+                    <td>{{ $product->laboratory->name ?? 'N/A' }}</td>
+                    <td>{{ $product->group->name ?? '—' }}</td>
+                    <td>{{ $product->psychotropic ? 'Sí' : 'No' }}</td>
+                    <td>{{ $product->requires_cold_chain ? 'Sí' : 'No' }}</td>
+                    <td class="text-right">{{ $product->reorder_point !== null ? number_format((float) $product->reorder_point, 0) : '—' }}</td>
+                    <td class="text-right">{{ number_format((float) ($product->stock_calculado ?? 0), 2) }}</td>
+                    <td>{{ $product->next_expiration_date ? substr((string) $product->next_expiration_date, 0, 10) : '—' }}</td>
                     @if(!empty($canViewCost))
-                        <td class="text-right">${{ number_format($product->unit_cost ?? 0, 2) }}</td>
+                        <td class="text-right">${{ number_format((float) ($product->unit_cost ?? 0), 2) }}</td>
                     @endif
-                    <td class="text-right text-bold">${{ number_format($product->sale_price, 2) }}</td>
+                    @if(!empty($canViewPrice))
+                        <td class="text-right text-bold">${{ number_format((float) ($product->sale_price ?? 0), 2) }}</td>
+                    @endif
                 </tr>
             @endforeach
         </tbody>

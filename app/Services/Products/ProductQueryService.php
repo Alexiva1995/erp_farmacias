@@ -38,6 +38,9 @@ class ProductQueryService
         if (Schema::hasTable('product_variants')) {
             $with[] = 'variants';
         }
+        if (Schema::hasTable('product_barcodes')) {
+            $with[] = 'barcodes:id,product_id,barcode,label';
+        }
 
         $query = Product::query()
             ->select('products.*')
@@ -71,6 +74,7 @@ class ProductQueryService
                 'product_id',
                 DB::raw('SUM(quantity) as total_stock'),
                 DB::raw('MAX(expiration_date) as max_expiration_date'),
+                DB::raw('MIN(CASE WHEN quantity > 0 THEN expiration_date ELSE NULL END) as min_expiration_date'),
             ])
             ->groupBy('product_id');
 
@@ -125,8 +129,9 @@ class ProductQueryService
 
             $hasVariantsTable = Schema::hasTable('product_variants');
             $hasVariantsSkuCol = $hasVariantsTable && Schema::hasColumn('product_variants', 'sku');
+            $hasBarcodesTable = Schema::hasTable('product_barcodes');
 
-            $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch, $hasVariantsTable, $hasVariantsSkuCol) {
+            $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch, $hasVariantsTable, $hasVariantsSkuCol, $hasBarcodesTable) {
 
                 if ($isStrictSearch) {
                     // Búsqueda estricta: usar REGEXP con límites de palabra para coincidencias exactas
@@ -140,6 +145,11 @@ class ProductQueryService
                     if ($hasVariantsTable) {
                         $subQuery->orWhereHas('variants', function ($vQuery) use ($searchTerm) {
                             $vQuery->where('barcode', '=', $searchTerm);
+                        });
+                    }
+                    if ($hasBarcodesTable) {
+                        $subQuery->orWhereHas('barcodes', function ($bQuery) use ($searchTerm) {
+                            $bQuery->where('barcode', '=', $searchTerm);
                         });
                     }
                 } else {
@@ -160,6 +170,11 @@ class ProductQueryService
                                 }
                             });
                         }
+                        if ($hasBarcodesTable) {
+                            $subQuery->orWhereHas('barcodes', function ($bQuery) use ($searchTerm) {
+                                $bQuery->where('barcode', 'like', "%{$searchTerm}%");
+                            });
+                        }
                         $subQuery->orWhereHas('laboratory', function ($labQuery) use ($searchTerm) {
                             $labQuery->where('name', 'like', "%{$searchTerm}%");
                         });
@@ -169,7 +184,7 @@ class ProductQueryService
                         foreach ($words as $word) {
                             if (empty($word)) continue;
                             $wordPattern = "%{$word}%";
-                            $subQuery->where(function ($wordQuery) use ($wordPattern, $word) {
+                            $subQuery->where(function ($wordQuery) use ($wordPattern, $word, $hasBarcodesTable) {
                                 // Para palabras numéricas: ID exacto; para el resto: LIKE
                                 $wordQuery->where('name', 'like', $wordPattern)
                                     ->orWhere('active_ingredient', 'like', $wordPattern)
@@ -177,6 +192,11 @@ class ProductQueryService
                                     ->orWhereHas('laboratory', function ($labQuery) use ($wordPattern) {
                                         $labQuery->where('name', 'like', $wordPattern);
                                     });
+                                if ($hasBarcodesTable) {
+                                    $wordQuery->orWhereHas('barcodes', function ($bQuery) use ($wordPattern) {
+                                        $bQuery->where('barcode', 'like', $wordPattern);
+                                    });
+                                }
                                 if (ctype_digit($word)) {
                                     $wordQuery->orWhere('id', '=', (int) $word);
                                 } else {
@@ -315,6 +335,64 @@ class ProductQueryService
             $this->applyRestaurantTypeFilter($query, $filters['restaurant_type']);
         }
 
+        if (!empty($filters['low_reorder'])) {
+            $this->joinLotAggregates($query);
+            $query->whereNotNull('products.reorder_point')
+                ->where('products.reorder_point', '>', 0)
+                ->whereRaw('COALESCE(lot_sums.total_stock, 0) <= products.reorder_point');
+        }
+
+        if (!empty($filters['requires_cold_chain'])) {
+            $query->where('products.requires_cold_chain', 1);
+        }
+
+        if (!empty($filters['is_chronic'])) {
+            $query->where('products.is_chronic', 1);
+        }
+
+        if (isset($filters['is_active']) && $filters['is_active'] !== '' && $filters['is_active'] !== null) {
+            $activeBool = filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($activeBool !== null) {
+                $query->where('products.is_active', $activeBool ? 1 : 0);
+            }
+        }
+
+        if (!empty($filters['location_id'])) {
+            $locationName = Schema::hasTable('locations')
+                ? DB::table('locations')->where('id', (int) $filters['location_id'])->value('name')
+                : null;
+
+            if ($locationName) {
+                $query->whereHas('lots', function ($lotQuery) use ($locationName) {
+                    $lotQuery->where('quantity', '>', 0)
+                        ->where('location', $locationName);
+                });
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
+
+        if (!empty($filters['no_sales_days']) && (int) $filters['no_sales_days'] > 0) {
+            $days = (int) $filters['no_sales_days'];
+            $since = now()->subDays($days)->startOfDay()->toDateTimeString();
+
+            $this->joinLotAggregates($query);
+            $query->where(function ($q) {
+                $q->where('products.is_active', 1)->orWhereNull('products.is_active');
+            })->whereRaw('COALESCE(lot_sums.total_stock, 0) > 0');
+
+            if (Schema::hasTable('order_details') && Schema::hasTable('orders')) {
+                $query->whereNotExists(function ($sub) use ($since) {
+                    $sub->select(DB::raw(1))
+                        ->from('order_details')
+                        ->join('orders', 'orders.id', '=', 'order_details.order_id')
+                        ->whereColumn('order_details.product_id', 'products.id')
+                        ->whereNotIn('orders.status', [\App\Models\Order::CANCELLED, \App\Models\Order::ABANDONED])
+                        ->whereRaw('COALESCE(orders.order_date, orders.created_at) >= ?', [$since]);
+                });
+            }
+        }
+
         return $query;
     }
 
@@ -400,7 +478,15 @@ class ProductQueryService
 
     public function searchBarcodeProduct(Request $request)
     {
-        $product = Product::where('barcode', $request->barcode)
+        $barcode = trim((string) $request->barcode);
+        $hasBarcodesTable = Schema::hasTable('product_barcodes');
+
+        $product = Product::where(function ($q) use ($barcode, $hasBarcodesTable) {
+                $q->where('barcode', $barcode);
+                if ($hasBarcodesTable) {
+                    $q->orWhereHas('barcodes', fn ($bQuery) => $bQuery->where('barcode', $barcode));
+                }
+            })
             ->where('no_pvp', '!=', 1)
             ->where(function ($q) {
                 $q->where('products.is_sub_recipe', false)
@@ -439,6 +525,12 @@ class ProductQueryService
             'include_sub_recipes' => filter_var($request->get('include_sub_recipes'), FILTER_VALIDATE_BOOLEAN),
             'is_sub_recipe'  => $request->has('is_sub_recipe') ? filter_var($request->get('is_sub_recipe'), FILTER_VALIDATE_BOOLEAN) : null,
             'null_barcodes'  => filter_var($request->get('null_barcodes'), FILTER_VALIDATE_BOOLEAN),
+            'low_reorder'    => filter_var($request->input('low_reorder'), FILTER_VALIDATE_BOOLEAN),
+            'requires_cold_chain' => filter_var($request->input('requires_cold_chain'), FILTER_VALIDATE_BOOLEAN),
+            'is_chronic'     => filter_var($request->input('is_chronic'), FILTER_VALIDATE_BOOLEAN),
+            'is_active'      => ($request->has('is_active') && $request->input('is_active') !== null && $request->input('is_active') !== '') ? $request->input('is_active') : null,
+            'location_id'    => $request->input('location_id'),
+            'no_sales_days'  => $request->input('no_sales_days'),
         ];
 
         $this->applyFilters($query, $filters);
@@ -649,6 +741,123 @@ class ProductQueryService
         return (float) ($totalValue ?? 0);
     }
 
+    /**
+     * Calcula los KPIs ligeros del catálogo de inventario con consultas agregadas (sin N+1).
+     */
+    public function getInventoryKpis(bool $canViewCost, bool $isMasterContext = false): array
+    {
+        $baseQuery = Product::query()
+            ->whereNotNull('products.name')
+            ->whereRaw("TRIM(products.name) NOT IN ('', '.')")
+            ->where(function ($q) {
+                $q->where('products.is_sub_recipe', false)
+                    ->orWhereNull('products.is_sub_recipe');
+            });
+
+        $this->joinLotAggregates($baseQuery);
+
+        $selects = [
+            DB::raw('SUM(CASE WHEN products.is_active = 1 OR products.is_active IS NULL THEN 1 ELSE 0 END) as active_skus'),
+            DB::raw('SUM(CASE WHEN COALESCE(lot_sums.total_stock, 0) <= 0 THEN 1 ELSE 0 END) as out_of_stock'),
+            DB::raw('SUM(CASE WHEN products.reorder_point IS NOT NULL AND products.reorder_point > 0 AND COALESCE(lot_sums.total_stock, 0) <= products.reorder_point THEN 1 ELSE 0 END) as low_reorder'),
+        ];
+
+        if ($canViewCost) {
+            $selects[] = DB::raw('SUM(CASE WHEN COALESCE(lot_sums.total_stock, 0) > 0 THEN COALESCE(lot_sums.total_stock, 0) * COALESCE(products.unit_cost, 0) ELSE 0 END) as inventory_value');
+        }
+
+        $row = $baseQuery->select($selects)->first();
+
+        $today = now()->toDateString();
+        $limitDate = now()->addDays(60)->toDateString();
+
+        $expiringSoon = 0;
+        if (Schema::hasTable('product_lots')) {
+            $expiringSoon = (int) Product::query()
+                ->whereNotNull('products.name')
+                ->whereRaw("TRIM(products.name) NOT IN ('', '.')")
+                ->where(function ($q) {
+                    $q->where('products.is_sub_recipe', false)
+                        ->orWhereNull('products.is_sub_recipe');
+                })
+                ->whereExists(function ($sub) use ($today, $limitDate) {
+                    $sub->select(DB::raw(1))
+                        ->from('product_lots')
+                        ->whereColumn('product_lots.product_id', 'products.id')
+                        ->where('product_lots.quantity', '>', 0)
+                        ->whereNotNull('product_lots.expiration_date')
+                        ->whereDate('product_lots.expiration_date', '>=', $today)
+                        ->whereDate('product_lots.expiration_date', '<=', $limitDate);
+                })
+                ->count();
+        }
+
+        return [
+            'active_skus' => (int) ($row->active_skus ?? 0),
+            'out_of_stock' => (int) ($row->out_of_stock ?? 0),
+            'expiring_soon' => $expiringSoon,
+            'low_reorder' => (int) ($row->low_reorder ?? 0),
+            'inventory_value' => $canViewCost ? round((float) ($row->inventory_value ?? 0), 2) : null,
+        ];
+    }
+
+    /**
+     * Obtiene los últimos 50 cambios de costo y precio de un producto respetando permisos.
+     */
+    public function getProductPriceHistory(Product $product, bool $canViewCost, bool $canViewPrice): array
+    {
+        if (!Schema::hasTable('product_price_histories')) {
+            return [];
+        }
+
+        $histories = $product->priceHistories()
+            ->with('user:id,name')
+            ->limit(50)
+            ->get();
+
+        return $histories->map(function ($row) use ($canViewCost, $canViewPrice) {
+            $oldCost = $row->old_unit_cost !== null ? (float) $row->old_unit_cost : null;
+            $newCost = $row->new_unit_cost !== null ? (float) $row->new_unit_cost : null;
+            $oldPrice = $row->old_sale_price !== null ? (float) $row->old_sale_price : null;
+            $newPrice = $row->new_sale_price !== null ? (float) $row->new_sale_price : null;
+
+            $costDiffPct = ($canViewCost && $oldCost !== null && $oldCost > 0 && $newCost !== null)
+                ? round((($newCost - $oldCost) / $oldCost) * 100, 2)
+                : null;
+
+            $priceDiffPct = ($canViewPrice && $oldPrice !== null && $oldPrice > 0 && $newPrice !== null)
+                ? round((($newPrice - $oldPrice) / $oldPrice) * 100, 2)
+                : null;
+
+            $marginBefore = ($canViewCost && $canViewPrice && $oldPrice !== null && $oldPrice > 0)
+                ? round((($oldPrice - ($oldCost ?? 0)) / $oldPrice) * 100, 2)
+                : null;
+
+            $marginAfter = ($canViewCost && $canViewPrice && $newPrice !== null && $newPrice > 0)
+                ? round((($newPrice - ($newCost ?? 0)) / $newPrice) * 100, 2)
+                : null;
+
+            return [
+                'id' => $row->id,
+                'source' => $row->source ?? 'manual',
+                'notes' => $row->notes,
+                'created_at' => $row->created_at?->toISOString(),
+                'user' => $row->user ? [
+                    'id' => $row->user->id,
+                    'name' => $row->user->name,
+                ] : null,
+                'old_unit_cost' => $canViewCost ? $oldCost : null,
+                'new_unit_cost' => $canViewCost ? $newCost : null,
+                'cost_diff_pct' => $costDiffPct,
+                'old_sale_price' => $canViewPrice ? $oldPrice : null,
+                'new_sale_price' => $canViewPrice ? $newPrice : null,
+                'price_diff_pct' => $priceDiffPct,
+                'margin_before' => $marginBefore,
+                'margin_after' => $marginAfter,
+            ];
+        })->all();
+    }
+
     public function getFilteredQueryForProfitability(Request $request): Builder
     {
         $query = Product::query()
@@ -764,7 +973,11 @@ class ProductQueryService
      */
     public function findByIdForListing(int $productId, bool $includeSubRecipes, bool $isMasterContext): ?Product
     {
-        $productQuery = Product::with(['category', 'laboratory', 'origin', 'group', 'profitability', 'lots', 'productSuppliers', 'variants'])
+        $with = ['category', 'laboratory', 'origin', 'group', 'profitability', 'lots', 'productSuppliers', 'variants'];
+        if (Schema::hasTable('product_barcodes')) {
+            $with[] = 'barcodes:id,product_id,barcode,label';
+        }
+        $productQuery = Product::with($with)
             ->where('id', $productId);
 
         if (!$includeSubRecipes) {
@@ -791,24 +1004,34 @@ class ProductQueryService
     /**
      * Prepara la consulta optimizada para exportación aprovechando lot_sums.
      */
-    public function getExportQuery(Request $request, bool $canViewCost): Builder
+    public function getExportQuery(Request $request, bool $canViewCost, bool $canViewPrice = true): Builder
     {
         $query = $this->getFilteredQuery($request);
 
         $selectCols = [
             'products.id',
+            'products.barcode',
             'products.name',
+            'products.active_ingredient',
             'products.laboratory_id',
-            'products.sale_price',
+            'products.group_id',
+            'products.category_id',
+            'products.psychotropic',
+            'products.requires_cold_chain',
+            'products.reorder_point',
             DB::raw('COALESCE(lot_sums.total_stock, 0) as stock_calculado'),
+            'lot_sums.min_expiration_date as next_expiration_date',
         ];
         if ($canViewCost) {
             $selectCols[] = 'products.unit_cost';
         }
+        if ($canViewPrice) {
+            $selectCols[] = 'products.sale_price';
+        }
 
         return $query->select($selectCols)
-            ->with('laboratory:id,name')
-            ->without(['lots', 'origin', 'category', 'group', 'profitability']);
+            ->with(['laboratory:id,name', 'group:id,name', 'category:id,name'])
+            ->without(['lots', 'origin', 'profitability', 'variants', 'barcodes']);
     }
 
     /**

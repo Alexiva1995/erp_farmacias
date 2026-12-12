@@ -441,11 +441,11 @@ class OrderActionService
                     ->where('product_id', $product->id)
                     ->firstOrFail();
                 $availableStock = $hasLotVariantCol
-                    ? (int) $product->lots()->where('product_variant_id', $variant->id)->sum('quantity')
-                    : (int) $variant->stock;
+                    ? (float) $product->lots()->where('product_variant_id', $variant->id)->sum('quantity')
+                    : (float) $variant->stock;
             } else {
                 $product->loadSum('lots', 'quantity');
-                $availableStock = (int) $product->lots_sum_quantity ?? 0;
+                $availableStock = (float) ($product->lots_sum_quantity ?? 0);
             }
 
             $requestedQuantity = $validatedData['quantity'];
@@ -1753,7 +1753,7 @@ class OrderActionService
                         }
                     }
                 } else {
-                    $quantityToReduce = (int) $detail->quantity;
+                    $quantityToReduce = (float) $detail->quantity;
                     $quantityExpiration = 0;
                     $lots = $lotsByProduct->get($detail->product_id, collect())->sortBy('expiration_date')->values();
                     if (!empty($detail->product_variant_id) && \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id')) {
@@ -1818,11 +1818,11 @@ class OrderActionService
                     if ($quantityToReduce > 0) {
                         $product = $detail->product;
                         $productName = $product?->name ?? 'Producto';
-                        $available = $product ? (int) $product->lots->sum('quantity') : 0;
+                        $available = $product ? (float) $product->lots->sum('quantity') : 0;
                         throw new InsufficientStockException(
                             $productName,
                             $available,
-                            (int) $detail->quantity,
+                            (float) $detail->quantity,
                             "No hay suficiente stock para '{$productName}'. Disponible: {$available}, solicitado: {$detail->quantity}."
                         );
                     }
