@@ -281,6 +281,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
 
     // Rutas de Productos (protegidas por ProductPolicy)
     Route::get('/products', [ProductController::class, 'index'])->middleware('can:viewAny,App\Models\Product');
+    Route::get('/products/kpis', [ProductController::class, 'kpis'])->middleware('can:viewAny,App\Models\Product');
     Route::get('/products/incomplete', [ProductController::class, 'incomplete'])->middleware('can:viewAny,App\Models\Product');
     Route::get('/products/without-group', [ProductController::class, 'withoutGroup'])->middleware('can:viewAny,App\Models\Product');
     Route::get('/productsAll', [ProductController::class, 'getProducts'])->middleware('can:viewAny,App\Models\Product');

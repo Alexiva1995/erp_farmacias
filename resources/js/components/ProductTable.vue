@@ -14,8 +14,50 @@ import { toast } from "@/plugins/sweetalert";
 import Swal from "sweetalert2";
 
 const brandingStore = useBrandingStore();
-const { canViewPrice, canEdit, canEditPrice, canViewCost, canDelete, canMerge } = useProductPermissions();
+const { canCreate, canViewPrice, canEdit, canEditPrice, canViewCost, canDelete, canMerge } = useProductPermissions();
 const showProductPhotos = computed(() => Boolean(brandingStore.settings?.show_product_photos));
+
+const copiedProductId = ref(null);
+let copyTimer = null;
+
+const copyBarcode = async (item) => {
+  if (!item?.barcode) return;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(String(item.barcode));
+    }
+    copiedProductId.value = item.id;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+      copiedProductId.value = null;
+    }, 1500);
+  } catch (e) {
+    toast.error("No se pudo copiar el código de barras.");
+  }
+};
+
+const getExpirationColorClass = (item) => {
+  const raw = item?.ultima_fecha_vencimiento || item?.next_expiration;
+  if (!raw) return "text-medium-emphasis";
+  const exp = new Date(raw);
+  if (Number.isNaN(exp.getTime())) return "text-medium-emphasis";
+  const diffDays = Math.ceil((exp.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 60) return "text-error font-weight-black";
+  if (diffDays <= 180) return "text-warning font-weight-bold";
+  return "text-success font-weight-medium";
+};
+
+const isLowReorder = (item) => {
+  const rp = Number(item?.reorder_point);
+  return Number.isFinite(rp) && rp > 0 && Number(item?.stock_calculado ?? 0) <= rp;
+};
+
+const isLossSale = (item) => {
+  if (!canViewCost.value || !canViewPrice.value) return false;
+  const cost = Number(item?.unit_cost);
+  const price = Number(item?.sale_price);
+  return Number.isFinite(cost) && cost > 0 && Number.isFinite(price) && price <= cost;
+};
 
 const previewPhoto = ref({
   show: false,
@@ -72,6 +114,7 @@ const emit = defineEmits([
   "restore-product",
   "toggle-active-product",
   "bulk-action-completed",
+  "create-from-search",
 ]);
 
 // Manejadores de acciones masivas
@@ -135,7 +178,12 @@ const props = defineProps({
   title: { type: String, default: "" },
   onlyDeleted: { type: Boolean, default: false },
   categories: { type: Array, default: () => [] },
+  density: { type: String, default: "compact" },
+  searchQuery: { type: String, default: "" },
 });
+
+const trimmedSearch = computed(() => String(props.searchQuery || "").trim());
+const isBarcodeSearch = computed(() => /^\d{4,}$/.test(trimmedSearch.value));
 
 const isMasterMode = computed(() => props.mode === "master");
 
@@ -284,24 +332,40 @@ defineExpose({
       <VDataTableServer
         v-model="selectedProducts"
         :items-per-page="props.itemsPerPage"
+        :items-per-page-options="[10, 25, 50, 100]"
         :page="props.page"
         :headers="visibleHeaders"
         :items="props.products"
         :items-length="props.totalProduct"
         :loading="props.loading"
         :sort-by="props.sortBy ? [{ key: props.sortBy, order: props.orderBy || 'asc' }] : []"
-        class="text-no-wrap"
-        density="compact"
+        fixed-header
+        :height="props.products.length > 0 ? 'calc(100vh - 330px)' : undefined"
+        class="text-no-wrap products-table-desktop"
+        :density="props.density === 'comfortable' ? 'comfortable' : 'compact'"
         :show-select="(props.mode === 'products' && (canEdit || canDelete)) || isMasterMode"
         item-value="id"
         @update:options="(options) => emit('update:options', options)"
       >
         <template #no-data>
-          <AppEmptyState
-            :title="brandingStore.labels.emptyProducts"
-            message="No hay registros disponibles con los filtros actuales o la tabla está vacía."
-            icon="tabler-box-off"
-          />
+          <div class="py-6 d-flex flex-column align-center gap-3">
+            <AppEmptyState
+              :title="brandingStore.labels.emptyProducts"
+              message="No hay registros disponibles con los filtros actuales o la tabla está vacía."
+              icon="tabler-box-off"
+            />
+            <VBtn
+              v-if="props.mode === 'products' && !props.loading && trimmedSearch && canCreate"
+              color="primary"
+              variant="tonal"
+              size="small"
+              prepend-icon="tabler-plus"
+              class="font-weight-bold"
+              @click="emit('create-from-search', trimmedSearch)"
+            >
+              {{ isBarcodeSearch ? `Crear producto con código ${trimmedSearch}` : `Crear '${trimmedSearch}'` }}
+            </VBtn>
+          </div>
         </template>
 
         <template #item.id="{ item }">
@@ -432,29 +496,74 @@ defineExpose({
             </VBtn>
             
             <div class="d-flex flex-column min-width-0 flex-grow-1">
-              <span
-                class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
-                :class="{ 
-                  'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true)
-                }"
-                style="max-inline-size: 420px;"
-                :title="item.name"
-              >
-                {{ item.name?.toUpperCase() || "—" }}
-                <span v-if="item.iva == 1 || item.iva === true" class="text-xs text-disabled font-weight-regular"> (G)</span>
-                <span v-if="!isMasterMode && isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-disabled font-weight-regular"> (COL)</span>
-                <span v-if="isPharmacy && (item.is_unified_group == 1 || item.is_unified_group === true)" class="text-xs text-info font-weight-bold"> (UNIF)</span>
-              </span>
+              <div class="d-flex align-center gap-1">
+                <span
+                  class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
+                  :class="{ 
+                    'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true)
+                  }"
+                  style="max-inline-size: 320px;"
+                  :title="item.name"
+                >
+                  {{ item.name?.toUpperCase() || "—" }}
+                  <span v-if="item.iva == 1 || item.iva === true" class="text-xs text-disabled font-weight-regular"> (G)</span>
+                  <span v-if="!isMasterMode && isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-disabled font-weight-regular"> (COL)</span>
+                  <span v-if="isPharmacy && (item.is_unified_group == 1 || item.is_unified_group === true)" class="text-xs text-info font-weight-bold"> (UNIF)</span>
+                </span>
+                <VIcon
+                  v-if="isPharmacy && item.requires_cold_chain"
+                  icon="tabler-snowflake"
+                  size="14"
+                  color="info"
+                  class="flex-shrink-0"
+                  title="Cadena de Frío"
+                />
+                <VChip
+                  v-if="isPharmacy && item.allow_fractional_sale"
+                  size="x-small"
+                  color="secondary"
+                  variant="tonal"
+                  density="compact"
+                  class="font-weight-bold flex-shrink-0 px-1"
+                >
+                  {{ item.fraction_unit_name || 'Fracc.' }}
+                </VChip>
+              </div>
               <div class="d-flex align-center flex-wrap gap-1 text-super-xs mt-0-5">
-                <span v-if="isPharmacy" class="text-disabled font-weight-normal truncate" style="max-inline-size: 240px;">{{ item.active_ingredient || '—' }}</span>
+                <span v-if="isPharmacy" class="text-disabled font-weight-normal truncate" style="max-inline-size: 200px;">{{ item.active_ingredient || '—' }}</span>
                 <span v-if="isPharmacy" class="text-disabled mx-1">|</span>
-                <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled font-weight-normal truncate" style="max-inline-size: 240px;">
+                <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled font-weight-normal truncate" style="max-inline-size: 200px;">
                   {{ item.presentation }} {{ (item.unit_of_measure && isFieldEnabled('unit_of_measure')) ? `(${item.unit_of_measure})` : '' }}
                 </span>
                 <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled mx-1">|</span>
-                <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 180px;">
+                <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 160px;">
                   {{ isMiniMarket ? (item.category?.name || 'SIN CATEGORÍA') : (item.laboratory?.name || brandingStore.labels.noLabFallback) }}
                 </span>
+                <template v-if="item.barcode">
+                  <span class="text-disabled mx-1">|</span>
+                  <span
+                    class="d-inline-flex align-center gap-1 cursor-pointer text-medium-emphasis font-weight-medium"
+                    title="Clic para copiar código de barras"
+                    @click.stop="copyBarcode(item)"
+                  >
+                    <VIcon
+                      :icon="copiedProductId === item.id ? 'tabler-check' : 'tabler-copy'"
+                      :color="copiedProductId === item.id ? 'success' : 'secondary'"
+                      size="12"
+                    />
+                    <span>{{ item.barcode }}</span>
+                    <VChip
+                      v-if="item.alternate_barcodes && item.alternate_barcodes.length > 0"
+                      size="x-small"
+                      color="primary"
+                      variant="tonal"
+                      density="compact"
+                      class="px-1 font-weight-bold"
+                    >
+                      +{{ item.alternate_barcodes.length }}
+                    </VChip>
+                  </span>
+                </template>
                 <template v-if="showLocations && getProductLocations(item).length > 0">
                   <span class="text-disabled mx-1">|</span>
                   <span class="text-success font-weight-black text-uppercase">
@@ -563,11 +672,21 @@ defineExpose({
             >
               {{ formatSecondaryStock(item) }}
             </span>
+            <VChip
+              v-if="isLowReorder(item)"
+              size="x-small"
+              color="warning"
+              variant="tonal"
+              density="compact"
+              class="font-weight-bold mt-0-5 px-1"
+            >
+              Reorden
+            </VChip>
           </div>
         </template>
 
         <template #item.next_expiration="{ item }">
-          <span class="text-xs font-weight-medium">{{ nextExpirationDate(item) }}</span>
+          <span class="text-xs" :class="getExpirationColorClass(item)">{{ nextExpirationDate(item) }}</span>
         </template>
 
         <template #item.unit_cost="{ item }">
@@ -592,9 +711,18 @@ defineExpose({
 
         <template #item.sale_price="{ item }">
           <div class="d-flex flex-column text-end">
-            <span class="text-sm font-weight-black text-primary">{{
-              formatPriceWithCurrency(calculateSalePriceWithIva(item).price, calculateSalePriceWithIva(item).isAlreadyConverted)
-            }}</span>
+            <div class="d-flex align-center justify-end gap-1">
+              <VIcon
+                v-if="isLossSale(item)"
+                icon="tabler-alert-triangle"
+                color="error"
+                size="15"
+                title="Venta a pérdida: P.V.P ≤ Costo"
+              />
+              <span class="text-sm font-weight-black text-primary">{{
+                formatPriceWithCurrency(calculateSalePriceWithIva(item).price, calculateSalePriceWithIva(item).isAlreadyConverted)
+              }}</span>
+            </div>
             <span v-if="item.iva == 1" class="text-super-xs text-success"
               >IVA INC.</span
             >

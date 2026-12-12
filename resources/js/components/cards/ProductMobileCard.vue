@@ -1,7 +1,9 @@
 <script setup>
+import { computed } from "vue";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
 import { useProductFormatting } from "@/composables/useProductFormatting";
+import { formatDateSimple } from "@/utils/formatters";
 
 const props = defineProps({
   item: {
@@ -31,7 +33,7 @@ const emit = defineEmits([
 ]);
 
 const brandingStore = useBrandingStore();
-const { canViewPrice, canEdit, canEditPrice, canDelete, canMerge } = useProductPermissions();
+const { canViewPrice, canViewCost, canEdit, canEditPrice, canDelete, canMerge } = useProductPermissions();
 
 const {
   isPharmacy,
@@ -40,6 +42,8 @@ const {
   isSportsRental,
   isSaasAdmin,
   showStock,
+  showExpirations,
+  showLots,
   showLocations,
   getStockColor,
   formatPrimaryStock,
@@ -47,7 +51,32 @@ const {
   calculateSalePriceWithIva,
   formatPriceWithCurrency,
   getProductLocations,
+  nextExpirationDate,
+  getMergedLots,
 } = useProductFormatting();
+
+const expirationColorClass = computed(() => {
+  const raw = props.item?.ultima_fecha_vencimiento || props.item?.next_expiration;
+  if (!raw) return "text-medium-emphasis";
+  const exp = new Date(raw);
+  if (Number.isNaN(exp.getTime())) return "text-medium-emphasis";
+  const diffDays = Math.ceil((exp.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 60) return "text-error font-weight-black";
+  if (diffDays <= 180) return "text-warning font-weight-bold";
+  return "text-success font-weight-medium";
+});
+
+const isLowReorder = computed(() => {
+  const rp = Number(props.item?.reorder_point);
+  return Number.isFinite(rp) && rp > 0 && Number(props.item?.stock_calculado ?? 0) <= rp;
+});
+
+const isLossSale = computed(() => {
+  if (!canViewCost.value || !canViewPrice.value) return false;
+  const cost = Number(props.item?.unit_cost);
+  const price = Number(props.item?.sale_price);
+  return Number.isFinite(cost) && cost > 0 && Number.isFinite(price) && price <= cost;
+});
 </script>
 
 <template>
@@ -94,6 +123,10 @@ const {
             </template>
             <VSpacer />
             <VChip v-if="isPharmacy && item.psychotropic" color="warning" size="x-small" label variant="flat" class="text-super-xs flex-shrink-0">PSI</VChip>
+            <VIcon v-if="isPharmacy && item.requires_cold_chain" icon="tabler-snowflake" size="14" color="info" class="flex-shrink-0" title="Cadena de Frío" />
+            <VChip v-if="isPharmacy && item.allow_fractional_sale" color="secondary" size="x-small" label variant="tonal" class="text-super-xs flex-shrink-0">
+              {{ item.fraction_unit_name || 'Fracc.' }}
+            </VChip>
           </div>
 
           <h3
@@ -160,20 +193,56 @@ const {
         <span v-else class="text-xs text-disabled">Sin sucursales</span>
       </div>
 
-      <!-- Caja compacta de Stock y P.V.P -->
-      <div v-if="mode !== 'master' && (showStock || (canViewPrice && !isRestaurant))" class="d-flex align-center justify-space-between bg-var-theme-background px-2 py-1 mt-2 rounded border-dashed-thin">
+      <!-- Caja compacta de Stock, Costo, Vencimiento y P.V.P -->
+      <div v-if="mode !== 'master' && (showStock || (canViewPrice && !isRestaurant) || canViewCost || showExpirations)" class="d-flex flex-wrap align-center justify-space-between gap-2 bg-var-theme-background px-2 py-1.5 mt-2 rounded border-dashed-thin">
         <div v-if="showStock" class="d-flex flex-column">
           <div class="d-flex align-center gap-1.5">
             <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">Stock:</span>
-            <span :class="`text-${getStockColor(item)}`" class="text-xs font-weight-bold">
+            <VMenu v-if="item.lots && item.lots.length > 0 && showLots" location="bottom start" offset="4px">
+              <template #activator="{ props: lotMenuProps }">
+                <span v-bind="lotMenuProps" :class="`text-${getStockColor(item)}`" class="text-xs font-weight-bold cursor-pointer d-inline-flex align-center gap-0.5">
+                  {{ formatPrimaryStock(item) }}
+                  <VIcon icon="tabler-info-circle" size="12" />
+                </span>
+              </template>
+              <VCard min-width="240" class="pa-2 rounded-lg border shadow-md">
+                <div class="text-super-xs font-weight-black text-primary uppercase mb-1">Desglose de Lotes</div>
+                <div v-for="lot in getMergedLots(item.lots)" :key="`${lot.lot_number}_${lot.expiration_date}`" class="d-flex justify-space-between py-1 text-caption border-b">
+                  <span>{{ lot.lot_number }} ({{ formatDateSimple(lot.expiration_date) }})</span>
+                  <span class="font-weight-bold">{{ formatPrimaryStock(item, lot.quantity) }}</span>
+                </div>
+              </VCard>
+            </VMenu>
+            <span v-else :class="`text-${getStockColor(item)}`" class="text-xs font-weight-bold">
               {{ formatPrimaryStock(item) }}
             </span>
+            <VChip v-if="isLowReorder" size="x-small" color="warning" variant="tonal" density="compact" class="px-1 font-weight-bold">
+              Reorden
+            </VChip>
           </div>
           <span v-if="formatSecondaryStock(item)" class="text-super-xs text-disabled font-weight-medium">
             {{ formatSecondaryStock(item) }}
           </span>
         </div>
+
+        <div v-if="showExpirations" class="d-flex align-center gap-1">
+          <span class="text-super-xs text-disabled text-uppercase font-weight-bold">Exp:</span>
+          <span class="text-super-xs" :class="expirationColorClass">{{ nextExpirationDate(item) }}</span>
+        </div>
+
+        <div v-if="canViewCost" class="d-flex align-center gap-1">
+          <span class="text-super-xs text-disabled text-uppercase font-weight-bold">Costo:</span>
+          <span class="text-xs font-weight-medium">{{ formatPriceWithCurrency(item.unit_cost) }}</span>
+        </div>
+
         <div v-if="canViewPrice && !isRestaurant" class="d-flex align-center gap-1.5 text-right">
+          <VIcon
+            v-if="isLossSale"
+            icon="tabler-alert-triangle"
+            color="error"
+            size="14"
+            title="Venta a pérdida: P.V.P ≤ Costo"
+          />
           <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">
             {{ item.iva == 1 ? 'P.V.P (IVA):' : 'P.V.P:' }}
           </span>

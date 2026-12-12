@@ -29,6 +29,8 @@ const props = defineProps({
   errors: { type: Object, default: () => ({}) },
   isSaving: { type: Boolean, default: false },
   isMaster: { type: Boolean, default: false },
+  prefillBarcode: { type: String, default: "" },
+  prefillName: { type: String, default: "" },
 });
 
 const emit = defineEmits([
@@ -425,6 +427,13 @@ watch(
       activeTab.value = 0;
       if (!props.product || Object.keys(props.product).length === 0) {
         resetFormData();
+        if (props.prefillBarcode) {
+          formData.value.barcode = props.prefillBarcode;
+          checkBarcodeMasterCatalog(props.prefillBarcode);
+        }
+        if (props.prefillName) {
+          formData.value.name = props.prefillName;
+        }
       }
       fetchAllGroups();
     }

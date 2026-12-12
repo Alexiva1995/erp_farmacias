@@ -365,6 +365,18 @@ class ProductController extends Controller
         ], 200);
     }
 
+    public function kpis(Request $request): JsonResponse
+    {
+        $canViewCost = $request->user()?->can('viewCost', Product::class) ?? false;
+        $isMasterContext = $request->header('X-Master-Catalog-Context') === '1'
+            || $request->boolean('is_master')
+            || config('database.default') === 'master_catalog';
+
+        return response()->json([
+            'data' => $this->productQueryService->getInventoryKpis($canViewCost, $isMasterContext),
+        ]);
+    }
+
     public function merge(MergeProductsRequest $request)
     {
         try {
