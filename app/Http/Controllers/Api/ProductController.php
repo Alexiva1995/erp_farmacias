@@ -493,6 +493,22 @@ class ProductController extends Controller
     }
 
     /**
+     * Obtiene el historial de cambios de costo y precio de venta con blindaje por permisos.
+     */
+    public function priceHistory(Request $request, Product $product): JsonResponse
+    {
+        $canViewCost = $request->user()?->can('viewCost', Product::class) ?? false;
+        $canViewPrice = $request->user()?->can('viewPrice', Product::class) ?? false;
+
+        $history = $this->productQueryService->getProductPriceHistory($product, $canViewCost, $canViewPrice);
+
+        return response()->json([
+            'success' => true,
+            'data' => $history,
+        ]);
+    }
+
+    /**
      * Obtener el número correlativo siguiente para el lote de un producto.
      */
     public function getNextLotNumber(Product $product): JsonResponse

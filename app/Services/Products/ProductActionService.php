@@ -447,7 +447,11 @@ class ProductActionService
                 ? (float)$validatedData['unit_cost']
                 : (float)$product->unit_cost;
 
-            if (!$salePriceProvided && $unitCost > 0) {
+            $costOrPriceSent = array_key_exists('sale_price', $validatedData)
+                || array_key_exists('unit_cost', $validatedData)
+                || array_key_exists('purchase_cost', $validatedData);
+
+            if ($costOrPriceSent && !$salePriceProvided && $unitCost > 0) {
                 $validatedData['sale_price'] = $this->calculateSalePrice($unitCost, $product);
             }
         } else {

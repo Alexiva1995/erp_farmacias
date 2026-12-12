@@ -321,12 +321,23 @@ const printShelfLabels = async (format) => {
 .bulk-actions-wrapper {
   position: fixed;
   bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
+  right: 24px;
+  left: auto;
   z-index: 1000;
-  width: 100%;
-  max-width: 960px;
-  padding: 0 16px;
+  width: auto;
+  max-width: calc(100vw - 296px);
+  padding: 0;
+}
+
+@media (max-width: 1279px) {
+  .bulk-actions-wrapper {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: 100%;
+    max-width: 96vw;
+    padding: 0 12px;
+  }
 }
 
 .bulk-actions-bar {

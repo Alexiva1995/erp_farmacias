@@ -291,6 +291,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
     Route::patch('/products/incomplete/{product}', [ProductController::class, 'updateIncomplete'])->middleware('can:update,product');
     Route::patch('/products/without-group/{product}', [ProductController::class, 'updateProductGroup'])->middleware('can:update,product');
     Route::get('/products/{product}/stats', [ProductController::class, 'getStats'])->middleware('can:view,product');
+    Route::get('/products/{product}/price-history', [ProductController::class, 'priceHistory'])->middleware('can:view,product');
     Route::get('/products/{product}/next-lot-number', [ProductController::class, 'getNextLotNumber'])->middleware('can:view,product');
     Route::post('/products/bulk-actions', [ProductController::class, 'bulkActions']);
     Route::post('/products', [ProductController::class, 'store'])->middleware('can:create,App\Models\Product');

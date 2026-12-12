@@ -244,13 +244,14 @@ const handleGlobalKeydown = (event) => {
 
   if (event.key === "/" || event.key === "F2") {
     event.preventDefault();
+    event.stopPropagation();
     focusSearchInput();
   }
 };
 
 onMounted(() => {
   if (typeof window !== "undefined") {
-    window.addEventListener("keydown", handleGlobalKeydown);
+    window.addEventListener("keydown", handleGlobalKeydown, true);
   }
 });
 
@@ -376,7 +377,7 @@ onBeforeUnmount(() => {
   clearTimeout(labSearchTimer);
   clearTimeout(groupSearchTimer);
   if (typeof window !== "undefined") {
-    window.removeEventListener("keydown", handleGlobalKeydown);
+    window.removeEventListener("keydown", handleGlobalKeydown, true);
   }
 });
 </script>

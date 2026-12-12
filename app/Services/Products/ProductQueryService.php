@@ -801,6 +801,63 @@ class ProductQueryService
         ];
     }
 
+    /**
+     * Obtiene los últimos 50 cambios de costo y precio de un producto respetando permisos.
+     */
+    public function getProductPriceHistory(Product $product, bool $canViewCost, bool $canViewPrice): array
+    {
+        if (!Schema::hasTable('product_price_histories')) {
+            return [];
+        }
+
+        $histories = $product->priceHistories()
+            ->with('user:id,name')
+            ->limit(50)
+            ->get();
+
+        return $histories->map(function ($row) use ($canViewCost, $canViewPrice) {
+            $oldCost = $row->old_unit_cost !== null ? (float) $row->old_unit_cost : null;
+            $newCost = $row->new_unit_cost !== null ? (float) $row->new_unit_cost : null;
+            $oldPrice = $row->old_sale_price !== null ? (float) $row->old_sale_price : null;
+            $newPrice = $row->new_sale_price !== null ? (float) $row->new_sale_price : null;
+
+            $costDiffPct = ($canViewCost && $oldCost !== null && $oldCost > 0 && $newCost !== null)
+                ? round((($newCost - $oldCost) / $oldCost) * 100, 2)
+                : null;
+
+            $priceDiffPct = ($canViewPrice && $oldPrice !== null && $oldPrice > 0 && $newPrice !== null)
+                ? round((($newPrice - $oldPrice) / $oldPrice) * 100, 2)
+                : null;
+
+            $marginBefore = ($canViewCost && $canViewPrice && $oldPrice !== null && $oldPrice > 0)
+                ? round((($oldPrice - ($oldCost ?? 0)) / $oldPrice) * 100, 2)
+                : null;
+
+            $marginAfter = ($canViewCost && $canViewPrice && $newPrice !== null && $newPrice > 0)
+                ? round((($newPrice - ($newCost ?? 0)) / $newPrice) * 100, 2)
+                : null;
+
+            return [
+                'id' => $row->id,
+                'source' => $row->source ?? 'manual',
+                'notes' => $row->notes,
+                'created_at' => $row->created_at?->toISOString(),
+                'user' => $row->user ? [
+                    'id' => $row->user->id,
+                    'name' => $row->user->name,
+                ] : null,
+                'old_unit_cost' => $canViewCost ? $oldCost : null,
+                'new_unit_cost' => $canViewCost ? $newCost : null,
+                'cost_diff_pct' => $costDiffPct,
+                'old_sale_price' => $canViewPrice ? $oldPrice : null,
+                'new_sale_price' => $canViewPrice ? $newPrice : null,
+                'price_diff_pct' => $priceDiffPct,
+                'margin_before' => $marginBefore,
+                'margin_after' => $marginAfter,
+            ];
+        })->all();
+    }
+
     public function getFilteredQueryForProfitability(Request $request): Builder
     {
         $query = Product::query()

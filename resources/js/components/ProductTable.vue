@@ -341,7 +341,7 @@ defineExpose({
         :sort-by="props.sortBy ? [{ key: props.sortBy, order: props.orderBy || 'asc' }] : []"
         fixed-header
         :height="props.products.length > 0 ? 'calc(100vh - 330px)' : undefined"
-        class="text-no-wrap products-table-desktop"
+        class="products-table-desktop"
         :density="props.density === 'comfortable' ? 'comfortable' : 'compact'"
         :show-select="(props.mode === 'products' && (canEdit || canDelete)) || isMasterMode"
         item-value="id"
@@ -502,7 +502,7 @@ defineExpose({
                   :class="{ 
                     'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true)
                   }"
-                  style="max-inline-size: 320px;"
+                  style="max-inline-size: 240px;"
                   :title="item.name"
                 >
                   {{ item.name?.toUpperCase() || "—" }}
@@ -530,13 +530,13 @@ defineExpose({
                 </VChip>
               </div>
               <div class="d-flex align-center flex-wrap gap-1 text-super-xs mt-0-5">
-                <span v-if="isPharmacy" class="text-disabled font-weight-normal truncate" style="max-inline-size: 200px;">{{ item.active_ingredient || '—' }}</span>
+                <span v-if="isPharmacy" class="text-disabled font-weight-normal truncate" style="max-inline-size: 140px;">{{ item.active_ingredient || '—' }}</span>
                 <span v-if="isPharmacy" class="text-disabled mx-1">|</span>
-                <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled font-weight-normal truncate" style="max-inline-size: 200px;">
+                <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled font-weight-normal truncate" style="max-inline-size: 160px;">
                   {{ item.presentation }} {{ (item.unit_of_measure && isFieldEnabled('unit_of_measure')) ? `(${item.unit_of_measure})` : '' }}
                 </span>
                 <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled mx-1">|</span>
-                <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 160px;">
+                <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 120px;">
                   {{ isMiniMarket ? (item.category?.name || 'SIN CATEGORÍA') : (item.laboratory?.name || brandingStore.labels.noLabFallback) }}
                 </span>
                 <template v-if="item.barcode">
