@@ -352,9 +352,17 @@ watch([page, itemsPerPage, sortBy, orderBy], () => {
   fetchProducts();
 });
 
+const handleProductsRefresh = () => {
+  fetchProducts();
+  fetchKpis();
+};
+
 onMounted(async () => {
   hydrateFromQuery();
   isHydrated.value = true;
+  if (typeof window !== "undefined") {
+    window.addEventListener("products:refresh", handleProductsRefresh);
+  }
   await brandingStore.fetchSettings();
   await brandingStore.fetchExchangeRates();
   fetchSelectOptions();
@@ -362,7 +370,12 @@ onMounted(async () => {
   await Promise.all([fetchProducts(), fetchKpis()]);
 });
 
-onUnmounted(() => clearTimeout(debounceTimer));
+onUnmounted(() => {
+  clearTimeout(debounceTimer);
+  if (typeof window !== "undefined") {
+    window.removeEventListener("products:refresh", handleProductsRefresh);
+  }
+});
 
 const updateTableOptions = options => {
   page.value = options.page;
@@ -400,9 +413,15 @@ const handleViewStats = product => {
 
 const handleDeleteProduct = async id => {
   const singularLower = brandingStore.labels.productSingular.toLowerCase();
+  const target = products.value.find((p) => p.id === id);
+  const currentStock = Number(target?.stock_calculado ?? 0);
+  const stockWarning = currentStock > 0
+    ? ` ¡Atención! Este ${singularLower} tiene ${currentStock} unidades en stock actual.`
+    : "";
+
   const result = await Swal.fire({
-    title: "¿Estás seguro?",
-    text: `¡No podrás revertir la eliminación de este ${singularLower}!`,
+    title: currentStock > 0 ? `¿Eliminar ${singularLower} con stock?` : "¿Estás seguro?",
+    text: `Se enviará a la papelera este ${singularLower}.${stockWarning}`,
     icon: "warning",
     showCancelButton: true,
     cancelButtonText: "Cancelar",
@@ -562,9 +581,20 @@ const handleBulkDelete = async () => {
     return;
   }
 
+  const selectedWithStock = products.value.filter(
+    (p) => selectedIds.includes(p.id) && Number(p.stock_calculado ?? 0) > 0
+  );
+  const totalStockUnits = selectedWithStock.reduce(
+    (acc, p) => acc + Number(p.stock_calculado ?? 0),
+    0
+  );
+  const stockWarning = selectedWithStock.length > 0
+    ? ` ¡Atención! ${selectedWithStock.length} de ellos tienen stock positivo (${totalStockUnits} unidades en total).`
+    : "";
+
   const result = await Swal.fire({
-    title: "¿Eliminar seleccionados?",
-    text: `Se enviarán a la papelera (eliminado suave) ${selectedIds.length} registros seleccionados.`,
+    title: selectedWithStock.length > 0 ? "¿Eliminar seleccionados con stock?" : "¿Eliminar seleccionados?",
+    text: `Se enviarán a la papelera (eliminado suave) ${selectedIds.length} registros seleccionados.${stockWarning}`,
     icon: "warning",
     showCancelButton: true,
     confirmButtonText: "Eliminar",

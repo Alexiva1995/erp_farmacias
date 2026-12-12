@@ -997,6 +997,10 @@ class ProductActionService
      */
     public function mergeProducts(int $productId1, int $productId2, int $keepProductId): array
     {
+        if ($productId1 === $productId2) {
+            throw new \InvalidArgumentException('No se puede fusionar un producto consigo mismo.');
+        }
+
         if ($keepProductId !== $productId1 && $keepProductId !== $productId2) {
             throw new \Exception('El ID del producto a mantener debe ser uno de los dos productos proporcionados.');
         }
@@ -1061,97 +1065,165 @@ class ProductActionService
         Schema::connection($conn)->disableForeignKeyConstraints();
 
         try {
-            // 1. Enriquecer el producto ganador con atributos que tenga vacíos y que existan en el producto a eliminar
-            $enrichUpdates = [];
-            foreach (['barcode', 'photo_url', 'laboratory_id', 'category_id', 'origin_id', 'active_ingredient', 'presentation', 'unit_of_measure', 'description'] as $field) {
-                if (property_exists($toKeep, $field) && empty($toKeep->$field) && !empty($toDelete->$field)) {
-                    $enrichUpdates[$field] = $toDelete->$field;
-                }
-            }
+            DB::connection($conn)->transaction(function () use ($conn, $productToDeleteId, $productToKeepId, $toKeep, $toDelete, $homologation) {
+                $schema = Schema::connection($conn);
 
-            // Liberar barcode del producto que se elimina antes de asignarlo al ganador
-            if (property_exists($toDelete, 'barcode') && !empty($toDelete->barcode)) {
-                DB::connection($conn)->table('products')
-                    ->where('id', $productToDeleteId)
-                    ->update(['barcode' => null]);
-            }
-
-            if (!empty($enrichUpdates)) {
-                $enrichUpdates['updated_at'] = now();
-                DB::connection($conn)->table('products')
-                    ->where('id', $productToKeepId)
-                    ->update($enrichUpdates);
-            }
-
-            // 2. Actualizar en cascada todas las tablas que existan físicamente en esta base de datos
-            $relations = $homologation->discoverProductForeignRelations($conn);
-            $driver = DB::connection($conn)->getDriverName();
-            foreach ($relations as $rel) {
-                $table = $rel['table'];
-                $col = $rel['column'];
-
-                $updateSql = $driver === 'sqlite'
-                    ? "UPDATE OR IGNORE \"{$table}\" SET \"{$col}\" = ? WHERE \"{$col}\" = ?"
-                    : "UPDATE IGNORE `{$table}` SET `{$col}` = ? WHERE `{$col}` = ?";
-
-                DB::connection($conn)->update($updateSql, [$productToKeepId, $productToDeleteId]);
-
-                // Limpiar remanentes que colisionaron por restricción UNIQUE (ej. product_profitability, product_suppliers)
-                DB::connection($conn)->table($table)->where($col, $productToDeleteId)->delete();
-            }
-
-            // 3. Actualizar JSON en product_packs si la tabla existe en esta conexión
-            if (\Illuminate\Support\Facades\Schema::connection($conn)->hasTable('product_packs')) {
-                $packs = DB::connection($conn)->table('product_packs')->whereNotNull('pack_config')->get();
-                foreach ($packs as $pack) {
-                    $packConfig = json_decode((string) $pack->pack_config, true);
-                    if (is_array($packConfig) && isset($packConfig[$productToDeleteId])) {
-                        if (isset($packConfig[$productToKeepId])) {
-                            if (is_array($packConfig[$productToDeleteId]) && is_array($packConfig[$productToKeepId])) {
-                                $packConfig[$productToKeepId]['quantity'] = ($packConfig[$productToKeepId]['quantity'] ?? 0) + ($packConfig[$productToDeleteId]['quantity'] ?? 0);
-                            } elseif (is_numeric($packConfig[$productToDeleteId]) && is_numeric($packConfig[$productToKeepId])) {
-                                $packConfig[$productToKeepId] += $packConfig[$productToDeleteId];
-                            }
-                        } else {
-                            $packConfig[$productToKeepId] = $packConfig[$productToDeleteId];
-                        }
-                        unset($packConfig[$productToDeleteId]);
-                        DB::connection($conn)->table('product_packs')
-                            ->where('id', $pack->id)
-                            ->update(['pack_config' => json_encode($packConfig)]);
+                // 1. Enriquecer el producto ganador con atributos básicos vacíos
+                $enrichUpdates = [];
+                foreach (['barcode', 'photo_url', 'laboratory_id', 'category_id', 'origin_id', 'active_ingredient', 'presentation', 'unit_of_measure', 'description'] as $field) {
+                    if (property_exists($toKeep, $field) && empty($toKeep->$field) && !empty($toDelete->$field)) {
+                        $enrichUpdates[$field] = $toDelete->$field;
                     }
                 }
-            }
 
-            // 4. Actualizar JSON en prescription_offers si la tabla existe en esta conexión
-            if (\Illuminate\Support\Facades\Schema::connection($conn)->hasTable('prescription_offers')) {
-                $offers = DB::connection($conn)->table('prescription_offers')->whereNotNull('products')->get();
-                foreach ($offers as $offer) {
-                    $products = json_decode((string) $offer->products, true);
-                    if (is_array($products) && isset($products[$productToDeleteId])) {
-                        if (isset($products[$productToKeepId])) {
-                            if (is_array($products[$productToDeleteId]) && is_array($products[$productToKeepId])) {
-                                $products[$productToKeepId]['quantity'] = ($products[$productToKeepId]['quantity'] ?? 0) + ($products[$productToDeleteId]['quantity'] ?? 0);
-                            }
-                        } else {
-                            $products[$productToKeepId] = $products[$productToDeleteId];
-                        }
-                        unset($products[$productToDeleteId]);
-                        DB::connection($conn)->table('prescription_offers')
-                            ->where('id', $offer->id)
-                            ->update(['products' => json_encode($products)]);
+                // Transferir flags farmacéuticos si el destino no los tenía activos
+                foreach (['psychotropic', 'requires_cold_chain', 'exclude_from_promotions', 'is_chronic'] as $boolFlag) {
+                    if (property_exists($toKeep, $boolFlag) && empty($toKeep->$boolFlag) && !empty($toDelete->$boolFlag)) {
+                        $enrichUpdates[$boolFlag] = 1;
                     }
                 }
-            }
+                if (
+                    property_exists($toKeep, 'treatment_duration_days')
+                    && empty($toKeep->treatment_duration_days)
+                    && !empty($toDelete->treatment_duration_days)
+                ) {
+                    $enrichUpdates['treatment_duration_days'] = (int) $toDelete->treatment_duration_days;
+                }
 
-            // 5. Marcar el producto fusionado como eliminado mediante SoftDeletes (deleted_at)
-            if (\Illuminate\Support\Facades\Schema::connection($conn)->hasColumn('products', 'deleted_at')) {
-                DB::connection($conn)->table('products')
-                    ->where('id', $productToDeleteId)
-                    ->update(['deleted_at' => now(), 'updated_at' => now()]);
-            } else {
-                DB::connection($conn)->table('products')->where('id', $productToDeleteId)->delete();
-            }
+                // Transferir umbrales de stock si están nulos en el destino
+                foreach (['min_stock', 'reorder_point', 'max_stock'] as $thresholdField) {
+                    if (
+                        property_exists($toKeep, $thresholdField)
+                        && $toKeep->$thresholdField === null
+                        && property_exists($toDelete, $thresholdField)
+                        && $toDelete->$thresholdField !== null
+                    ) {
+                        $enrichUpdates[$thresholdField] = $toDelete->$thresholdField;
+                    }
+                }
+
+                // Conservar barcode del origen como alterno si el destino ya tiene otro código principal
+                $originBarcodeToKeepAsAlt = null;
+                $originBarcode = property_exists($toDelete, 'barcode') ? trim((string) ($toDelete->barcode ?? '')) : '';
+                $destBarcode = property_exists($toKeep, 'barcode') ? trim((string) ($toKeep->barcode ?? '')) : '';
+
+                if ($originBarcode !== '') {
+                    if ($destBarcode !== '' && $originBarcode !== $destBarcode) {
+                        $originBarcodeToKeepAsAlt = $originBarcode;
+                    }
+                    // Liberar barcode del producto que se elimina antes de asignarlo al ganador o a product_barcodes
+                    DB::connection($conn)->table('products')
+                        ->where('id', $productToDeleteId)
+                        ->update(['barcode' => null]);
+                }
+
+                if (!empty($enrichUpdates)) {
+                    $enrichUpdates['updated_at'] = now();
+                    DB::connection($conn)->table('products')
+                        ->where('id', $productToKeepId)
+                        ->update($enrichUpdates);
+                }
+
+                // 2. Actualizar en cascada todas las tablas que existan físicamente en esta base de datos
+                $relations = $homologation->discoverProductForeignRelations($conn);
+                $driver = DB::connection($conn)->getDriverName();
+                foreach ($relations as $rel) {
+                    $table = $rel['table'];
+                    $col = $rel['column'];
+
+                    $updateSql = $driver === 'sqlite'
+                        ? "UPDATE OR IGNORE \"{$table}\" SET \"{$col}\" = ? WHERE \"{$col}\" = ?"
+                        : "UPDATE IGNORE `{$table}` SET `{$col}` = ? WHERE `{$col}` = ?";
+
+                    DB::connection($conn)->update($updateSql, [$productToKeepId, $productToDeleteId]);
+
+                    // Limpiar remanentes que colisionaron por restricción UNIQUE
+                    DB::connection($conn)->table($table)->where($col, $productToDeleteId)->delete();
+                }
+
+                // Registrar el barcode principal del origen como código alterno en el destino si quedó libre
+                if ($originBarcodeToKeepAsAlt !== null && $schema->hasTable('product_barcodes')) {
+                    $existsInProducts = DB::connection($conn)->table('products')
+                        ->where('barcode', $originBarcodeToKeepAsAlt)
+                        ->exists();
+                    $existsInAlt = DB::connection($conn)->table('product_barcodes')
+                        ->where('barcode', $originBarcodeToKeepAsAlt)
+                        ->exists();
+
+                    if (!$existsInProducts && !$existsInAlt) {
+                        DB::connection($conn)->table('product_barcodes')->insert([
+                            'product_id' => $productToKeepId,
+                            'barcode' => $originBarcodeToKeepAsAlt,
+                            'label' => 'Fusión #' . $productToDeleteId,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                    }
+                }
+
+                // 3. Actualizar JSON en product_packs si la tabla existe en esta conexión
+                if ($schema->hasTable('product_packs')) {
+                    $packs = DB::connection($conn)->table('product_packs')->whereNotNull('pack_config')->get();
+                    foreach ($packs as $pack) {
+                        $packConfig = json_decode((string) $pack->pack_config, true);
+                        if (is_array($packConfig) && isset($packConfig[$productToDeleteId])) {
+                            if (isset($packConfig[$productToKeepId])) {
+                                if (is_array($packConfig[$productToDeleteId]) && is_array($packConfig[$productToKeepId])) {
+                                    $packConfig[$productToKeepId]['quantity'] = ($packConfig[$productToKeepId]['quantity'] ?? 0) + ($packConfig[$productToDeleteId]['quantity'] ?? 0);
+                                } elseif (is_numeric($packConfig[$productToDeleteId]) && is_numeric($packConfig[$productToKeepId])) {
+                                    $packConfig[$productToKeepId] += $packConfig[$productToDeleteId];
+                                }
+                            } else {
+                                $packConfig[$productToKeepId] = $packConfig[$productToDeleteId];
+                            }
+                            unset($packConfig[$productToDeleteId]);
+                            DB::connection($conn)->table('product_packs')
+                                ->where('id', $pack->id)
+                                ->update(['pack_config' => json_encode($packConfig)]);
+                        }
+                    }
+                }
+
+                // 4. Actualizar JSON en prescription_offers si la tabla existe en esta conexión
+                if ($schema->hasTable('prescription_offers')) {
+                    $offers = DB::connection($conn)->table('prescription_offers')->whereNotNull('products')->get();
+                    foreach ($offers as $offer) {
+                        $products = json_decode((string) $offer->products, true);
+                        if (is_array($products) && isset($products[$productToDeleteId])) {
+                            if (isset($products[$productToKeepId])) {
+                                if (is_array($products[$productToDeleteId]) && is_array($products[$productToKeepId])) {
+                                    $products[$productToKeepId]['quantity'] = ($products[$productToKeepId]['quantity'] ?? 0) + ($products[$productToDeleteId]['quantity'] ?? 0);
+                                }
+                            } else {
+                                $products[$productToKeepId] = $products[$productToDeleteId];
+                            }
+                            unset($products[$productToDeleteId]);
+                            DB::connection($conn)->table('prescription_offers')
+                                ->where('id', $offer->id)
+                                ->update(['products' => json_encode($products)]);
+                        }
+                    }
+                }
+
+                // Recalcular stock desnormalizado del producto ganador
+                if ($schema->hasTable('product_lots') && $schema->hasColumn('products', 'stock')) {
+                    $totalLotStock = (float) DB::connection($conn)->table('product_lots')
+                        ->where('product_id', $productToKeepId)
+                        ->sum('quantity');
+                    DB::connection($conn)->table('products')
+                        ->where('id', $productToKeepId)
+                        ->update(['stock' => $totalLotStock, 'updated_at' => now()]);
+                }
+
+                // 5. Marcar el producto fusionado como eliminado mediante SoftDeletes (deleted_at)
+                if ($schema->hasColumn('products', 'deleted_at')) {
+                    DB::connection($conn)->table('products')
+                        ->where('id', $productToDeleteId)
+                        ->update(['deleted_at' => now(), 'updated_at' => now()]);
+                } else {
+                    DB::connection($conn)->table('products')->where('id', $productToDeleteId)->delete();
+                }
+            });
         } finally {
             Schema::connection($conn)->enableForeignKeyConstraints();
         }
@@ -1244,16 +1316,21 @@ class ProductActionService
 
                 return 'Productos eliminados en lote correctamente.';
             }),
-            'change-category' => (function () use ($ids, $value) {
+            'change-category' => DB::transaction(function () use ($ids, $value) {
                 Product::whereIn('id', $ids)->update(['category_id' => $value]);
 
                 return 'Categoría de productos actualizada en lote correctamente.';
-            })(),
-            'change-laboratory' => (function () use ($ids, $value) {
+            }),
+            'change-laboratory' => DB::transaction(function () use ($ids, $value) {
                 Product::whereIn('id', $ids)->update(['laboratory_id' => $value]);
 
                 return 'Marca/Laboratorio de productos actualizada en lote correctamente.';
-            })(),
+            }),
+            'change-group' => DB::transaction(function () use ($ids, $value) {
+                Product::whereIn('id', $ids)->update(['group_id' => $value ?: null]);
+
+                return 'Grupo de productos actualizado en lote correctamente.';
+            }),
             'toggle-active' => DB::transaction(function () use ($ids) {
                 $productsToToggle = Product::whereIn('id', $ids)->get();
                 foreach ($productsToToggle as $product) {
@@ -1261,6 +1338,23 @@ class ProductActionService
                 }
 
                 return 'Estado de productos alternado correctamente.';
+            }),
+            'set-active' => DB::transaction(function () use ($ids, $value) {
+                Product::whereIn('id', $ids)->update(['is_active' => (bool) $value]);
+
+                return (bool) $value
+                    ? 'Productos habilitados en e-commerce correctamente.'
+                    : 'Productos inhabilitados en e-commerce correctamente.';
+            }),
+            'set-cold-chain' => DB::transaction(function () use ($ids, $value) {
+                Product::whereIn('id', $ids)->update(['requires_cold_chain' => (bool) $value]);
+
+                return 'Cadena de frío actualizada en lote correctamente.';
+            }),
+            'set-exclude-promotions' => DB::transaction(function () use ($ids, $value) {
+                Product::whereIn('id', $ids)->update(['exclude_from_promotions' => (bool) $value]);
+
+                return 'Exclusión de promociones actualizada en lote correctamente.';
             }),
             default => throw new \InvalidArgumentException('Acción masiva no soportada.'),
         };

@@ -15,12 +15,14 @@ class ProductsExport implements FromQuery, WithHeadings, WithMapping, WithStyles
 {
     protected $query;
     protected bool $canViewCost;
+    protected bool $canViewPrice;
 
-    public function __construct(Builder $query, bool $canViewCost = false)
+    public function __construct(Builder $query, bool $canViewCost = false, bool $canViewPrice = true)
     {
         // Recibimos la consulta ya filtrada desde el controlador
         $this->query = $query;
         $this->canViewCost = $canViewCost;
+        $this->canViewPrice = $canViewPrice;
     }
 
     /**
@@ -37,15 +39,25 @@ class ProductsExport implements FromQuery, WithHeadings, WithMapping, WithStyles
     public function headings(): array
     {
         $headings = [
-            'Producto (ID - Nombre - Lab)',
+            'Código',
+            'Nombre',
+            'Principio Activo',
+            'Laboratorio',
+            'Grupo',
+            'Psicotrópico',
+            'Cadena de Frío',
+            'Punto Reorden',
             'Stock',
+            'Próx. Vencimiento',
         ];
 
         if ($this->canViewCost) {
             $headings[] = 'Costo';
         }
 
-        $headings[] = 'PVP';
+        if ($this->canViewPrice) {
+            $headings[] = 'P.V.P';
+        }
 
         return $headings;
     }
@@ -56,18 +68,26 @@ class ProductsExport implements FromQuery, WithHeadings, WithMapping, WithStyles
      */
     public function map($product): array
     {
-        $lab = $product->laboratory->name ?? 'N/A';
-
         $row = [
-            $product->id . ' - ' . $product->name . ' (' . $lab . ')',
+            $product->barcode ?: (string) $product->id,
+            $product->name,
+            $product->active_ingredient ?: 'N/A',
+            $product->laboratory->name ?? 'N/A',
+            $product->group->name ?? 'N/A',
+            $product->psychotropic ? 'Sí' : 'No',
+            $product->requires_cold_chain ? 'Sí' : 'No',
+            $product->reorder_point ?? '',
             $product->stock_calculado ?? 0,
+            $product->next_expiration_date ? substr((string) $product->next_expiration_date, 0, 10) : 'N/A',
         ];
 
         if ($this->canViewCost) {
             $row[] = $product->unit_cost ?? 0;
         }
 
-        $row[] = $product->sale_price;
+        if ($this->canViewPrice) {
+            $row[] = $product->sale_price ?? 0;
+        }
 
         return $row;
     }

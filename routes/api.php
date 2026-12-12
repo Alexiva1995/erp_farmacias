@@ -297,6 +297,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
     Route::delete('/products/{product}', [ProductController::class, 'destroy'])->middleware('can:delete,product');
     Route::post('/products/{id}/restore', [ProductController::class, 'restore'])->middleware('can:restore,App\Models\Product');
     Route::get('/products/export', [ProductController::class, 'export'])->middleware('can:export,App\Models\Product');
+    Route::post('/products/shelf-labels', [ProductController::class, 'shelfLabels'])->middleware('can:viewAny,App\Models\Product');
     Route::post('/products/{product}/toggle-scarce', [ProductController::class, 'toggleScarce'])->middleware('can:update,product');
     Route::post('/products/{product}/toggle-active', [ProductController::class, 'toggleActive'])->middleware('can:update,product');
     Route::post('/public/ecommerce/products/{id}/toggle-favorite', [EcommerceController::class, 'toggleFavorite'])->middleware('can:update,App\Models\Product');

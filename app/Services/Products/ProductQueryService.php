@@ -74,6 +74,7 @@ class ProductQueryService
                 'product_id',
                 DB::raw('SUM(quantity) as total_stock'),
                 DB::raw('MAX(expiration_date) as max_expiration_date'),
+                DB::raw('MIN(CASE WHEN quantity > 0 THEN expiration_date ELSE NULL END) as min_expiration_date'),
             ])
             ->groupBy('product_id');
 
@@ -946,24 +947,34 @@ class ProductQueryService
     /**
      * Prepara la consulta optimizada para exportación aprovechando lot_sums.
      */
-    public function getExportQuery(Request $request, bool $canViewCost): Builder
+    public function getExportQuery(Request $request, bool $canViewCost, bool $canViewPrice = true): Builder
     {
         $query = $this->getFilteredQuery($request);
 
         $selectCols = [
             'products.id',
+            'products.barcode',
             'products.name',
+            'products.active_ingredient',
             'products.laboratory_id',
-            'products.sale_price',
+            'products.group_id',
+            'products.category_id',
+            'products.psychotropic',
+            'products.requires_cold_chain',
+            'products.reorder_point',
             DB::raw('COALESCE(lot_sums.total_stock, 0) as stock_calculado'),
+            'lot_sums.min_expiration_date as next_expiration_date',
         ];
         if ($canViewCost) {
             $selectCols[] = 'products.unit_cost';
         }
+        if ($canViewPrice) {
+            $selectCols[] = 'products.sale_price';
+        }
 
         return $query->select($selectCols)
-            ->with('laboratory:id,name')
-            ->without(['lots', 'origin', 'category', 'group', 'profitability', 'barcodes']);
+            ->with(['laboratory:id,name', 'group:id,name', 'category:id,name'])
+            ->without(['lots', 'origin', 'profitability', 'variants', 'barcodes']);
     }
 
     /**

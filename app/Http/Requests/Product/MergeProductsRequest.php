@@ -16,7 +16,7 @@ class MergeProductsRequest extends FormRequest
     {
         return [
             'product_id_1' => 'required|integer|exists:products,id',
-            'product_id_2' => 'required|integer|exists:products,id',
+            'product_id_2' => 'required|integer|exists:products,id|different:product_id_1',
             'keep_product_id' => 'required|integer|in:' . $this->input('product_id_1') . ',' . $this->input('product_id_2'),
         ];
     }
