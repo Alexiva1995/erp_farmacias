@@ -834,7 +834,7 @@ class ProductQueryService
             ];
         }
 
-        $relations = ['user:id,name'];
+        $relations = ['user:id,username'];
         if (Schema::hasColumn('product_price_histories', 'supplier_id')) {
             $relations[] = 'supplier:id,name';
         }
@@ -876,7 +876,7 @@ class ProductQueryService
                 'created_at' => $row->created_at?->toISOString(),
                 'user' => $row->user ? [
                     'id' => $row->user->id,
-                    'name' => $row->user->name,
+                    'name' => $row->user->username ?? $row->user->name,
                 ] : null,
                 'old_unit_cost' => $canViewCost ? $oldCost : null,
                 'new_unit_cost' => $canViewCost ? $newCost : null,
