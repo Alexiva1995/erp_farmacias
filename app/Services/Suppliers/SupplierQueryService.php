@@ -392,7 +392,6 @@ class SupplierQueryService
                 ->get(['id', 'invoice_number', 'control_number', 'status', 'status_payment']);
 
             $existingSupplierNumbers = [];
-            $existingControls = [];
 
             foreach ($existingSupplierInvoices as $inv) {
                 // Si la factura no está finalizada/aprobada y (no tiene renglones o tiene renglones sin lote), permitir re-procesarla
@@ -420,27 +419,11 @@ class SupplierQueryService
                         $existingSupplierNumbers['FA' . str_pad($cleanNoZeroes, 8, '0', STR_PAD_LEFT)] = true;
                     }
                 }
-
-                $rawCtrl = strtoupper(trim((string)$inv->control_number));
-                if (!empty($rawCtrl) && !in_array($rawCtrl, ['S/N', 'N/A', '00-0000000', '—'])) {
-                    $existingControls[$rawCtrl] = true;
-                    $ctrlDigits = preg_replace('/\D/', '', $rawCtrl);
-                    $ctrlNoZeroes = ltrim($ctrlDigits ?: $rawCtrl, '0');
-                    if (!empty($ctrlDigits)) {
-                        $existingControls[$ctrlDigits] = true;
-                    }
-                    if (!empty($ctrlNoZeroes)) {
-                        $existingControls[$ctrlNoZeroes] = true;
-                        $existingControls['00-' . str_pad($ctrlNoZeroes, 7, '0', STR_PAD_LEFT)] = true;
-                        $existingControls['00-' . str_pad($ctrlNoZeroes, 8, '0', STR_PAD_LEFT)] = true;
-                    }
-                }
             }
 
             $filteredInvoices = collect($invoices)
-                ->filter(function ($invoice) use ($existingControls, $existingSupplierNumbers) {
+                ->filter(function ($invoice) use ($existingSupplierNumbers) {
                     $number = strtoupper(trim((string)($invoice['header']['invoice_number'] ?? '')));
-                    $control = strtoupper(trim((string)($invoice['header']['control_number'] ?? '')));
 
                     if (empty($number)) {
                         return false;
@@ -449,26 +432,13 @@ class SupplierQueryService
                     $cleanDigits = preg_replace('/\D/', '', $number);
                     $cleanNoZeroes = ltrim($cleanDigits ?: $number, '0');
 
-                    // 1. Validar si ya existe en la base de datos para este proveedor
+                    // Validar si ya existe en la base de datos para este proveedor por número de factura
                     if (
                         isset($existingSupplierNumbers[$number]) ||
                         (!empty($cleanDigits) && isset($existingSupplierNumbers[$cleanDigits])) ||
                         (!empty($cleanNoZeroes) && isset($existingSupplierNumbers[$cleanNoZeroes]))
                     ) {
                         return false;
-                    }
-
-                    // 2. Validar por número de control fiscal
-                    if (!empty($control) && !in_array($control, ['—', 'S/N', 'N/A', '00-0000000'])) {
-                        $ctrlDigits = preg_replace('/\D/', '', $control);
-                        $ctrlNoZeroes = ltrim($ctrlDigits ?: $control, '0');
-                        if (
-                            isset($existingControls[$control]) ||
-                            (!empty($ctrlDigits) && isset($existingControls[$ctrlDigits])) ||
-                            (!empty($ctrlNoZeroes) && isset($existingControls[$ctrlNoZeroes]))
-                        ) {
-                            return false;
-                        }
                     }
 
                     return true;
@@ -647,7 +617,7 @@ class SupplierQueryService
                             ? trim((string)$header['control_number']) 
                             : ('00-' . str_pad((string)ltrim((string)$invoiceNumber, '0'), 7, '0', STR_PAD_LEFT));
 
-                        // Buscar si la factura ya existe en el proveedor para evitar colisiones de unicidad
+                        // Buscar si la factura ya existe en el proveedor únicamente por número de factura
                         $existingInvoice = Invoice::where('supplier_id', $supplier->id)
                             ->where(function ($sub) use ($invoiceNumber, $cleanNum) {
                                 $sub->where('invoice_number', $invoiceNumber)
@@ -657,12 +627,6 @@ class SupplierQueryService
                                     ->orWhere('invoice_number', '0' . $cleanNum);
                             })
                             ->first();
-
-                        if (!$existingInvoice && !empty($controlNumber) && !in_array($controlNumber, ['N/A', 'S/N', '00-0000000', '—'])) {
-                            $existingInvoice = Invoice::where('supplier_id', $supplier->id)
-                                ->where('control_number', $controlNumber)
-                                ->first();
-                        }
 
                         $userId = auth()->id() ?? User::value('id') ?? 1;
                         $currency = $header['currency'] ?? 'Bs';
@@ -894,7 +858,7 @@ class SupplierQueryService
                     }
                 }
 
-                $isAlreadyComplete = isset($existingSupplierNumbers[$num]) || (!empty($ctrl) && $ctrl !== 'S/N' && isset($existingControls[$ctrl]));
+                $isAlreadyComplete = isset($existingSupplierNumbers[$num]);
 
                 if (isset($rawInv['action']) && in_array($rawInv['action'], ['created', 'updated', 'skipped'])) {
                     $action = $rawInv['action'];

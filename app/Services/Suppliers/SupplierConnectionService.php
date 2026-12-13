@@ -286,21 +286,6 @@ class SupplierConnectionService
                         $existingInvoicesMap[$strippedNoZeroes] = true;
                     }
                 }
-
-                $rawCtrl = strtoupper(trim((string)$inv->control_number));
-                if (!empty($rawCtrl) && !in_array($rawCtrl, ['S/N', 'N/A', '00-0000000', '—'])) {
-                    $existingInvoicesMap[$rawCtrl] = true;
-                    $ctrlDigits = preg_replace('/\D/', '', $rawCtrl);
-                    $ctrlNoZeroes = ltrim($ctrlDigits ?: $rawCtrl, '0');
-                    if (!empty($ctrlDigits)) {
-                        $existingInvoicesMap[$ctrlDigits] = true;
-                    }
-                    if (!empty($ctrlNoZeroes)) {
-                        $existingInvoicesMap[$ctrlNoZeroes] = true;
-                        $existingInvoicesMap['00-' . str_pad($ctrlNoZeroes, 7, '0', STR_PAD_LEFT)] = true;
-                        $existingInvoicesMap['00-' . str_pad($ctrlNoZeroes, 8, '0', STR_PAD_LEFT)] = true;
-                    }
-                }
             }
 
             // Filtrar archivos cuya factura ya esté registrada en BD por nombre de archivo o núcleo numérico
