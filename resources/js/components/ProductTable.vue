@@ -234,7 +234,7 @@ const headers = computed(() => {
     headerClass: "d-none d-sm-table-cell",
   },
   {
-    title: "Producto",
+    title: brandingStore.labels?.productSingular || "Producto",
     key: "name",
     sortable: true,
     visible: true,
@@ -364,7 +364,7 @@ defineExpose({
               class="font-weight-bold"
               @click="emit('create-from-search', trimmedSearch)"
             >
-              {{ isBarcodeSearch ? `Crear producto con código ${trimmedSearch}` : `Crear '${trimmedSearch}'` }}
+              {{ isBarcodeSearch ? `Crear ${(brandingStore.labels?.productSingular || 'producto').toLowerCase()} con código ${trimmedSearch}` : `Crear '${trimmedSearch}'` }}
             </VBtn>
           </div>
         </template>
@@ -512,12 +512,12 @@ defineExpose({
                   <span v-if="isPharmacy && (item.is_unified_group == 1 || item.is_unified_group === true)" class="text-xs text-info font-weight-bold"> (UNIF)</span>
                 </span>
                 <VIcon
-                  v-if="(isPharmacy || isRestaurant) && item.requires_cold_chain"
+                  v-if="(isPharmacy || isRestaurant || isMiniMarket) && item.requires_cold_chain"
                   icon="tabler-snowflake"
                   size="14"
                   color="info"
                   class="flex-shrink-0"
-                  :title="isRestaurant ? 'Refrigerado / Congelado' : 'Cadena de Frío'"
+                  :title="isRestaurant ? 'Refrigerado / Congelado' : (isMiniMarket ? 'Refrigerado / Nevera' : 'Cadena de Frío')"
                 />
                 <VChip
                   v-if="isPharmacy && item.allow_fractional_sale"
@@ -538,7 +538,7 @@ defineExpose({
                 </span>
                 <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled mx-1">|</span>
                 <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 120px;">
-                  {{ isMiniMarket ? (item.category?.name || 'SIN CATEGORÍA') : (item.laboratory?.name || brandingStore.labels.noLabFallback) }}
+                  {{ (isMiniMarket || isSaasAdmin) ? (item.category?.name || 'SIN CATEGORÍA') : (item.laboratory?.name || brandingStore.labels.noLabFallback) }}
                 </span>
                 <template v-if="item.barcode">
                   <span class="text-disabled mx-1">|</span>
@@ -586,9 +586,16 @@ defineExpose({
                       </div>
                       <div v-for="v in item.variants" :key="v.id" class="d-flex align-center justify-space-between px-2 py-1 text-caption">
                         <div class="d-flex align-center gap-2 text-truncate">
+                          <img
+                            v-if="v.photo_url"
+                            :src="v.photo_url"
+                            :alt="v.attribute_value"
+                            class="rounded border flex-shrink-0"
+                            style="width: 22px; height: 22px; object-fit: cover;"
+                          />
                           <span
-                            v-if="v.color_hex"
-                            class="rounded-circle border d-inline-block"
+                            v-else-if="v.color_hex"
+                            class="rounded-circle border d-inline-block flex-shrink-0"
                             :style="{ width: '10px', height: '10px', backgroundColor: v.color_hex }"
                           />
                           <span class="font-weight-medium text-truncate">{{ v.attribute_value }}</span>

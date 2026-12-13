@@ -7,6 +7,7 @@ namespace App\Services\Configuration;
 use App\Contracts\Repositories\GeneralSettingRepositoryInterface;
 use App\Models\GeneralSetting;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
 class GeneralSettingService
@@ -83,7 +84,34 @@ class GeneralSettingService
             }
         }
 
-        return $this->repository->updateSettings($data);
+        // Normalizar campos del formulario de productos conservando 'name' como base
+        if (array_key_exists('product_form_fields', $data) && is_array($data['product_form_fields'])) {
+            $fields = array_values(array_unique(array_filter(
+                array_map(static fn ($field) => is_string($field) ? trim($field) : '', $data['product_form_fields']),
+                static fn (string $field) => $field !== ''
+            )));
+            if (!in_array('name', $fields, true)) {
+                array_unshift($fields, 'name');
+            }
+            $data['product_form_fields'] = $fields;
+        }
+
+        // Normalizar tipos de producto habilitados a valores únicos no vacíos
+        if (array_key_exists('enabled_product_types', $data) && is_array($data['enabled_product_types'])) {
+            $data['enabled_product_types'] = array_values(array_unique(array_filter(
+                array_map(static fn ($type) => is_string($type) ? trim($type) : '', $data['enabled_product_types']),
+                static fn (string $type) => $type !== ''
+            )));
+        }
+
+        $updated = $this->repository->updateSettings($data);
+
+        // Invalidar cachés operativas tras actualizar configuración
+        Cache::forget('general_settings');
+        Cache::forget('bootstrap_config');
+        Cache::forget('branding_settings');
+
+        return $updated;
     }
 
     /**

@@ -257,10 +257,10 @@ watch(
                 <VFileInput
                   :model-value="imageFile"
                   @update:model-value="emit('update:imageFile', $event)"
-                  label="Imagen del Producto"
+                  :label="`Imagen del ${labels.productSingular || 'Producto'}`"
                   accept="image/*"
                   variant="outlined"
-                  placeholder="Imagen del Producto"
+                  :placeholder="`Imagen del ${labels.productSingular || 'Producto'}`"
                   :prepend-icon="null"
                   prepend-inner-icon="tabler-camera"
                   clearable
@@ -285,7 +285,7 @@ watch(
 
             <!-- Nombre del Producto -->
             <VCol v-if="isFieldEnabled('name')" cols="12" :md="isRestaurant ? 8 : (isFieldEnabled('photo_url') ? 8 : 12)">
-              <VTextField v-model="formData.name" label="Nombre del Producto"
+              <VTextField v-model="formData.name" :label="`Nombre del ${labels.productSingular || 'Producto'}`"
                 variant="outlined"
                 :density="fieldDensity"
                 :error-messages="formErrors.name"
@@ -319,7 +319,7 @@ watch(
                       ID #{{ masterFoundProduct?.id }}
                     </VChip>
                     <VBtn
-                      v-if="isPharmacy || isRestaurant"
+                      v-if="isPharmacy || isRestaurant || isMiniMarket || isSportsRental"
                       icon="tabler-plus"
                       variant="tonal"
                       color="primary"
@@ -335,7 +335,7 @@ watch(
 
             <!-- Códigos de Barras Alternos (solo cuando se pulsa + o ya existen) -->
             <VCol
-              v-if="(isPharmacy || isRestaurant) && isFieldEnabled('barcode') && (showAlternateBarcodes || hasAlternateBarcodes || alternateBarcodesError)"
+              v-if="(isPharmacy || isRestaurant || isMiniMarket || isSportsRental) && isFieldEnabled('barcode') && (showAlternateBarcodes || hasAlternateBarcodes || alternateBarcodesError)"
               cols="12"
             >
               <div class="pa-3 bg-light rounded-xl border-dashed-2 d-flex flex-column gap-2">
@@ -631,7 +631,7 @@ watch(
               :md="isRestaurant && isFieldEnabled('photo_url') ? 8 : 12"
               :class="isRestaurant ? 'order-md-last' : ''"
             >
-              <VTextarea v-model="formData.description" label="Descripción del Producto"
+              <VTextarea v-model="formData.description" :label="`Descripción del ${labels.productSingular || 'Producto'}`"
                 variant="outlined"
                 :density="fieldDensity"
                 rows="1"

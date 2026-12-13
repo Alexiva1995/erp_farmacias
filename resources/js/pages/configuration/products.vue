@@ -4,12 +4,34 @@ import { useAbility } from '@casl/vue'
 import axios from '@/plugins/axios'
 import { toast } from "@/plugins/sweetalert"
 import { useBrandingStore } from "@/stores/useBrandingStore"
+import { useVerticalCapabilities } from '@/composables/useVerticalCapabilities'
 import ProductSettingsCard from '@/components/configuration/ProductSettingsCard.vue'
 import ProductTypesCard from '@/components/configuration/ProductTypesCard.vue'
 import ProductFormFieldsCard from '@/components/configuration/ProductFormFieldsCard.vue'
 
 const ability = useAbility()
 const brandingStore = useBrandingStore()
+const {
+  isSettingAllowed,
+  isProductTypeAllowed,
+  isFormFieldAllowed,
+} = useVerticalCapabilities()
+
+// Normaliza tipos de producto habilitados según las capacidades de la vertical activa
+const normalizeEnabledProductTypes = (types) => {
+  const list = Array.isArray(types) ? types : []
+  return list.filter(type => isProductTypeAllowed(type))
+}
+
+// Normaliza campos del formulario y garantiza 'name' como campo base obligatorio
+const normalizeProductFormFields = (fields) => {
+  const list = Array.isArray(fields) ? fields : []
+  const filtered = list.filter(field => isFormFieldAllowed(field))
+  if (!filtered.includes('name')) {
+    return ['name', ...filtered]
+  }
+  return filtered
+}
 
 // Permisos de edición mediante CASL
 const canEdit = computed(() => {
@@ -93,7 +115,7 @@ const fetchSettings = async () => {
     if (settings) {
       enableProductTypes.value     = settings.enable_product_types     ?? true
       showProductPhotos.value      = settings.show_product_photos      ?? false
-      enabledProductTypes.value    = settings.enabled_product_types    ?? []
+      enabledProductTypes.value    = normalizeEnabledProductTypes(settings.enabled_product_types ?? [])
       enableFavorites.value        = settings.enable_favorites         ?? true
       enableBulkToggleActive.value = settings.enable_bulk_toggle_active ?? true
       enableEcommerceToggle.value  = settings.enable_ecommerce_toggle  ?? true
@@ -115,7 +137,7 @@ const fetchSettings = async () => {
       enableTips.value             = settings.enable_tips              ?? false
       enableSubRecipes.value       = settings.enable_sub_recipes       ?? false
       traceabilityMode.value       = settings.traceability_mode        ?? 'units'
-      productFormFields.value      = settings.product_form_fields      ?? []
+      productFormFields.value      = normalizeProductFormFields(settings.product_form_fields ?? [])
     }
   } catch (error) {
     console.error("Error cargando configuración de productos:", error)
@@ -136,10 +158,15 @@ const updateSettings = () => {
 
   saveDebounceTimer = setTimeout(async () => {
     try {
+      const normalizedTypes = normalizeEnabledProductTypes(enabledProductTypes.value)
+      const normalizedFields = normalizeProductFormFields(productFormFields.value)
+      enabledProductTypes.value = normalizedTypes
+      productFormFields.value = normalizedFields
+
       await axios.post('/general-settings', {
         enable_product_types:      enableProductTypes.value,
         show_product_photos:       showProductPhotos.value,
-        enabled_product_types:     enabledProductTypes.value,
+        enabled_product_types:     normalizedTypes,
         enable_favorites:          enableFavorites.value,
         enable_bulk_toggle_active: enableBulkToggleActive.value,
         enable_ecommerce_toggle:   enableEcommerceToggle.value,
@@ -161,7 +188,7 @@ const updateSettings = () => {
         enable_sub_recipes:        enableSubRecipes.value,
         enable_reservations:       enableReservations.value,
         traceability_mode:         traceabilityMode.value,
-        product_form_fields:       productFormFields.value,
+        product_form_fields:       normalizedFields,
       })
       await brandingStore.fetchSettings(true)
       toast.success("Configuración de productos actualizada exitosamente")
@@ -272,7 +299,7 @@ onMounted(fetchSettings)
 
       <!-- Tipos de Productos Habilitados -->
       <ProductTypesCard
-        v-if="enableProductTypes"
+        v-if="enableProductTypes && isSettingAllowed('enable_product_types')"
         v-model:enabled-product-types="enabledProductTypes"
         :is-saving="isSaving"
         :can-edit="canEdit"

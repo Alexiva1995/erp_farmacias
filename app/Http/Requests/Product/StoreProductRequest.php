@@ -74,9 +74,8 @@ class StoreProductRequest extends FormRequest
         }
 
         if ($canEditPrice) {
-            if ($this->has('iva')) {
-                $merges['iva'] = filter_var($this->input('iva'), FILTER_VALIDATE_BOOLEAN);
-            }
+            // Normalizar iva a booleano (false por defecto) para alinear campos habilitados en presets
+            $merges['iva'] = filter_var($this->input('iva'), FILTER_VALIDATE_BOOLEAN);
             if ($this->has('no_pvp')) {
                 $merges['no_pvp'] = filter_var($this->input('no_pvp'), FILTER_VALIDATE_BOOLEAN);
             }

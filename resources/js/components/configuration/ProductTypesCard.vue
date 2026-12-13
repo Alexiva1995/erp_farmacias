@@ -1,5 +1,8 @@
 <script setup>
 import { computed } from 'vue'
+import { useVerticalCapabilities } from '@/composables/useVerticalCapabilities'
+
+const { isProductTypeAllowed } = useVerticalCapabilities()
 
 const props = defineProps({
   enabledProductTypes: {
@@ -30,19 +33,27 @@ const productTypeOptions = [
   { label: 'Mixto',             value: 'mixed'       },
 ]
 
-const allValues = productTypeOptions.map(item => item.value)
-const allSelected = computed(() => allValues.every(val => props.enabledProductTypes.includes(val)))
+// Filtra los tipos de producto permitidos para la vertical activa
+const visibleProductTypeOptions = computed(() =>
+  productTypeOptions.filter(item => isProductTypeAllowed(item.value)),
+)
+
+const allValues = computed(() => visibleProductTypeOptions.value.map(item => item.value))
+const allSelected = computed(() =>
+  allValues.value.length > 0 && allValues.value.every(val => props.enabledProductTypes.includes(val)),
+)
 const noneSelected = computed(() => props.enabledProductTypes.length === 0)
 
 const handleChange = (val) => {
   if (props.isSaving || !props.canEdit) return
-  emit('update:enabledProductTypes', val)
+  const filtered = (Array.isArray(val) ? val : []).filter(type => isProductTypeAllowed(type))
+  emit('update:enabledProductTypes', filtered)
   emit('change')
 }
 
 const selectAll = () => {
   if (props.isSaving || !props.canEdit) return
-  emit('update:enabledProductTypes', [...allValues])
+  emit('update:enabledProductTypes', [...allValues.value])
   emit('change')
 }
 
@@ -93,7 +104,7 @@ const deselectAll = () => {
 
       <VRow>
         <VCol
-          v-for="item in productTypeOptions"
+          v-for="item in visibleProductTypeOptions"
           :key="item.value"
           cols="12"
           sm="6"

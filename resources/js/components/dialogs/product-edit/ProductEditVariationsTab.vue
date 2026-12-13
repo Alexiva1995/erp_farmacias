@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from "vue";
+import { computed, onBeforeUnmount } from "vue";
 import { storeToRefs } from "pinia";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 
@@ -30,12 +30,21 @@ const attributeTypeOptions = [
   { title: "Talla", value: "size" },
   { title: "Volumen / Medida", value: "volume" },
   { title: "Presentación", value: "presentation" },
+  { title: "Sabor", value: "flavor" },
 ];
 
 const emit = defineEmits([
   "add-variant",
   "remove-variant",
+  "crop-variant-photo",
 ]);
+
+const revokeBlobUrl = (url) => {
+  if (typeof url === "string" && url.startsWith("blob:")) {
+    URL.revokeObjectURL(url);
+  }
+};
+
 const triggerFileInput = (index) => {
   const fileInput = document.getElementById(`variant-file-input-${index}`);
   if (fileInput) {
@@ -43,16 +52,16 @@ const triggerFileInput = (index) => {
   }
 };
 
-const onPhotoSelected = (event, variant) => {
+const onPhotoSelected = (event, variant, index) => {
   const file = event.target.files?.[0];
+  event.target.value = "";
   if (!file) return;
 
-  variant.imageFile = file;
-  variant.preview_url = URL.createObjectURL(file);
-  variant.remove_photo = false;
+  emit("crop-variant-photo", { index, file });
 };
 
 const removeVariantPhoto = (variant, index) => {
+  revokeBlobUrl(variant.preview_url);
   variant.imageFile = null;
   variant.preview_url = null;
   variant.photo_url = null;
@@ -62,6 +71,17 @@ const removeVariantPhoto = (variant, index) => {
     fileInput.value = "";
   }
 };
+
+const handleRemoveVariant = (variant, index) => {
+  revokeBlobUrl(variant?.preview_url);
+  emit("remove-variant", index);
+};
+
+onBeforeUnmount(() => {
+  if (Array.isArray(props.formData?.variants)) {
+    props.formData.variants.forEach((variant) => revokeBlobUrl(variant?.preview_url));
+  }
+});
 </script>
 
 <template>
@@ -96,7 +116,7 @@ const removeVariantPhoto = (variant, index) => {
         <div v-else class="d-flex flex-column gap-4">
           <VRow
             v-for="(variant, index) in formData.variants"
-            :key="index"
+            :key="variant.id || variant._uid || index"
             dense
             align="center"
             class="border-b pb-4 mb-2"
@@ -205,7 +225,7 @@ const removeVariantPhoto = (variant, index) => {
                 class="rounded-lg"
                 :disabled="Boolean(variant.id && (variant.stock || 0) > 0)"
                 :title="variant.id && (variant.stock || 0) > 0 ? 'Debe ajustar el stock a 0 antes de eliminar' : 'Eliminar variante'"
-                @click="emit('remove-variant', index)"
+                @click="handleRemoveVariant(variant, index)"
               />
             </VCol>
 
@@ -231,7 +251,7 @@ const removeVariantPhoto = (variant, index) => {
                   type="file"
                   accept="image/*"
                   class="d-none"
-                  @change="onPhotoSelected($event, variant)"
+                  @change="onPhotoSelected($event, variant, index)"
                 />
 
                 <VBtn

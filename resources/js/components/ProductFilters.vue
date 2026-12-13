@@ -112,14 +112,46 @@ const sortOptions = computed(() => {
     { title: "Precio mayor",    icon: "tabler-arrow-up",      key: "sale_price",      order: "desc" },
     { title: "Precio Menor",    icon: "tabler-arrow-down",    key: "sale_price",      order: "asc"  },
     { title: "Más Vendidos",    icon: "tabler-trending-up",   key: "most_sold",       order: "desc" },
-    { title: "Mayor Cantidad",  icon: "tabler-arrow-up",      key: "valid_stock",     order: "desc" },
-    { title: "Menor Cantidad",  icon: "tabler-arrow-down",    key: "valid_stock",     order: "asc"  },
   ];
-  if (brandingStore.settings.enable_expirations !== false && brandingStore.settings.enable_lots !== false) {
+  if (brandingStore.settings?.enable_stock_control !== false) {
+    baseOptions.push(
+      { title: "Mayor Cantidad",  icon: "tabler-arrow-up",      key: "valid_stock",     order: "desc" },
+      { title: "Menor Cantidad",  icon: "tabler-arrow-down",    key: "valid_stock",     order: "asc"  },
+    );
+  }
+  if (brandingStore.settings?.enable_expirations !== false && brandingStore.settings?.enable_lots !== false) {
     baseOptions.push({ title: "Pronto a Vencer", icon: "tabler-calendar-time", key: "next_expiration", order: "asc" });
   }
   return baseOptions;
 });
+
+const formatYmd = (date) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+const expiringSoonRange = computed(() => {
+  const start = new Date();
+  const end = new Date();
+  end.setDate(end.getDate() + 90);
+  return { start: formatYmd(start), end: formatYmd(end) };
+});
+
+const isExpiringSoonActive = computed(() => {
+  return props.startDate === expiringSoonRange.value.start && props.endDate === expiringSoonRange.value.end;
+});
+
+const toggleExpiringSoon = () => {
+  if (isExpiringSoonActive.value) {
+    emit("update:startDate", null);
+    emit("update:endDate", null);
+  } else {
+    emit("update:startDate", expiringSoonRange.value.start);
+    emit("update:endDate", expiringSoonRange.value.end);
+  }
+};
 
 const authStore = useAuthStore();
 const catalogStore = useProductCatalogStore();
@@ -561,8 +593,8 @@ onBeforeUnmount(() => {
         />
       </VCol>
 
-      <!-- Origen (Oculto en Restaurante, Mini Market, Sports Rental, SaaS Admin y Master) -->
-      <VCol v-if="props.mode !== 'master' && !isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin" cols="12" sm="6" md="2">
+      <!-- Origen (Oculto en Restaurante, Mini Market, Sports Rental, SaaS Admin y Master; requiere campo origin_id activo) -->
+      <VCol v-if="props.mode !== 'master' && !isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && isFieldEnabled('origin_id')" cols="12" sm="6" md="2">
         <VAutocomplete
           :model-value="props.selectedOrigin"
           :items="props.origins"
@@ -669,37 +701,39 @@ onBeforeUnmount(() => {
         />
       </VCol>
 
-      <VCol cols="12" class="pt-2 pb-1">
-        <span class="text-caption font-weight-black text-primary uppercase">3. Fechas de Vencimiento</span>
-      </VCol>
+      <template v-if="brandingStore.settings?.enable_expirations !== false && brandingStore.settings?.enable_lots !== false">
+        <VCol cols="12" class="pt-2 pb-1">
+          <span class="text-caption font-weight-black text-primary uppercase">3. Fechas de Vencimiento</span>
+        </VCol>
 
-      <!-- Fecha Inicial -->
-      <VCol cols="12" sm="6" md="2">
-        <AppDateTimePicker
-          :model-value="props.startDate"
-          placeholder="Fecha Inicial"
-          clearable
-          density="compact"
-          hide-details
-          :config="{ altFormat: 'Y-m-d', dateFormat: 'Y-m-d' }"
-          prepend-inner-icon="tabler-calendar-event"
-          @update:model-value="emit('update:startDate', $event)"
-        />
-      </VCol>
+        <!-- Fecha Inicial -->
+        <VCol cols="12" sm="6" md="2">
+          <AppDateTimePicker
+            :model-value="props.startDate"
+            placeholder="Fecha Inicial"
+            clearable
+            density="compact"
+            hide-details
+            :config="{ altFormat: 'Y-m-d', dateFormat: 'Y-m-d' }"
+            prepend-inner-icon="tabler-calendar-event"
+            @update:model-value="emit('update:startDate', $event)"
+          />
+        </VCol>
 
-      <!-- Fecha Final -->
-      <VCol cols="12" sm="6" md="2">
-        <AppDateTimePicker
-          :model-value="props.endDate"
-          placeholder="Fecha Final"
-          clearable
-          density="compact"
-          hide-details
-          :config="{ altFormat: 'Y-m-d', dateFormat: 'Y-m-d' }"
-          prepend-inner-icon="tabler-calendar-event"
-          @update:model-value="emit('update:endDate', $event)"
-        />
-      </VCol>
+        <!-- Fecha Final -->
+        <VCol cols="12" sm="6" md="2">
+          <AppDateTimePicker
+            :model-value="props.endDate"
+            placeholder="Fecha Final"
+            clearable
+            density="compact"
+            hide-details
+            :config="{ altFormat: 'Y-m-d', dateFormat: 'Y-m-d' }"
+            prepend-inner-icon="tabler-calendar-event"
+            @update:model-value="emit('update:endDate', $event)"
+          />
+        </VCol>
+      </template>
     </template>
   </AppFilterBase>
 
@@ -729,7 +763,7 @@ onBeforeUnmount(() => {
     </VChip>
 
     <VChip
-      v-if="isPharmacy || isRestaurant"
+      v-if="isPharmacy || isRestaurant || isMiniMarket"
       size="small"
       :variant="props.requiresColdChain ? 'flat' : 'tonal'"
       :color="props.requiresColdChain ? 'info' : 'secondary'"
@@ -737,7 +771,19 @@ onBeforeUnmount(() => {
       @click="emit('update:requiresColdChain', !props.requiresColdChain)"
     >
       <VIcon icon="tabler-snowflake" size="15" class="me-1" />
-      {{ isRestaurant ? 'Refrigerado' : 'Cadena de Frío' }}
+      {{ isPharmacy ? 'Cadena de Frío' : 'Refrigerado' }}
+    </VChip>
+
+    <VChip
+      v-if="(isPharmacy || isMiniMarket) && brandingStore.settings.enable_expirations !== false && brandingStore.settings.enable_lots !== false"
+      size="small"
+      :variant="isExpiringSoonActive ? 'flat' : 'tonal'"
+      :color="isExpiringSoonActive ? 'warning' : 'secondary'"
+      class="font-weight-bold cursor-pointer"
+      @click="toggleExpiringSoon"
+    >
+      <VIcon icon="tabler-calendar-time" size="15" class="me-1" />
+      Por vencer
     </VChip>
 
     <VChip

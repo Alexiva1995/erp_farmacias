@@ -1,4 +1,9 @@
 <script setup>
+import { computed } from 'vue'
+import { useVerticalCapabilities } from '@/composables/useVerticalCapabilities'
+
+const { isSettingAllowed } = useVerticalCapabilities()
+
 const props = defineProps({
   enableProductTypes: { type: Boolean, default: true },
   showProductPhotos: { type: Boolean, default: false },
@@ -216,6 +221,9 @@ const features = [
     icon: 'tabler-flask',
   },
 ]
+
+// Filtra las características permitidas para la vertical activa
+const visibleFeatures = computed(() => features.filter(item => isSettingAllowed(item.key)))
 </script>
 
 <template>
@@ -234,7 +242,7 @@ const features = [
 
       <VRow>
         <VCol
-          v-for="item in features"
+          v-for="item in visibleFeatures"
           :key="item.key"
           cols="12"
           sm="6"
@@ -301,7 +309,7 @@ const features = [
         </VCol>
 
         <!-- Trazabilidad Especial -->
-        <VCol cols="12" sm="6" md="4" lg="3">
+        <VCol v-if="isSettingAllowed('traceability_mode')" cols="12" sm="6" md="4" lg="3">
           <VCard
             variant="outlined"
             class="rounded-lg h-100 pa-4 d-flex flex-column justify-space-between transition-all"
@@ -360,7 +368,7 @@ const features = [
         </VCol>
 
         <!-- Reservas Especial -->
-        <VCol cols="12" sm="6" md="4" lg="3">
+        <VCol v-if="isSettingAllowed('enable_reservations')" cols="12" sm="6" md="4" lg="3">
           <VCard
             variant="outlined"
             class="rounded-lg h-100 pa-4 d-flex flex-column justify-space-between transition-all"

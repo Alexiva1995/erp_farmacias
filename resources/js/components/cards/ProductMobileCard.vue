@@ -112,7 +112,7 @@ const isLossSale = computed(() => {
             >
               ID: {{ item.id }}
             </a>
-            <template v-if="!isMiniMarket">
+            <template v-if="!isMiniMarket && !isSaasAdmin">
               <span class="text-primary font-weight-bold text-super-xs text-uppercase truncate" style="max-inline-size: 140px;">
                 {{ item.laboratory?.name || brandingStore.labels.noLabFallback }}
               </span>
@@ -125,12 +125,12 @@ const isLossSale = computed(() => {
             <VSpacer />
             <VChip v-if="isPharmacy && item.psychotropic" color="warning" size="x-small" label variant="flat" class="text-super-xs flex-shrink-0">PSI</VChip>
             <VIcon
-              v-if="(isPharmacy || isRestaurant) && item.requires_cold_chain"
+              v-if="(isPharmacy || isRestaurant || isMiniMarket) && item.requires_cold_chain"
               icon="tabler-snowflake"
               size="14"
               color="info"
               class="flex-shrink-0"
-              :title="isRestaurant ? 'Refrigerado / Congelado' : 'Cadena de Frío'"
+              :title="isRestaurant ? 'Refrigerado / Congelado' : (isMiniMarket ? 'Refrigerado / Nevera' : 'Cadena de Frío')"
             />
             <VChip v-if="isPharmacy && item.allow_fractional_sale" color="secondary" size="x-small" label variant="tonal" class="text-super-xs flex-shrink-0">
               {{ item.fraction_unit_name || 'Fracc.' }}
@@ -170,8 +170,17 @@ const isLossSale = computed(() => {
                   </VChip>
                 </template>
                 <VCard min-width="200" class="pa-2 rounded-lg border">
-                  <div v-for="v in item.variants" :key="v.id" class="d-flex align-center justify-space-between px-1 py-1 text-caption">
-                    <span class="text-truncate font-weight-medium">{{ v.attribute_value }}</span>
+                  <div v-for="v in item.variants" :key="v.id" class="d-flex align-center justify-space-between gap-2 px-1 py-1 text-caption">
+                    <div class="d-flex align-center gap-2 text-truncate">
+                      <img
+                        v-if="v.photo_url"
+                        :src="v.photo_url"
+                        :alt="v.attribute_value"
+                        class="rounded border flex-shrink-0"
+                        style="width: 20px; height: 20px; object-fit: cover;"
+                      />
+                      <span class="text-truncate font-weight-medium">{{ v.attribute_value }}</span>
+                    </div>
                     <VChip size="x-small" :color="(v.stock || 0) > 0 ? 'success' : 'error'" variant="tonal" class="font-weight-black">
                       {{ v.stock ?? 0 }} u.
                     </VChip>

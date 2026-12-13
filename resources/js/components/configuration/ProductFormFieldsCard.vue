@@ -1,5 +1,8 @@
 <script setup>
 import { computed } from 'vue'
+import { useVerticalCapabilities } from '@/composables/useVerticalCapabilities'
+
+const { isFormFieldAllowed } = useVerticalCapabilities()
 
 const props = defineProps({
   productFormFields: {
@@ -26,6 +29,7 @@ const formFieldsOptions = [
   { label: 'Laboratorio / Marca',       value: 'laboratory_id'      },
   { label: 'Origen',                    value: 'origin_id'          },
   { label: 'Categoría',                 value: 'category_id'        },
+  { label: 'Proveedor',                 value: 'supplier_id',       icon: 'mdi-truck-delivery-outline' },
   { label: 'Costo Unitario',            value: 'unit_cost'          },
   { label: 'Precio de Venta',           value: 'sale_price'         },
   { label: 'Inventario Inicial',        value: 'stock'              },
@@ -41,25 +45,38 @@ const formFieldsOptions = [
   { label: 'Imagen / Foto',             value: 'photo_url'          },
 ]
 
-const allValues = formFieldsOptions.map(item => item.value)
-const allSelected = computed(() => allValues.every(val => props.productFormFields.includes(val)))
-const noneSelected = computed(() => props.productFormFields.length === 0)
+// Filtra los campos permitidos para la vertical activa
+const visibleFormFieldsOptions = computed(() =>
+  formFieldsOptions.filter(item => isFormFieldAllowed(item.value)),
+)
+
+const allValues = computed(() => visibleFormFieldsOptions.value.map(item => item.value))
+const allSelected = computed(() =>
+  allValues.value.length > 0 && allValues.value.every(val => props.productFormFields.includes(val)),
+)
+const noneSelected = computed(() =>
+  props.productFormFields.length === 0 ||
+  (props.productFormFields.length === 1 && props.productFormFields.includes('name')),
+)
 
 const handleChange = (val) => {
   if (props.isSaving || !props.canEdit) return
-  emit('update:productFormFields', val)
+  const filtered = (Array.isArray(val) ? val : []).filter(field => isFormFieldAllowed(field))
+  // Garantiza 'name' como campo base obligatorio
+  const normalized = filtered.includes('name') ? filtered : ['name', ...filtered]
+  emit('update:productFormFields', normalized)
   emit('change')
 }
 
 const selectAll = () => {
   if (props.isSaving || !props.canEdit) return
-  emit('update:productFormFields', [...allValues])
+  emit('update:productFormFields', [...allValues.value])
   emit('change')
 }
 
 const deselectAll = () => {
   if (props.isSaving || !props.canEdit) return
-  emit('update:productFormFields', [])
+  emit('update:productFormFields', ['name'])
   emit('change')
 }
 </script>
@@ -104,7 +121,7 @@ const deselectAll = () => {
 
       <VRow>
         <VCol
-          v-for="field in formFieldsOptions"
+          v-for="field in visibleFormFieldsOptions"
           :key="field.value"
           cols="12"
           sm="6"
@@ -118,7 +135,7 @@ const deselectAll = () => {
               color="primary"
               density="comfortable"
               hide-details="auto"
-              :disabled="isSaving || !canEdit"
+              :disabled="isSaving || !canEdit || field.value === 'name'"
               @update:model-value="handleChange"
             />
           </VCard>

@@ -236,12 +236,15 @@ class ProductController extends Controller
             ? strtolower((string) (\App\Models\GeneralSetting::first()?->business_type ?? ''))
             : '';
         $isRestaurant = ($businessType === 'restaurant');
+        $isMiniMarket = ($businessType === 'minimarket');
+        $isSportsRental = ($businessType === 'sports_rental');
+        $isSaasAdmin = ($businessType === 'saas_admin');
         $query = $this->productQueryService->getExportQuery($request, $canViewCost, $canViewPrice);
 
         if ($format === 'pdf') {
             $products = $query->get();
 
-            $pdf = Pdf::loadView('exports.products-pdf', compact('products', 'canViewCost', 'canViewPrice', 'isRestaurant'))
+            $pdf = Pdf::loadView('exports.products-pdf', compact('products', 'canViewCost', 'canViewPrice', 'isRestaurant', 'isMiniMarket', 'isSportsRental', 'isSaasAdmin'))
                 ->setPaper('a4', 'landscape')
                 ->setOption('isPhpEnabled', false)
                 ->setOption('isRemoteEnabled', false);

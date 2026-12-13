@@ -48,6 +48,7 @@ const isSubmitting = ref(false);
 // --- Cropper de imagen ---
 const cropperOpen = ref(false);
 const cropperSrc = ref("");
+const croppingVariantIndex = ref(null);
 const imgPreviewOpen = ref(false);
 let skipCropper = false;
 
@@ -57,6 +58,7 @@ watch(imageFile, (file) => {
     skipCropper = false;
     return;
   }
+  croppingVariantIndex.value = null;
   const reader = new FileReader();
   reader.onload = (e) => {
     cropperSrc.value = e.target.result;
@@ -65,10 +67,41 @@ watch(imageFile, (file) => {
   reader.readAsDataURL(file);
 });
 
+const openVariantCropper = ({ index, file }) => {
+  if (!file || !(file instanceof File)) return;
+  croppingVariantIndex.value = index;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    cropperSrc.value = e.target.result;
+    cropperOpen.value = true;
+  };
+  reader.readAsDataURL(file);
+};
+
 const onCropConfirm = (croppedFile) => {
+  if (croppingVariantIndex.value !== null) {
+    const variant = formData.value?.variants?.[croppingVariantIndex.value];
+    if (variant) {
+      if (typeof variant.preview_url === "string" && variant.preview_url.startsWith("blob:")) {
+        URL.revokeObjectURL(variant.preview_url);
+      }
+      variant.imageFile = croppedFile;
+      variant.preview_url = URL.createObjectURL(croppedFile);
+      variant.remove_photo = false;
+    }
+    croppingVariantIndex.value = null;
+    return;
+  }
+
   skipCropper = true;
   imageFile.value = croppedFile;
 };
+
+watch(cropperOpen, (open) => {
+  if (!open) {
+    croppingVariantIndex.value = null;
+  }
+});
 
 const isLabDialogVisible = ref(false);
 const activeTab = ref(0);
@@ -84,7 +117,10 @@ watch(
 
 const isPharmacyLayout = computed(() => brandingStore.isPharmacy && !props.isMaster);
 const isRestaurantLayout = computed(() => brandingStore.isRestaurant && !props.isMaster);
-const isTwoTabLayout = computed(() => isPharmacyLayout.value || isRestaurantLayout.value);
+const isMiniMarketLayout = computed(() => brandingStore.isMiniMarket && !props.isMaster);
+const isSportsRentalLayout = computed(() => brandingStore.isSportsRental && !props.isMaster);
+const isSaasAdminLayout = computed(() => brandingStore.isSaasAdmin && !props.isMaster);
+const isTwoTabLayout = computed(() => isPharmacyLayout.value || isRestaurantLayout.value || isMiniMarketLayout.value || isSportsRentalLayout.value || isSaasAdminLayout.value);
 const isNewProduct = computed(() => !formData.value.id);
 
 const fieldToTabMap = computed(() => {
@@ -335,9 +371,12 @@ watch(
       }
       clonedProduct.supplier_id = clonedProduct.supplier_id || null;
 
+const createVariantUid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
       if (clonedProduct.variants && Array.isArray(clonedProduct.variants)) {
         clonedProduct.variants = clonedProduct.variants.map((v) => ({
           ...v,
+          _uid: v.id || createVariantUid(),
           imageFile: null,
           preview_url: v.photo_url || v.image_url || null,
           remove_photo: false,
@@ -392,7 +431,7 @@ const checkBarcodeMasterCatalog = async (barcode) => {
       }
 
       formData.value.master_id = data.product.id;
-      toast.info(`Producto homologado encontrado en el Catálogo Maestro (ID #${data.product.id})`);
+      toast.info(`${brandingStore.labels?.productSingular || "Producto"} homologado encontrado en el Catálogo Maestro (ID #${data.product.id})`);
     } else {
       masterFound.value = false;
       masterFoundProduct.value = null;
@@ -459,14 +498,14 @@ function onGroupSelect(group) {
   formData.value.group_id = group.id;
   formData.value.group = group;
   selectedGroup.value = null;
-  toast.success(`Producto asignado al grupo "${group.name}".`);
+  toast.success(`${brandingStore.labels?.productSingular || "Producto"} asignado al grupo "${group.name}".`);
 }
 
 function removeGroup() {
   formData.value.group_id = null;
   formData.value.group = null;
   selectedGroup.value = null;
-  toast.success("Producto removido del grupo.");
+  toast.success(`${brandingStore.labels?.productSingular || "Producto"} removido del grupo.`);
 }
 
 const addVariantRow = () => {
@@ -474,7 +513,8 @@ const addVariantRow = () => {
     formData.value.variants = [];
   }
   formData.value.variants.push({
-    attribute_type: "variant",
+    _uid: createVariantUid(),
+    attribute_type: "presentation",
     attribute_value: "",
     sku: "",
     barcode: "",
@@ -604,7 +644,7 @@ const submitForm = () => {
         id: v.id || null,
         sku: v.sku || null,
         barcode: v.barcode || null,
-        attribute_type: v.attribute_type || "variant",
+        attribute_type: v.attribute_type || "presentation",
         attribute_value: v.attribute_value,
         color_hex: v.color_hex,
         price_modifier: v.price_modifier,
@@ -724,7 +764,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
         >
           <VTab :value="0" class="text-button font-weight-black">
             <VIcon icon="tabler-info-circle" class="me-2" size="18" />
-            {{ isPharmacyLayout ? 'Ficha y Precios' : (isRestaurantLayout ? 'Ficha, Unidades y Costos' : 'General') }}
+            {{ (isPharmacyLayout || isMiniMarketLayout || isSportsRentalLayout || isSaasAdminLayout) ? 'Ficha y Precios' : (isRestaurantLayout ? 'Ficha, Unidades y Costos' : 'General') }}
             <VBadge
               v-if="tabErrorCounts[0] > 0"
               :content="tabErrorCounts[0]"
@@ -744,9 +784,9 @@ onBeforeUnmount(revokeLocalObjectUrl);
               class="ms-2"
             />
           </VTab>
-          <VTab v-if="!props.isMaster" :value="1" class="text-button font-weight-black">
+          <VTab v-if="!props.isMaster && (!isSaasAdminLayout || brandingStore.settings?.enable_lots || brandingStore.settings?.enable_stock_control)" :value="1" class="text-button font-weight-black">
             <VIcon :icon="isTwoTabLayout ? 'tabler-shield-check' : 'tabler-database'" class="me-2" size="18" />
-            {{ isPharmacyLayout ? 'Control, Reglas y Lotes' : (isRestaurantLayout ? 'Control, Umbrales y Lotes' : 'Inventario') }}
+            {{ isPharmacyLayout ? 'Control, Reglas y Lotes' : ((isRestaurantLayout || isMiniMarketLayout) ? 'Control, Umbrales y Lotes' : (isSportsRentalLayout ? 'Control y Reglas' : 'Inventario')) }}
             <VBadge
               v-if="tabErrorCounts[1] > 0"
               :content="tabErrorCounts[1]"
@@ -755,7 +795,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
               class="ms-2"
             />
           </VTab>
-          <VTab v-if="!isTwoTabLayout" :value="2" class="text-button font-weight-black">
+          <VTab v-if="!isTwoTabLayout || (isSaasAdminLayout && brandingStore.settings?.enable_groups)" :value="2" class="text-button font-weight-black">
             <VIcon icon="tabler-hierarchy-2" class="me-2" size="18" />
             Relaciones
             <VBadge
@@ -859,7 +899,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
           </VWindowItem>
 
           <!-- Pestaña Inventario / Control, Reglas y Lotes -->
-          <VWindowItem :value="1" class="pa-2 pt-0">
+          <VWindowItem v-if="!props.isMaster && (!isSaasAdminLayout || brandingStore.settings?.enable_lots || brandingStore.settings?.enable_stock_control)" :value="1" class="pa-2 pt-0">
             <div class="d-flex flex-column gap-4">
               <ProductEditInventoryTab
                 :form-data="formData"
@@ -867,7 +907,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
                 :is-new-product="isNewProduct"
                 :show-switches="true"
                 :show-pricing-and-stock="!isTwoTabLayout"
-                :show-lots="true"
+                :show-lots="brandingStore.settings?.enable_lots !== false"
                 :compact-pricing="isTwoTabLayout"
                 :xs="xs"
               />
@@ -899,12 +939,13 @@ onBeforeUnmount(revokeLocalObjectUrl);
                 :xs="xs"
                 @add-variant="addVariantRow"
                 @remove-variant="removeVariantRow"
+                @crop-variant-photo="openVariantCropper"
               />
             </fieldset>
           </VWindowItem>
 
-          <!-- Pestaña Relaciones Desacoplada (otras verticales y Master) -->
-          <VWindowItem v-if="!isTwoTabLayout" :value="2" class="pa-2 pt-0">
+          <!-- Pestaña Relaciones Desacoplada (otras verticales, SaaS con grupos y Master) -->
+          <VWindowItem v-if="!isTwoTabLayout || (isSaasAdminLayout && brandingStore.settings?.enable_groups)" :value="2" class="pa-2 pt-0">
             <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
               <ProductEditRelationsTab
                 :form-data="formData"

@@ -3,9 +3,55 @@
 namespace App\Http\Requests\Configuration;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateGeneralSettingRequest extends FormRequest
 {
+    /**
+     * Tipos de producto válidos en el sistema.
+     *
+     * @var array<int, string>
+     */
+    private const ALLOWED_PRODUCT_TYPES = [
+        'redundantes',
+        'col',
+        'iva',
+        'exento',
+        'novaventa',
+        'eliminados',
+        'pvp',
+        'ingredients',
+        'mixed',
+    ];
+
+    /**
+     * Campos permitidos para el formulario de productos.
+     *
+     * @var array<int, string>
+     */
+    private const ALLOWED_PRODUCT_FORM_FIELDS = [
+        'barcode',
+        'name',
+        'description',
+        'active_ingredient',
+        'laboratory_id',
+        'origin_id',
+        'category_id',
+        'supplier_id',
+        'unit_cost',
+        'sale_price',
+        'stock',
+        'iva',
+        'is_colombian_origin',
+        'is_novaventa',
+        'psychotropic',
+        'requires_cold_chain',
+        'exclude_from_promotions',
+        'no_pvp',
+        'presentation',
+        'unit_of_measure',
+        'photo_url',
+    ];
     /**
      * Determinar si el usuario está autorizado para realizar esta solicitud.
      */
@@ -50,6 +96,15 @@ class UpdateGeneralSettingRequest extends FormRequest
 
         if (!empty($mergeData)) {
             $this->merge($mergeData);
+        }
+
+        // Garantizar 'name' como campo base si se envía product_form_fields como arreglo
+        if ($this->has('product_form_fields') && is_array($this->input('product_form_fields'))) {
+            $fields = array_values(array_unique($this->input('product_form_fields'), SORT_REGULAR));
+            if (!in_array('name', $fields, true)) {
+                array_unshift($fields, 'name');
+            }
+            $this->merge(['product_form_fields' => $fields]);
         }
     }
 
@@ -111,13 +166,15 @@ class UpdateGeneralSettingRequest extends FormRequest
             'enable_product_types' => 'nullable|boolean',
             'show_product_photos' => 'nullable|boolean',
             'enabled_product_types' => 'nullable|array',
+            'enabled_product_types.*' => ['string', Rule::in(self::ALLOWED_PRODUCT_TYPES)],
             'enable_favorites' => 'nullable|boolean',
             'enable_bulk_toggle_active' => 'nullable|boolean',
             'enable_ecommerce_toggle' => 'nullable|boolean',
             'enable_variations' => 'nullable|boolean',
             'enable_groups' => 'nullable|boolean',
             'enable_merge' => 'nullable|boolean',
-            'product_form_fields' => 'nullable|array',
+            'product_form_fields' => 'nullable|array|min:1',
+            'product_form_fields.*' => ['string', Rule::in(self::ALLOWED_PRODUCT_FORM_FIELDS)],
             'enable_stock_control' => 'nullable|boolean',
             'enable_expirations' => 'nullable|boolean',
             'enable_brand_groups' => 'nullable|boolean',

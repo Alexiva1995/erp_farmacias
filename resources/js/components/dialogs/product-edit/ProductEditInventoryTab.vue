@@ -92,7 +92,7 @@ const showRecipeCost = computed(() => canViewCost.value && (canEditPrice.value |
 
 // Referencia discreta de compra al mayor (solo lectura)
 const showPurchaseRef = computed(() => {
-  return canViewCost.value && (canEditPrice.value || !props.isNewProduct) && isRestaurant.value && Number(props.formData.units_per_inner_pack) > 1 && Number(props.formData.unit_cost) > 0;
+  return canViewCost.value && (canEditPrice.value || !props.isNewProduct) && (isRestaurant.value || isMiniMarket.value) && Number(props.formData.units_per_inner_pack) > 1 && Number(props.formData.unit_cost) > 0;
 });
 const purchaseRefCost = computed(() => {
   return ((Number(props.formData.unit_cost) || 0) * (Number(props.formData.units_per_inner_pack) || 1)).toFixed(2);
@@ -309,7 +309,7 @@ watch(
         <div class="d-flex align-center gap-2">
           <div class="header-indicator primary shadow-sm" />
           <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">
-            {{ compactPricing ? (isRestaurant ? (isNewProduct ? 'Precios, Costos y Stock Inicial' : 'Precios y Costos') : (isNewProduct ? 'Precios, Margen y Stock Inicial' : 'Precios y Margen')) : (showSwitches && !showPricingAndStock ? (isRestaurant ? 'Control, Umbrales y Reglas' : 'Control y Reglas Farmacéuticas') : 'Configuración Logística') }}
+            {{ isSaasAdmin ? 'Configuración del Plan y Precios' : ((compactPricing && showPricingAndStock) ? (isRestaurant ? (isNewProduct ? 'Precios, Costos y Stock Inicial' : 'Precios y Costos') : (isNewProduct ? 'Precios, Margen y Stock Inicial' : 'Precios y Margen')) : (showSwitches && !showPricingAndStock ? (isRestaurant ? 'Control, Umbrales y Reglas' : (isMiniMarket ? 'Control y Reglas de Inventario' : (isSportsRental ? 'Control y Reglas' : 'Control y Reglas Farmacéuticas'))) : 'Configuración Logística')) }}
           </span>
         </div>
 
@@ -396,14 +396,14 @@ watch(
               </VCard>
 
               <VCard
-                v-if="(isPharmacy || isRestaurant) && isFieldEnabled('requires_cold_chain')"
+                v-if="(isPharmacy || isRestaurant || isMiniMarket) && isFieldEnabled('requires_cold_chain')"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
               >
                 <VSwitch
                   v-model="formData.requires_cold_chain"
-                  :label="isRestaurant ? 'Refrigerado / Congelado' : 'Cadena de Frío'"
+                  :label="isRestaurant ? 'Refrigerado / Congelado' : (isMiniMarket ? 'Refrigerado / Nevera' : 'Cadena de Frío')"
                   :true-value="1"
                   :false-value="0"
                   :disabled="!canEdit"
@@ -526,7 +526,7 @@ watch(
           </VCol>
 
           <!-- Umbrales de Stock y Venta Fraccionada -->
-          <template v-if="showSwitches && (isPharmacy || isRestaurant)">
+          <template v-if="showSwitches && (isPharmacy || isRestaurant || isMiniMarket || isSportsRental)">
             <VCol cols="12" class="mt-3">
               <div class="pa-3 bg-light rounded-xl border-dashed-2">
                 <div class="d-flex align-center gap-2 mb-3">
@@ -680,7 +680,7 @@ watch(
           <template v-if="showPricingAndStock">
             <VCol v-if="isNewProduct && !canEditPrice" cols="12" class="mt-2">
               <VAlert type="info" variant="tonal" density="compact" icon="tabler-info-circle" class="rounded-lg">
-                No tienes permiso para asignar precios o costos. El producto se creará pendiente de precio en Productos Incompletos.
+                {{ isSaasAdmin ? 'No tienes permiso para asignar precios o costos. El plan se creará pendiente de precio en Registros Incompletos.' : 'No tienes permiso para asignar precios o costos. El producto se creará pendiente de precio en Productos Incompletos.' }}
               </VAlert>
             </VCol>
 
@@ -751,8 +751,8 @@ watch(
               />
             </VCol>
 
-            <!-- Lote Inicial y Vencimiento Opcional (solo al crear con stock > 0) -->
-            <template v-if="isNewProduct && isFieldEnabled('stock') && Number(formData.initial_stock) > 0">
+            <!-- Lote Inicial y Vencimiento Opcional (solo al crear con stock > 0 y lotes habilitados) -->
+            <template v-if="isNewProduct && isFieldEnabled('stock') && Number(formData.initial_stock) > 0 && brandingStore.settings?.enable_lots !== false">
               <VCol cols="12" :md="showExpirations ? 6 : 12" class="mt-2">
                 <VTextField
                   v-model="formData.initial_lot_number"

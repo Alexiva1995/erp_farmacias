@@ -502,7 +502,7 @@ const closeDialog = () => {
         </VTab>
         <VTab v-if="showLotsRulesTab" value="lotes" class="font-weight-bold">
           <VIcon icon="tabler-packages" size="18" class="me-1.5" />
-          Lotes, Reglas y Códigos
+          {{ showLots ? 'Lotes, Reglas y Códigos' : 'Reglas y Códigos' }}
         </VTab>
         <VTab v-if="showPriceHistoryTab" value="precios" class="font-weight-bold">
           <VIcon icon="tabler-history" size="18" class="me-1.5" />
@@ -643,7 +643,7 @@ const closeDialog = () => {
                         </div>
                         <div class="d-flex flex-column align-end">
                           <span class="text-super-xs text-disabled uppercase font-weight-black">Cantidad</span>
-                          <span class="text-xs font-weight-black text-info">{{ formatIngredientStockQuantity(stats.last_sale.quantity) }}</span>
+                          <span class="text-xs font-weight-black text-info">{{ (!showStock || isSaasAdmin) ? stats.last_sale.quantity : formatIngredientStockQuantity(stats.last_sale.quantity) }}</span>
                         </div>
                       </div>
                     </template>
@@ -740,21 +740,21 @@ const closeDialog = () => {
                     </VBtn>
                   </div>
 
-                  <!-- Chips de reglas farmacéuticas -->
-                  <div v-if="isPharmacy" class="d-flex flex-wrap gap-2 mb-3">
-                    <VChip v-if="props.product.psychotropic" color="warning" size="small" variant="tonal" class="font-weight-bold">
+                  <!-- Chips de reglas farmacéuticas / retail -->
+                  <div v-if="isPharmacy || isMiniMarket" class="d-flex flex-wrap gap-2 mb-3">
+                    <VChip v-if="isPharmacy && props.product.psychotropic" color="warning" size="small" variant="tonal" class="font-weight-bold">
                       <VIcon icon="tabler-pill" size="14" class="me-1" /> Psicotrópico
                     </VChip>
                     <VChip v-if="props.product.requires_cold_chain" color="info" size="small" variant="tonal" class="font-weight-bold">
-                      <VIcon icon="tabler-snowflake" size="14" class="me-1" /> Cadena de Frío
+                      <VIcon icon="tabler-snowflake" size="14" class="me-1" /> {{ isMiniMarket ? 'Refrigerado / Nevera' : 'Cadena de Frío' }}
                     </VChip>
-                    <VChip v-if="props.product.is_chronic" color="purple" size="small" variant="tonal" class="font-weight-bold">
+                    <VChip v-if="isPharmacy && props.product.is_chronic" color="purple" size="small" variant="tonal" class="font-weight-bold">
                       <VIcon icon="tabler-calendar-time" size="14" class="me-1" /> Crónico ({{ props.product.treatment_duration_days || 30 }}d)
                     </VChip>
-                    <VChip v-if="props.product.exclude_from_promotions" color="error" size="small" variant="tonal" class="font-weight-bold">
+                    <VChip v-if="isPharmacy && props.product.exclude_from_promotions" color="error" size="small" variant="tonal" class="font-weight-bold">
                       <VIcon icon="tabler-discount-off" size="14" class="me-1" /> Excluido de Promos
                     </VChip>
-                    <VChip v-if="props.product.allow_fractional_sale" color="secondary" size="small" variant="tonal" class="font-weight-bold">
+                    <VChip v-if="isPharmacy && props.product.allow_fractional_sale" color="secondary" size="small" variant="tonal" class="font-weight-bold">
                       <VIcon icon="tabler-cut" size="14" class="me-1" />
                       {{ props.product.fraction_unit_name || 'Fracción' }} (x{{ props.product.fractions_per_box }})
                       <span v-if="canViewPrice && props.product.fraction_sale_price" class="ms-1">
@@ -918,37 +918,14 @@ const closeDialog = () => {
                   <thead>
                     <tr>
                       <th class="text-uppercase text-caption font-weight-black">Fecha</th>
-                      <th class="text-uppercase text-caption font-weight-black">Usuario</th>
                       <th class="text-uppercase text-caption font-weight-black">Proveedor</th>
-                      <th class="text-uppercase text-caption font-weight-black">Origen</th>
                       <th v-if="canViewCost" class="text-uppercase text-caption font-weight-black text-end">Costo (Ant → Nvo)</th>
-                      <th v-if="canViewPrice" class="text-uppercase text-caption font-weight-black text-end">P.V.P (Ant → Nvo)</th>
-                      <th v-if="canViewCost && canViewPrice" class="text-uppercase text-caption font-weight-black text-end">Margen</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr v-for="entry in priceHistory" :key="entry.id">
                       <td class="text-caption">{{ formatDateTime(entry.created_at) }}</td>
-                      <td class="text-caption font-weight-bold">{{ entry.user?.name || 'Sistema' }}</td>
-                      <td class="text-caption">{{ entry.supplier_name || '—' }}</td>
-                      <td>
-                        <div class="d-flex align-center flex-wrap ga-1">
-                          <VChip
-                            size="x-small"
-                            variant="tonal"
-                            :color="entry.source === 'purchase' ? 'primary' : 'secondary'"
-                            class="font-weight-bold"
-                          >
-                            {{ sourceLabels[entry.source] || entry.source }}
-                          </VChip>
-                          <span
-                            v-if="entry.source === 'purchase' && entry.reference"
-                            class="text-caption text-medium-emphasis font-weight-medium"
-                          >
-                            #{{ entry.reference }}
-                          </span>
-                        </div>
-                      </td>
+                      <td class="text-caption font-weight-bold">{{ entry.supplier_name || '—' }}</td>
                       <td v-if="canViewCost" class="text-end text-caption">
                         <span>${{ Number(entry.old_unit_cost ?? 0).toFixed(2) }} → </span>
                         <strong class="text-high-emphasis">${{ Number(entry.new_unit_cost ?? 0).toFixed(2) }}</strong>
@@ -959,23 +936,6 @@ const closeDialog = () => {
                         >
                           ({{ entry.cost_diff_pct > 0 ? '+' : '' }}{{ entry.cost_diff_pct }}%)
                         </span>
-                      </td>
-                      <td v-if="canViewPrice" class="text-end text-caption">
-                        <span>${{ Number(entry.old_sale_price ?? 0).toFixed(2) }} → </span>
-                        <strong class="text-primary">${{ Number(entry.new_sale_price ?? 0).toFixed(2) }}</strong>
-                        <span
-                          v-if="entry.price_diff_pct !== null"
-                          class="ms-1 text-super-xs font-weight-bold"
-                          :class="entry.price_diff_pct > 0 ? 'text-success' : (entry.price_diff_pct < 0 ? 'text-error' : 'text-disabled')"
-                        >
-                          ({{ entry.price_diff_pct > 0 ? '+' : '' }}{{ entry.price_diff_pct }}%)
-                        </span>
-                      </td>
-                      <td v-if="canViewCost && canViewPrice" class="text-end text-caption font-weight-bold">
-                        <span v-if="entry.margin_before !== null && entry.margin_after !== null">
-                          {{ entry.margin_before }}% → {{ entry.margin_after }}%
-                        </span>
-                        <span v-else class="text-disabled">—</span>
                       </td>
                     </tr>
                   </tbody>

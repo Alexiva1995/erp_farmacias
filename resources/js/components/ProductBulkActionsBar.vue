@@ -11,7 +11,7 @@ const { canEdit, canDelete, canViewPrice } = useProductPermissions();
 const brandingStore = useBrandingStore();
 const catalogStore = useProductCatalogStore();
 const { laboratories, groups } = storeToRefs(catalogStore);
-const { isPharmacy, isRestaurant, isSaasAdmin, labels } = storeToRefs(brandingStore);
+const { isPharmacy, isRestaurant, isMiniMarket, isSaasAdmin, labels } = storeToRefs(brandingStore);
 
 const props = defineProps({
   selectedProducts: {
@@ -357,6 +357,26 @@ const printShelfLabels = async (format) => {
               </VList>
             </VMenu>
           </template>
+
+          <!-- Reglas Minimarket -->
+          <VMenu v-if="canEdit && isMiniMarket" v-model="isBulkColdChainMenuOpen" location="top center" offset="12px">
+            <template #activator="{ props: menuProps }">
+              <VBtn
+                v-bind="menuProps"
+                color="info"
+                variant="tonal"
+                class="rounded-lg font-weight-bold"
+                size="small"
+                prepend-icon="tabler-snowflake"
+              >
+                Refrigerado / Nevera
+              </VBtn>
+            </template>
+            <VList density="compact" class="rounded-lg">
+              <VListItem prepend-icon="tabler-snowflake" title="Refrigerado / Nevera: Sí" @click="executeBulkAction('set-cold-chain', true)" />
+              <VListItem prepend-icon="tabler-snowflake-off" title="Refrigerado / Nevera: No" @click="executeBulkAction('set-cold-chain', false)" />
+            </VList>
+          </VMenu>
 
           <!-- Eliminar Masivo -->
           <VBtn

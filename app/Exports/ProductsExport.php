@@ -17,6 +17,9 @@ class ProductsExport implements FromQuery, WithHeadings, WithMapping, WithStyles
     protected bool $canViewCost;
     protected bool $canViewPrice;
     protected bool $isRestaurant;
+    protected bool $isMiniMarket;
+    protected bool $isSportsRental;
+    protected bool $isSaasAdmin;
 
     public function __construct(Builder $query, bool $canViewCost = false, bool $canViewPrice = true, string $businessType = '')
     {
@@ -24,7 +27,11 @@ class ProductsExport implements FromQuery, WithHeadings, WithMapping, WithStyles
         $this->query = $query;
         $this->canViewCost = $canViewCost;
         $this->canViewPrice = $canViewPrice;
-        $this->isRestaurant = strtolower($businessType) === 'restaurant';
+        $normalizedType = strtolower($businessType);
+        $this->isRestaurant = $normalizedType === 'restaurant';
+        $this->isMiniMarket = $normalizedType === 'minimarket';
+        $this->isSportsRental = $normalizedType === 'sports_rental';
+        $this->isSaasAdmin = $normalizedType === 'saas_admin';
     }
 
     /**
@@ -51,6 +58,34 @@ class ProductsExport implements FromQuery, WithHeadings, WithMapping, WithStyles
                 'Punto Reorden',
                 'Stock',
                 'Próx. Vencimiento',
+            ];
+        } elseif ($this->isMiniMarket) {
+            $headings = [
+                'Código',
+                'Nombre',
+                'Presentación / Unidad',
+                'Marca',
+                'Categoría',
+                'Refrigerado',
+                'Punto Reorden',
+                'Stock',
+                'Próx. Vencimiento',
+            ];
+        } elseif ($this->isSportsRental) {
+            $headings = [
+                'Código',
+                'Nombre',
+                'Marca',
+                'Categoría',
+                'Punto Reorden',
+                'Stock',
+            ];
+        } elseif ($this->isSaasAdmin) {
+            $headings = [
+                'Código',
+                'Nombre / Plan',
+                'Categoría',
+                'Estado',
             ];
         } else {
             $headings = [
@@ -96,6 +131,35 @@ class ProductsExport implements FromQuery, WithHeadings, WithMapping, WithStyles
                 $product->reorder_point ?? '',
                 $product->stock_calculado ?? 0,
                 $product->next_expiration_date ? substr((string) $product->next_expiration_date, 0, 10) : 'N/A',
+            ];
+        } elseif ($this->isMiniMarket) {
+            $presentation = trim(($product->presentation ? (string) $product->presentation : '') . ($product->unit_of_measure ? ' ' . $product->unit_of_measure : ''));
+            $row = [
+                $product->barcode ?: (string) $product->id,
+                $product->name,
+                $presentation !== '' ? $presentation : 'N/A',
+                $product->laboratory->name ?? 'N/A',
+                $product->category->name ?? 'N/A',
+                $product->requires_cold_chain ? 'Sí' : 'No',
+                $product->reorder_point ?? '',
+                $product->stock_calculado ?? 0,
+                $product->next_expiration_date ? substr((string) $product->next_expiration_date, 0, 10) : 'N/A',
+            ];
+        } elseif ($this->isSportsRental) {
+            $row = [
+                $product->barcode ?: (string) $product->id,
+                $product->name,
+                $product->laboratory->name ?? 'N/A',
+                $product->category->name ?? 'N/A',
+                $product->reorder_point ?? '',
+                $product->stock_calculado ?? 0,
+            ];
+        } elseif ($this->isSaasAdmin) {
+            $row = [
+                $product->barcode ?: (string) $product->id,
+                $product->name,
+                $product->category->name ?? 'N/A',
+                ($product->is_active !== false && $product->is_active !== 0) ? 'Activo' : 'Inactivo',
             ];
         } else {
             $row = [
