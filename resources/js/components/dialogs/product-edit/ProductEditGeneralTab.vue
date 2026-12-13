@@ -213,13 +213,13 @@ const onBulkToggle = (enabled) => {
   buysInBulk.value = Boolean(enabled);
   if (!buysInBulk.value) {
     props.formData.units_per_inner_pack = 1;
-    props.formData.purchase_unit_name = props.formData.pack_unit_name || "Unidad";
+    props.formData.purchase_unit_name = isRestaurant.value ? (props.formData.pack_unit_name || "Unidad") : "Unidad";
   } else {
     if (Number(props.formData.units_per_inner_pack) <= 1 || !props.formData.units_per_inner_pack) {
       props.formData.units_per_inner_pack = 2;
     }
-    if (!props.formData.purchase_unit_name || props.formData.purchase_unit_name === props.formData.pack_unit_name) {
-      props.formData.purchase_unit_name = "Caja";
+    if (!props.formData.purchase_unit_name || props.formData.purchase_unit_name === props.formData.pack_unit_name || props.formData.purchase_unit_name === "Unidad") {
+      props.formData.purchase_unit_name = isRestaurant.value ? "Caja" : "Paquete";
     }
   }
 };
@@ -562,20 +562,68 @@ watch(
                   <VBtnToggle
                     :model-value="measureMode"
                     mandatory
-                    divided
                     density="compact"
                     color="primary"
-                    variant="outlined"
-                    class="rounded-lg w-100"
+                    variant="text"
+                    class="segmented-toggle rounded-lg bg-grey-lighten-4 pa-1 w-100"
                     @update:model-value="selectMeasureMode"
                   >
-                    <VBtn value="unit" size="small" class="font-weight-bold text-none flex-grow-1">Unidad</VBtn>
-                    <VBtn value="weight" size="small" class="font-weight-bold text-none flex-grow-1">Peso (Kg→g)</VBtn>
-                    <VBtn value="volume" size="small" class="font-weight-bold text-none flex-grow-1">Volumen (L→ml)</VBtn>
+                    <VBtn value="unit" size="small" variant="text" class="font-weight-bold text-none flex-grow-1">Unidad</VBtn>
+                    <VBtn value="weight" size="small" variant="text" class="font-weight-bold text-none flex-grow-1">Peso (Kg→g)</VBtn>
+                    <VBtn value="volume" size="small" variant="text" class="font-weight-bold text-none flex-grow-1">Volumen (L→ml)</VBtn>
                   </VBtnToggle>
                 </div>
               </VCol>
             </template>
+            <!-- Empaque de compra opcional (Farmacia / Minimarket) -->
+            <VCol v-if="(isPharmacy || isMiniMarket) && section !== 'units'" cols="12" class="mt-1">
+              <div class="pa-3 rounded-lg border d-flex flex-column gap-2">
+                <VSwitch
+                  :model-value="buysInBulk"
+                  label="¿Lo compras por caja, bulto o paquete?"
+                  color="primary"
+                  density="compact"
+                  hide-details
+                  class="font-weight-bold"
+                  @update:model-value="onBulkToggle"
+                />
+                <template v-if="buysInBulk">
+                  <VRow dense class="align-center">
+                    <VCol cols="12" sm="6">
+                      <VCombobox
+                        v-model="formData.purchase_unit_name"
+                        label="Empaque de compra"
+                        placeholder="Ej: Paquete, Caja"
+                        :items="['Paquete', 'Caja', 'Bulto', 'Display']"
+                        variant="outlined"
+                        density="compact"
+                        class="rounded-lg font-weight-bold"
+                        hide-details="auto"
+                        :error-messages="formErrors.purchase_unit_name"
+                      />
+                    </VCol>
+                    <VCol cols="12" sm="6">
+                      <VTextField
+                        v-model.number="formData.units_per_inner_pack"
+                        label="Unidades que trae"
+                        type="number"
+                        step="any"
+                        min="2"
+                        variant="outlined"
+                        density="compact"
+                        class="rounded-lg font-weight-bold"
+                        hide-details="auto"
+                        :error-messages="formErrors.units_per_inner_pack"
+                      />
+                    </VCol>
+                  </VRow>
+                  <span class="text-caption text-medium-emphasis">
+                    Al comprar 1 <strong>{{ formData.purchase_unit_name || 'Paquete' }}</strong> ingresan <strong>{{ formData.units_per_inner_pack || 1 }}</strong> unidades al inventario.
+                  </span>
+                </template>
+              </div>
+            </VCol>
+
             <!-- Descripción -->
             <VCol
               v-if="isFieldEnabled('description')"
@@ -615,16 +663,15 @@ watch(
       <VBtnToggle
         :model-value="measureMode"
         mandatory
-        divided
         density="compact"
         color="primary"
-        variant="outlined"
-        class="rounded-lg w-100"
+        variant="text"
+        class="segmented-toggle rounded-lg bg-grey-lighten-4 pa-1 w-100"
         @update:model-value="selectMeasureMode"
       >
-        <VBtn value="unit" size="small" class="font-weight-bold text-none flex-grow-1">Unidad</VBtn>
-        <VBtn value="weight" size="small" class="font-weight-bold text-none flex-grow-1">Peso (Kg→g)</VBtn>
-        <VBtn value="volume" size="small" class="font-weight-bold text-none flex-grow-1">Volumen (L→ml)</VBtn>
+        <VBtn value="unit" size="small" variant="text" class="font-weight-bold text-none flex-grow-1">Unidad</VBtn>
+        <VBtn value="weight" size="small" variant="text" class="font-weight-bold text-none flex-grow-1">Peso (Kg→g)</VBtn>
+        <VBtn value="volume" size="small" variant="text" class="font-weight-bold text-none flex-grow-1">Volumen (L→ml)</VBtn>
       </VBtnToggle>
 
       <span v-if="!hasPackaging" class="text-caption text-medium-emphasis d-flex align-center gap-1">
@@ -749,5 +796,18 @@ watch(
 }
 .uppercase {
   text-transform: uppercase;
+}
+.segmented-toggle {
+  border: none !important;
+}
+.segmented-toggle :deep(.v-btn) {
+  border: none !important;
+  border-radius: 6px !important;
+  color: rgba(var(--v-theme-on-surface), 0.7);
+}
+.segmented-toggle :deep(.v-btn--active) {
+  background-color: rgb(var(--v-theme-surface)) !important;
+  color: rgb(var(--v-theme-primary)) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08) !important;
 }
 </style>

@@ -66,7 +66,7 @@ const lotHeaders = computed(() => {
 watch(
   [() => props.formData.unit_cost, () => props.formData.units_per_inner_pack],
   ([uCostVal, innerVal]) => {
-    if (!isRestaurant.value) return;
+    if (!isRestaurant.value && !isPharmacy.value && !isMiniMarket.value) return;
     const uCost = parseFloat(uCostVal) || 0;
     const inner = parseFloat(innerVal) || 1;
     props.formData.purchase_cost = uCost > 0 ? parseFloat((uCost * inner).toFixed(4)) : null;
@@ -144,16 +144,15 @@ watch(
           v-if="canEditPrice || !isNewProduct"
           :model-value="pricingMode"
           mandatory
-          divided
           density="compact"
           color="primary"
-          variant="outlined"
-          class="rounded-lg"
+          variant="text"
+          class="segmented-toggle rounded-lg bg-grey-lighten-4 pa-1"
           :disabled="!canEditPrice"
           @update:model-value="onPricingModeChange"
         >
-          <VBtn value="supply" size="small" class="font-weight-bold text-none">Insumo</VBtn>
-          <VBtn value="sale" size="small" class="font-weight-bold text-none">P.V.P.</VBtn>
+          <VBtn value="supply" size="small" variant="text" class="font-weight-bold text-none">Insumo</VBtn>
+          <VBtn value="sale" size="small" variant="text" class="font-weight-bold text-none">P.V.P.</VBtn>
         </VBtnToggle>
       </div>
 
@@ -930,6 +929,19 @@ watch(
 }
 .bg-success-lighten {
   background-color: rgba(var(--v-theme-success), 0.08);
+}
+.segmented-toggle {
+  border: none !important;
+}
+.segmented-toggle :deep(.v-btn) {
+  border: none !important;
+  border-radius: 6px !important;
+  color: rgba(var(--v-theme-on-surface), 0.7);
+}
+.segmented-toggle :deep(.v-btn--active) {
+  background-color: rgb(var(--v-theme-surface)) !important;
+  color: rgb(var(--v-theme-primary)) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08) !important;
 }
 .scale-90 {
   transform: scale(0.9);
