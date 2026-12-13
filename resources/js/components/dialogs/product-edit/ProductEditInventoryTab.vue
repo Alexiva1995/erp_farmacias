@@ -128,7 +128,183 @@ watch(
 </script>
 
 <template>
-  <div :class="[xs ? 'gap-4' : 'gap-6', 'd-flex flex-column']">
+  <!-- Modo compacto lado a lado para Restaurante (Tab 0, md=6) -->
+  <VCard
+    v-if="isRestaurant && compactPricing && showPricingAndStock"
+    variant="flat"
+    class="pa-3 bg-surface rounded-lg border h-100 d-flex flex-column justify-space-between gap-2"
+  >
+    <div class="d-flex flex-column gap-2">
+      <!-- Cabecera en 1 sola línea: título a la izquierda + toggle Insumo / P.V.P. a la derecha -->
+      <div class="d-flex align-center justify-space-between gap-2 flex-wrap">
+        <span class="text-subtitle-2 font-weight-bold text-high-emphasis">
+          {{ isNewProduct ? 'Precios, Costos y Stock' : 'Precios y Costos' }}
+        </span>
+        <VBtnToggle
+          v-if="canEditPrice || !isNewProduct"
+          :model-value="pricingMode"
+          mandatory
+          divided
+          density="compact"
+          color="primary"
+          variant="outlined"
+          class="rounded-lg"
+          :disabled="!canEditPrice"
+          @update:model-value="onPricingModeChange"
+        >
+          <VBtn value="supply" size="small" class="font-weight-bold text-none">Insumo</VBtn>
+          <VBtn value="sale" size="small" class="font-weight-bold text-none">P.V.P.</VBtn>
+        </VBtnToggle>
+      </div>
+
+      <VAlert
+        v-if="isNewProduct && !canEditPrice"
+        type="info"
+        variant="tonal"
+        density="compact"
+        icon="tabler-info-circle"
+        class="rounded-lg"
+      >
+        No tienes permiso para asignar precios o costos. El producto se creará pendiente de precio.
+      </VAlert>
+
+      <VRow dense class="align-center">
+        <!-- Costo por unidad de almacén -->
+        <VCol
+          v-if="canViewCost && (canEditPrice || !isNewProduct) && isFieldEnabled('unit_cost')"
+          :cols="formData.no_pvp ? 12 : 6"
+        >
+          <VTextField
+            v-model="formData.unit_cost"
+            :label="`Costo por ${formData.pack_unit_name || 'Unidad'}`"
+            type="number"
+            step="any"
+            prefix="$"
+            variant="outlined"
+            density="compact"
+            :readonly="!canEditPrice"
+            :error-messages="formErrors.unit_cost"
+            class="rounded-lg font-weight-bold"
+            hide-details="auto"
+          />
+        </VCol>
+
+        <!-- Precio de Venta (solo P.V.P.) -->
+        <VCol
+          v-if="(canEditPrice || (!isNewProduct && canViewPrice)) && isFieldEnabled('sale_price') && !formData.no_pvp"
+          cols="6"
+        >
+          <VTextField
+            v-model="formData.sale_price"
+            label="Precio de Venta"
+            type="number"
+            step="any"
+            prefix="$"
+            variant="outlined"
+            density="compact"
+            :readonly="!canEditPrice"
+            :error-messages="formErrors.sale_price"
+            class="rounded-lg font-weight-bold"
+            hide-details="auto"
+          />
+        </VCol>
+
+        <!-- Stock Inicial (al crear) -->
+        <VCol v-if="isNewProduct && isFieldEnabled('stock')" cols="8" sm="7">
+          <VTextField
+            v-model="formData.initial_stock"
+            :label="`Stock Inicial (${formData.pack_unit_name || 'paq.'})`"
+            type="number"
+            step="any"
+            :suffix="formData.pack_unit_name || 'paq.'"
+            variant="outlined"
+            density="compact"
+            :disabled="!canEdit"
+            :error-messages="formErrors.initial_stock"
+            class="rounded-lg font-weight-bold"
+            hide-details="auto"
+          />
+        </VCol>
+
+        <!-- Switch IVA compacto integrado -->
+        <VCol v-if="canEditPrice || !isNewProduct" cols="auto" class="d-flex align-center">
+          <VSwitch
+            v-model="formData.iva"
+            label="IVA"
+            :true-value="1"
+            :false-value="0"
+            :disabled="!canEditPrice"
+            color="success"
+            density="compact"
+            hide-details
+            class="font-weight-bold"
+          />
+        </VCol>
+
+        <!-- Lote Inicial y Vencimiento Opcional (solo al crear con stock > 0) -->
+        <template v-if="isNewProduct && isFieldEnabled('stock') && Number(formData.initial_stock) > 0">
+          <VCol cols="12" :sm="showExpirations ? 6 : 12">
+            <VTextField
+              v-model="formData.initial_lot_number"
+              label="N° Lote Inicial — opcional"
+              placeholder="Ej: LOTE-001"
+              variant="outlined"
+              density="compact"
+              :disabled="!canEdit"
+              :error-messages="formErrors.initial_lot_number"
+              prepend-inner-icon="tabler-tag"
+              class="rounded-lg font-weight-bold"
+              hide-details="auto"
+            />
+          </VCol>
+          <VCol v-if="showExpirations" cols="12" sm="6">
+            <VTextField
+              v-model="formData.initial_expiration_date"
+              label="Vencimiento — opcional"
+              type="date"
+              variant="outlined"
+              density="compact"
+              :disabled="!canEdit"
+              :error-messages="formErrors.initial_expiration_date"
+              class="rounded-lg font-weight-bold"
+              hide-details="auto"
+            />
+          </VCol>
+        </template>
+      </VRow>
+    </div>
+
+    <!-- Pie compacto: Costo en receta / Ref. compra a la izquierda y chip de Margen a la derecha -->
+    <div
+      v-if="showRecipeCost || showPurchaseRef || liveMargin"
+      class="pt-2 border-t d-flex align-center justify-space-between flex-wrap gap-2 text-caption"
+    >
+      <div class="d-flex align-center flex-wrap gap-2 text-medium-emphasis">
+        <span v-if="showRecipeCost" class="d-flex align-center gap-1">
+          <VIcon icon="tabler-calculator" size="15" color="success" />
+          Costo en receta:
+          <strong class="text-success">${{ recipeUnitCost.toFixed(4) }}</strong> / {{ formData.unit_of_measure || 'und' }}
+        </span>
+        <span v-if="showPurchaseRef" class="d-flex align-center gap-1">
+          <VIcon icon="tabler-package" size="15" color="primary" />
+          Ref. compra:
+          <strong>${{ purchaseRefCost }}</strong> / {{ formData.purchase_unit_name || 'Caja' }} (x{{ formData.units_per_inner_pack }})
+        </span>
+      </div>
+
+      <VChip
+        v-if="liveMargin"
+        size="x-small"
+        :color="liveMargin.isLossOrZero ? 'error' : 'success'"
+        variant="tonal"
+        class="font-weight-bold ms-auto"
+      >
+        Margen {{ liveMargin.marginPct.toFixed(1) }}% | ${{ liveMargin.profit.toFixed(2) }}
+      </VChip>
+    </div>
+  </VCard>
+
+  <div v-else :class="[xs ? 'gap-4' : 'gap-6', 'd-flex flex-column']">
     <div v-if="showSwitches || showPricingAndStock" class="d-flex flex-column gap-3">
       <div class="d-flex align-center justify-space-between flex-wrap gap-2">
         <div class="d-flex align-center gap-2">

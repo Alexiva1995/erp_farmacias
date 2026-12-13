@@ -20,6 +20,7 @@ const props = defineProps({
   groups: { type: Array, default: () => [] },
   loadingGroups: { type: Boolean, default: false },
   selectedGroup: { type: Object, default: null },
+  section: { type: String, default: "all" },
   xs: { type: Boolean, default: false },
 });
 
@@ -35,6 +36,7 @@ const emit = defineEmits([
 
 const brandingStore = useBrandingStore();
 const { isPharmacy, isRestaurant, isMiniMarket, isSportsRental, isSaasAdmin, labels } = storeToRefs(brandingStore);
+const fieldDensity = computed(() => (isRestaurant.value ? "compact" : "comfortable"));
 
 const showAlternateBarcodes = ref(false);
 const newAltBarcode = ref("");
@@ -236,16 +238,16 @@ watch(
 </script>
 
 <template>
-  <div :class="[xs ? 'gap-4' : 'gap-6', 'd-flex flex-column']">
-    <div class="d-flex flex-column gap-3">
-      <div class="d-flex align-center gap-2">
+  <div :class="[xs || isRestaurant ? 'gap-3' : 'gap-6', section === 'units' ? 'h-100' : '', 'd-flex flex-column']">
+    <div v-if="section !== 'units'" class="d-flex flex-column gap-3">
+      <div v-if="!isRestaurant" class="d-flex align-center gap-2">
         <div class="header-indicator primary shadow-sm" />
         <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Información General del {{ labels.productSingular }}</span>
       </div>
 
       <VCard
         variant="flat"
-        :class="[xs ? 'pa-3' : 'pa-5', 'bg-surface rounded-xl border shadow-sm']"
+        :class="[xs || isRestaurant ? 'pa-3' : 'pa-5', isRestaurant ? 'bg-surface rounded-lg border' : 'bg-surface rounded-xl border shadow-sm']"
       >
         <VForm @submit.prevent="emit('submit')">
           <VRow dense>
@@ -263,7 +265,7 @@ watch(
                   prepend-inner-icon="tabler-camera"
                   clearable
                   :error-messages="formErrors.photo_url"
-                  density="comfortable"
+                  :density="fieldDensity"
                   class="rounded-lg flex-1-1"
                   hide-details="auto"
                 />
@@ -285,7 +287,7 @@ watch(
             <VCol v-if="isFieldEnabled('name')" cols="12" :md="isRestaurant ? 8 : (isFieldEnabled('photo_url') ? 8 : 12)">
               <VTextField v-model="formData.name" label="Nombre del Producto"
                 variant="outlined"
-                density="comfortable"
+                :density="fieldDensity"
                 :error-messages="formErrors.name"
                 class="rounded-lg font-weight-black"
                 hide-details="auto"
@@ -296,7 +298,7 @@ watch(
             <VCol v-if="isFieldEnabled('barcode')" cols="12" md="4">
               <VTextField v-model="formData.barcode" label="Código de Barras (SCAN O MANUAL)"
                 variant="outlined"
-                density="comfortable"
+                :density="fieldDensity"
                 :loading="isMasterSearching"
                 :error-messages="formErrors.barcode"
                 prepend-inner-icon="tabler-barcode"
@@ -428,7 +430,7 @@ watch(
                 item-title="name"
                 item-value="id"
                 variant="outlined"
-                density="comfortable"
+                :density="fieldDensity"
                 clearable
                 :error-messages="formErrors.laboratory_id"
                 class="rounded-lg font-weight-black"
@@ -454,7 +456,7 @@ watch(
                 item-title="name"
                 item-value="id"
                 variant="outlined"
-                density="comfortable"
+                :density="fieldDensity"
                 clearable
                 :error-messages="formErrors.category_id"
                 class="rounded-lg font-weight-black"
@@ -521,7 +523,7 @@ watch(
                 item-title="name"
                 item-value="id"
                 variant="outlined"
-                density="comfortable"
+                :density="fieldDensity"
                 multiple
                 chips
                 closable-chips
@@ -547,147 +549,30 @@ watch(
               />
             </VCol>
 
-            <!-- Unidades de medida para Restaurante -->
-            <template v-if="isRestaurant">
+            <!-- Unidades de medida inline cuando section === 'all' en Restaurante -->
+            <template v-if="isRestaurant && section === 'all'">
               <VCol cols="12" class="mt-1">
-                <div class="pa-3 rounded-lg border d-flex flex-column gap-3">
-                  <div class="d-flex flex-column gap-2">
-                    <span class="text-caption font-weight-black text-primary uppercase letter-spacing-1">
-                      ¿Cómo se mide en recetas o venta?
-                    </span>
-                    <VBtnToggle
-                      :model-value="measureMode"
-                      mandatory
-                      divided
-                      density="compact"
-                      color="primary"
-                      variant="outlined"
-                      class="rounded-lg w-100"
-                      @update:model-value="selectMeasureMode"
-                    >
-                      <VBtn value="unit" size="small" class="font-weight-bold text-none flex-grow-1">Por Unidad</VBtn>
-                      <VBtn value="weight" size="small" class="font-weight-bold text-none flex-grow-1">Por Peso (Kg → g)</VBtn>
-                      <VBtn value="volume" size="small" class="font-weight-bold text-none flex-grow-1">Por Volumen (L → ml)</VBtn>
-                    </VBtnToggle>
+                <div class="pa-3 rounded-lg border d-flex flex-column gap-2">
+                  <div class="d-flex align-center justify-space-between gap-2">
+                    <span class="text-subtitle-2 font-weight-bold text-high-emphasis">Unidades</span>
+                    <VChip v-if="unitsSummary" size="x-small" color="primary" variant="tonal" class="font-weight-bold">
+                      {{ unitsSummary }}
+                    </VChip>
                   </div>
-
-                  <span v-if="!hasPackaging" class="text-caption text-medium-emphasis d-flex align-center gap-1">
-                    <VIcon icon="tabler-info-circle" size="16" class="flex-shrink-0" />
-                    {{ simpleModeNote }}
-                  </span>
-
-                  <VSwitch
-                    :model-value="hasPackaging"
-                    label="¿Viene en empaques, paquetes o cajas?"
-                    color="primary"
+                  <VBtnToggle
+                    :model-value="measureMode"
+                    mandatory
+                    divided
                     density="compact"
-                    hide-details
-                    class="font-weight-bold"
-                    @update:model-value="onPackagingToggle"
-                  />
-
-                  <template v-if="hasPackaging">
-                    <!-- Fila 1: envase individual / receta -->
-                    <VRow dense class="align-center">
-                      <VCol cols="12" sm="2" class="text-body-2 font-weight-bold">Cada</VCol>
-                      <VCol cols="12" sm="4">
-                        <VCombobox
-                          v-model="formData.pack_unit_name"
-                          label="Envase"
-                          placeholder="Ej: Paquetico, Bolsa, Kg"
-                          :items="['Unidad', 'Kg', 'Litro', 'Paquete', 'Envase', 'Bolsa', 'Botella', 'Lata', 'Porción']"
-                          variant="outlined"
-                          density="compact"
-                          class="rounded-lg font-weight-bold"
-                          hide-details="auto"
-                          :error-messages="formErrors.pack_unit_name"
-                        />
-                      </VCol>
-                      <VCol cols="6" sm="3">
-                        <VTextField
-                          v-model.number="formData.presentation"
-                          label="Trae"
-                          type="number"
-                          step="any"
-                          min="0.0001"
-                          variant="outlined"
-                          density="compact"
-                          class="rounded-lg font-weight-bold"
-                          hide-details="auto"
-                          :error-messages="formErrors.presentation"
-                        />
-                      </VCol>
-                      <VCol cols="6" sm="3">
-                        <VSelect
-                          v-model="formData.unit_of_measure"
-                          label="Medida"
-                          :items="recipeUnits"
-                          item-title="title"
-                          item-value="value"
-                          variant="outlined"
-                          density="compact"
-                          class="rounded-lg font-weight-bold"
-                          hide-details="auto"
-                          :error-messages="formErrors.unit_of_measure"
-                        />
-                      </VCol>
-                    </VRow>
-
-                    <!-- Fila 2: compra al mayor -->
-                    <div class="d-flex flex-column gap-1">
-                      <VCheckbox
-                        :model-value="buysInBulk"
-                        label="Lo compro por caja / display / bulto"
-                        color="primary"
-                        density="compact"
-                        hide-details
-                        class="font-weight-bold"
-                        @update:model-value="onBulkToggle"
-                      />
-                      <template v-if="buysInBulk">
-                        <VRow dense class="align-center">
-                          <VCol cols="12" sm="2" class="text-body-2 font-weight-bold">1</VCol>
-                          <VCol cols="12" sm="4">
-                            <VCombobox
-                              v-model="formData.purchase_unit_name"
-                              label="Empaque mayor"
-                              placeholder="Ej: Caja, Bulto, Display"
-                              :items="['Caja', 'Bulto', 'Paquete', 'Display', 'Fardo', 'Saco', 'Galón', 'Cubeta']"
-                              variant="outlined"
-                              density="compact"
-                              class="rounded-lg font-weight-bold"
-                              hide-details="auto"
-                              :error-messages="formErrors.purchase_unit_name"
-                            />
-                          </VCol>
-                          <VCol cols="12" sm="6">
-                            <VTextField
-                              v-model.number="formData.units_per_inner_pack"
-                              label="Trae"
-                              type="number"
-                              step="any"
-                              min="2"
-                              variant="outlined"
-                              density="compact"
-                              :suffix="formData.pack_unit_name || 'unid.'"
-                              class="rounded-lg font-weight-bold"
-                              hide-details="auto"
-                              :error-messages="formErrors.units_per_inner_pack"
-                            />
-                          </VCol>
-                        </VRow>
-                        <span class="text-caption text-medium-emphasis">
-                          Solo para conversión al registrar compras
-                        </span>
-                      </template>
-                    </div>
-                  </template>
-
-                  <!-- Resumen discreto -->
-                  <div v-if="unitsSummary" class="pt-2 border-t text-caption d-flex align-center gap-2 text-medium-emphasis">
-                    <VIcon icon="tabler-scale" size="16" class="flex-shrink-0" />
-                    <span>{{ unitsSummary }}</span>
-                  </div>
+                    color="primary"
+                    variant="outlined"
+                    class="rounded-lg w-100"
+                    @update:model-value="selectMeasureMode"
+                  >
+                    <VBtn value="unit" size="small" class="font-weight-bold text-none flex-grow-1">Unidad</VBtn>
+                    <VBtn value="weight" size="small" class="font-weight-bold text-none flex-grow-1">Peso (Kg→g)</VBtn>
+                    <VBtn value="volume" size="small" class="font-weight-bold text-none flex-grow-1">Volumen (L→ml)</VBtn>
+                  </VBtnToggle>
                 </div>
               </VCol>
             </template>
@@ -700,7 +585,7 @@ watch(
             >
               <VTextarea v-model="formData.description" label="Descripción del Producto"
                 variant="outlined"
-                density="comfortable"
+                :density="fieldDensity"
                 rows="1"
                 auto-grow
                 persistent-placeholder
@@ -713,6 +598,140 @@ watch(
         </VForm>
       </VCard>
     </div>
+
+    <!-- Bloque Unidades y Empaque para Restaurante (columna izquierda en Tab 0) -->
+    <VCard
+      v-if="isRestaurant && section === 'units'"
+      variant="flat"
+      class="pa-3 bg-surface rounded-lg border h-100 d-flex flex-column gap-2"
+    >
+      <div class="d-flex align-center justify-space-between gap-2">
+        <span class="text-subtitle-2 font-weight-bold text-high-emphasis">Unidades</span>
+        <VChip v-if="unitsSummary" size="x-small" color="primary" variant="tonal" class="font-weight-bold">
+          {{ unitsSummary }}
+        </VChip>
+      </div>
+
+      <VBtnToggle
+        :model-value="measureMode"
+        mandatory
+        divided
+        density="compact"
+        color="primary"
+        variant="outlined"
+        class="rounded-lg w-100"
+        @update:model-value="selectMeasureMode"
+      >
+        <VBtn value="unit" size="small" class="font-weight-bold text-none flex-grow-1">Unidad</VBtn>
+        <VBtn value="weight" size="small" class="font-weight-bold text-none flex-grow-1">Peso (Kg→g)</VBtn>
+        <VBtn value="volume" size="small" class="font-weight-bold text-none flex-grow-1">Volumen (L→ml)</VBtn>
+      </VBtnToggle>
+
+      <span v-if="!hasPackaging" class="text-caption text-medium-emphasis d-flex align-center gap-1">
+        <VIcon icon="tabler-info-circle" size="15" class="flex-shrink-0" />
+        {{ simpleModeNote }}
+      </span>
+
+      <VSwitch
+        :model-value="hasPackaging"
+        label="Empaques o cajas"
+        color="primary"
+        density="compact"
+        hide-details
+        class="font-weight-bold"
+        @update:model-value="onPackagingToggle"
+      />
+
+      <template v-if="hasPackaging">
+        <!-- Fila de envase: sin hueco muerto tras "Cada" -->
+        <div class="d-flex align-center ga-2">
+          <span class="text-caption font-weight-bold text-medium-emphasis flex-shrink-0">Cada</span>
+          <VCombobox
+            v-model="formData.pack_unit_name"
+            label="Envase"
+            placeholder="Paquetico, Bolsa"
+            :items="['Unidad', 'Kg', 'Litro', 'Paquete', 'Envase', 'Bolsa', 'Botella', 'Lata', 'Porción']"
+            variant="outlined"
+            density="compact"
+            class="rounded-lg font-weight-bold flex-grow-1"
+            hide-details="auto"
+            :error-messages="formErrors.pack_unit_name"
+          />
+          <VTextField
+            v-model.number="formData.presentation"
+            label="Trae"
+            type="number"
+            step="any"
+            min="0.0001"
+            variant="outlined"
+            density="compact"
+            style="max-width: 80px;"
+            class="rounded-lg font-weight-bold flex-shrink-0"
+            hide-details="auto"
+            :error-messages="formErrors.presentation"
+          />
+          <VSelect
+            v-model="formData.unit_of_measure"
+            label="Medida"
+            :items="recipeUnits"
+            item-title="title"
+            item-value="value"
+            variant="outlined"
+            density="compact"
+            style="max-width: 90px;"
+            class="rounded-lg font-weight-bold flex-shrink-0"
+            hide-details="auto"
+            :error-messages="formErrors.unit_of_measure"
+          />
+        </div>
+
+        <!-- Compra por caja / display -->
+        <div class="d-flex flex-column gap-1">
+          <VCheckbox
+            :model-value="buysInBulk"
+            label="Compra por caja / display"
+            color="primary"
+            density="compact"
+            hide-details
+            class="font-weight-bold"
+            @update:model-value="onBulkToggle"
+          />
+          <template v-if="buysInBulk">
+            <div class="d-flex align-center ga-2">
+              <span class="text-caption font-weight-bold text-medium-emphasis flex-shrink-0">1</span>
+              <VCombobox
+                v-model="formData.purchase_unit_name"
+                label="Empaque mayor"
+                placeholder="Caja, Display"
+                :items="['Caja', 'Bulto', 'Paquete', 'Display', 'Fardo', 'Saco', 'Galón', 'Cubeta']"
+                variant="outlined"
+                density="compact"
+                class="rounded-lg font-weight-bold flex-grow-1"
+                hide-details="auto"
+                :error-messages="formErrors.purchase_unit_name"
+              />
+              <VTextField
+                v-model.number="formData.units_per_inner_pack"
+                label="Trae"
+                type="number"
+                step="any"
+                min="2"
+                variant="outlined"
+                density="compact"
+                :suffix="formData.pack_unit_name || 'unid.'"
+                style="max-width: 130px;"
+                class="rounded-lg font-weight-bold flex-shrink-0"
+                hide-details="auto"
+                :error-messages="formErrors.units_per_inner_pack"
+              />
+            </div>
+            <span class="text-caption text-medium-emphasis">
+              Solo para conversión al registrar compras
+            </span>
+          </template>
+        </div>
+      </template>
+    </VCard>
   </div>
 </template>
 

@@ -664,7 +664,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
     <VCard v-if="formData" :class="[xs ? 'rounded-0 d-flex flex-column h-100' : 'detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column']">
       <!-- Cabecera Premium -->
       <VCardTitle class="pa-0 flex-shrink-0">
-        <div :class="[xs ? 'pa-2' : 'px-4 py-2', 'header-gradient d-flex align-center shadow-sm']">
+        <div :class="[xs ? 'pa-2' : 'py-3 px-5', 'header-gradient d-flex align-center shadow-sm']">
           <VAvatar
             color="white"
             variant="flat"
@@ -770,12 +770,12 @@ onBeforeUnmount(revokeLocalObjectUrl);
 
         <VWindow
           v-model="activeTab"
-          :class="[xs ? 'pa-2 flex-grow-1 overflow-y-auto' : 'pa-3 pa-sm-4', 'product-edit-window']"
-          :style="xs ? 'min-block-size: auto !important;' : 'max-block-size: 62vh; overflow-y: auto;'"
+          :class="[xs ? 'pa-2 flex-grow-1 overflow-y-auto' : 'pa-4', 'product-edit-window']"
+          :style="xs ? 'min-block-size: auto !important;' : 'max-block-size: 68vh; overflow-y: auto;'"
         >
           <!-- Pestaña General (en Farmacia incluye Grupo y bloque compacto de Precios/Stock) -->
-          <VWindowItem :value="0" class="pa-2 pt-0">
-            <div class="d-flex flex-column gap-4">
+          <VWindowItem :value="0" :class="isRestaurantLayout ? 'pa-0' : 'pa-2 pt-0'">
+            <div :class="[isRestaurantLayout ? 'gap-3' : 'gap-4', 'd-flex flex-column']">
               <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
                 <ProductEditGeneralTab
                   v-model:form-data="formData"
@@ -793,6 +793,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
                   :groups="groups"
                   :loading-groups="loadingGroups"
                   :selected-group="selectedGroup"
+                  :section="isRestaurantLayout ? 'general' : 'all'"
                   :xs="xs"
                   @update:image-file="imageFile = $event"
                   @open-lab-dialog="isLabDialogVisible = true"
@@ -803,8 +804,48 @@ onBeforeUnmount(revokeLocalObjectUrl);
                 />
               </fieldset>
 
+              <!-- En Restaurante: Unidades y Precios/Costos lado a lado en 2 columnas -->
+              <VRow v-if="isTwoTabLayout && isRestaurantLayout" dense class="align-stretch">
+                <VCol cols="12" md="6">
+                  <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0 h-100">
+                    <ProductEditGeneralTab
+                      v-model:form-data="formData"
+                      :form-errors="formErrors"
+                      :laboratories="localLaboratories"
+                      :origins="props.origins"
+                      :categories="props.categories"
+                      :suppliers="props.suppliers"
+                      :image-file="imageFile"
+                      :image-preview-url="imagePreviewUrl"
+                      :is-master-searching="isMasterSearching"
+                      :master-found="masterFound"
+                      :master-found-product="masterFoundProduct"
+                      :show-group-selector="false"
+                      :groups="groups"
+                      :loading-groups="loadingGroups"
+                      :selected-group="selectedGroup"
+                      section="units"
+                      :xs="xs"
+                      @submit="submitForm()"
+                    />
+                  </fieldset>
+                </VCol>
+                <VCol cols="12" md="6">
+                  <ProductEditInventoryTab
+                    :form-data="formData"
+                    :form-errors="formErrors"
+                    :is-new-product="isNewProduct"
+                    :show-switches="false"
+                    :show-pricing-and-stock="true"
+                    :show-lots="false"
+                    :compact-pricing="true"
+                    :xs="xs"
+                  />
+                </VCol>
+              </VRow>
+
               <ProductEditInventoryTab
-                v-if="isTwoTabLayout"
+                v-else-if="isTwoTabLayout"
                 :form-data="formData"
                 :form-errors="formErrors"
                 :is-new-product="isNewProduct"
@@ -884,7 +925,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
       <VDivider />
 
       <!-- Acciones de Modal -->
-      <VCardActions :class="[xs ? 'pa-2' : 'px-4 py-3', 'bg-surface border-t flex-shrink-0']">
+      <VCardActions :class="[xs ? 'pa-2' : 'py-3 px-5', 'bg-surface border-t flex-shrink-0']">
         <div :class="['d-flex w-100 gap-3', smAndDown ? 'flex-row' : 'justify-end']">
           <div :class="smAndDown ? 'flex-grow-1' : ''">
             <VBtn
