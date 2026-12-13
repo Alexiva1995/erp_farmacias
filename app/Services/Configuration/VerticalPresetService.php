@@ -197,6 +197,7 @@ class VerticalPresetService implements VerticalPresetServiceInterface
                 'enable_optimization' => true,
                 'traceability_mode' => 'units',
                 'enable_flash_checkout' => false,
+                'enable_variations' => false,
                 'product_form_fields' => [
                     'name',
                     'photo_url',
@@ -208,8 +209,10 @@ class VerticalPresetService implements VerticalPresetServiceInterface
                     'stock',
                     'presentation',
                     'unit_of_measure',
+                    'requires_cold_chain',
                 ],
                 'enabled_product_types' => [
+                    'pvp',
                     'ingredients',
                     'mixed',
                     'iva',

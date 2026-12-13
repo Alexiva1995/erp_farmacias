@@ -88,7 +88,11 @@ class ProductActionService
             $validatedData['sale_price'] !== '' && 
             (float)$validatedData['sale_price'] > 0;
 
-        if (!$salePriceProvided) {
+        $isNoPvp = !empty($validatedData['no_pvp']);
+
+        if ($isNoPvp) {
+            $validatedData['sale_price'] = 0;
+        } elseif (!$salePriceProvided) {
             if ($validatedData['unit_cost'] > 0) {
                 $validatedData['sale_price'] = $this->calculateSalePrice((float) $validatedData['unit_cost']);
             } else {
@@ -340,6 +344,7 @@ class ProductActionService
                     'supplier_id' => $supplierId,
                     'connection_date' => now(),
                     'unit_cost' => $product->unit_cost ?? 0,
+                    'unit_cost_usd' => $product->unit_cost ?? 0,
                 ]);
             }
         }
@@ -451,7 +456,15 @@ class ProductActionService
                 || array_key_exists('unit_cost', $validatedData)
                 || array_key_exists('purchase_cost', $validatedData);
 
-            if ($costOrPriceSent && !$salePriceProvided && $unitCost > 0) {
+            $isNoPvp = array_key_exists('no_pvp', $validatedData)
+                ? (bool) $validatedData['no_pvp']
+                : (bool) $product->no_pvp;
+
+            if ($isNoPvp) {
+                if (array_key_exists('no_pvp', $validatedData) || array_key_exists('sale_price', $validatedData)) {
+                    $validatedData['sale_price'] = 0;
+                }
+            } elseif ($costOrPriceSent && !$salePriceProvided && $unitCost > 0) {
                 $validatedData['sale_price'] = $this->calculateSalePrice($unitCost, $product);
             }
         } else {
@@ -533,6 +546,7 @@ class ProductActionService
                     'supplier_id' => $supplierId,
                     'connection_date' => now(),
                     'unit_cost' => $product->unit_cost ?? 0,
+                    'unit_cost_usd' => $product->unit_cost ?? 0,
                 ]);
             }
         }
@@ -1359,6 +1373,18 @@ class ProductActionService
                 Product::whereIn('id', $ids)->update(['exclude_from_promotions' => (bool) $value]);
 
                 return 'Exclusión de promociones actualizada en lote correctamente.';
+            }),
+            'set-no-pvp' => DB::transaction(function () use ($ids, $value) {
+                $isNoPvp = filter_var($value, FILTER_VALIDATE_BOOLEAN);
+                $payload = ['no_pvp' => $isNoPvp];
+                if ($isNoPvp) {
+                    $payload['is_active'] = false;
+                }
+                Product::whereIn('id', $ids)->update($payload);
+
+                return $isNoPvp
+                    ? 'Productos marcados como Insumo (NO PVP) correctamente.'
+                    : 'Productos marcados como PVP correctamente.';
             }),
             default => throw new \InvalidArgumentException('Acción masiva no soportada.'),
         };

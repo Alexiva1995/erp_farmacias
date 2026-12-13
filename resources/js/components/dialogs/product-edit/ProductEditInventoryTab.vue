@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
@@ -86,8 +86,9 @@ const recipeUnitCost = computed(() => {
   return pres > 0 ? (uCost / pres) : uCost;
 });
 
-// Cálculo de margen en vivo sobre PVP (visible solo si tiene permisos de costo y precio)
+// Cálculo de margen en vivo sobre PVP (oculto en insumos NO PVP o sin permisos)
 const liveMargin = computed(() => {
+  if (props.formData.no_pvp) return null;
   if (!canViewCost.value || !canViewPrice.value) return null;
   const salePrice = Number(props.formData.sale_price);
   if (!Number.isFinite(salePrice) || salePrice <= 0) return null;
@@ -102,6 +103,15 @@ const liveMargin = computed(() => {
     isLossOrZero: salePrice <= unitCost,
   };
 });
+
+watch(
+  () => props.formData.no_pvp,
+  (val) => {
+    if (val) {
+      props.formData.sale_price = 0;
+    }
+  }
+);
 </script>
 
 <template>
@@ -110,7 +120,7 @@ const liveMargin = computed(() => {
       <div class="d-flex align-center gap-2">
         <div class="header-indicator primary shadow-sm" />
         <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">
-          {{ compactPricing ? 'Precios, Margen y Stock Inicial' : (showSwitches && !showPricingAndStock ? 'Control y Reglas Farmacéuticas' : 'Configuración Logística') }}
+          {{ compactPricing ? 'Precios, Margen y Stock Inicial' : (showSwitches && !showPricingAndStock ? (isRestaurant ? 'Control, Umbrales y Reglas' : 'Control y Reglas Farmacéuticas') : 'Configuración Logística') }}
         </span>
       </div>
 
@@ -179,14 +189,14 @@ const liveMargin = computed(() => {
               </VCard>
 
               <VCard
-                v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && isFieldEnabled('requires_cold_chain')"
+                v-if="(isPharmacy || isRestaurant) && isFieldEnabled('requires_cold_chain')"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
               >
                 <VSwitch
                   v-model="formData.requires_cold_chain"
-                  label="Cadena de Frío"
+                  :label="isRestaurant ? 'Refrigerado / Congelado' : 'Cadena de Frío'"
                   :true-value="1"
                   :false-value="0"
                   :disabled="!canEdit"
@@ -217,7 +227,7 @@ const liveMargin = computed(() => {
               </VCard>
 
               <VCard
-                v-if="!isMiniMarket && !isSportsRental && !isSaasAdmin"
+                v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
@@ -236,7 +246,7 @@ const liveMargin = computed(() => {
               </VCard>
 
               <VCard
-                v-if="!isMiniMarket && !isSportsRental && !isSaasAdmin"
+                v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
                 variant="flat"
                 class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
                 style="min-width: 140px; max-width: 220px;"
@@ -327,8 +337,8 @@ const liveMargin = computed(() => {
             />
           </VCol>
 
-          <!-- Umbrales de Stock y Venta Fraccionada (Farmacia) -->
-          <template v-if="showSwitches && isPharmacy">
+          <!-- Umbrales de Stock y Venta Fraccionada -->
+          <template v-if="showSwitches && (isPharmacy || isRestaurant)">
             <VCol cols="12" class="mt-3">
               <div class="pa-3 bg-light rounded-xl border-dashed-2">
                 <div class="d-flex align-center gap-2 mb-3">
@@ -345,6 +355,7 @@ const liveMargin = computed(() => {
                       type="number"
                       step="any"
                       min="0"
+                      :suffix="isRestaurant ? (formData.pack_unit_name || 'paq.') : undefined"
                       variant="outlined"
                       density="compact"
                       :disabled="!canEdit"
@@ -360,6 +371,7 @@ const liveMargin = computed(() => {
                       type="number"
                       step="any"
                       min="0"
+                      :suffix="isRestaurant ? (formData.pack_unit_name || 'paq.') : undefined"
                       variant="outlined"
                       density="compact"
                       :disabled="!canEdit"
@@ -375,6 +387,7 @@ const liveMargin = computed(() => {
                       type="number"
                       step="any"
                       min="0"
+                      :suffix="isRestaurant ? (formData.pack_unit_name || 'paq.') : undefined"
                       variant="outlined"
                       density="compact"
                       :disabled="!canEdit"
@@ -387,7 +400,7 @@ const liveMargin = computed(() => {
               </div>
             </VCol>
 
-            <VCol cols="12" class="mt-2">
+            <VCol v-if="isPharmacy" cols="12" class="mt-2">
               <div class="pa-3 bg-light rounded-xl border-dashed-2">
                 <div class="d-flex align-center justify-space-between flex-wrap gap-2">
                   <VSwitch
@@ -569,6 +582,9 @@ const liveMargin = computed(() => {
                 variant="outlined"
                 density="comfortable"
                 :readonly="!canEditPrice"
+                :disabled="Boolean(formData.no_pvp)"
+                :hint="formData.no_pvp ? 'Insumo interno (sin P.V.P)' : undefined"
+                :persistent-hint="Boolean(formData.no_pvp)"
                 :error-messages="formErrors.sale_price"
                 class="rounded-lg font-weight-black"
                 hide-details="auto"
@@ -578,15 +594,16 @@ const liveMargin = computed(() => {
             <!-- Stock Inicial -->
             <VCol v-if="isNewProduct && isFieldEnabled('stock')" cols="12" :md="compactPricing ? 4 : (isRestaurant && (Number(formData.units_per_inner_pack) > 1) ? 3 : 4)" :class="compactPricing ? 'mt-2' : 'mt-4'">
               <VTextField v-model="formData.initial_stock"
-                :label="isRestaurant && Number(formData.presentation) > 0 ? `Stock Inicial (${formData.pack_unit_name || 'Paquetes'})` : 'Stock Inicial'"
+                :label="isRestaurant && Number(formData.presentation) > 0 ? `Stock Inicial (${formData.pack_unit_name || 'paq.'})` : 'Stock Inicial'"
                 type="number"
                 step="any"
+                :suffix="isRestaurant ? (formData.pack_unit_name || 'paq.') : undefined"
                 variant="outlined"
                 density="comfortable"
                 :disabled="!canEdit"
                 :error-messages="formErrors.initial_stock"
                 class="rounded-lg font-weight-black"
-                :hint="isRestaurant && Number(formData.presentation) > 0 ? `En paquetes/envases (${formData.presentation} ${formData.unit_of_measure || ''} c/u)` : undefined"
+                :hint="isRestaurant && Number(formData.presentation) > 0 ? `En ${formData.pack_unit_name || 'paq.'} (${formData.presentation} ${formData.unit_of_measure || ''} c/u)` : undefined"
                 :persistent-hint="Boolean(isRestaurant && Number(formData.presentation) > 0)"
                 hide-details="auto"
               />

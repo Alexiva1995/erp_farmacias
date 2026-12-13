@@ -53,6 +53,7 @@ const isLowReorder = (item) => {
 };
 
 const isLossSale = (item) => {
+  if (item?.no_pvp) return false;
   if (!canViewCost.value || !canViewPrice.value) return false;
   const cost = Number(item?.unit_cost);
   const price = Number(item?.sale_price);
@@ -266,7 +267,7 @@ const headers = computed(() => {
     title: "P.V.P",
     key: "sale_price",
     sortable: true,
-    visible: props.mode !== "inventory" && canViewPrice.value && !isRestaurant.value,
+    visible: props.mode !== "inventory" && canViewPrice.value,
   },
   {
     title: "Acciones",
@@ -511,12 +512,12 @@ defineExpose({
                   <span v-if="isPharmacy && (item.is_unified_group == 1 || item.is_unified_group === true)" class="text-xs text-info font-weight-bold"> (UNIF)</span>
                 </span>
                 <VIcon
-                  v-if="isPharmacy && item.requires_cold_chain"
+                  v-if="(isPharmacy || isRestaurant) && item.requires_cold_chain"
                   icon="tabler-snowflake"
                   size="14"
                   color="info"
                   class="flex-shrink-0"
-                  title="Cadena de Frío"
+                  :title="isRestaurant ? 'Refrigerado / Congelado' : 'Cadena de Frío'"
                 />
                 <VChip
                   v-if="isPharmacy && item.allow_fractional_sale"
@@ -710,7 +711,12 @@ defineExpose({
         </template>
 
         <template #item.sale_price="{ item }">
-          <div class="d-flex flex-column text-end">
+          <div v-if="item.no_pvp" class="d-flex justify-end">
+            <VChip size="x-small" color="secondary" variant="tonal" class="font-weight-bold">
+              Insumo
+            </VChip>
+          </div>
+          <div v-else class="d-flex flex-column text-end">
             <div class="d-flex align-center justify-end gap-1">
               <VIcon
                 v-if="isLossSale(item)"
@@ -733,7 +739,7 @@ defineExpose({
           <div class="d-flex justify-center gap-1">
             <template v-if="mode === 'products'">
               <IconBtn
-                v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false"
+                v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false && !item.no_pvp"
                 @click="toggleActiveProduct(item)"
                 :color="item.is_active !== false && item.is_active !== 0 ? 'success' : 'error'"
                 size="small"
@@ -883,6 +889,7 @@ defineExpose({
     <ProductBulkActionsBar
       v-if="props.mode === 'products' && (canEdit || canDelete)"
       :selected-products="selectedProducts"
+      :products="props.products"
       :categories="props.categories"
       @change-category="handleBulkChangeCategory"
       @delete-selected="handleBulkDelete"

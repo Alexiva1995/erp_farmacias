@@ -159,7 +159,10 @@ const marketShareOptions = computed(() => ({
 
 const isIngredient = computed(() => {
   if (isMiniMarket.value) return false;
-  return isRestaurant.value || props.product?.no_pvp === true || props.product?.no_pvp == 1 || props.product?.no_pvp === "1";
+  if (typeof stats.value?.is_ingredient === "boolean") {
+    return stats.value.is_ingredient;
+  }
+  return Boolean(props.product?.no_pvp === true || props.product?.no_pvp === 1 || props.product?.no_pvp === "1");
 });
 
 const showCompetitors = computed(() => {
@@ -175,7 +178,9 @@ const series = computed(() => {
 
   if (!isIngredient.value) return rawSeries;
 
-  const factor = props.product?.unit_of_measure === "g" || props.product?.unit_of_measure === "ml" ? 1000 : 1;
+  const unit = props.product?.unit_of_measure;
+  const requiresConversion = unit === "g" || unit === "ml";
+  const factor = requiresConversion ? (Number(props.product?.presentation) || 1) : 1;
   if (factor === 1) return rawSeries;
 
   return rawSeries.map((s) => ({
@@ -212,6 +217,14 @@ const showLotsRulesTab = computed(() => {
 
 const showPriceHistoryTab = computed(() => {
   return canViewCost.value || canViewPrice.value;
+});
+
+const showDishesTab = computed(() => {
+  return isRestaurant.value;
+});
+
+const usedInDishes = computed(() => {
+  return Array.isArray(stats.value?.used_in_dishes) ? stats.value.used_in_dishes : [];
 });
 
 const marketShareSeries = computed(() => [stats.value?.market_share || 0]);
@@ -306,22 +319,28 @@ const ingredientStatusColor = computed(() => {
   return "success";
 });
 
-const formatIngredientStock = (item) => {
-  if (!item) return "0 UNDS";
-  const stock = Number(item.stock_calculado ?? item.stock ?? 0);
-  if (!item.unit_of_measure) {
-    return `${stock.toString().replace(".", ",")} UNDS`;
+// Formatea cantidades escalando por presentation cuando la unidad es g o ml
+const formatQuantityByUnit = (qty, item, defaultUnitLabel = "UNDS") => {
+  const stock = Number(qty || 0);
+  if (!item || !item.unit_of_measure) {
+    return `${stock.toString().replace(".", ",")} ${defaultUnitLabel}`;
   }
+  const presentation = Number(item.presentation) || 1;
   if (item.unit_of_measure === "g") {
-    return `${Math.round(stock * 1000)} g`;
+    return `${Math.round(stock * presentation)} g`;
   }
   if (item.unit_of_measure === "ml") {
-    return `${Math.round(stock * 1000)} ml`;
+    return `${Math.round(stock * presentation)} ml`;
   }
   if (item.unit_of_measure === "und") {
     return `${stock.toString().replace(".", ",")} unidades`;
   }
-  return `${stock.toString().replace(".", ",")} UNDS`;
+  return `${stock.toString().replace(".", ",")} ${defaultUnitLabel}`;
+};
+
+const formatIngredientStock = (item) => {
+  if (!item) return "0 UNDS";
+  return formatQuantityByUnit(item.stock_calculado ?? item.stock ?? 0, item, "UNDS");
 };
 
 const formatIngredientExp = (item) => {
@@ -366,15 +385,7 @@ const getExpirationColorClass = (rawDate) => {
 const nextExpirationFormatted = computed(() => formatIngredientExp(props.product));
 
 const formatIngredientStockQuantity = (qty) => {
-  const stock = Number(qty || 0);
-  const item = props.product;
-  if (!item || !item.unit_of_measure) {
-    return `${stock.toString().replace(".", ",")} Unds`;
-  }
-  if (item.unit_of_measure === "g") return `${Math.round(stock * 1000)} g`;
-  if (item.unit_of_measure === "ml") return `${Math.round(stock * 1000)} ml`;
-  if (item.unit_of_measure === "und") return `${stock.toString().replace(".", ",")} unidades`;
-  return `${stock.toString().replace(".", ",")} Unds`;
+  return formatQuantityByUnit(qty, props.product, "Unds");
 };
 
 const mergedLots = computed(() => {
@@ -474,6 +485,19 @@ const closeDialog = () => {
         <VTab v-if="showPriceHistoryTab" value="precios" class="font-weight-bold">
           <VIcon icon="tabler-history" size="18" class="me-1.5" />
           Historial de Precios
+        </VTab>
+        <VTab v-if="showDishesTab" value="platos" class="font-weight-bold">
+          <VIcon icon="tabler-chef-hat" size="18" class="me-1.5" />
+          Recetas / Platos
+          <VChip
+            v-if="usedInDishes.length > 0"
+            size="x-small"
+            color="primary"
+            variant="tonal"
+            class="ms-1.5 font-weight-black"
+          >
+            {{ usedInDishes.length }}
+          </VChip>
         </VTab>
       </VTabs>
 
@@ -869,6 +893,82 @@ const closeDialog = () => {
 
               <div v-else class="pa-8 text-center text-caption text-medium-emphasis">
                 Aún no se han registrado cambios de costo o precio para este producto.
+              </div>
+            </VCard>
+          </VWindowItem>
+
+          <!-- PESTAÑA 5: RECETAS / PLATOS (SOLO RESTAURANTE) -->
+          <VWindowItem v-if="showDishesTab" value="platos">
+            <VCard variant="flat" class="rounded-lg border shadow-sm bg-surface overflow-hidden">
+              <div class="pa-3 border-b d-flex align-center justify-space-between">
+                <span class="text-xs font-weight-black uppercase">Recetas y Platos Asociados</span>
+                <VChip size="x-small" color="primary" variant="tonal" class="font-weight-black">
+                  {{ usedInDishes.length }} {{ usedInDishes.length === 1 ? 'RECETA' : 'RECETAS' }}
+                </VChip>
+              </div>
+
+              <div v-if="loading" class="pa-4">
+                <VSkeletonLoader type="table-row-divider@4" />
+              </div>
+
+              <VTable v-else-if="usedInDishes.length > 0" density="compact">
+                <thead>
+                  <tr>
+                    <th class="text-uppercase text-caption font-weight-black">Plato / Receta</th>
+                    <th class="text-uppercase text-caption font-weight-black">Tipo</th>
+                    <th class="text-uppercase text-caption font-weight-black text-end">Cantidad en Receta</th>
+                    <th class="text-uppercase text-caption font-weight-black text-end">Rentabilidad</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="dish in usedInDishes" :key="dish.dish_id">
+                    <td class="font-weight-bold">{{ dish.dish_name }}</td>
+                    <td>
+                      <VChip
+                        size="x-small"
+                        :color="dish.is_sub_recipe ? 'info' : 'secondary'"
+                        variant="tonal"
+                        class="font-weight-bold"
+                      >
+                        {{ dish.is_sub_recipe ? 'Sub-receta' : 'Plato' }}
+                      </VChip>
+                    </td>
+                    <td class="text-end font-weight-black">
+                      {{ dish.quantity }} {{ dish.unit_of_measure || dish.unit || props.product?.unit_of_measure || 'und' }}
+                    </td>
+                    <td class="text-end">
+                      <VChip
+                        v-if="dish.profitability_alert"
+                        size="x-small"
+                        color="warning"
+                        variant="tonal"
+                        class="font-weight-bold"
+                      >
+                        <VIcon icon="tabler-alert-triangle" size="13" class="me-1" />
+                        Revisar costo
+                      </VChip>
+                      <VChip
+                        v-else
+                        size="x-small"
+                        color="success"
+                        variant="tonal"
+                        class="font-weight-bold"
+                      >
+                        Rentable
+                      </VChip>
+                    </td>
+                  </tr>
+                </tbody>
+              </VTable>
+
+              <div v-else class="pa-8 text-center">
+                <VIcon icon="tabler-chef-hat-off" size="36" color="disabled" class="mb-2" />
+                <div class="text-body-2 font-weight-bold text-medium-emphasis">
+                  Este producto aún no forma parte de ninguna receta o plato.
+                </div>
+                <div class="text-caption text-disabled mt-1">
+                  Los productos de reventa directa o insumos sin asignar aparecerán aquí cuando se agreguen a una receta.
+                </div>
               </div>
             </VCard>
           </VWindowItem>

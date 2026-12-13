@@ -28,6 +28,14 @@ class ProductResource extends JsonResource
             'group_id' => $this->group_id,
             'barcode' => $this->barcode,
             'unit_cost' => $this->when($canViewCost, fn () => $this->unit_cost),
+            'purchase_cost' => $canViewCost ? ($this->purchase_cost !== null ? (float) $this->purchase_cost : null) : null,
+            'purchase_unit_name' => $this->purchase_unit_name,
+            'pack_unit_name' => $this->pack_unit_name,
+            'units_per_inner_pack' => $this->units_per_inner_pack !== null ? (float) $this->units_per_inner_pack : null,
+            'supplier_id' => $this->supplier_id ?? null,
+            'supplier_ids' => $this->whenLoaded('productSuppliers', function () {
+                return $this->productSuppliers->pluck('supplier_id')->map(fn ($id) => (int) $id)->values()->all();
+            }, []),
             'sale_price' => $this->sale_price,
             'designated_price' => $this->designated_price !== null ? (float) $this->designated_price : null,
             'designated_price_cop' => $this->designated_price_cop !== null ? (float) $this->designated_price_cop : null,

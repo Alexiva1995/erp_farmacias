@@ -83,10 +83,12 @@ watch(
 );
 
 const isPharmacyLayout = computed(() => brandingStore.isPharmacy && !props.isMaster);
+const isRestaurantLayout = computed(() => brandingStore.isRestaurant && !props.isMaster);
+const isTwoTabLayout = computed(() => isPharmacyLayout.value || isRestaurantLayout.value);
 const isNewProduct = computed(() => !formData.value.id);
 
 const fieldToTabMap = computed(() => {
-  if (isPharmacyLayout.value) {
+  if (isTwoTabLayout.value) {
     return {
       name: 0,
       photo_url: 0,
@@ -96,10 +98,19 @@ const fieldToTabMap = computed(() => {
       category_id: 0,
       origin_id: 0,
       group_id: 0,
+      supplier_id: 0,
+      supplier_ids: 0,
+      purchase_unit_name: 0,
+      units_per_inner_pack: 0,
+      pack_unit_name: 0,
+      presentation: 0,
+      unit_of_measure: 0,
       description: 0,
       unit_cost: 0,
+      purchase_cost: 0,
       sale_price: 0,
       iva: 0,
+      no_pvp: 1,
       initial_stock: 0,
       stock: 0,
       initial_lot_number: 0,
@@ -315,8 +326,10 @@ watch(
       clonedProduct.pack_unit_name = clonedProduct.pack_unit_name || "Paquete";
       clonedProduct.units_per_inner_pack = clonedProduct.units_per_inner_pack ? Number(clonedProduct.units_per_inner_pack) : 1;
       clonedProduct.purchase_cost = clonedProduct.purchase_cost !== undefined && clonedProduct.purchase_cost !== null ? Number(clonedProduct.purchase_cost) : null;
-      if (clonedProduct.product_suppliers) {
-        clonedProduct.supplier_ids = clonedProduct.product_suppliers.map((ps) => ps.supplier_id);
+      if (Array.isArray(clonedProduct.supplier_ids)) {
+        clonedProduct.supplier_ids = clonedProduct.supplier_ids.map((id) => Number(id));
+      } else if (Array.isArray(clonedProduct.product_suppliers)) {
+        clonedProduct.supplier_ids = clonedProduct.product_suppliers.map((ps) => Number(ps.supplier_id));
       } else {
         clonedProduct.supplier_ids = [];
       }
@@ -711,7 +724,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
         >
           <VTab :value="0" class="text-button font-weight-black">
             <VIcon icon="tabler-info-circle" class="me-2" size="18" />
-            {{ isPharmacyLayout ? 'Ficha y Precios' : 'General' }}
+            {{ isPharmacyLayout ? 'Ficha y Precios' : (isRestaurantLayout ? 'Ficha, Unidades y Costos' : 'General') }}
             <VBadge
               v-if="tabErrorCounts[0] > 0"
               :content="tabErrorCounts[0]"
@@ -732,8 +745,8 @@ onBeforeUnmount(revokeLocalObjectUrl);
             />
           </VTab>
           <VTab v-if="!props.isMaster" :value="1" class="text-button font-weight-black">
-            <VIcon :icon="isPharmacyLayout ? 'tabler-shield-check' : 'tabler-database'" class="me-2" size="18" />
-            {{ isPharmacyLayout ? 'Control, Reglas y Lotes' : 'Inventario' }}
+            <VIcon :icon="isTwoTabLayout ? 'tabler-shield-check' : 'tabler-database'" class="me-2" size="18" />
+            {{ isPharmacyLayout ? 'Control, Reglas y Lotes' : (isRestaurantLayout ? 'Control, Umbrales y Lotes' : 'Inventario') }}
             <VBadge
               v-if="tabErrorCounts[1] > 0"
               :content="tabErrorCounts[1]"
@@ -742,7 +755,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
               class="ms-2"
             />
           </VTab>
-          <VTab v-if="!isPharmacyLayout" :value="2" class="text-button font-weight-black">
+          <VTab v-if="!isTwoTabLayout" :value="2" class="text-button font-weight-black">
             <VIcon icon="tabler-hierarchy-2" class="me-2" size="18" />
             Relaciones
             <VBadge
@@ -791,7 +804,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
               </fieldset>
 
               <ProductEditInventoryTab
-                v-if="isPharmacyLayout"
+                v-if="isTwoTabLayout"
                 :form-data="formData"
                 :form-errors="formErrors"
                 :is-new-product="isNewProduct"
@@ -812,9 +825,9 @@ onBeforeUnmount(revokeLocalObjectUrl);
                 :form-errors="formErrors"
                 :is-new-product="isNewProduct"
                 :show-switches="true"
-                :show-pricing-and-stock="!isPharmacyLayout"
+                :show-pricing-and-stock="!isTwoTabLayout"
                 :show-lots="true"
-                :compact-pricing="isPharmacyLayout"
+                :compact-pricing="isTwoTabLayout"
                 :xs="xs"
               />
 
@@ -850,7 +863,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
           </VWindowItem>
 
           <!-- Pestaña Relaciones Desacoplada (otras verticales y Master) -->
-          <VWindowItem v-if="!isPharmacyLayout" :value="2" class="pa-2 pt-0">
+          <VWindowItem v-if="!isTwoTabLayout" :value="2" class="pa-2 pt-0">
             <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
               <ProductEditRelationsTab
                 :form-data="formData"
