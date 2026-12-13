@@ -86,6 +86,13 @@ const recipeUnitCost = computed(() => {
   return pres > 0 ? (uCost / pres) : uCost;
 });
 
+// Selector Solo Insumo / Venta Directa (restaurante)
+const pricingMode = computed(() => (props.formData.no_pvp ? 'supply' : 'sale'));
+const onPricingModeChange = (mode) => {
+  if (!mode) return;
+  props.formData.no_pvp = mode === 'supply';
+};
+
 // Costo en receta visible solo si el contenido difiere de 1 und (evita repetir el mismo valor)
 const showRecipeCost = computed(() => canViewCost.value && (canEditPrice.value || !props.isNewProduct) && isRestaurant.value && Number(props.formData.presentation) > 1);
 
@@ -112,6 +119,7 @@ watch(
   (val) => {
     if (val) {
       props.formData.sale_price = 0;
+      props.formData.is_active = false;
     }
   }
 );
@@ -123,7 +131,7 @@ watch(
       <div class="d-flex align-center gap-2">
         <div class="header-indicator primary shadow-sm" />
         <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">
-          {{ compactPricing ? (isNewProduct ? 'Precios, Margen y Stock Inicial' : 'Precios y Margen') : (showSwitches && !showPricingAndStock ? (isRestaurant ? 'Control, Umbrales y Reglas' : 'Control y Reglas Farmacéuticas') : 'Configuración Logística') }}
+          {{ compactPricing ? (isRestaurant ? (isNewProduct ? 'Precios, Costos y Stock Inicial' : 'Precios y Costos') : (isNewProduct ? 'Precios, Margen y Stock Inicial' : 'Precios y Margen')) : (showSwitches && !showPricingAndStock ? (isRestaurant ? 'Control, Umbrales y Reglas' : 'Control y Reglas Farmacéuticas') : 'Configuración Logística') }}
         </span>
       </div>
 
@@ -299,25 +307,6 @@ watch(
                   :false-value="0"
                   :disabled="!canEdit"
                   color="warning"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
-
-              <VCard
-                v-if="isRestaurant && (canEditPrice || !isNewProduct)"
-                variant="flat"
-                class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
-                style="min-width: 140px; max-width: 220px;"
-              >
-                <VSwitch
-                  v-model="formData.no_pvp"
-                  label="NO PVP"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEditPrice"
-                  color="error"
                   density="compact"
                   hide-details
                   class="font-weight-black scale-90"
@@ -499,6 +488,23 @@ watch(
               </VAlert>
             </VCol>
 
+            <!-- Selector Solo Insumo / Venta Directa (Restaurante) -->
+            <VCol v-if="isRestaurant && (canEditPrice || !isNewProduct)" cols="12" class="pb-0">
+              <VBtnToggle
+                :model-value="pricingMode"
+                mandatory
+                divided
+                density="compact"
+                color="primary"
+                variant="outlined"
+                class="rounded-lg"
+                :disabled="!canEditPrice"
+                @update:model-value="onPricingModeChange"
+              >
+                <VBtn value="supply" size="small" class="font-weight-bold text-none">Solo Insumo (Sin P.V.P.)</VBtn>
+                <VBtn value="sale" size="small" class="font-weight-bold text-none">Venta Directa (P.V.P.)</VBtn>
+              </VBtnToggle>
+            </VCol>
             <!-- IVA inline en bloque compacto (Farmacia Tab 0) -->
             <VCol v-if="compactPricing && (canEditPrice || !isNewProduct)" cols="12" sm="4" md="2" class="mt-2 d-flex align-center">
               <VSwitch
@@ -571,7 +577,7 @@ watch(
             </template>
 
             <!-- Precio de Venta -->
-            <VCol v-if="(canEditPrice || (!isNewProduct && canViewPrice)) && isFieldEnabled('sale_price')" cols="12" :md="compactPricing ? (isNewProduct ? 3 : 5) : (isRestaurant && (Number(formData.units_per_inner_pack) > 1) ? (isNewProduct ? 3 : 4) : (isNewProduct ? 4 : 6))" :class="compactPricing ? 'mt-2' : 'mt-4'">
+            <VCol v-if="(canEditPrice || (!isNewProduct && canViewPrice)) && isFieldEnabled('sale_price') && !formData.no_pvp" cols="12" :md="compactPricing ? (isNewProduct ? 3 : 5) : (isRestaurant && (Number(formData.units_per_inner_pack) > 1) ? (isNewProduct ? 3 : 4) : (isNewProduct ? 4 : 6))" :class="compactPricing ? 'mt-2' : 'mt-4'">
               <VTextField v-model="formData.sale_price" label="Precio de Venta"
                 type="number"
                 step="any"
@@ -657,7 +663,7 @@ watch(
                 <span v-if="showRecipeCost" class="d-flex align-center gap-1 text-medium-emphasis ms-auto">
                   <VIcon icon="tabler-calculator" size="16" color="success" />
                   Costo en receta:
-                  <strong class="text-success">${{ recipeUnitCost.toFixed(4) }}</strong> por 1 {{ formData.unit_of_measure || 'und' }}
+                  <strong class="text-success">${{ recipeUnitCost.toFixed(4) }}</strong> / {{ formData.unit_of_measure || 'und' }}
                 </span>
               </div>
             </VCol>          </template>
