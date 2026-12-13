@@ -637,44 +637,49 @@ watch(
                     <div class="d-flex flex-column gap-1">
                       <VCheckbox
                         :model-value="buysInBulk"
-                        label="Lo compro por caja / bulto / paquete mayor"
+                        label="Lo compro por caja / display / bulto"
                         color="primary"
                         density="compact"
                         hide-details
                         class="font-weight-bold"
                         @update:model-value="onBulkToggle"
                       />
-                      <VRow v-if="buysInBulk" dense class="align-center">
-                        <VCol cols="12" sm="2" class="text-body-2 font-weight-bold">1</VCol>
-                        <VCol cols="12" sm="4">
-                          <VCombobox
-                            v-model="formData.purchase_unit_name"
-                            label="Empaque mayor"
-                            placeholder="Ej: Caja, Bulto, Paquete"
-                            :items="['Caja', 'Bulto', 'Paquete', 'Display', 'Fardo', 'Saco', 'Galón', 'Cubeta']"
-                            variant="outlined"
-                            density="compact"
-                            class="rounded-lg font-weight-bold"
-                            hide-details="auto"
-                            :error-messages="formErrors.purchase_unit_name"
-                          />
-                        </VCol>
-                        <VCol cols="12" sm="6">
-                          <VTextField
-                            v-model.number="formData.units_per_inner_pack"
-                            label="Trae"
-                            type="number"
-                            step="any"
-                            min="2"
-                            variant="outlined"
-                            density="compact"
-                            :suffix="formData.pack_unit_name || 'unid.'"
-                            class="rounded-lg font-weight-bold"
-                            hide-details="auto"
-                            :error-messages="formErrors.units_per_inner_pack"
-                          />
-                        </VCol>
-                      </VRow>
+                      <template v-if="buysInBulk">
+                        <VRow dense class="align-center">
+                          <VCol cols="12" sm="2" class="text-body-2 font-weight-bold">1</VCol>
+                          <VCol cols="12" sm="4">
+                            <VCombobox
+                              v-model="formData.purchase_unit_name"
+                              label="Empaque mayor"
+                              placeholder="Ej: Caja, Bulto, Display"
+                              :items="['Caja', 'Bulto', 'Paquete', 'Display', 'Fardo', 'Saco', 'Galón', 'Cubeta']"
+                              variant="outlined"
+                              density="compact"
+                              class="rounded-lg font-weight-bold"
+                              hide-details="auto"
+                              :error-messages="formErrors.purchase_unit_name"
+                            />
+                          </VCol>
+                          <VCol cols="12" sm="6">
+                            <VTextField
+                              v-model.number="formData.units_per_inner_pack"
+                              label="Trae"
+                              type="number"
+                              step="any"
+                              min="2"
+                              variant="outlined"
+                              density="compact"
+                              :suffix="formData.pack_unit_name || 'unid.'"
+                              class="rounded-lg font-weight-bold"
+                              hide-details="auto"
+                              :error-messages="formErrors.units_per_inner_pack"
+                            />
+                          </VCol>
+                        </VRow>
+                        <span class="text-caption text-medium-emphasis">
+                          Solo para conversión al registrar compras
+                        </span>
+                      </template>
                     </div>
                   </template>
 
