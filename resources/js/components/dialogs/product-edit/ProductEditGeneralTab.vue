@@ -112,6 +112,16 @@ const recipeUnits = [
 // Modo de medida rápido para restaurante: 'unit' | 'weight' | 'volume'
 const measureMode = ref("unit");
 const buysInBulk = ref(false);
+const showCustomContent = ref(false);
+
+// Campos de contenido/unidad receta visibles: siempre en peso/volumen; en unidad solo si se personaliza o difiere de 1 und
+const showContentFields = computed(() => {
+  if (measureMode.value !== "unit") return true;
+  if (showCustomContent.value) return true;
+  const pres = Number(props.formData.presentation);
+  const unit = props.formData.unit_of_measure;
+  return (Number.isFinite(pres) && pres !== 1 && props.formData.presentation !== "" && props.formData.presentation != null) || (unit && unit !== "und");
+});
 
 const resolveMeasureModeFromUnit = (unit) => {
   if (unit === "g") return "weight";
@@ -202,7 +212,7 @@ watch(
         <VForm @submit.prevent="emit('submit')">
           <VRow dense>
             <!-- Imagen del Producto -->
-            <VCol v-if="isFieldEnabled('photo_url')" cols="12" md="4">
+            <VCol v-if="isFieldEnabled('photo_url')" cols="12" md="4" :class="isRestaurant ? 'order-md-last' : ''">
               <div class="d-flex align-center gap-2">
                 <VFileInput
                   :model-value="imageFile"
@@ -234,7 +244,7 @@ watch(
             </VCol>
 
             <!-- Nombre del Producto -->
-            <VCol v-if="isFieldEnabled('name')" cols="12" :md="isFieldEnabled('photo_url') ? 8 : 12">
+            <VCol v-if="isFieldEnabled('name')" cols="12" :md="isRestaurant ? 8 : (isFieldEnabled('photo_url') ? 8 : 12)">
               <VTextField v-model="formData.name" label="Nombre del Producto"
                 variant="outlined"
                 density="comfortable"
@@ -501,36 +511,34 @@ watch(
 
             <!-- Flujo progresivo de Unidades de Medida para Restaurante -->
             <template v-if="isRestaurant">
-              <VCol cols="12" class="mt-2">
-                <div class="pa-3 bg-light rounded-xl border-dashed-2 d-flex flex-column gap-3">
-                  <div class="d-flex align-center justify-space-between flex-wrap gap-2">
-                    <span class="text-caption font-weight-black text-primary uppercase letter-spacing-1">
-                      ¿Cómo mides este insumo?
-                    </span>
-                    <VBtnToggle
-                      :model-value="measureMode"
-                      mandatory
-                      divided
-                      density="compact"
-                      color="primary"
-                      variant="outlined"
-                      class="rounded-lg bg-surface"
-                      @update:model-value="selectMeasureMode"
-                    >
-                      <VBtn value="unit" size="small" class="font-weight-bold text-none">
-                        Por Unidad
-                      </VBtn>
-                      <VBtn value="weight" size="small" class="font-weight-bold text-none">
-                        Por Peso (Kg → g)
-                      </VBtn>
-                      <VBtn value="volume" size="small" class="font-weight-bold text-none">
-                        Por Volumen (L → ml)
-                      </VBtn>
-                    </VBtnToggle>
-                  </div>
+              <VCol cols="12" class="mt-1">
+                <div class="pa-3 rounded-lg border d-flex flex-column gap-2">
+                  <span class="text-caption font-weight-black text-primary uppercase letter-spacing-1">
+                    ¿Cómo mides este insumo?
+                  </span>
+                  <VBtnToggle
+                    :model-value="measureMode"
+                    mandatory
+                    divided
+                    density="compact"
+                    color="primary"
+                    variant="outlined"
+                    class="rounded-lg w-100"
+                    @update:model-value="selectMeasureMode"
+                  >
+                    <VBtn value="unit" size="small" class="font-weight-bold text-none flex-grow-1">
+                      Por Unidad
+                    </VBtn>
+                    <VBtn value="weight" size="small" class="font-weight-bold text-none flex-grow-1">
+                      Por Peso (Kg → g)
+                    </VBtn>
+                    <VBtn value="volume" size="small" class="font-weight-bold text-none flex-grow-1">
+                      Por Volumen (L → ml)
+                    </VBtn>
+                  </VBtnToggle>
 
-                  <VRow dense>
-                    <VCol cols="12" sm="5">
+                  <VRow dense class="align-center">
+                    <VCol cols="12" :sm="showContentFields ? 5 : 6">
                       <VCombobox
                         v-model="formData.pack_unit_name"
                         label="Unidad de Almacén"
@@ -544,7 +552,20 @@ watch(
                       />
                     </VCol>
 
-                    <VCol cols="6" sm="4">
+                    <VCol v-if="!showContentFields" cols="12" sm="6">
+                      <VBtn
+                        variant="text"
+                        size="small"
+                        color="primary"
+                        class="text-none font-weight-bold"
+                        prepend-icon="tabler-adjustments"
+                        @click="showCustomContent = true"
+                      >
+                        Personalizar contenido
+                      </VBtn>
+                    </VCol>
+
+                    <VCol v-if="showContentFields" cols="6" sm="4">
                       <VTextField
                         v-model.number="formData.presentation"
                         label="Contenido en Receta"
@@ -560,7 +581,7 @@ watch(
                       />
                     </VCol>
 
-                    <VCol cols="6" sm="3">
+                    <VCol v-if="showContentFields" cols="6" sm="3">
                       <VSelect
                         v-model="formData.unit_of_measure"
                         label="Unidad Receta"
@@ -622,8 +643,8 @@ watch(
                   </div>
 
                   <!-- Resumen en vivo en español humano -->
-                  <div class="pa-2.5 bg-surface rounded-lg border text-caption d-flex align-center gap-2 text-medium-emphasis">
-                    <VIcon icon="tabler-scale" size="18" color="primary" class="flex-shrink-0" />
+                  <div class="pt-2 border-t text-caption d-flex align-center gap-2 text-medium-emphasis">
+                    <VIcon icon="tabler-scale" size="16" class="flex-shrink-0" />
                     <span v-if="!buysInBulk">
                       Compras y almacenas por <strong>{{ formData.pack_unit_name || 'Unidad' }}</strong> → en receta contiene <strong>{{ formData.presentation || 1 }} {{ formData.unit_of_measure || 'und' }}</strong>.
                     </span>
@@ -636,7 +657,12 @@ watch(
             </template>
 
             <!-- Descripción -->
-            <VCol v-if="isFieldEnabled('description')" cols="12">
+            <VCol
+              v-if="isFieldEnabled('description')"
+              cols="12"
+              :md="isRestaurant && isFieldEnabled('photo_url') ? 8 : 12"
+              :class="isRestaurant ? 'order-md-last' : ''"
+            >
               <VTextarea v-model="formData.description" label="Descripción del Producto"
                 variant="outlined"
                 density="comfortable"

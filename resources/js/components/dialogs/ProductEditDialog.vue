@@ -14,7 +14,7 @@ import ProductEditRelationsTab from "./product-edit/ProductEditRelationsTab.vue"
 import ProductCreateLaboratoryDialog from "./product-edit/ProductCreateLaboratoryDialog.vue";
 import ProductEcommercePreviewDialog from "./product-edit/ProductEcommercePreviewDialog.vue";
 
-const { xs } = useDisplay();
+const { xs, smAndDown } = useDisplay();
 const brandingStore = useBrandingStore();
 const { canEdit, canEditPrice } = useProductPermissions();
 
@@ -664,7 +664,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
     <VCard v-if="formData" :class="[xs ? 'rounded-0 d-flex flex-column h-100' : 'detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column']">
       <!-- Cabecera Premium -->
       <VCardTitle class="pa-0 flex-shrink-0">
-        <div :class="[xs ? 'pa-2' : 'pa-4', 'header-gradient d-flex align-center shadow-sm']">
+        <div :class="[xs ? 'pa-2' : 'px-4 py-2', 'header-gradient d-flex align-center shadow-sm']">
           <VAvatar
             color="white"
             variant="flat"
@@ -770,7 +770,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
 
         <VWindow
           v-model="activeTab"
-          :class="[xs ? 'pa-2 flex-grow-1 overflow-y-auto' : 'pa-4 pa-sm-6', 'product-edit-window']"
+          :class="[xs ? 'pa-2 flex-grow-1 overflow-y-auto' : 'pa-3 pa-sm-4', 'product-edit-window']"
           :style="xs ? 'min-block-size: auto !important;' : 'max-block-size: 62vh; overflow-y: auto;'"
         >
           <!-- Pestaña General (en Farmacia incluye Grupo y bloque compacto de Precios/Stock) -->
@@ -884,26 +884,28 @@ onBeforeUnmount(revokeLocalObjectUrl);
       <VDivider />
 
       <!-- Acciones de Modal -->
-      <VCardActions :class="[xs ? 'pa-2' : 'pa-4 pa-sm-6', 'bg-surface border-t flex-shrink-0']">
-        <VRow dense class="w-100 ma-0">
-          <VCol cols="6" class="pa-1">
+      <VCardActions :class="[xs ? 'pa-2' : 'px-4 py-3', 'bg-surface border-t flex-shrink-0']">
+        <div :class="['d-flex w-100 gap-3', smAndDown ? 'flex-row' : 'justify-end']">
+          <div :class="smAndDown ? 'flex-grow-1' : ''">
             <VBtn
               color="secondary"
               variant="outlined"
-              :height="xs ? 44 : 50"
-              block
+              :height="xs ? 44 : 44"
+              :block="smAndDown"
+              :style="smAndDown ? undefined : 'min-width: 120px;'"
               class="font-weight-black rounded-lg text-button uppercase"
               @click="closeDialog"
             >
               Cancelar
             </VBtn>
-          </VCol>
-          <VCol cols="6" class="pa-1">
+          </div>
+          <div :class="smAndDown ? 'flex-grow-1' : ''">
             <VBtn
               color="primary"
               variant="flat"
-              :height="xs ? 44 : 50"
-              block
+              :height="44"
+              :block="smAndDown"
+              :style="smAndDown ? undefined : 'min-width: 160px;'"
               class="font-weight-black rounded-lg shadow-primary text-button uppercase"
               :loading="props.isSaving || isSubmitting"
               :disabled="props.isSaving || isSubmitting || (!canEdit && !canEditPrice)"
@@ -916,8 +918,8 @@ onBeforeUnmount(revokeLocalObjectUrl);
               />
               {{ isNewProduct ? "Crear" : "Guardar" }}
             </VBtn>
-          </VCol>
-        </VRow>
+          </div>
+        </div>
       </VCardActions>
     </VCard>
   </VDialog>

@@ -86,6 +86,9 @@ const recipeUnitCost = computed(() => {
   return pres > 0 ? (uCost / pres) : uCost;
 });
 
+// Costo en receta visible solo si el contenido difiere de 1 und (evita repetir el mismo valor)
+const showRecipeCost = computed(() => canViewCost.value && (canEditPrice.value || !props.isNewProduct) && isRestaurant.value && Number(props.formData.presentation) > 1);
+
 // Cálculo de margen en vivo sobre PVP (oculto en insumos NO PVP o sin permisos)
 const liveMargin = computed(() => {
   if (props.formData.no_pvp) return null;
@@ -120,7 +123,7 @@ watch(
       <div class="d-flex align-center gap-2">
         <div class="header-indicator primary shadow-sm" />
         <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">
-          {{ compactPricing ? 'Precios, Margen y Stock Inicial' : (showSwitches && !showPricingAndStock ? (isRestaurant ? 'Control, Umbrales y Reglas' : 'Control y Reglas Farmacéuticas') : 'Configuración Logística') }}
+          {{ compactPricing ? (isNewProduct ? 'Precios, Margen y Stock Inicial' : 'Precios y Margen') : (showSwitches && !showPricingAndStock ? (isRestaurant ? 'Control, Umbrales y Reglas' : 'Control y Reglas Farmacéuticas') : 'Configuración Logística') }}
         </span>
       </div>
 
@@ -134,8 +137,8 @@ watch(
               <VCard
                 v-if="!compactPricing && (canEditPrice || !isNewProduct)"
                 variant="flat"
-                class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
-                style="min-width: 140px; max-width: 220px;"
+                class="px-2 d-flex align-center bg-transparent"
+                style="min-width: 100px;"
               >
                 <VSwitch
                   v-model="formData.iva"
@@ -498,23 +501,17 @@ watch(
 
             <!-- IVA inline en bloque compacto (Farmacia Tab 0) -->
             <VCol v-if="compactPricing && (canEditPrice || !isNewProduct)" cols="12" sm="4" md="2" class="mt-2 d-flex align-center">
-              <VCard
-                variant="flat"
-                class="pa-2 px-3 bg-light rounded-lg border-dashed-2 d-flex align-center w-100"
-                style="min-height: 48px;"
-              >
-                <VSwitch
-                  v-model="formData.iva"
-                  label="IVA"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEditPrice"
-                  color="success"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
+              <VSwitch
+                v-model="formData.iva"
+                label="IVA"
+                :true-value="1"
+                :false-value="0"
+                :disabled="!canEditPrice"
+                color="success"
+                density="compact"
+                hide-details
+                class="font-weight-black"
+              />
             </VCol>
 
             <!-- Costo de Compra / Empaque Mayorista (Restaurante) -->
@@ -640,42 +637,30 @@ watch(
               </VCol>
             </template>
 
-            <!-- Margen en Vivo sobre PVP -->
-            <VCol v-if="liveMargin" cols="12" class="pt-2">
-              <VAlert
-                :type="liveMargin.isLossOrZero ? 'error' : 'success'"
-                variant="tonal"
-                density="compact"
-                :icon="liveMargin.isLossOrZero ? 'tabler-alert-triangle' : 'tabler-chart-line'"
-                class="rounded-lg"
+            <!-- Barra única: Margen / Utilidad (izquierda) y Costo en receta (derecha) -->
+            <VCol v-if="liveMargin || showRecipeCost" cols="12" class="pt-2">
+              <div
+                :class="[
+                  'd-flex align-center justify-space-between flex-wrap gap-2 px-3 py-2 rounded-lg text-caption font-weight-bold',
+                  liveMargin ? (liveMargin.isLossOrZero ? 'bg-error-lighten' : 'bg-success-lighten') : 'bg-light border',
+                ]"
               >
-                <div class="d-flex align-center justify-space-between flex-wrap gap-2 text-caption font-weight-bold">
-                  <span>
-                    Margen sobre PVP: <strong>{{ liveMargin.marginPct.toFixed(1) }}%</strong>
-                    <span class="mx-2">|</span>
-                    Utilidad: <strong>${{ liveMargin.profit.toFixed(2) }}</strong>
+                <span v-if="liveMargin" :class="['d-flex align-center gap-1 flex-wrap', liveMargin.isLossOrZero ? 'text-error' : 'text-success']">
+                  <VIcon :icon="liveMargin.isLossOrZero ? 'tabler-alert-triangle' : 'tabler-chart-line'" size="16" />
+                  Margen: <strong>{{ liveMargin.marginPct.toFixed(1) }}%</strong>
+                  <span class="mx-1">|</span>
+                  Utilidad: <strong>${{ liveMargin.profit.toFixed(2) }}</strong>
+                  <span v-if="liveMargin.isLossOrZero" class="font-weight-black uppercase ms-2">
+                    Atención: precio menor o igual al costo
                   </span>
-                  <span v-if="liveMargin.isLossOrZero" class="font-weight-black uppercase">
-                    Atención: Precio de venta menor o igual al costo
-                  </span>
-                </div>
-              </VAlert>
-            </VCol>
-
-            <!-- Desglose de Costo Unitario de Receta para Restaurante -->
-            <VCol v-if="canViewCost && (canEditPrice || !isNewProduct) && isRestaurant && Number(formData.presentation) > 0" cols="12" class="pt-2">
-              <div class="pa-2 bg-light rounded-lg border text-xs d-flex align-center justify-space-between flex-wrap text-medium-emphasis">
-                <span class="d-flex align-center gap-1">
+                </span>
+                <span v-if="showRecipeCost" class="d-flex align-center gap-1 text-medium-emphasis ms-auto">
                   <VIcon icon="tabler-calculator" size="16" color="success" />
                   Costo en receta:
-                  <strong class="text-success">${{ recipeUnitCost.toFixed(4) }}</strong> por cada <strong>1 {{ formData.unit_of_measure || 'und' }}</strong>
-                </span>
-                <span class="text-super-xs text-disabled">
-                  ({{ formData.presentation }} {{ formData.unit_of_measure || 'und' }} por {{ formData.pack_unit_name || 'paquete' }})
+                  <strong class="text-success">${{ recipeUnitCost.toFixed(4) }}</strong> por 1 {{ formData.unit_of_measure || 'und' }}
                 </span>
               </div>
-            </VCol>
-          </template>
+            </VCol>          </template>
         </VRow>
       </VCard>
     </div>
@@ -786,6 +771,12 @@ watch(
 }
 .border-dashed-2 {
   border: 1px dashed rgba(var(--v-border-color), 0.3) !important;
+}
+.bg-error-lighten {
+  background-color: rgba(var(--v-theme-error), 0.08);
+}
+.bg-success-lighten {
+  background-color: rgba(var(--v-theme-success), 0.08);
 }
 .scale-90 {
   transform: scale(0.9);
