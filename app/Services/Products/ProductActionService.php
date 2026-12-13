@@ -1374,6 +1374,18 @@ class ProductActionService
 
                 return 'Exclusión de promociones actualizada en lote correctamente.';
             }),
+            'set-no-pvp' => DB::transaction(function () use ($ids, $value) {
+                $isNoPvp = filter_var($value, FILTER_VALIDATE_BOOLEAN);
+                $payload = ['no_pvp' => $isNoPvp];
+                if ($isNoPvp) {
+                    $payload['is_active'] = false;
+                }
+                Product::whereIn('id', $ids)->update($payload);
+
+                return $isNoPvp
+                    ? 'Productos marcados como Insumo (NO PVP) correctamente.'
+                    : 'Productos marcados como PVP correctamente.';
+            }),
             default => throw new \InvalidArgumentException('Acción masiva no soportada.'),
         };
     }

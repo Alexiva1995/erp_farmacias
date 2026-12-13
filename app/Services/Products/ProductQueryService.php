@@ -376,10 +376,14 @@ class ProductQueryService
         if (!empty($filters['no_sales_days']) && (int) $filters['no_sales_days'] > 0) {
             $days = (int) $filters['no_sales_days'];
             $since = now()->subDays($days)->startOfDay()->toDateTimeString();
+            $isRestaurant = Schema::hasTable('general_settings')
+                && strtolower((string) (\App\Models\GeneralSetting::first()?->business_type ?? '')) === 'restaurant';
 
             $this->joinLotAggregates($query);
             $query->where(function ($q) {
-                $q->where('products.is_active', 1)->orWhereNull('products.is_active');
+                $q->where('products.is_active', 1)
+                    ->orWhereNull('products.is_active')
+                    ->orWhere('products.no_pvp', 1);
             })->whereRaw('COALESCE(lot_sums.total_stock, 0) > 0');
 
             if (Schema::hasTable('order_details') && Schema::hasTable('orders')) {
@@ -390,6 +394,22 @@ class ProductQueryService
                         ->whereColumn('order_details.product_id', 'products.id')
                         ->whereNotIn('orders.status', [\App\Models\Order::CANCELLED, \App\Models\Order::ABANDONED])
                         ->whereRaw('COALESCE(orders.order_date, orders.created_at) >= ?', [$since]);
+                });
+            }
+
+            if (Schema::hasTable('inventory_movements')) {
+                $query->where(function ($q) use ($isRestaurant, $since) {
+                    if (!$isRestaurant) {
+                        $q->where('products.no_pvp', '!=', 1)
+                            ->orWhereNull('products.no_pvp');
+                    }
+                    $q->orWhereNotExists(function ($sub) use ($since) {
+                        $sub->select(DB::raw(1))
+                            ->from('inventory_movements')
+                            ->whereColumn('inventory_movements.product_id', 'products.id')
+                            ->where('inventory_movements.quantity', '<', 0)
+                            ->whereRaw('COALESCE(inventory_movements.movement_date, inventory_movements.created_at) >= ?', [$since]);
+                    });
                 });
             }
         }
@@ -1014,6 +1034,9 @@ class ProductQueryService
             'products.barcode',
             'products.name',
             'products.active_ingredient',
+            'products.presentation',
+            'products.unit_of_measure',
+            'products.no_pvp',
             'products.laboratory_id',
             'products.group_id',
             'products.category_id',

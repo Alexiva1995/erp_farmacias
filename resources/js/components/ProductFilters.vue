@@ -729,7 +729,7 @@ onBeforeUnmount(() => {
     </VChip>
 
     <VChip
-      v-if="isPharmacy"
+      v-if="isPharmacy || isRestaurant"
       size="small"
       :variant="props.requiresColdChain ? 'flat' : 'tonal'"
       :color="props.requiresColdChain ? 'info' : 'secondary'"
@@ -737,7 +737,7 @@ onBeforeUnmount(() => {
       @click="emit('update:requiresColdChain', !props.requiresColdChain)"
     >
       <VIcon icon="tabler-snowflake" size="15" class="me-1" />
-      Cadena de Frío
+      {{ isRestaurant ? 'Refrigerado' : 'Cadena de Frío' }}
     </VChip>
 
     <VChip
@@ -759,7 +759,7 @@ onBeforeUnmount(() => {
       @click="emit('update:noSalesDays', Number(props.noSalesDays) === 90 ? null : 90)"
     >
       <VIcon icon="tabler-clock-pause" size="15" class="me-1" />
-      Sin venta 90d
+      {{ isRestaurant ? 'Sin consumo 90d' : 'Sin venta 90d' }}
     </VChip>
   </div>
   </div>

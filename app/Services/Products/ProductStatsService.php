@@ -24,7 +24,7 @@ class ProductStatsService
 
         $isRestaurant = $settings?->business_type === 'restaurant';
         $defaultCurrency = $settings?->default_currency ?? 'COP';
-        $isIngredient = (bool) $product->no_pvp || $isRestaurant;
+        $isIngredient = (bool) $product->no_pvp;
         $groupId = $product->group_id ? (int) $product->group_id : null;
         $oneYearAgo = now()->subYear()->toDateTimeString();
 
@@ -59,7 +59,7 @@ class ProductStatsService
             $minDateString
         );
 
-        return [
+        $response = [
             'total_units_sold' => $totalUnitsSold,
             'last_sale' => $lastSale ? [
                 'date' => $lastSale->order_date,
@@ -72,6 +72,13 @@ class ProductStatsService
             'trend_chart' => $chartData,
             'is_ingredient' => $isIngredient,
         ];
+
+        // Solo en vertical restaurante se consultan los platos/sub-recetas para no sumar queries en farmacia
+        if ($isRestaurant) {
+            $response['used_in_dishes'] = $this->fetchUsedInDishes($product);
+        }
+
+        return $response;
     }
 
     /**
@@ -322,5 +329,49 @@ class ProductStatsService
         }
 
         return $data;
+    }
+
+    /**
+     * Obtiene en una sola consulta ligera los platos y sub-recetas donde participa el producto.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function fetchUsedInDishes(Product $product): array
+    {
+        return DB::table('dish_ingredients')
+            ->join('dishes', 'dish_ingredients.dish_id', '=', 'dishes.id')
+            ->where('dish_ingredients.product_id', $product->id)
+            ->select([
+                'dishes.id as dish_id',
+                'dishes.name as dish_name',
+                'dish_ingredients.portion as quantity',
+                'dishes.status',
+                'dishes.suggested_price',
+                'dishes.designated_price',
+                'dishes.output_product_id',
+            ])
+            ->orderBy('dishes.name')
+            ->get()
+            ->map(function (object $row) use ($product): array {
+                $status = (int) ($row->status ?? 1);
+                $isSubRecipe = $status === 3 || !empty($row->output_product_id);
+                $suggestedPrice = (float) ($row->suggested_price ?? 0);
+                $designatedPrice = (float) ($row->designated_price ?? 0);
+                $profitabilityAlert = $status === 2
+                    || (!$isSubRecipe && $suggestedPrice > 0 && $designatedPrice < $suggestedPrice);
+
+                return [
+                    'dish_id' => (int) $row->dish_id,
+                    'dish_name' => (string) $row->dish_name,
+                    'quantity' => (float) $row->quantity,
+                    'unit' => $product->unit_of_measure,
+                    'unit_of_measure' => $product->unit_of_measure,
+                    'is_sub_recipe' => $isSubRecipe,
+                    'profitability_alert' => $profitabilityAlert,
+                    'status' => $status,
+                ];
+            })
+            ->values()
+            ->all();
     }
 }

@@ -72,6 +72,7 @@ const isLowReorder = computed(() => {
 });
 
 const isLossSale = computed(() => {
+  if (props.item?.no_pvp) return false;
   if (!canViewCost.value || !canViewPrice.value) return false;
   const cost = Number(props.item?.unit_cost);
   const price = Number(props.item?.sale_price);
@@ -123,7 +124,14 @@ const isLossSale = computed(() => {
             </template>
             <VSpacer />
             <VChip v-if="isPharmacy && item.psychotropic" color="warning" size="x-small" label variant="flat" class="text-super-xs flex-shrink-0">PSI</VChip>
-            <VIcon v-if="isPharmacy && item.requires_cold_chain" icon="tabler-snowflake" size="14" color="info" class="flex-shrink-0" title="Cadena de Frío" />
+            <VIcon
+              v-if="(isPharmacy || isRestaurant) && item.requires_cold_chain"
+              icon="tabler-snowflake"
+              size="14"
+              color="info"
+              class="flex-shrink-0"
+              :title="isRestaurant ? 'Refrigerado / Congelado' : 'Cadena de Frío'"
+            />
             <VChip v-if="isPharmacy && item.allow_fractional_sale" color="secondary" size="x-small" label variant="tonal" class="text-super-xs flex-shrink-0">
               {{ item.fraction_unit_name || 'Fracc.' }}
             </VChip>
@@ -194,7 +202,7 @@ const isLossSale = computed(() => {
       </div>
 
       <!-- Caja compacta de Stock, Costo, Vencimiento y P.V.P -->
-      <div v-if="mode !== 'master' && (showStock || (canViewPrice && !isRestaurant) || canViewCost || showExpirations)" class="d-flex flex-wrap align-center justify-space-between gap-2 bg-var-theme-background px-2 py-1.5 mt-2 rounded border-dashed-thin">
+      <div v-if="mode !== 'master' && (showStock || canViewPrice || canViewCost || showExpirations)" class="d-flex flex-wrap align-center justify-space-between gap-2 bg-var-theme-background px-2 py-1.5 mt-2 rounded border-dashed-thin">
         <div v-if="showStock" class="d-flex flex-column">
           <div class="d-flex align-center gap-1.5">
             <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">Stock:</span>
@@ -235,20 +243,27 @@ const isLossSale = computed(() => {
           <span class="text-xs font-weight-medium">{{ formatPriceWithCurrency(item.unit_cost) }}</span>
         </div>
 
-        <div v-if="canViewPrice && !isRestaurant" class="d-flex align-center gap-1.5 text-right">
-          <VIcon
-            v-if="isLossSale"
-            icon="tabler-alert-triangle"
-            color="error"
-            size="14"
-            title="Venta a pérdida: P.V.P ≤ Costo"
-          />
-          <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">
-            {{ item.iva == 1 ? 'P.V.P (IVA):' : 'P.V.P:' }}
-          </span>
-          <span class="text-xs font-weight-black text-primary">
-            {{ formatPriceWithCurrency(calculateSalePriceWithIva(item).price, calculateSalePriceWithIva(item).isAlreadyConverted) }}
-          </span>
+        <div v-if="canViewPrice" class="d-flex align-center gap-1.5 text-right">
+          <template v-if="item.no_pvp">
+            <VChip size="x-small" color="secondary" variant="tonal" density="compact" class="font-weight-bold">
+              Insumo
+            </VChip>
+          </template>
+          <template v-else>
+            <VIcon
+              v-if="isLossSale"
+              icon="tabler-alert-triangle"
+              color="error"
+              size="14"
+              title="Venta a pérdida: P.V.P ≤ Costo"
+            />
+            <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">
+              {{ item.iva == 1 ? 'P.V.P (IVA):' : 'P.V.P:' }}
+            </span>
+            <span class="text-xs font-weight-black text-primary">
+              {{ formatPriceWithCurrency(calculateSalePriceWithIva(item).price, calculateSalePriceWithIva(item).isAlreadyConverted) }}
+            </span>
+          </template>
         </div>
       </div>
     </div>
@@ -257,7 +272,7 @@ const isLossSale = computed(() => {
     <div class="d-flex align-center border-t border-opacity-10 mobile-actions-bar">
       <template v-if="mode === 'products'">
         <VBtn 
-          v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false"
+          v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false && !item.no_pvp"
           :color="item.is_active !== false && item.is_active !== 0 ? 'success' : 'error'" 
           variant="text" 
           class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
@@ -266,7 +281,7 @@ const isLossSale = computed(() => {
         >
           <VIcon icon="tabler-power" size="18" />
         </VBtn>
-        <VDivider v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false" vertical class="border-opacity-10" />
+        <VDivider v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false && !item.no_pvp" vertical class="border-opacity-10" />
         <VBtn 
           color="primary" 
           variant="text" 

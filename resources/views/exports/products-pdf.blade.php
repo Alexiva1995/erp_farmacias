@@ -44,16 +44,28 @@
     <table>
         <thead>
             <tr>
-                <th style="width: 11%;">Código</th>
-                <th style="width: 24%;">Nombre</th>
-                <th style="width: 13%;">P. Activo</th>
-                <th style="width: 12%;">Laboratorio</th>
-                <th style="width: 10%;">Grupo</th>
-                <th style="width: 5%;">PSI</th>
-                <th style="width: 5%;">Frío</th>
-                <th style="width: 6%;" class="text-right">Reord.</th>
-                <th style="width: 7%;" class="text-right">Stock</th>
-                <th style="width: 8%;">Venc.</th>
+                @if(!empty($isRestaurant))
+                    <th style="width: 11%;">Código</th>
+                    <th style="width: 24%;">Nombre</th>
+                    <th style="width: 13%;">Presentación / Unidad</th>
+                    <th style="width: 12%;">Marca</th>
+                    <th style="width: 7%;">Tipo</th>
+                    <th style="width: 7%;">Refrigerado</th>
+                    <th style="width: 6%;" class="text-right">Punto Reorden</th>
+                    <th style="width: 7%;" class="text-right">Stock</th>
+                    <th style="width: 8%;">Próx. Vencimiento</th>
+                @else
+                    <th style="width: 11%;">Código</th>
+                    <th style="width: 24%;">Nombre</th>
+                    <th style="width: 13%;">P. Activo</th>
+                    <th style="width: 12%;">Laboratorio</th>
+                    <th style="width: 10%;">Grupo</th>
+                    <th style="width: 5%;">PSI</th>
+                    <th style="width: 5%;">Frío</th>
+                    <th style="width: 6%;" class="text-right">Reord.</th>
+                    <th style="width: 7%;" class="text-right">Stock</th>
+                    <th style="width: 8%;">Venc.</th>
+                @endif
                 @if(!empty($canViewCost))
                     <th style="width: 8%;" class="text-right">Costo</th>
                 @endif
@@ -65,21 +77,40 @@
         <tbody>
             @foreach($products as $product)
                 <tr>
-                    <td>{{ $product->barcode ?: $product->id }}</td>
-                    <td class="text-bold">{{ $product->name }}</td>
-                    <td>{{ $product->active_ingredient ?: '—' }}</td>
-                    <td>{{ $product->laboratory->name ?? 'N/A' }}</td>
-                    <td>{{ $product->group->name ?? '—' }}</td>
-                    <td>{{ $product->psychotropic ? 'Sí' : 'No' }}</td>
-                    <td>{{ $product->requires_cold_chain ? 'Sí' : 'No' }}</td>
-                    <td class="text-right">{{ $product->reorder_point !== null ? number_format((float) $product->reorder_point, 0) : '—' }}</td>
-                    <td class="text-right">{{ number_format((float) ($product->stock_calculado ?? 0), 2) }}</td>
-                    <td>{{ $product->next_expiration_date ? substr((string) $product->next_expiration_date, 0, 10) : '—' }}</td>
+                    @if(!empty($isRestaurant))
+                        @php($presText = trim(($product->presentation ? (string) $product->presentation : '') . ($product->unit_of_measure ? ' ' . $product->unit_of_measure : '')))
+                        <td>{{ $product->barcode ?: $product->id }}</td>
+                        <td class="text-bold">{{ $product->name }}</td>
+                        <td>{{ $presText !== '' ? $presText : '—' }}</td>
+                        <td>{{ $product->laboratory->name ?? 'N/A' }}</td>
+                        <td>{{ $product->no_pvp ? 'Insumo' : 'PVP' }}</td>
+                        <td>{{ $product->requires_cold_chain ? 'Sí' : 'No' }}</td>
+                        <td class="text-right">{{ $product->reorder_point !== null ? number_format((float) $product->reorder_point, 0) : '—' }}</td>
+                        <td class="text-right">{{ number_format((float) ($product->stock_calculado ?? 0), 2) }}</td>
+                        <td>{{ $product->next_expiration_date ? substr((string) $product->next_expiration_date, 0, 10) : '—' }}</td>
+                    @else
+                        <td>{{ $product->barcode ?: $product->id }}</td>
+                        <td class="text-bold">{{ $product->name }}</td>
+                        <td>{{ $product->active_ingredient ?: '—' }}</td>
+                        <td>{{ $product->laboratory->name ?? 'N/A' }}</td>
+                        <td>{{ $product->group->name ?? '—' }}</td>
+                        <td>{{ $product->psychotropic ? 'Sí' : 'No' }}</td>
+                        <td>{{ $product->requires_cold_chain ? 'Sí' : 'No' }}</td>
+                        <td class="text-right">{{ $product->reorder_point !== null ? number_format((float) $product->reorder_point, 0) : '—' }}</td>
+                        <td class="text-right">{{ number_format((float) ($product->stock_calculado ?? 0), 2) }}</td>
+                        <td>{{ $product->next_expiration_date ? substr((string) $product->next_expiration_date, 0, 10) : '—' }}</td>
+                    @endif
                     @if(!empty($canViewCost))
                         <td class="text-right">${{ number_format((float) ($product->unit_cost ?? 0), 2) }}</td>
                     @endif
                     @if(!empty($canViewPrice))
-                        <td class="text-right text-bold">${{ number_format((float) ($product->sale_price ?? 0), 2) }}</td>
+                        <td class="text-right text-bold">
+                            @if(!empty($isRestaurant) && $product->no_pvp)
+                                —
+                            @else
+                                ${{ number_format((float) ($product->sale_price ?? 0), 2) }}
+                            @endif
+                        </td>
                     @endif
                 </tr>
             @endforeach

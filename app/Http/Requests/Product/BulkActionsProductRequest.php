@@ -22,7 +22,7 @@ class BulkActionsProductRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $action = (string) $this->input('action');
-        if (in_array($action, ['set-active', 'set-cold-chain', 'set-exclude-promotions'], true) && $this->has('value')) {
+        if (in_array($action, ['set-active', 'set-cold-chain', 'set-exclude-promotions', 'set-no-pvp'], true) && $this->has('value')) {
             $bool = filter_var($this->input('value'), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
             if ($bool !== null) {
                 $this->merge(['value' => $bool]);
@@ -41,14 +41,14 @@ class BulkActionsProductRequest extends FormRequest
             $valueRules = ['required', 'integer', 'exists:laboratories,id'];
         } elseif ($action === 'change-group') {
             $valueRules = ['nullable', 'integer', 'exists:groups_products,id'];
-        } elseif (in_array($action, ['set-active', 'set-cold-chain', 'set-exclude-promotions'], true)) {
+        } elseif (in_array($action, ['set-active', 'set-cold-chain', 'set-exclude-promotions', 'set-no-pvp'], true)) {
             $valueRules = ['required', 'boolean'];
         }
 
         return [
             'ids' => 'required|array|min:1',
             'ids.*' => 'integer|exists:products,id',
-            'action' => 'required|string|in:delete,change-category,change-laboratory,change-group,toggle-active,set-active,set-cold-chain,set-exclude-promotions',
+            'action' => 'required|string|in:delete,change-category,change-laboratory,change-group,toggle-active,set-active,set-cold-chain,set-exclude-promotions,set-no-pvp',
             'value' => $valueRules,
         ];
     }

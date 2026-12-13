@@ -232,12 +232,16 @@ class ProductController extends Controller
         $format = $request->input('format', 'xlsx');
         $canViewCost = $this->productPermissionService->hasCapability($request->user(), 'products.view_cost');
         $canViewPrice = $this->productPermissionService->hasCapability($request->user(), 'products.view_price');
+        $businessType = \Illuminate\Support\Facades\Schema::hasTable('general_settings')
+            ? strtolower((string) (\App\Models\GeneralSetting::first()?->business_type ?? ''))
+            : '';
+        $isRestaurant = ($businessType === 'restaurant');
         $query = $this->productQueryService->getExportQuery($request, $canViewCost, $canViewPrice);
 
         if ($format === 'pdf') {
             $products = $query->get();
 
-            $pdf = Pdf::loadView('exports.products-pdf', compact('products', 'canViewCost', 'canViewPrice'))
+            $pdf = Pdf::loadView('exports.products-pdf', compact('products', 'canViewCost', 'canViewPrice', 'isRestaurant'))
                 ->setPaper('a4', 'landscape')
                 ->setOption('isPhpEnabled', false)
                 ->setOption('isRemoteEnabled', false);
@@ -246,7 +250,7 @@ class ProductController extends Controller
         }
 
         $fileName = 'productos-' . now()->format('Y-m-d') . '.' . $format;
-        return Excel::download(new ProductsExport($query, $canViewCost, $canViewPrice), $fileName);
+        return Excel::download(new ProductsExport($query, $canViewCost, $canViewPrice, $businessType), $fileName);
     }
 
     /**
@@ -277,7 +281,7 @@ class ProductController extends Controller
         $labels = [];
         foreach ($validated['product_ids'] as $id) {
             $product = $productsById->get($id);
-            if (!$product) {
+            if (!$product || (bool) $product->no_pvp) {
                 continue;
             }
 
@@ -304,6 +308,12 @@ class ProductController extends Controller
                         ? 'Bs. ' . number_format($finalPrice, 2, ',', '.')
                         : '$' . number_format($finalPrice, 2, '.', ',')),
             ];
+        }
+
+        if (empty($labels)) {
+            return response()->json([
+                'message' => 'Los insumos marcados como NO PVP no tienen precio de venta para habladores.',
+            ], 422);
         }
 
         $pdf = Pdf::loadView('pdf.shelf_labels', [

@@ -11,12 +11,16 @@ const { canEdit, canDelete, canViewPrice } = useProductPermissions();
 const brandingStore = useBrandingStore();
 const catalogStore = useProductCatalogStore();
 const { laboratories, groups } = storeToRefs(catalogStore);
-const { isPharmacy, isSaasAdmin, labels } = storeToRefs(brandingStore);
+const { isPharmacy, isRestaurant, isSaasAdmin, labels } = storeToRefs(brandingStore);
 
 const props = defineProps({
   selectedProducts: {
     type: Array,
     required: true,
+  },
+  products: {
+    type: Array,
+    default: () => [],
   },
   categories: {
     type: Array,
@@ -35,6 +39,8 @@ const isBulkLabMenuOpen = ref(false);
 const isBulkGroupMenuOpen = ref(false);
 const isBulkActiveMenuOpen = ref(false);
 const isBulkPharmacyMenuOpen = ref(false);
+const isBulkRestaurantTypeMenuOpen = ref(false);
+const isBulkColdChainMenuOpen = ref(false);
 const isBulkLabelsMenuOpen = ref(false);
 const isProcessing = ref(false);
 
@@ -78,6 +84,8 @@ const executeBulkAction = async (action, value = null) => {
     isBulkGroupMenuOpen.value = false;
     isBulkActiveMenuOpen.value = false;
     isBulkPharmacyMenuOpen.value = false;
+    isBulkRestaurantTypeMenuOpen.value = false;
+    isBulkColdChainMenuOpen.value = false;
     emit("clear-selection");
     notifyRefresh();
   } catch (error) {
@@ -89,13 +97,26 @@ const executeBulkAction = async (action, value = null) => {
 
 const printShelfLabels = async (format) => {
   if (!props.selectedProducts.length || isProcessing.value) return;
+
+  const selectedItems = props.products.filter((p) => props.selectedProducts.includes(p.id));
+  let targetIds = props.selectedProducts;
+  if (selectedItems.length > 0) {
+    const pvpItems = selectedItems.filter((p) => !p.no_pvp);
+    if (pvpItems.length === 0) {
+      toast.warning("Los insumos marcados como NO PVP no tienen precio de venta para habladores.");
+      isBulkLabelsMenuOpen.value = false;
+      return;
+    }
+    targetIds = pvpItems.map((p) => p.id);
+  }
+
   isProcessing.value = true;
   isBulkLabelsMenuOpen.value = false;
   try {
     const response = await axios.post(
       "/products/shelf-labels",
       {
-        product_ids: props.selectedProducts,
+        product_ids: targetIds,
         format,
       },
       { responseType: "blob" }
@@ -104,7 +125,14 @@ const printShelfLabels = async (format) => {
     window.open(url, "_blank");
     setTimeout(() => window.URL.revokeObjectURL(url), 15000);
   } catch (error) {
-    toast.error(error?.response?.data?.message || "Error al generar habladores PDF.");
+    let errorMessage = error?.response?.data?.message;
+    if (!errorMessage && error?.response?.data instanceof Blob) {
+      try {
+        const text = await error.response.data.text();
+        errorMessage = JSON.parse(text)?.message;
+      } catch (_) {}
+    }
+    toast.error(errorMessage || "Error al generar habladores PDF.");
   } finally {
     isProcessing.value = false;
   }
@@ -288,6 +316,47 @@ const printShelfLabels = async (format) => {
               <VListItem prepend-icon="tabler-discount" title="Permitir en Promos" @click="executeBulkAction('set-exclude-promotions', false)" />
             </VList>
           </VMenu>
+
+          <!-- Reglas Restaurante -->
+          <template v-if="canEdit && isRestaurant">
+            <VMenu v-model="isBulkRestaurantTypeMenuOpen" location="top center" offset="12px">
+              <template #activator="{ props: menuProps }">
+                <VBtn
+                  v-bind="menuProps"
+                  color="primary"
+                  variant="tonal"
+                  class="rounded-lg font-weight-bold"
+                  size="small"
+                  prepend-icon="tabler-tags"
+                >
+                  Tipo de ítem
+                </VBtn>
+              </template>
+              <VList density="compact" class="rounded-lg">
+                <VListItem prepend-icon="tabler-chef-hat" title="Marcar como Insumo (NO PVP)" @click="executeBulkAction('set-no-pvp', true)" />
+                <VListItem prepend-icon="tabler-currency-dollar" title="Marcar como PVP" @click="executeBulkAction('set-no-pvp', false)" />
+              </VList>
+            </VMenu>
+
+            <VMenu v-model="isBulkColdChainMenuOpen" location="top center" offset="12px">
+              <template #activator="{ props: menuProps }">
+                <VBtn
+                  v-bind="menuProps"
+                  color="info"
+                  variant="tonal"
+                  class="rounded-lg font-weight-bold"
+                  size="small"
+                  prepend-icon="tabler-snowflake"
+                >
+                  Refrigerado
+                </VBtn>
+              </template>
+              <VList density="compact" class="rounded-lg">
+                <VListItem prepend-icon="tabler-snowflake" title="Refrigerado: Sí" @click="executeBulkAction('set-cold-chain', true)" />
+                <VListItem prepend-icon="tabler-snowflake-off" title="Refrigerado: No" @click="executeBulkAction('set-cold-chain', false)" />
+              </VList>
+            </VMenu>
+          </template>
 
           <!-- Eliminar Masivo -->
           <VBtn
