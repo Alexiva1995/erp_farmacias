@@ -129,8 +129,10 @@ class BackfillProductPriceHistoryCommand extends Command
                     continue;
                 }
 
-                $rawDate = $row->created_invoice_date ?: $row->invoice_created_at;
-                $timestamp = $rawDate ? Carbon::parse((string) $rawDate) : now();
+                $timestamp = $this->resolveSafeTimestamp(
+                    $row->created_invoice_date,
+                    $row->invoice_created_at
+                );
 
                 $payload = [
                     'product_id' => $productId,
@@ -164,5 +166,33 @@ class BackfillProductPriceHistoryCommand extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Resuelve un timestamp seguro dentro del rango válido de MySQL TIMESTAMP (2000–2037).
+     */
+    private function resolveSafeTimestamp(mixed $invoiceDate, mixed $fallbackCreatedAt): Carbon
+    {
+        foreach ([$invoiceDate, $fallbackCreatedAt] as $candidate) {
+            if ($candidate === null) {
+                continue;
+            }
+
+            $value = trim((string) $candidate);
+            if ($value === '' || str_starts_with($value, '0000-00-00')) {
+                continue;
+            }
+
+            try {
+                $parsed = Carbon::parse($value);
+                if ($parsed->year >= 2000 && $parsed->year <= 2037) {
+                    return $parsed;
+                }
+            } catch (\Throwable $e) {
+                continue;
+            }
+        }
+
+        return now();
     }
 }

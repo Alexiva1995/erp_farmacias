@@ -387,4 +387,46 @@ class ProductPriceHistoryPurchasesTest extends TestCase
 
         $this->assertSame(1, ProductPriceHistory::count());
     }
+
+    public function test_backfill_command_falls_back_to_invoice_created_at_when_invoice_date_is_out_of_range(): void
+    {
+        $user = $this->actingAsRole(1);
+        $supplier = $this->makeSupplier('Drogueria Fecha Invalida');
+        $product = $this->makeProduct();
+
+        $invoice = $this->makeInvoice($supplier, $user, [
+            'invoice_number' => 'FAC-BAD-DATE-01',
+            'status' => 'ordered',
+            'created_invoice_date' => '2026-02-10',
+        ]);
+
+        // Simular dato histórico mal tipeado en BD (fuera de rango TIMESTAMP de MySQL)
+        \Illuminate\Support\Facades\DB::table('invoices')
+            ->where('id', $invoice->id)
+            ->update([
+                'created_invoice_date' => '0006-01-13',
+                'created_at' => '2026-02-10 14:30:00',
+            ]);
+
+        InvoiceDetail::create([
+            'invoice_id' => $invoice->id,
+            'product_id' => $product->id,
+            'lot_number' => 'L-BAD-1',
+            'expiration_date' => '2027-06-01',
+            'quantity' => 5,
+            'unit_cost' => 6.50,
+            'total_cost' => 32.50,
+            'location' => 'PRINCIPAL',
+        ]);
+
+        $this->artisan('products:backfill-price-history')
+            ->assertExitCode(0);
+
+        $record = ProductPriceHistory::where('product_id', $product->id)
+            ->where('reference', 'FAC-BAD-DATE-01')
+            ->first();
+
+        $this->assertNotNull($record);
+        $this->assertSame('2026-02-10 14:30:00', $record->created_at?->format('Y-m-d H:i:s'));
+    }
 }
