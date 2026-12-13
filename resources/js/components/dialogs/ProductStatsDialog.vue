@@ -45,6 +45,7 @@ const stats = ref(null);
 
 // Estado para carga bajo demanda de Historial de Precios (cacheado por product.id mientras el modal esté abierto)
 const priceHistory = ref([]);
+const priceHistorySummary = ref(null);
 const loadingPriceHistory = ref(false);
 const loadedPriceHistoryForId = ref(null);
 
@@ -251,10 +252,12 @@ const fetchPriceHistory = async () => {
   try {
     const { data } = await axios.get(`/products/${productId}/price-history`);
     priceHistory.value = Array.isArray(data?.data) ? data.data : [];
+    priceHistorySummary.value = data?.summary ?? null;
     loadedPriceHistoryForId.value = productId;
   } catch (error) {
     console.error("Error al cargar historial de precios:", error);
     priceHistory.value = [];
+    priceHistorySummary.value = null;
   } finally {
     loadingPriceHistory.value = false;
   }
@@ -266,6 +269,7 @@ watch(
     stats.value = null;
     activeTab.value = "resumen";
     priceHistory.value = [];
+    priceHistorySummary.value = null;
     loadedPriceHistoryForId.value = null;
     if (val) {
       fetchStats();
@@ -277,6 +281,7 @@ watch(
   () => props.product?.id,
   () => {
     priceHistory.value = [];
+    priceHistorySummary.value = null;
     loadedPriceHistoryForId.value = null;
     if (props.modelValue && activeTab.value === "precios") {
       fetchPriceHistory();
@@ -408,10 +413,27 @@ const formatDateTime = (iso) => {
 
 const sourceLabels = {
   manual: "Manual",
+  purchase: "Compra",
   invoice: "Factura",
   bulk: "Masivo",
   import: "Importación",
 };
+
+const lastCostVariationPct = computed(() => {
+  const val = priceHistorySummary.value?.last_cost_variation_pct;
+  return val !== null && val !== undefined ? Number(val) : null;
+});
+
+const lastCostVariationColor = computed(() => {
+  if (lastCostVariationPct.value === null || lastCostVariationPct.value === 0) return "secondary";
+  return lastCostVariationPct.value < 0 ? "success" : "error";
+});
+
+const lastCostVariationLabel = computed(() => {
+  if (lastCostVariationPct.value === null) return "—";
+  const prefix = lastCostVariationPct.value > 0 ? "+" : "";
+  return `${prefix}${lastCostVariationPct.value}%`;
+});
 
 const closeDialog = () => {
   emit("update:modelValue", false);
@@ -839,57 +861,126 @@ const closeDialog = () => {
                 <VSkeletonLoader type="table-row-divider@4" />
               </div>
 
-              <VTable v-else-if="priceHistory.length > 0" density="compact">
-                <thead>
-                  <tr>
-                    <th class="text-uppercase text-caption font-weight-black">Fecha</th>
-                    <th class="text-uppercase text-caption font-weight-black">Usuario</th>
-                    <th class="text-uppercase text-caption font-weight-black">Origen</th>
-                    <th v-if="canViewCost" class="text-uppercase text-caption font-weight-black text-end">Costo (Ant → Nvo)</th>
-                    <th v-if="canViewPrice" class="text-uppercase text-caption font-weight-black text-end">P.V.P (Ant → Nvo)</th>
-                    <th v-if="canViewCost && canViewPrice" class="text-uppercase text-caption font-weight-black text-end">Margen</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="entry in priceHistory" :key="entry.id">
-                    <td class="text-caption">{{ formatDateTime(entry.created_at) }}</td>
-                    <td class="text-caption font-weight-bold">{{ entry.user?.name || 'Sistema' }}</td>
-                    <td>
-                      <VChip size="x-small" variant="tonal" color="secondary" class="font-weight-bold">
-                        {{ sourceLabels[entry.source] || entry.source }}
-                      </VChip>
-                    </td>
-                    <td v-if="canViewCost" class="text-end text-caption">
-                      <span>${{ Number(entry.old_unit_cost ?? 0).toFixed(2) }} → </span>
-                      <strong class="text-high-emphasis">${{ Number(entry.new_unit_cost ?? 0).toFixed(2) }}</strong>
-                      <span
-                        v-if="entry.cost_diff_pct !== null"
-                        class="ms-1 text-super-xs font-weight-bold"
-                        :class="entry.cost_diff_pct > 0 ? 'text-error' : (entry.cost_diff_pct < 0 ? 'text-success' : 'text-disabled')"
+              <template v-else-if="priceHistory.length > 0">
+                <VRow
+                  v-if="canViewCost && priceHistorySummary"
+                  dense
+                  class="pa-3 pb-2 border-b bg-surface"
+                >
+                  <VCol cols="12" sm="4">
+                    <VCard variant="tonal" color="success" class="pa-2 rounded-lg">
+                      <div class="text-caption font-weight-bold text-uppercase">Costo más bajo</div>
+                      <div class="text-subtitle-2 font-weight-black">
+                        {{ priceHistorySummary.lowest_cost ? formatPrice(priceHistorySummary.lowest_cost.cost) : '—' }}
+                      </div>
+                      <div
+                        v-if="priceHistorySummary.lowest_cost?.supplier_name"
+                        class="text-caption text-truncate"
                       >
-                        ({{ entry.cost_diff_pct > 0 ? '+' : '' }}{{ entry.cost_diff_pct }}%)
-                      </span>
-                    </td>
-                    <td v-if="canViewPrice" class="text-end text-caption">
-                      <span>${{ Number(entry.old_sale_price ?? 0).toFixed(2) }} → </span>
-                      <strong class="text-primary">${{ Number(entry.new_sale_price ?? 0).toFixed(2) }}</strong>
-                      <span
-                        v-if="entry.price_diff_pct !== null"
-                        class="ms-1 text-super-xs font-weight-bold"
-                        :class="entry.price_diff_pct > 0 ? 'text-success' : (entry.price_diff_pct < 0 ? 'text-error' : 'text-disabled')"
+                        {{ priceHistorySummary.lowest_cost.supplier_name }}
+                      </div>
+                    </VCard>
+                  </VCol>
+
+                  <VCol cols="12" sm="4">
+                    <VCard variant="tonal" color="error" class="pa-2 rounded-lg">
+                      <div class="text-caption font-weight-bold text-uppercase">Costo más alto</div>
+                      <div class="text-subtitle-2 font-weight-black">
+                        {{ priceHistorySummary.highest_cost ? formatPrice(priceHistorySummary.highest_cost.cost) : '—' }}
+                      </div>
+                      <div
+                        v-if="priceHistorySummary.highest_cost?.supplier_name"
+                        class="text-caption text-truncate"
                       >
-                        ({{ entry.price_diff_pct > 0 ? '+' : '' }}{{ entry.price_diff_pct }}%)
-                      </span>
-                    </td>
-                    <td v-if="canViewCost && canViewPrice" class="text-end text-caption font-weight-bold">
-                      <span v-if="entry.margin_before !== null && entry.margin_after !== null">
-                        {{ entry.margin_before }}% → {{ entry.margin_after }}%
-                      </span>
-                      <span v-else class="text-disabled">—</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </VTable>
+                        {{ priceHistorySummary.highest_cost.supplier_name }}
+                      </div>
+                    </VCard>
+                  </VCol>
+
+                  <VCol cols="12" sm="4">
+                    <VCard variant="tonal" :color="lastCostVariationColor" class="pa-2 rounded-lg">
+                      <div class="text-caption font-weight-bold text-uppercase">Última variación</div>
+                      <div class="d-flex align-center mt-1">
+                        <VChip
+                          size="small"
+                          variant="flat"
+                          :color="lastCostVariationColor"
+                          class="font-weight-black"
+                        >
+                          {{ lastCostVariationLabel }}
+                        </VChip>
+                      </div>
+                    </VCard>
+                  </VCol>
+                </VRow>
+
+                <VTable density="compact">
+                  <thead>
+                    <tr>
+                      <th class="text-uppercase text-caption font-weight-black">Fecha</th>
+                      <th class="text-uppercase text-caption font-weight-black">Usuario</th>
+                      <th class="text-uppercase text-caption font-weight-black">Proveedor</th>
+                      <th class="text-uppercase text-caption font-weight-black">Origen</th>
+                      <th v-if="canViewCost" class="text-uppercase text-caption font-weight-black text-end">Costo (Ant → Nvo)</th>
+                      <th v-if="canViewPrice" class="text-uppercase text-caption font-weight-black text-end">P.V.P (Ant → Nvo)</th>
+                      <th v-if="canViewCost && canViewPrice" class="text-uppercase text-caption font-weight-black text-end">Margen</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="entry in priceHistory" :key="entry.id">
+                      <td class="text-caption">{{ formatDateTime(entry.created_at) }}</td>
+                      <td class="text-caption font-weight-bold">{{ entry.user?.name || 'Sistema' }}</td>
+                      <td class="text-caption">{{ entry.supplier_name || '—' }}</td>
+                      <td>
+                        <div class="d-flex align-center flex-wrap ga-1">
+                          <VChip
+                            size="x-small"
+                            variant="tonal"
+                            :color="entry.source === 'purchase' ? 'primary' : 'secondary'"
+                            class="font-weight-bold"
+                          >
+                            {{ sourceLabels[entry.source] || entry.source }}
+                          </VChip>
+                          <span
+                            v-if="entry.source === 'purchase' && entry.reference"
+                            class="text-caption text-medium-emphasis font-weight-medium"
+                          >
+                            #{{ entry.reference }}
+                          </span>
+                        </div>
+                      </td>
+                      <td v-if="canViewCost" class="text-end text-caption">
+                        <span>${{ Number(entry.old_unit_cost ?? 0).toFixed(2) }} → </span>
+                        <strong class="text-high-emphasis">${{ Number(entry.new_unit_cost ?? 0).toFixed(2) }}</strong>
+                        <span
+                          v-if="entry.cost_diff_pct !== null"
+                          class="ms-1 text-super-xs font-weight-bold"
+                          :class="entry.cost_diff_pct > 0 ? 'text-error' : (entry.cost_diff_pct < 0 ? 'text-success' : 'text-disabled')"
+                        >
+                          ({{ entry.cost_diff_pct > 0 ? '+' : '' }}{{ entry.cost_diff_pct }}%)
+                        </span>
+                      </td>
+                      <td v-if="canViewPrice" class="text-end text-caption">
+                        <span>${{ Number(entry.old_sale_price ?? 0).toFixed(2) }} → </span>
+                        <strong class="text-primary">${{ Number(entry.new_sale_price ?? 0).toFixed(2) }}</strong>
+                        <span
+                          v-if="entry.price_diff_pct !== null"
+                          class="ms-1 text-super-xs font-weight-bold"
+                          :class="entry.price_diff_pct > 0 ? 'text-success' : (entry.price_diff_pct < 0 ? 'text-error' : 'text-disabled')"
+                        >
+                          ({{ entry.price_diff_pct > 0 ? '+' : '' }}{{ entry.price_diff_pct }}%)
+                        </span>
+                      </td>
+                      <td v-if="canViewCost && canViewPrice" class="text-end text-caption font-weight-bold">
+                        <span v-if="entry.margin_before !== null && entry.margin_after !== null">
+                          {{ entry.margin_before }}% → {{ entry.margin_after }}%
+                        </span>
+                        <span v-else class="text-disabled">—</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </VTable>
+              </template>
 
               <div v-else class="pa-8 text-center text-caption text-medium-emphasis">
                 Aún no se han registrado cambios de costo o precio para este producto.

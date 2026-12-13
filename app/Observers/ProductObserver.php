@@ -182,6 +182,10 @@ class ProductObserver
             $newUnitCost = $incomingUnitCost; // Safe fallback
         }
 
+        // Capturar valores previos de costo y P.V.P. antes de actualizar sin eventos
+        $oldUnitCost = $product->unit_cost !== null ? round((float) $product->unit_cost, 4) : null;
+        $oldSalePrice = $product->sale_price !== null ? round((float) $product->sale_price, 4) : null;
+
         // Calcular precio de venta usando el motor unificado de rentabilidad (simple/compuesto + categoría + bloqueo)
         $newSalePrice = app(\App\Services\ProfitabilityServices::class)
             ->calculateSalePriceForProduct($product, $newUnitCost);
@@ -193,6 +197,38 @@ class ProductObserver
                 'sale_price' => $newSalePrice,
             ]);
         });
+
+        // Registrar trazabilidad en historial de precios por cada compra aprobada (aunque el costo no cambie)
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('product_price_histories')) {
+                $reference = !empty($invoice->invoice_number)
+                    ? trim((string) $invoice->invoice_number)
+                    : ('INV-' . $invoice->id);
+
+                $historyPayload = [
+                    'product_id' => $product->id,
+                    'user_id' => auth()->id() ?? $invoice->ordered_by ?? $invoice->registered_by,
+                    'old_unit_cost' => $oldUnitCost,
+                    'new_unit_cost' => round((float) $newUnitCost, 4),
+                    'old_sale_price' => $oldSalePrice,
+                    'new_sale_price' => round((float) $newSalePrice, 4),
+                    'source' => 'purchase',
+                    'notes' => 'Compra aprobada (' . $reference . ')',
+                ];
+
+                if (\Illuminate\Support\Facades\Schema::hasColumn('product_price_histories', 'supplier_id')) {
+                    $historyPayload['supplier_id'] = $invoice->supplier_id;
+                }
+
+                if (\Illuminate\Support\Facades\Schema::hasColumn('product_price_histories', 'reference')) {
+                    $historyPayload['reference'] = substr($reference, 0, 80);
+                }
+
+                \App\Models\ProductPriceHistory::create($historyPayload);
+            }
+        } catch (\Throwable $e) {
+            // Silenciar errores de auditoría para no interrumpir la aprobación de la compra
+        }
 
         \App\Services\Inventory\StockoutService::syncStockout($product, $stockAfter);
 

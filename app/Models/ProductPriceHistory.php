@@ -17,11 +17,13 @@ class ProductPriceHistory extends Model
     protected $fillable = [
         'product_id',
         'user_id',
+        'supplier_id',
         'old_unit_cost',
         'new_unit_cost',
         'old_sale_price',
         'new_sale_price',
         'source',
+        'reference',
         'notes',
     ];
 
@@ -46,5 +48,13 @@ class ProductPriceHistory extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Proveedor asociado a la compra que originó el cambio de costo.
+     */
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class);
     }
 }

@@ -510,11 +510,12 @@ class ProductController extends Controller
         $canViewCost = $request->user()?->can('viewCost', Product::class) ?? false;
         $canViewPrice = $request->user()?->can('viewPrice', Product::class) ?? false;
 
-        $history = $this->productQueryService->getProductPriceHistory($product, $canViewCost, $canViewPrice);
+        $result = $this->productQueryService->getProductPriceHistory($product, $canViewCost, $canViewPrice);
 
         return response()->json([
             'success' => true,
-            'data' => $history,
+            'data' => $result['data'],
+            'summary' => $result['summary'],
         ]);
     }
 

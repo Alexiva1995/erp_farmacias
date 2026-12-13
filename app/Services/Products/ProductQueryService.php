@@ -823,20 +823,28 @@ class ProductQueryService
     }
 
     /**
-     * Obtiene los últimos 50 cambios de costo y precio de un producto respetando permisos.
+     * Obtiene los últimos 50 cambios de costo y precio de un producto junto al resumen, respetando permisos.
      */
     public function getProductPriceHistory(Product $product, bool $canViewCost, bool $canViewPrice): array
     {
         if (!Schema::hasTable('product_price_histories')) {
-            return [];
+            return [
+                'data' => [],
+                'summary' => null,
+            ];
+        }
+
+        $relations = ['user:id,name'];
+        if (Schema::hasColumn('product_price_histories', 'supplier_id')) {
+            $relations[] = 'supplier:id,name';
         }
 
         $histories = $product->priceHistories()
-            ->with('user:id,name')
+            ->with($relations)
             ->limit(50)
             ->get();
 
-        return $histories->map(function ($row) use ($canViewCost, $canViewPrice) {
+        $rows = $histories->map(function ($row) use ($canViewCost, $canViewPrice) {
             $oldCost = $row->old_unit_cost !== null ? (float) $row->old_unit_cost : null;
             $newCost = $row->new_unit_cost !== null ? (float) $row->new_unit_cost : null;
             $oldPrice = $row->old_sale_price !== null ? (float) $row->old_sale_price : null;
@@ -861,6 +869,9 @@ class ProductQueryService
             return [
                 'id' => $row->id,
                 'source' => $row->source ?? 'manual',
+                'reference' => $row->reference ?? null,
+                'supplier_id' => $row->supplier_id ?? null,
+                'supplier_name' => $row->relationLoaded('supplier') ? $row->supplier?->name : null,
                 'notes' => $row->notes,
                 'created_at' => $row->created_at?->toISOString(),
                 'user' => $row->user ? [
@@ -877,6 +888,69 @@ class ProductQueryService
                 'margin_after' => $marginAfter,
             ];
         })->all();
+
+        $summary = null;
+
+        if ($canViewCost) {
+            $summaryRelations = Schema::hasColumn('product_price_histories', 'supplier_id')
+                ? ['supplier:id,name']
+                : [];
+
+            $lowest = $product->priceHistories()
+                ->with($summaryRelations)
+                ->whereNotNull('new_unit_cost')
+                ->where('new_unit_cost', '>', 0)
+                ->reorder('new_unit_cost', 'asc')
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->first();
+
+            $highest = $product->priceHistories()
+                ->with($summaryRelations)
+                ->whereNotNull('new_unit_cost')
+                ->where('new_unit_cost', '>', 0)
+                ->reorder('new_unit_cost', 'desc')
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->first();
+
+            $latestTwo = $product->priceHistories()
+                ->whereNotNull('new_unit_cost')
+                ->limit(2)
+                ->get(['new_unit_cost']);
+
+            $lastVariationPct = null;
+            if ($latestTwo->count() === 2) {
+                $latestCost = (float) $latestTwo[0]->new_unit_cost;
+                $previousCost = (float) $latestTwo[1]->new_unit_cost;
+                if ($previousCost > 0) {
+                    $lastVariationPct = round((($latestCost - $previousCost) / $previousCost) * 100, 2);
+                }
+            }
+
+            if ($lowest !== null || $highest !== null || $lastVariationPct !== null) {
+                $summary = [
+                    'lowest_cost' => $lowest ? [
+                        'cost' => round((float) $lowest->new_unit_cost, 4),
+                        'supplier_name' => $lowest->relationLoaded('supplier') ? $lowest->supplier?->name : null,
+                        'date' => $lowest->created_at?->toISOString(),
+                        'reference' => $lowest->reference ?? null,
+                    ] : null,
+                    'highest_cost' => $highest ? [
+                        'cost' => round((float) $highest->new_unit_cost, 4),
+                        'supplier_name' => $highest->relationLoaded('supplier') ? $highest->supplier?->name : null,
+                        'date' => $highest->created_at?->toISOString(),
+                        'reference' => $highest->reference ?? null,
+                    ] : null,
+                    'last_cost_variation_pct' => $lastVariationPct,
+                ];
+            }
+        }
+
+        return [
+            'data' => $rows,
+            'summary' => $summary,
+        ];
     }
 
     public function getFilteredQueryForProfitability(Request $request): Builder
