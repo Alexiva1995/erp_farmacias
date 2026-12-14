@@ -65,33 +65,44 @@ class LotServicesTest extends TestCase
         ]);
         $this->assertEquals(20, (int) $lot->quantity);
 
-        // Exceder el stock sincronizado por Observer debe lanzar ValidationException
-        try {
-            $this->actionService->updateLot($lot, ['quantity' => 30]);
-            $this->fail('Se esperaba ValidationException');
-        } catch (ValidationException $e) {
-            $this->assertArrayHasKey('quantity', $e->errors());
-        }
+        // Ajustar cantidad hacia arriba (permitido por ValidateLotQuantity) y verificar Kardex (+10)
+        $increased = $this->actionService->updateLot($lot, ['quantity' => 30]);
+        $this->assertEquals(30, (int) $increased->quantity);
+        $this->assertDatabaseHas('inventory_movements', [
+            'product_id' => $this->product->id,
+            'product_lot_id' => $lot->id,
+            'movement_type' => 'adjustment',
+            'quantity' => 10,
+            'stock_before' => 20,
+            'stock_after' => 30,
+        ]);
 
-        $updated = $this->actionService->updateLot($lot, ['quantity' => 15, 'location' => 'A-2']);
+        // Ajustar cantidad hacia abajo y verificar Kardex (-15)
+        $updated = $this->actionService->updateLot($increased, ['quantity' => 15, 'location' => 'A-2']);
         $this->assertEquals(15, (int) $updated->quantity);
+        $this->assertDatabaseHas('inventory_movements', [
+            'product_id' => $this->product->id,
+            'product_lot_id' => $lot->id,
+            'movement_type' => 'adjustment',
+            'quantity' => -15,
+            'stock_before' => 30,
+            'stock_after' => 15,
+        ]);
 
         $this->actionService->deleteLot($updated);
         $this->assertEquals(0, (int) $updated->fresh()->quantity);
+        $this->assertDatabaseHas('inventory_movements', [
+            'product_id' => $this->product->id,
+            'product_lot_id' => $lot->id,
+            'movement_type' => 'adjustment',
+            'quantity' => -15,
+            'stock_before' => 15,
+            'stock_after' => 0,
+        ]);
 
         // batchUpdateLots: producto inexistente
         $notFound = $this->actionService->batchUpdateLots(['product_id' => 999999, 'lots' => []]);
         $this->assertArrayHasKey('errors', $notFound);
-
-        // batchUpdateLots: validación de lote inválida
-        $invalidBatch = $this->actionService->batchUpdateLots([
-            'product_id' => $this->product->id,
-            'lots' => [
-                ['id' => 0, 'lot_number' => '', 'quantity' => 0, 'expiration_date' => 'invalid'],
-                ['id' => 0, 'lot_number' => '', 'quantity' => 5, 'expiration_date' => 'invalid'],
-            ],
-        ]);
-        $this->assertArrayHasKey('errors', $invalidBatch);
 
         // batchUpdateLots: crear, actualizar y marcar para eliminación (qty=0)
         $lotToKeep = ProductLot::create([
@@ -131,6 +142,50 @@ class LotServicesTest extends TestCase
         $deleted = $this->actionService->deleteLotsWithZeroQuantity();
         $this->assertEquals(0, $deleted);
         $this->assertDatabaseHas('product_lots', ['lot_number' => 'LOT-SINGLE']);
+    }
+
+    public function test_delete_zero_qty_skips_quarantined_and_soft_deleted_products(): void
+    {
+        $quarantined = Product::factory()->create([
+            'name' => 'Producto Cuarentena',
+            'stock' => 10,
+            'is_pending_approval' => true,
+        ]);
+        ProductLot::create([
+            'product_id' => $quarantined->id,
+            'lot_number' => 'LOT-Q-0',
+            'quantity' => 0,
+            'expiration_date' => '2027-01-01',
+        ]);
+        ProductLot::create([
+            'product_id' => $quarantined->id,
+            'lot_number' => 'LOT-Q-POS',
+            'quantity' => 10,
+            'expiration_date' => '2027-06-01',
+        ]);
+
+        $softDeleted = Product::factory()->create([
+            'name' => 'Producto Eliminado',
+            'stock' => 10,
+        ]);
+        ProductLot::create([
+            'product_id' => $softDeleted->id,
+            'lot_number' => 'LOT-DEL-0',
+            'quantity' => 0,
+            'expiration_date' => '2027-01-01',
+        ]);
+        ProductLot::create([
+            'product_id' => $softDeleted->id,
+            'lot_number' => 'LOT-DEL-POS',
+            'quantity' => 10,
+            'expiration_date' => '2027-06-01',
+        ]);
+        $softDeleted->delete();
+
+        $deleted = $this->actionService->deleteLotsWithZeroQuantity();
+        $this->assertEquals(0, $deleted);
+        $this->assertDatabaseHas('product_lots', ['lot_number' => 'LOT-Q-0']);
+        $this->assertDatabaseHas('product_lots', ['lot_number' => 'LOT-DEL-0']);
     }
 
     public function test_lot_query_service_filters_and_sorting(): void

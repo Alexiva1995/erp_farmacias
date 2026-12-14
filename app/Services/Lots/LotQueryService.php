@@ -14,34 +14,56 @@ class LotQueryService
 {
     public function getFilteredQuery(Request $request)
     {
+        $isLightweight = $request->boolean('lightweight');
+        $with = [
+            'product:id,name,active_ingredient,presentation,unit_of_measure,photo_url,psychotropic,iva,is_colombian_origin,laboratory_id,origin_id',
+            'product.laboratory:id,name',
+        ];
+
+        if (!$isLightweight) {
+            $with[] = 'product.origin:id,name';
+            $with[] = 'supplier:id,name';
+        } else {
+            $with[] = 'supplier:id,name';
+        }
+
         $query = ProductLot::query()
             ->select('product_lots.*')
             ->whereHas('product', function ($productQuery) {
                 $productQuery->where('is_sub_recipe', false)->orWhereNull('is_sub_recipe');
             })
-            ->with(['product.laboratory', 'supplier', 'product.origin']);
+            ->with($with);
 
         $isStrictSearch = filter_var($request->get('isStrictSearch'), FILTER_VALIDATE_BOOLEAN);
 
-        if ($request->has('productId') && !empty($request->productId)) {
-            $query->where('product_id', $request->productId);
+        if ($request->filled('productId')) {
+            $query->where('product_id', $request->input('productId'));
         }
         // Removido el filtro de cantidad > 0 para mostrar todos los lotes
 
-        if ($request->has('search') && !empty($request->search)) {
-            $searchTerm = $request->search;
-            $query->where(function ($q) use ($searchTerm, $isStrictSearch) {
-                if ($isStrictSearch) {
-                    // Búsqueda estricta: usar REGEXP con límites de palabra para coincidencias exactas
-                    // Esto evita que "loratadina" coincida con "desloratadina"
+        $searchTerm = $request->input('search') ?? $request->input('q');
+        if (!empty($searchTerm)) {
+            $isMysql = DB::getDriverName() === 'mysql';
+            $query->where(function ($q) use ($searchTerm, $isStrictSearch, $isMysql) {
+                if ($isStrictSearch && $isMysql) {
+                    // Búsqueda estricta: usar REGEXP con límites de palabra para coincidencias exactas en MySQL
                     $escapedTerm = preg_quote($searchTerm, '/');
-                    // Buscar palabra completa: al inicio del string, al final, o con espacios/caracteres no alfanuméricos alrededor
                     $pattern = "(^|[^a-zA-Z0-9]){$escapedTerm}([^a-zA-Z0-9]|$)";
 
                     $q->whereRaw("lot_number REGEXP ?", [$pattern])
                         ->orWhereHas('product', function ($productQuery) use ($pattern, $searchTerm) {
                             $productQuery->whereRaw("name REGEXP ?", [$pattern])
                                 ->orWhereRaw("active_ingredient REGEXP ?", [$pattern])
+                                ->orWhere('barcode', '=', $searchTerm)
+                                ->orWhere('id', '=', $searchTerm);
+                        });
+                } elseif ($isStrictSearch) {
+                    // Fallback compatible con SQLite (tests) cuando no existe REGEXP nativo
+                    $likeTerm = "%{$searchTerm}%";
+                    $q->where('lot_number', '=', $searchTerm)
+                        ->orWhereHas('product', function ($productQuery) use ($likeTerm, $searchTerm) {
+                            $productQuery->where('name', 'like', $likeTerm)
+                                ->orWhere('active_ingredient', 'like', $likeTerm)
                                 ->orWhere('barcode', '=', $searchTerm)
                                 ->orWhere('id', '=', $searchTerm);
                         });
@@ -72,32 +94,38 @@ class LotQueryService
             });
         }
 
-        if ($request->has('laboratoryId') && !empty($request->laboratoryId)) {
-            $query->whereHas('product', function ($productQuery) use ($request) {
-                $productQuery->where('laboratory_id', $request->laboratoryId);
+        $laboratoryId = $request->input('laboratoryId') ?? $request->input('laboratory_id');
+        if (!empty($laboratoryId)) {
+            $query->whereHas('product', function ($productQuery) use ($laboratoryId) {
+                $productQuery->where('laboratory_id', $laboratoryId);
             });
         }
 
-        if ($request->has('originId') && !empty($request->originId)) {
-            $query->whereHas('product', function ($productQuery) use ($request) {
-                $productQuery->where('origin_id', $request->originId);
+        $originId = $request->input('originId') ?? $request->input('origin_id');
+        if (!empty($originId)) {
+            $query->whereHas('product', function ($productQuery) use ($originId) {
+                $productQuery->where('origin_id', $originId);
             });
         }
 
-        if ($request->has('hasStock') && $request->hasStock !== null) {
-            if ($request->hasStock == 'true') {
+        $hasStockRaw = $request->input('hasStock') ?? $request->input('has_stock');
+        if ($hasStockRaw !== null && $hasStockRaw !== '') {
+            $hasStock = filter_var($hasStockRaw, FILTER_VALIDATE_BOOLEAN);
+            if ($hasStock) {
                 $query->where('quantity', '>', 0);
             } else {
                 $query->where('quantity', '<=', 0);
             }
         }
 
-        if ($request->has('startDate') && !empty($request->startDate)) {
-            $query->whereDate('expiration_date', '>=', $request->startDate);
+        $startDate = $request->input('startDate') ?? $request->input('start_date');
+        if (!empty($startDate)) {
+            $query->whereDate('expiration_date', '>=', $startDate);
         }
 
-        if ($request->has('endDate') && !empty($request->endDate)) {
-            $query->whereDate('expiration_date', '<=', $request->endDate);
+        $endDate = $request->input('endDate') ?? $request->input('end_date');
+        if (!empty($endDate)) {
+            $query->whereDate('expiration_date', '<=', $endDate);
         }
 
         // Aplicar ordenamiento
@@ -479,7 +507,11 @@ class LotQueryService
                 break;
 
             case 'expiration_date':
-                $query->orderBy('expiration_date', $orderBy);
+            case 'fefo':
+                // Orden FEFO compatible con MySQL y SQLite manteniendo fechas nulas al final
+                $query->orderByRaw('CASE WHEN product_lots.expiration_date IS NULL THEN 1 ELSE 0 END ASC');
+                $query->orderBy('product_lots.expiration_date', $orderBy);
+                $query->orderBy('product_lots.id', 'asc');
                 break;
 
             case 'created_at':

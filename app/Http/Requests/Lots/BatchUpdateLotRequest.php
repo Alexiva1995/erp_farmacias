@@ -2,13 +2,14 @@
 
 namespace App\Http\Requests\Lots;
 
+use App\Models\ProductLot;
 use Illuminate\Foundation\Http\FormRequest;
 
 class BatchUpdateLotRequest extends FormRequest
 {
     public function authorize()
     {
-        return true;
+        return $this->user()?->can('create', ProductLot::class) ?? false;
     }
 
     public function rules()
@@ -17,6 +18,7 @@ class BatchUpdateLotRequest extends FormRequest
             'product_id' => 'required|integer|exists:products,id',
             'lots' => 'required|array|min:1',
             'lots.*.id' => 'nullable|integer',
+            'lots.*.product_variant_id' => 'nullable|integer',
             'lots.*.lot_number' => 'required|string|max:255',
             'lots.*.quantity' => 'required|numeric|min:0',
             'lots.*.expiration_date' => 'required|date',

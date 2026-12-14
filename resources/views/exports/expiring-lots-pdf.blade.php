@@ -40,7 +40,7 @@
         @if(!empty($global_company_rif))
             <div style="font-size: 9px; color: #666;">RIF: {{ $global_company_rif }}</div>
         @endif
-        <h2 class="text-primary" style="margin: 4px 0 0 0; font-size: 13px;">Reporte de Productos por Caducar</h2>
+        <h2 class="text-primary" style="margin: 4px 0 0 0; font-size: 13px;">{{ $reportTitle ?? 'Reporte de Productos por Caducar' }}</h2>
         <div style="font-size: 9px; color: #666; margin-top: 2px;">
             Generado el: {{ now()->format('d/m/Y h:i A') }} | 
             Total encontrados: {{ count($lots) }}
@@ -68,8 +68,8 @@
                         <div style="font-size: 8px; color: #666;">{{ $lot->product->active_ingredient ?? 'S/A' }}</div>
                     </td>
                     <td class="text-uppercase">{{ $lot->product->laboratory->name ?? '—' }}</td>
-                    <td class="text-bold">{{ $lot->lot_number }}</td>
-                    <td class="text-error text-bold">{{ $lot->expiration_date->format('d/m/Y') }}</td>
+                    <td class="text-bold">{{ $lot->lot_number ?: '—' }}</td>
+                    <td class="text-error text-bold">{{ $lot->expiration_date?->format('d/m/Y') ?? '—' }}</td>
                     <td class="text-right text-bold">{{ number_format($lot->quantity, 0) }}</td>
                 </tr>
             @endforeach

@@ -274,6 +274,8 @@ const handleCleanZeroQuantity = async () => {
       :loading="loading"
       :items-per-page="itemsPerPage"
       :page="page"
+      empty-title="¡Todo Lotificado!"
+      empty-message="No hay productos pendientes de asignación de lotes en el catálogo."
       @update:options="updateTableOptions"
       @adjust-lots="handleAdjustLots"
     />

@@ -2,12 +2,16 @@
 import axios from "@/plugins/axios";
 import BarcodeScannerDialog from "@/components/dialogs/BarcodeScannerDialog.vue";
 import { toast } from "@/plugins/sweetalert";
-import { formatDateSimple, formatNumber } from "@/utils/formatters";
+import { extractDateOnly, formatDateSimple, formatNumber } from "@/utils/formatters";
 import { computed, ref, watch } from "vue";
+import { storeToRefs } from "pinia";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductFormatting } from "@/composables/useProductFormatting";
 
 const brandingStore = useBrandingStore();
-const isMiniMarket = computed(() => false);
+const { isMiniMarket } = storeToRefs(brandingStore);
+const { showLocations } = useProductFormatting();
+const hideLocationField = computed(() => isMiniMarket.value || !showLocations.value);
 
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
@@ -36,16 +40,7 @@ const isVisible = computed({
 let tempIdCounter = 0;
 
 const formatDateForInput = (dateString) => {
-  if (!dateString) return "";
-  try {
-    const date = new Date(dateString);
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  } catch (error) {
-    return "";
-  }
+  return extractDateOnly(dateString);
 };
 
 const initLots = (rawLots) => {
@@ -53,8 +48,9 @@ const initLots = (rawLots) => {
   distributedLots.value = lotsArray.map(lot => ({
     ...lot,
     id: lot.id,
+    product_variant_id: lot.product_variant_id ?? null,
     quantity: Number(lot.quantity) || 0,
-    location: lot.location || (isMiniMarket.value ? "LOCAL" : ""),
+    location: lot.location || (hideLocationField.value ? "LOCAL" : ""),
     lot_number: lot.lot_number || "",
     expiration_date: lot.expiration_date ? formatDateForInput(lot.expiration_date) : "",
   }));
@@ -155,7 +151,7 @@ const hasValidationErrors = computed(() => {
       hasErrors = true;
     }
 
-    if (!lot.location || String(lot.location).trim() === "") {
+    if (!hideLocationField.value && (!lot.location || String(lot.location).trim() === "")) {
       currentLotErrors.location = "Ubicación requerida";
       hasErrors = true;
     }
@@ -172,6 +168,7 @@ const hasValidationErrors = computed(() => {
 const canSave = computed(() => {
   if (Math.abs(discrepancy.value) > 0.0001) return false;
   if (hasValidationErrors.value) return false;
+  if (hideLocationField.value) return true;
   const missingLocation = distributedLots.value.some(
     lot => (Number(lot.quantity) || 0) > 0 && (!lot.location || String(lot.location).trim() === "")
   );
@@ -184,7 +181,7 @@ const handleAddNewLot = () => {
     isNew: true,
     lot_number: "",
     expiration_date: "",
-    location: isMiniMarket.value ? "LOCAL" : "",
+    location: hideLocationField.value ? "LOCAL" : "",
     quantity: 0,
   });
 };
@@ -220,6 +217,7 @@ const handleSave = () => {
     if (lot.isNew) {
       if (lotQuantity > 0) {
         newLots.push({
+          product_variant_id: lot.product_variant_id ?? null,
           lot_number: lot.lot_number,
           expiration_date: lot.expiration_date,
           location: lot.location || "",
@@ -233,6 +231,7 @@ const handleSave = () => {
         if (originalLot && Number(originalLot.quantity) !== 0) {
           updatedLots.push({
             id: lot.id,
+    product_variant_id: lot.product_variant_id ?? null,
             quantity: 0,
             lot_number: originalLot.lot_number || "",
             expiration_date: originalLot.expiration_date || "",
@@ -249,6 +248,7 @@ const handleSave = () => {
         if (hasChanges) {
           updatedLots.push({
             id: lot.id,
+    product_variant_id: lot.product_variant_id ?? null,
             quantity: lotQuantity,
             lot_number: lot.lot_number,
             expiration_date: lot.expiration_date,
@@ -276,6 +276,7 @@ const handleScan = (code) => {
   if (activeScannerLot.value) {
     activeScannerLot.value.lot_number = code;
   }
+  activeScannerLot.value = null;
   isScannerVisible.value = false;
 };
 </script>
@@ -407,7 +408,7 @@ const handleScan = (code) => {
             >
               <template #item.info="{ item }">
                 <VRow dense class="py-2">
-                  <VCol :cols="isMiniMarket ? 6 : 4">
+                  <VCol :cols="hideLocationField ? 6 : 4">
                     <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Lote</span>
                     <AppTextField
                       v-model="(item.raw || item).lot_number"
@@ -417,9 +418,22 @@ const handleScan = (code) => {
                       class="rounded-lg font-weight-black"
                       hide-details="auto"
                       :error-messages="lotErrors[(item.raw || item).isNew ? (item.raw || item).temp_id : (item.raw || item).id]?.lot_number"
-                    />
+                    >
+                      <template #append-inner>
+                        <VBtn
+                          icon="tabler-barcode"
+                          variant="text"
+                          size="x-small"
+                          color="primary"
+                          @click.stop="openScanner(item.raw || item)"
+                        >
+                          <VIcon icon="tabler-barcode" size="18" />
+                          <VTooltip activator="parent" location="top">Escanear código de lote</VTooltip>
+                        </VBtn>
+                      </template>
+                    </AppTextField>
                   </VCol>
-                  <VCol :cols="isMiniMarket ? 6 : 4">
+                  <VCol :cols="hideLocationField ? 6 : 4">
                     <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Vencimiento</span>
                     <AppTextField
                       v-model="(item.raw || item).expiration_date"
@@ -431,7 +445,7 @@ const handleScan = (code) => {
                       :error-messages="lotErrors[(item.raw || item).isNew ? (item.raw || item).temp_id : (item.raw || item).id]?.expiration_date"
                     />
                   </VCol>
-                  <VCol v-if="!isMiniMarket" cols="4">
+                  <VCol v-if="!hideLocationField" cols="4">
                     <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Ubicación</span>
                     <VAutocomplete
                       v-model="(item.raw || item).location"
@@ -535,9 +549,22 @@ const handleScan = (code) => {
                     density="comfortable"
                     class="rounded-lg font-weight-black"
                     :error-messages="lotErrors[item.isNew ? item.temp_id : item.id]?.lot_number"
-                  />
+                  >
+                    <template #append-inner>
+                      <VBtn
+                        icon="tabler-barcode"
+                        variant="text"
+                        size="x-small"
+                        color="primary"
+                        @click.stop="openScanner(item)"
+                      >
+                        <VIcon icon="tabler-barcode" size="18" />
+                        <VTooltip activator="parent" location="top">Escanear código de lote</VTooltip>
+                      </VBtn>
+                    </template>
+                  </AppTextField>
                 </VCol>
-                <VCol :cols="isMiniMarket ? 12 : 6">
+                <VCol :cols="hideLocationField ? 12 : 6">
                   <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Vencimiento</span>
                   <AppTextField
                     v-model="item.expiration_date"
@@ -548,7 +575,7 @@ const handleScan = (code) => {
                     :error-messages="lotErrors[item.isNew ? item.temp_id : item.id]?.expiration_date"
                   />
                 </VCol>
-                <VCol v-if="!isMiniMarket" cols="6">
+                <VCol v-if="!hideLocationField" cols="6">
                   <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Ubicación</span>
                   <VAutocomplete
                     v-model="item.location"
@@ -620,6 +647,11 @@ const handleScan = (code) => {
         </VRow>
       </VCardActions>
     </VCard>
+
+    <BarcodeScannerDialog
+      v-model="isScannerVisible"
+      @scan="handleScan"
+    />
   </VDialog>
 </template>
 

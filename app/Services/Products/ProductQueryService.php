@@ -20,15 +20,11 @@ class ProductQueryService
     /**
      * Prepara la consulta base para los productos.
      */
-    private function getBaseQuery(): Builder
+    private function getBaseQuery(bool $lightweight = false): Builder
     {
         $with = [
-            'category:id,name',
             'laboratory:id,name',
             'origin:id,name',
-            'group:id,name',
-            'profitability:id,product_id,profitability_percentage,is_locked',
-            'productSuppliers:id,product_id,supplier_id',
             'lots' => function ($query) {
                 $query->select(['id', 'product_id', 'lot_number', 'expiration_date', 'quantity', 'location'])
                       ->where('quantity', '>', 0)
@@ -36,11 +32,18 @@ class ProductQueryService
             },
         ];
 
-        if (Schema::hasTable('product_variants')) {
-            $with[] = 'variants';
-        }
-        if (Schema::hasTable('product_barcodes')) {
-            $with[] = 'barcodes:id,product_id,barcode,label';
+        if (!$lightweight) {
+            $with[] = 'category:id,name';
+            $with[] = 'group:id,name';
+            $with[] = 'profitability:id,product_id,profitability_percentage,is_locked';
+            $with[] = 'productSuppliers:id,product_id,supplier_id';
+
+            if (Schema::hasTable('product_variants')) {
+                $with[] = 'variants';
+            }
+            if (Schema::hasTable('product_barcodes')) {
+                $with[] = 'barcodes:id,product_id,barcode,label';
+            }
         }
 
         $query = Product::query()
@@ -70,6 +73,8 @@ class ProductQueryService
             }
         }
 
+        $today = now()->toDateString();
+
         $lotAggregates = DB::table('product_lots')
             ->select([
                 'product_id',
@@ -77,6 +82,10 @@ class ProductQueryService
                 DB::raw('MAX(expiration_date) as max_expiration_date'),
                 DB::raw('MIN(CASE WHEN quantity > 0 THEN expiration_date ELSE NULL END) as min_expiration_date'),
             ])
+            ->selectRaw(
+                'MIN(CASE WHEN quantity > 0 AND expiration_date >= ? THEN expiration_date ELSE NULL END) as next_expiration_date',
+                [$today]
+            )
             ->groupBy('product_id');
 
         return $query->leftJoinSub($lotAggregates, 'lot_sums', function ($join) {
@@ -127,12 +136,13 @@ class ProductQueryService
         } elseif (!empty($filters['q'])) {
             $searchTerm = trim($filters['q']);
             $isStrictSearch = $filters['isStrictSearch'] ?? false;
+            $includeLotSearch = !empty($filters['include_lot_search']);
 
             $hasVariantsTable = Schema::hasTable('product_variants');
             $hasVariantsSkuCol = $hasVariantsTable && Schema::hasColumn('product_variants', 'sku');
             $hasBarcodesTable = Schema::hasTable('product_barcodes');
 
-            $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch, $hasVariantsTable, $hasVariantsSkuCol, $hasBarcodesTable) {
+            $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch, $hasVariantsTable, $hasVariantsSkuCol, $hasBarcodesTable, $includeLotSearch) {
 
                 if ($isStrictSearch) {
                     // Búsqueda estricta: usar REGEXP con límites de palabra para coincidencias exactas
@@ -152,6 +162,9 @@ class ProductQueryService
                         $subQuery->orWhereHas('barcodes', function ($bQuery) use ($searchTerm) {
                             $bQuery->where('barcode', '=', $searchTerm);
                         });
+                    }
+                    if ($includeLotSearch) {
+                        $this->applyLotAndSupplierSearch($subQuery, '=', $searchTerm);
                     }
                 } else {
                     // Búsqueda normal: permite coincidencias parciales por nombre e ID exacto
@@ -179,13 +192,16 @@ class ProductQueryService
                         $subQuery->orWhereHas('laboratory', function ($labQuery) use ($searchTerm) {
                             $labQuery->where('name', 'like', "%{$searchTerm}%");
                         });
+                        if ($includeLotSearch) {
+                            $this->applyLotAndSupplierSearch($subQuery, 'like', "%{$searchTerm}%");
+                        }
                     } else {
                         $words = explode(' ', $searchTerm);
                         $words = array_filter(array_map('trim', $words));
                         foreach ($words as $word) {
                             if (empty($word)) continue;
                             $wordPattern = "%{$word}%";
-                            $subQuery->where(function ($wordQuery) use ($wordPattern, $word, $hasBarcodesTable) {
+                            $subQuery->where(function ($wordQuery) use ($wordPattern, $word, $hasBarcodesTable, $includeLotSearch) {
                                 // Para palabras numéricas: ID exacto; para el resto: LIKE
                                 $wordQuery->where('name', 'like', $wordPattern)
                                     ->orWhere('active_ingredient', 'like', $wordPattern)
@@ -197,6 +213,9 @@ class ProductQueryService
                                     $wordQuery->orWhereHas('barcodes', function ($bQuery) use ($wordPattern) {
                                         $bQuery->where('barcode', 'like', $wordPattern);
                                     });
+                                }
+                                if ($includeLotSearch) {
+                                    $this->applyLotAndSupplierSearch($wordQuery, 'like', $wordPattern);
                                 }
                                 if (ctype_digit($word)) {
                                     $wordQuery->orWhere('id', '=', (int) $word);
@@ -445,6 +464,35 @@ class ProductQueryService
     }
 
     /**
+     * Agrega búsqueda por número de lote y nombre de proveedor en lotes o proveedores asociados.
+     */
+    private function applyLotAndSupplierSearch(Builder $query, string $operator, string $value): void
+    {
+        $query->orWhereHas('lots', function ($lotQuery) use ($operator, $value) {
+            $lotQuery->where('lot_number', $operator, $value)
+                ->orWhereHas('supplier', function ($supQuery) use ($operator, $value) {
+                    $supQuery->where('name', $operator, $value);
+                });
+        })->orWhereHas('productSuppliers.supplier', function ($supQuery) use ($operator, $value) {
+            $supQuery->where('name', $operator, $value);
+        });
+    }
+
+    /**
+     * Resuelve un filtro booleano aceptando múltiples nombres de parámetro (camelCase / snake_case).
+     */
+    private function resolveBooleanFilter(Request $request, array $keys): ?bool
+    {
+        foreach ($keys as $key) {
+            if ($request->has($key) && $request->input($key) !== null && $request->input($key) !== '') {
+                return filter_var($request->input($key), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Aplica la ordenación a la consulta de productos.
      */
     private function applySorting(Builder $query, ?string $sortBy, string $orderBy): Builder
@@ -465,13 +513,18 @@ class ProductQueryService
 
             case 'valid_stock':
             case 'stock_calculado':
+            case 'quantity':
                 // Ordenar por stock calculado desde el agregado pre-calculado (compatible con MySQL y SQLite)
                 $this->joinLotAggregates($query);
                 return $query->orderByRaw("COALESCE(lot_sums.total_stock, 0) $orderBy");
 
             case 'next_expiration':
-                $subQuery = '(SELECT MIN(expiration_date) FROM product_lots WHERE product_lots.product_id = products.id AND product_lots.expiration_date >= CURDATE())';
-                return $query->orderByRaw("($subQuery) IS NULL, ($subQuery) $orderBy");
+            case 'expiration_date':
+                // Ordenar por próximo vencimiento vigente usando lot_sums (compatible con MySQL y SQLite)
+                $this->joinLotAggregates($query);
+                return $query
+                    ->orderByRaw('CASE WHEN lot_sums.next_expiration_date IS NULL THEN 1 ELSE 0 END ASC')
+                    ->orderBy('lot_sums.next_expiration_date', $orderBy);
 
             case 'most_sold':
                 return $query->orderByRaw("COALESCE((SELECT SUM(order_details.quantity) FROM order_details WHERE order_details.product_id = products.id), 0) $orderBy");
@@ -482,8 +535,7 @@ class ProductQueryService
             case 'product.name':
                 return $query->orderBy('products.name', $orderBy);
             case 'created_at':
-                return $query->orderBy('created_at', $orderBy);
-                break;
+                return $query->orderBy('products.created_at', $orderBy);
             case 'unit_cost':
                 // Ordenar por costo unitario como número decimal
                 return $query->orderByRaw("CAST(products.unit_cost AS DECIMAL(10,2)) " . strtoupper($orderBy));
@@ -522,23 +574,24 @@ class ProductQueryService
      */
     public function getFilteredQuery(Request $request): Builder
     {
-        $query = $this->getBaseQuery();
+        $query = $this->getBaseQuery($request->boolean('lightweight'));
 
         $filters = [
             'q' => $request->q,
             'productId' => $request->productId ?? $request->product_id ?? $request->id,
             'categoryId' => $request->categoryId ?? $request->category_id,
-            'laboratoryId' => $request->laboratoryId,
-            'originId' => $request->originId,
-            'groupId' => $request->groupId,
+            'laboratoryId' => $request->input('laboratoryId') ?? $request->input('laboratory_id'),
+            'originId' => $request->input('originId') ?? $request->input('origin_id'),
+            'groupId' => $request->input('groupId') ?? $request->input('group_id'),
             'supplierId' => $request->supplierId ?? $request->supplier_id,
             'withoutGroupOrCurrentGroup' => $request->withoutGroupOrCurrentGroup,
-            'hasStock' => $request->has('hasStock') ? filter_var($request->hasStock, FILTER_VALIDATE_BOOLEAN) : null,
-            'startDate' => $request->startDate,
-            'endDate' => $request->endDate,
+            'hasStock' => $this->resolveBooleanFilter($request, ['hasStock', 'has_stock']),
+            'startDate' => $request->input('startDate') ?? $request->input('start_date'),
+            'endDate' => $request->input('endDate') ?? $request->input('end_date'),
             'lockedValue' => $request->lockedValue,
             'is_psychotropic' => $request->is_psychotropic,
-            'isStrictSearch' => filter_var($request->get('isStrictSearch'), FILTER_VALIDATE_BOOLEAN),
+            'isStrictSearch' => filter_var($request->input('isStrictSearch') ?? $request->input('is_strict_search'), FILTER_VALIDATE_BOOLEAN),
+            'include_lot_search' => filter_var($request->input('include_lot_search') ?? $request->input('includeLotSearch'), FILTER_VALIDATE_BOOLEAN),
             'isScarce'       => filter_var($request->get('isScarce'), FILTER_VALIDATE_BOOLEAN),
             'onlyDeleted'    => filter_var($request->get('onlyDeleted'), FILTER_VALIDATE_BOOLEAN),
             'product_type'   => $request->input('product_type') ?? $request->input('productType'),

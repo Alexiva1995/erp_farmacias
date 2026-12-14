@@ -3,7 +3,10 @@
 import AppFilterBase from "@/components/AppFilterBase.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
-import { computed, onMounted, ref, watch } from "vue";
+import { useProductFormatting } from "@/composables/useProductFormatting";
+import { useProductPermissions } from "@/composables/useProductPermissions";
+import { storeToRefs } from "pinia";
+import { computed, ref, watch } from "vue";
 
 // defineProps and defineEmits code unchanged...
 // ... (rest of props) ...
@@ -25,6 +28,8 @@ const props = defineProps({
   isAdmin:            { type: Boolean, default: false },
   showAdd:            { type: Boolean, default: true },
   showCleanZero:      { type: Boolean, default: true },
+  viewMode:           { type: String,  default: "grouped" },
+  exportLoading:      { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -36,10 +41,12 @@ const emit = defineEmits([
   "update:startDate",
   "update:endDate",
   "update:isStrictSearch",
+  "update:viewMode",
   "clear",
   "add-lot",
   "sort",
   "clean-zero-quantity",
+  "export",
 ]);
 
 const stockOptions = [
@@ -59,16 +66,22 @@ const sortOptions = [
 
 const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
-const isRestaurant = computed(() => false);
-const isMiniMarket = computed(() => false);
+const { isPharmacy, isRestaurant, isMiniMarket, labels } = storeToRefs(brandingStore);
+const { showExpirations } = useProductFormatting();
+const { canCreate, canEdit, canDelete } = useProductPermissions();
 const currentUser = computed(() => authStore.user);
 const selectedSort = ref(null);
+const lastLoadedStorageKey = ref(null);
 
 const getStorageKey = () => `product_lots_sort_filter_user_${currentUser.value?.id || "anonymous"}`;
 
 const loadSavedSort = () => {
+  const storageKey = getStorageKey();
+  if (lastLoadedStorageKey.value === storageKey) return;
+  lastLoadedStorageKey.value = storageKey;
+
   try {
-    const saved = localStorage.getItem(getStorageKey());
+    const saved = localStorage.getItem(storageKey);
     if (saved) {
       const parsedSort = JSON.parse(saved);
       const isValidSort = sortOptions.find(opt => opt.key === parsedSort.key && opt.order === parsedSort.order);
@@ -97,16 +110,14 @@ const handleSortClick = (sortFilter) => {
   emit("sort", sortFilter);
 };
 
-onMounted(() => loadSavedSort());
-watch(() => currentUser.value?.id, (newVal) => { if(newVal) loadSavedSort(); }, { immediate: true });
+watch(() => currentUser.value?.id, () => { loadSavedSort(); }, { immediate: true });
 
 const hasAdvancedFilters = computed(() => {
   return !!(
     props.selectedLaboratory ||
-    (!isRestaurant.value && !isMiniMarket.value && props.selectedOrigin) ||
+    (isPharmacy.value && props.selectedOrigin) ||
     props.stockStatusFilter !== null ||
-    props.startDate ||
-    props.endDate
+    (showExpirations.value && (props.startDate || props.endDate))
   );
 });
 </script>
@@ -138,9 +149,59 @@ const hasAdvancedFilters = computed(() => {
     </template>
 
     <template #actions-extra>
-      <!-- Añadir Lote (Solo Admin) -->
+      <!-- Selector de Vista: Agrupada por Producto vs Plana FEFO -->
+      <VBtnToggle
+        :model-value="props.viewMode"
+        mandatory
+        density="compact"
+        color="primary"
+        variant="outlined"
+        class="mr-1"
+        @update:model-value="(val) => val && emit('update:viewMode', val)"
+      >
+        <VBtn value="grouped" size="small" icon>
+          <VIcon icon="tabler-packages" size="18" />
+          <VTooltip activator="parent" location="top">Agrupado por Producto</VTooltip>
+        </VBtn>
+        <VBtn value="fefo" size="small" icon>
+          <VIcon icon="tabler-calendar-time" size="18" />
+          <VTooltip activator="parent" location="top">Vista Plana FEFO</VTooltip>
+        </VBtn>
+      </VBtnToggle>
+
+      <!-- Exportar Excel / PDF con filtros activos -->
+      <VMenu location="bottom end">
+        <template #activator="{ props: menuProps }">
+          <VBtn
+            v-bind="menuProps"
+            icon
+            color="secondary"
+            variant="tonal"
+            size="38"
+            class="mr-1"
+            :loading="props.exportLoading"
+          >
+            <VIcon icon="tabler-download" />
+            <VTooltip activator="parent" location="top">Exportar Lotes</VTooltip>
+          </VBtn>
+        </template>
+        <VList density="compact">
+          <VListItem
+            prepend-icon="tabler-file-spreadsheet"
+            title="Exportar Excel (.xlsx)"
+            @click="emit('export', 'xlsx')"
+          />
+          <VListItem
+            prepend-icon="tabler-file-type-pdf"
+            title="Exportar PDF (.pdf)"
+            @click="emit('export', 'pdf')"
+          />
+        </VList>
+      </VMenu>
+
+      <!-- Añadir Lote (Supervisor, Almacén y Despacho, Admin) -->
       <VBtn
-        v-if="props.isAdmin && props.showAdd"
+        v-if="(canCreate || canEdit) && props.showAdd"
         icon
         color="primary"
         variant="flat"
@@ -152,9 +213,9 @@ const hasAdvancedFilters = computed(() => {
         <VTooltip activator="parent" location="top">Añadir Lote</VTooltip>
       </VBtn>
 
-      <!-- Limpiar Cantidades Cero (Solo Admin) -->
+      <!-- Limpiar Cantidades Cero (Solo canDelete / Admin) -->
       <VBtn
-        v-if="props.isAdmin && props.showCleanZero"
+        v-if="(canDelete || props.isAdmin) && props.showCleanZero"
         icon
         color="error"
         variant="tonal"
@@ -174,7 +235,7 @@ const hasAdvancedFilters = computed(() => {
            :model-value="props.selectedLaboratory"
            :items="props.laboratories"
            :loading="props.loading"
-           :placeholder="isRestaurant || isMiniMarket ? 'Marca' : 'Laboratorio'"
+           :placeholder="labels.laboratorySingular"
            item-title="name"
            item-value="id"
            clearable
@@ -185,8 +246,8 @@ const hasAdvancedFilters = computed(() => {
          />
        </VCol>
 
-       <!-- Origen (Oculto en Restaurante y Mini Market) -->
-       <VCol v-if="!isRestaurant && !isMiniMarket" cols="12" sm="6" md="2">
+       <!-- Origen (Solo Farmacia) -->
+       <VCol v-if="isPharmacy" cols="12" sm="6" md="2">
          <VSelect
            :model-value="props.selectedOrigin"
            placeholder="Origen"
@@ -216,7 +277,7 @@ const hasAdvancedFilters = computed(() => {
       </VCol>
 
       <!-- Vencimiento Desde -->
-      <VCol cols="12" sm="6" md="3">
+      <VCol v-if="showExpirations" cols="12" sm="6" md="3">
         <AppDateTimePicker
           :model-value="props.startDate"
           placeholder="Vencimiento Desde"
@@ -230,7 +291,7 @@ const hasAdvancedFilters = computed(() => {
       </VCol>
 
       <!-- Vencimiento Hasta -->
-      <VCol cols="12" sm="6" md="3">
+      <VCol v-if="showExpirations" cols="12" sm="6" md="3">
         <AppDateTimePicker
           :model-value="props.endDate"
           placeholder="Vencimiento Hasta"

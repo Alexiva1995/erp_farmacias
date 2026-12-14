@@ -60,12 +60,14 @@ class ProductController extends Controller
         $query = $this->productQueryService->getFilteredQuery($request);
         $perPage = (int) $request->input('itemsPerPage', 10);
 
+        $isLightweight = $request->boolean('lightweight');
+
         if ($perPage < 1) {
             // Limitar resultados sin paginación a un tope seguro para evitar descargas masivas sin control
             $items = $query->limit(self::MAX_ITEMS_PER_PAGE)->get();
             if ($isMasterContext) {
                 $this->masterCatalogBranchService->attachActiveBranches($items);
-            } else {
+            } elseif (!$isLightweight) {
                 ProductQueryService::attachMasterPhotos($items);
             }
             return response()->json(['data' => ProductResource::collection($items), 'total' => $items->count()]);
@@ -75,7 +77,7 @@ class ProductController extends Controller
         $paginatedResult = $query->paginate($perPage);
         if ($isMasterContext) {
             $this->masterCatalogBranchService->attachActiveBranches($paginatedResult->items());
-        } else {
+        } elseif (!$isLightweight) {
             ProductQueryService::attachMasterPhotos($paginatedResult->items());
         }
 

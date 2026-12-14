@@ -1,17 +1,59 @@
 import { formatCurrency } from './currencyFormatter';
 
 /**
- * Formatea una fecha a YYYY-MM-DD (Hora Local).
+ * Extrae la porción YYYY-MM-DD de una fecha sin conversión a hora local UTC.
+ * @param {string|Date} dateValue
+ * @returns {string}
+ */
+export const extractDateOnly = (dateValue) => {
+  if (!dateValue) return "";
+  if (dateValue instanceof Date) {
+    if (isNaN(dateValue.getTime())) return "";
+    const year = dateValue.getFullYear();
+    const month = String(dateValue.getMonth() + 1).padStart(2, "0");
+    const day = String(dateValue.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+  const str = String(dateValue).trim();
+  const match = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return `${match[1]}-${match[2]}-${match[3]}`;
+  }
+  return "";
+};
+
+/**
+ * Parsea una fecha YYYY-MM-DD (o timestamp ISO/SQL) a Date en medianoche local sin desfase UTC.
+ * @param {string|Date} dateValue
+ * @returns {Date|null}
+ */
+export const parseLocalDate = (dateValue) => {
+  if (!dateValue) return null;
+  if (dateValue instanceof Date) {
+    if (isNaN(dateValue.getTime())) return null;
+    return new Date(dateValue.getFullYear(), dateValue.getMonth(), dateValue.getDate());
+  }
+  const dateOnly = extractDateOnly(dateValue);
+  if (dateOnly) {
+    const [year, month, day] = dateOnly.split("-").map(Number);
+    const localDate = new Date(year, month - 1, day);
+    return isNaN(localDate.getTime()) ? null : localDate;
+  }
+  const fallback = new Date(dateValue);
+  if (isNaN(fallback.getTime())) return null;
+  return new Date(fallback.getFullYear(), fallback.getMonth(), fallback.getDate());
+};
+
+/**
+ * Formatea una fecha a YYYY-MM-DD (sin corrimiento de zona horaria).
  * @param {string|Date} dateString 
  * @returns {string}
  */
 export const formatDateSimple = (dateString) => {
   if (!dateString) return "N/A";
   try {
-    // Si viene solo fecha YYYY-MM-DD sin hora, evitar conversiones de zona horaria
-    if (typeof dateString === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateString.trim())) {
-      return dateString.trim();
-    }
+    const dateOnly = extractDateOnly(dateString);
+    if (dateOnly) return dateOnly;
     const date = new Date(dateString);
     if (isNaN(date.getTime())) return "Fecha inválida";
     const year = date.getFullYear();
@@ -67,7 +109,10 @@ export const calculateValidStock = (product) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   return product.lots
-    .filter((lot) => lot.expiration_date && new Date(lot.expiration_date) >= today)
+    .filter((lot) => {
+      const expDate = parseLocalDate(lot.expiration_date);
+      return expDate && expDate >= today;
+    })
     .reduce((sum, lot) => sum + Number(lot.quantity || 0), 0);
 };
 
@@ -81,13 +126,12 @@ export const nextExpirationDate = (product) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const validLots = product.lots.filter((lot) => {
-    if (!lot.expiration_date) return false;
-    const expirationDate = new Date(lot.expiration_date);
-    return !isNaN(expirationDate.getTime()) && expirationDate >= today;
+    const expirationDate = parseLocalDate(lot.expiration_date);
+    return expirationDate && expirationDate >= today;
   });
   if (validLots.length === 0) return "Todos expiraron";
-  validLots.sort((a, b) => new Date(a.expiration_date) - new Date(b.expiration_date));
-  return validLots[0].expiration_date;
+  validLots.sort((a, b) => parseLocalDate(a.expiration_date) - parseLocalDate(b.expiration_date));
+  return extractDateOnly(validLots[0].expiration_date) || formatDateSimple(validLots[0].expiration_date);
 };
 
 /**

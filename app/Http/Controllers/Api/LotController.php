@@ -2,16 +2,23 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exports\ExpiringLotsExport;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Lots\BatchUpdateLotRequest;
 use App\Http\Requests\Lots\StoreLotRequest;
 use App\Http\Requests\Lots\UpdateLotRequest;
-use App\Http\Requests\Lots\BatchUpdateLotRequest;
+use App\Http\Resources\ProductLotResource;
+use App\Models\GeneralSetting;
+use App\Models\Product;
 use App\Models\ProductLot;
 use App\Services\Lots\LotActionService;
 use App\Services\Lots\LotQueryService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Maatwebsite\Excel\Facades\Excel;
 
 class LotController extends Controller
 {
@@ -21,36 +28,101 @@ class LotController extends Controller
     ) {
     }
 
+    /**
+     * Verifica que el módulo de lotes esté habilitado para la vertical actual.
+     */
+    private function ensureLotsEnabled(): void
+    {
+        $setting = GeneralSetting::query()->select(['enable_lots', 'business_type'])->first();
+        $enableLots = $setting?->enable_lots ?? true;
+
+        if ($enableLots === false || in_array($setting?->business_type, ['sports_rental', 'saas_admin'], true)) {
+            abort(403, 'El módulo de lotes está deshabilitado para esta vertical.');
+        }
+    }
+
     public function index(Request $request)
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
         $query = $this->lotQueryService->getFilteredQuery($request);
 
         $perPage = (int) $request->get('itemsPerPage', 10);
 
         if ($perPage < 1) {
-            $items = $query->get();
+            $items = ProductLotResource::collection($query->get())->resolve($request);
 
             return response()->json([
                 'data' => [
                     'data' => $items,
-                    'total' => $items->count(),
+                    'total' => count($items),
                 ],
             ]);
         }
 
+        $paginated = $query->paginate($perPage);
+
         return response()->json([
-            'data' => $query->paginate($perPage),
+            'data' => [
+                'data' => ProductLotResource::collection($paginated->items())->resolve($request),
+                'current_page' => $paginated->currentPage(),
+                'last_page' => $paginated->lastPage(),
+                'per_page' => $paginated->perPage(),
+                'total' => $paginated->total(),
+            ],
         ]);
+    }
+
+    /**
+     * Exporta los lotes filtrados en formato Excel (xlsx) o PDF reutilizando ExpiringLotsExport.
+     */
+    public function export(Request $request)
+    {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
+        ini_set('memory_limit', '512M');
+        set_time_limit(300);
+
+        if (!$request->filled('sortBy')) {
+            $request->merge([
+                'sortBy' => 'expiration_date',
+                'orderBy' => 'asc',
+            ]);
+        }
+
+        $query = $this->lotQueryService->getFilteredQuery($request);
+        $format = strtolower((string) $request->input('format', 'xlsx'));
+
+        if ($format === 'pdf') {
+            $lots = $query->limit(2000)->get();
+            $reportTitle = 'Reporte de Lotes (FEFO)';
+
+            $pdfContent = Pdf::loadView('exports.expiring-lots-pdf', compact('lots', 'reportTitle'))
+                ->setPaper('a4', 'landscape');
+
+            return $pdfContent->download('reporte-lotes-' . now()->format('Y-m-d') . '.pdf');
+        }
+
+        $allowedFormat = $format === 'csv' ? 'csv' : 'xlsx';
+        $fileName = 'reporte-lotes-' . now()->format('Y-m-d') . '.' . $allowedFormat;
+
+        return Excel::download(new ExpiringLotsExport($query), $fileName);
     }
 
     public function store(StoreLotRequest $request)
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('create', ProductLot::class);
+
         try {
             $lot = $this->lotActionService->createLot($request->validated());
+            $lot->loadMissing(['product.laboratory', 'product.origin', 'supplier', 'variant']);
 
             return response()->json([
                 'message' => 'Lote creado correctamente',
-                'data' => $lot,
+                'data' => (new ProductLotResource($lot))->resolve($request),
             ]);
         } catch (ValidationException $e) {
             return response()->json([
@@ -67,12 +139,16 @@ class LotController extends Controller
 
     public function update(UpdateLotRequest $request, ProductLot $productLot)
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('update', $productLot);
+
         try {
             $updatedLot = $this->lotActionService->updateLot($productLot, $request->validated());
+            $updatedLot->loadMissing(['product.laboratory', 'product.origin', 'supplier', 'variant']);
 
             return response()->json([
                 'message' => 'Lote actualizado correctamente',
-                'data' => $updatedLot,
+                'data' => (new ProductLotResource($updatedLot))->resolve($request),
             ]);
         } catch (ValidationException $e) {
             return response()->json([
@@ -89,6 +165,9 @@ class LotController extends Controller
 
     public function destroy(ProductLot $productLot)
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('delete', $productLot);
+
         try {
             $this->lotActionService->deleteLot($productLot);
 
@@ -105,6 +184,9 @@ class LotController extends Controller
 
     public function batchUpdate(BatchUpdateLotRequest $request)
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('create', ProductLot::class);
+
         try {
             $result = $this->lotActionService->batchUpdateLots($request->validated());
 
@@ -128,15 +210,20 @@ class LotController extends Controller
 
     public function productsWithInconsistentStock(Request $request)
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
         $query = $this->lotQueryService->getProductsWithInconsistentStockQuery($request);
         $perPage = $request->input('itemsPerPage', 10);
 
         if ($perPage < 1) {
             $items = $query->get();
+
             return response()->json(['data' => $items, 'total' => $items->count()]);
         }
-        
+
         $paginatedResult = $query->paginate($perPage);
+
         return response()->json([
             'data' => $paginatedResult->items(),
             'total' => $paginatedResult->total(),
@@ -145,18 +232,23 @@ class LotController extends Controller
 
     public function getProductsPendingLotification(Request $request)
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
         $query = $this->lotQueryService->getProductsPendingLotificationQuery($request);
         $perPage = (int) $request->input('itemsPerPage', 10);
 
         if ($perPage < 1) {
             $items = $query->get();
+
             return response()->json([
                 'data' => $items,
-                'total' => $items->count()
+                'total' => $items->count(),
             ]);
         }
 
         $paginatedResult = $query->paginate($perPage);
+
         return response()->json([
             'data' => $paginatedResult->items(),
             'total' => $paginatedResult->total(),
@@ -165,6 +257,9 @@ class LotController extends Controller
 
     public function productsWithoutLot()
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
         $products = $this->lotQueryService->getProductsWithoutLot();
 
         return response()->json([
@@ -174,6 +269,9 @@ class LotController extends Controller
 
     public function availableSuppliers()
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
         $suppliers = $this->lotQueryService->getAvailableSuppliers();
 
         return response()->json([
@@ -182,12 +280,26 @@ class LotController extends Controller
     }
 
     /**
-     * Obtener todos los lotes de un producto específico
+     * Obtener todos los lotes de un producto específico.
      */
     public function getProductLots(Request $request, $productId)
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
         try {
-            $product = \App\Models\Product::where('id', $productId)
+            $product = Product::query()
+                ->select([
+                    'id',
+                    'name',
+                    'active_ingredient',
+                    'presentation',
+                    'unit_of_measure',
+                    'stock',
+                    'laboratory_id',
+                    'origin_id',
+                ])
+                ->where('id', $productId)
                 ->where(function ($q) {
                     $q->where('is_sub_recipe', false)->orWhereNull('is_sub_recipe');
                 })
@@ -198,15 +310,24 @@ class LotController extends Controller
                 ], 404);
             }
 
-            $lots = ProductLot::with(['product.laboratory', 'supplier'])
+            $lots = ProductLot::with(['product.laboratory', 'product.origin', 'supplier', 'variant'])
                 ->where('product_id', $productId)
                 ->orderBy('created_at', 'desc')
                 ->get();
 
             return response()->json([
                 'data' => [
-                    'data' => $lots,
-                    'product' => $product,
+                    'data' => ProductLotResource::collection($lots)->resolve($request),
+                    'product' => [
+                        'id' => $product->id,
+                        'name' => $product->name,
+                        'active_ingredient' => $product->active_ingredient,
+                        'presentation' => $product->presentation,
+                        'unit_of_measure' => $product->unit_of_measure,
+                        'stock' => (float) $product->stock,
+                        'laboratory_id' => $product->laboratory_id,
+                        'origin_id' => $product->origin_id,
+                    ],
                     'total' => $lots->count(),
                 ],
             ]);
@@ -219,12 +340,17 @@ class LotController extends Controller
     }
 
     /**
-     * Método adicional para obtener información de stock disponible para un producto
+     * Método adicional para obtener información de stock disponible para un producto.
      */
     public function getAvailableStock(Request $request, $productId)
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
         try {
-            $product = \App\Models\Product::where('id', $productId)
+            $product = Product::query()
+                ->select(['id', 'stock'])
+                ->where('id', $productId)
                 ->where(function ($q) {
                     $q->where('is_sub_recipe', false)->orWhereNull('is_sub_recipe');
                 })
@@ -257,6 +383,9 @@ class LotController extends Controller
 
     public function deleteLotsWithZeroQuantity()
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('delete', ProductLot::class);
+
         try {
             $deletedCount = $this->lotActionService->deleteLotsWithZeroQuantity();
 
@@ -305,18 +434,21 @@ class LotController extends Controller
 
     public function lotsWithoutLocation(Request $request)
     {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
         $query = $this->lotQueryService->getLotsWithoutLocationQuery($request);
         $perPage = $request->input('itemsPerPage', 10);
 
         if ($perPage < 1) {
             $items = $query->get();
-            $data = $items->map(fn ($lot) => $this->mapLotWithoutLocationToProductId($lot));
+            $data = $items->map(fn ($lot) => $this->mapLotWithoutLocationToProductId($lot, $request));
 
             return response()->json(['data' => ['data' => $data, 'total' => $data->count()]]);
         }
 
         $paginatedResult = $query->paginate($perPage);
-        $data = collect($paginatedResult->items())->map(fn ($lot) => $this->mapLotWithoutLocationToProductId($lot));
+        $data = collect($paginatedResult->items())->map(fn ($lot) => $this->mapLotWithoutLocationToProductId($lot, $request));
 
         return response()->json([
             'data' => ['data' => $data->values()->all(), 'total' => $paginatedResult->total()],
@@ -326,9 +458,9 @@ class LotController extends Controller
     /**
      * Expone id como product_id y el id del lote como lot_id para la vista lotes sin ubicación.
      */
-    private function mapLotWithoutLocationToProductId(ProductLot $lot): array
+    private function mapLotWithoutLocationToProductId(ProductLot $lot, Request $request): array
     {
-        $arr = $lot->toArray();
+        $arr = (new ProductLotResource($lot))->resolve($request);
         $arr['lot_id'] = $arr['id'];
         $arr['id'] = $lot->product_id;
 

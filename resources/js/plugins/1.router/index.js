@@ -316,6 +316,35 @@ router.beforeEach(async (to, from, next) => {
       return safeNext({ path: '/' })
     }
 
+    // Bloquear módulo de lotes cuando enable_lots === false (ej. sports_rental, saas_admin)
+    const isLotsDisabled =
+      brandingStore.settings?.enable_lots === false ||
+      currentVertical === 'sports_rental' ||
+      currentVertical === 'saas_admin'
+    const lotRestrictedPaths = [
+      '/lot/list',
+      '/lot/products',
+      '/inventory/lotificacion',
+      '/inventory/lots-without-location',
+    ]
+    if (isLotsDisabled && lotRestrictedPaths.includes(targetPath)) {
+      console.log('[ROUTER] Módulo de lotes deshabilitado para esta vertical, redirigiendo')
+      const fallbackPath = currentVertical === 'sports_rental' ? '/reservations' : (authStore.defaultHomeRoute || '/')
+      return safeNext({ path: fallbackPath })
+    }
+
+    // Validar menu_permissions para acceso directo por URL a /lot/list
+    const roleMenuPermissions = authStore.user?.role?.menu_permissions
+    if (
+      (targetPath === '/lot/list' || to.name === 'lot-list') &&
+      !authStore.isAdmin &&
+      Array.isArray(roleMenuPermissions) &&
+      !roleMenuPermissions.includes('lot-list')
+    ) {
+      console.log('[ROUTER] Usuario sin permiso de menú para lot-list, redirigiendo')
+      return safeNext({ path: authStore.defaultHomeRoute || '/' })
+    }
+
     const isMiniMarket = brandingStore.settings?.business_type === 'minimarket'
     if (isMiniMarket) {
       const path = to.path.toLowerCase()

@@ -450,15 +450,20 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
 
     // Rutas de Lotes de Productos
     // Rutas específicas deben ir ANTES del resource para evitar conflictos
-    Route::delete('/product-lots/clean-zero-quantity', [LotController::class, 'deleteLotsWithZeroQuantity']);
-    Route::post('/product-lots/batch-update', [LotController::class, 'batchUpdate']);
-    Route::get('/product-lots/without-location', [LotController::class, 'lotsWithoutLocation']);
-    Route::get('/product-without-lots', [LotController::class, 'productsWithInconsistentStock']);
-    Route::get('/inventory/products-pending-lotification', [LotController::class, 'getProductsPendingLotification']);
-    Route::get('/product-lots/available-suppliers', [LotController::class, 'availableSuppliers']);
-    Route::resource('product-lots', LotController::class)->except(['create', 'edit']);
-    Route::get('lots/available-stock/{productId}', [LotController::class, 'getAvailableStock']);
-    Route::get('lots/product/{productId}', [LotController::class, 'getProductLots']);
+    Route::delete('/product-lots/clean-zero-quantity', [LotController::class, 'deleteLotsWithZeroQuantity'])->middleware('can:delete,App\Models\ProductLot');
+    Route::post('/product-lots/batch-update', [LotController::class, 'batchUpdate'])->middleware('can:create,App\Models\ProductLot');
+    Route::get('/product-lots/without-location', [LotController::class, 'lotsWithoutLocation'])->middleware('can:viewAny,App\Models\ProductLot');
+    Route::get('/product-without-lots', [LotController::class, 'productsWithInconsistentStock'])->middleware('can:viewAny,App\Models\ProductLot');
+    Route::get('/inventory/products-pending-lotification', [LotController::class, 'getProductsPendingLotification'])->middleware('can:viewAny,App\Models\ProductLot');
+    Route::get('/product-lots/available-suppliers', [LotController::class, 'availableSuppliers'])->middleware('can:viewAny,App\Models\ProductLot');
+    Route::get('/product-lots/export', [LotController::class, 'export'])->middleware('can:viewAny,App\Models\ProductLot');
+    Route::get('/product-lots', [LotController::class, 'index'])->middleware('can:viewAny,App\Models\ProductLot');
+    Route::post('/product-lots', [LotController::class, 'store'])->middleware('can:create,App\Models\ProductLot');
+    Route::put('/product-lots/{product_lot}', [LotController::class, 'update'])->middleware('can:update,product_lot');
+    Route::patch('/product-lots/{product_lot}', [LotController::class, 'update'])->middleware('can:update,product_lot');
+    Route::delete('/product-lots/{product_lot}', [LotController::class, 'destroy'])->middleware('can:delete,product_lot');
+    Route::get('lots/available-stock/{productId}', [LotController::class, 'getAvailableStock'])->middleware('can:viewAny,App\Models\ProductLot');
+    Route::get('lots/product/{productId}', [LotController::class, 'getProductLots'])->middleware('can:viewAny,App\Models\ProductLot');
 
     // Rutas de Inventario
     // Ejemplo: GET /api/inventory/cycle/1

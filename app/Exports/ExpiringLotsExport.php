@@ -41,8 +41,8 @@ class ExpiringLotsExport implements FromQuery, WithHeadings, WithMapping, WithSt
             $lot->product->id ?? '—',
             $lot->product->name ?? '—',
             $lot->product->laboratory->name ?? '—',
-            $lot->lot_number,
-            $lot->expiration_date->format('Y-m-d'),
+            $lot->lot_number ?: '—',
+            $lot->expiration_date?->format('Y-m-d') ?? '—',
             $lot->quantity,
         ];
     }

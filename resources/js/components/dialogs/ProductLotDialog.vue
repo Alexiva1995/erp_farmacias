@@ -1,12 +1,17 @@
 <script setup>
-import { computed, ref, watch } from "vue";
-import { formatDateSimple } from "@/utils/formatters";
+import axios from "@/plugins/axios";
+import { computed, onUnmounted, ref, watch } from "vue";
+import { storeToRefs } from "pinia";
+import { extractDateOnly, formatDateSimple } from "@/utils/formatters";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductFormatting } from "@/composables/useProductFormatting";
+import { useProductPermissions } from "@/composables/useProductPermissions";
 
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
   loading: { type: Boolean, default: false },
   products: { type: Array, default: () => [] },
+  preselectedProduct: { type: Object, default: null },
   suppliers: { type: Array, default: () => [] },
   origins: { type: Array, default: () => [] },
   locations: { type: Array, default: () => [] },
@@ -17,18 +22,68 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue", "save"]);
 
 const brandingStore = useBrandingStore();
-const isMiniMarket = computed(() => false);
-const isRestaurant = computed(() => brandingStore.settings?.business_type === "restaurant");
+const { isRestaurant, isMiniMarket, labels } = storeToRefs(brandingStore);
+const { showLocations } = useProductFormatting();
+const { canViewCost } = useProductPermissions();
+
+const remoteProducts = ref([]);
+const productSearch = ref("");
+const isSearchingProducts = ref(false);
+const cachedSelectedProduct = ref(null);
+let productSearchTimer = null;
+
+const useRemoteSearch = computed(() => props.products.length === 0);
+
+const getLaboratoryName = (item) => {
+  if (!item?.laboratory) return "";
+  return typeof item.laboratory === "string" ? item.laboratory : item.laboratory.name || "";
+};
+
+const formatProductTitle = (item) => {
+  if (!item) return "";
+  const labName = getLaboratoryName(item);
+  return `[${item.id}] ${String(item.name || "").toUpperCase()}${labName ? ` - ${labName}` : ""}`;
+};
+
+const productItems = computed(() => {
+  const baseList = useRemoteSearch.value ? remoteProducts.value : props.products;
+  const items = Array.isArray(baseList) ? [...baseList] : [];
+
+  const extras = [props.preselectedProduct, cachedSelectedProduct.value].filter(Boolean);
+  for (const extra of extras) {
+    if (extra?.id && !items.some((p) => p.id === extra.id)) {
+      items.unshift(extra);
+    }
+  }
+
+  return items;
+});
 
 const selectedProduct = computed(() => {
   if (props.isEditing && props.lotToEdit?.product) {
     return props.lotToEdit.product;
   }
-  return props.products.find((p) => p.id === lotData.value.product_id) || null;
+  return productItems.value.find((p) => p.id === lotData.value.product_id) || null;
 });
+
+const fetchRemoteProducts = async (query = "") => {
+  isSearchingProducts.value = true;
+  try {
+    const { data } = await axios.get("/products/autocomplete", {
+      params: { q: query },
+    });
+    remoteProducts.value = Array.isArray(data?.data) ? data.data : [];
+  } catch (error) {
+    console.error("Error al buscar productos:", error);
+    remoteProducts.value = [];
+  } finally {
+    isSearchingProducts.value = false;
+  }
+};
 
 const defaultLot = {
   product_id: null,
+  product_variant_id: null,
   supplier_id: null,
   lot_number: "",
   quantity: null,
@@ -51,6 +106,32 @@ const productName = computed(() => {
 });
 
 watch(
+  () => lotData.value.product_id,
+  (newId) => {
+    if (!newId) return;
+    const found = productItems.value.find((p) => p.id === newId);
+    if (found) {
+      cachedSelectedProduct.value = found;
+    }
+    if (!props.isEditing) {
+      lotData.value.product_variant_id = null;
+    }
+  }
+);
+
+watch(productSearch, (val) => {
+  if (!useRemoteSearch.value || !props.modelValue || props.isEditing) return;
+  if (selectedProduct.value && val === formatProductTitle(selectedProduct.value)) {
+    return;
+  }
+
+  clearTimeout(productSearchTimer);
+  productSearchTimer = setTimeout(() => {
+    fetchRemoteProducts(val || "");
+  }, 300);
+});
+
+watch(
   () => props.modelValue,
   (isVisible) => {
     if (isVisible) {
@@ -58,6 +139,7 @@ watch(
         lotData.value = {
           id: props.lotToEdit.id,
           product_id: props.lotToEdit.product_id,
+          product_variant_id: props.lotToEdit.product_variant_id || null,
           supplier_id: props.lotToEdit.supplier_id || null,
           lot_number: props.lotToEdit.lot_number || "",
           quantity: props.lotToEdit.quantity,
@@ -66,31 +148,47 @@ watch(
           location: props.lotToEdit.location || (isMiniMarket.value ? "LOCAL" : ""),
         };
       } else {
+        cachedSelectedProduct.value = props.preselectedProduct || null;
         lotData.value = { 
           ...defaultLot,
+          product_id: props.preselectedProduct?.id || null,
           location: isMiniMarket.value ? "LOCAL" : "",
         };
+
+        if (useRemoteSearch.value && !props.preselectedProduct) {
+          fetchRemoteProducts("");
+        }
       }
+    } else {
+      clearTimeout(productSearchTimer);
+      productSearch.value = "";
     }
   },
   { immediate: true }
 );
 
+onUnmounted(() => {
+  clearTimeout(productSearchTimer);
+});
+
 const formatDateForInput = (dateString) => {
-  if (!dateString) return "";
-  const date = new Date(dateString);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return extractDateOnly(dateString);
 };
+
+const availableVariants = computed(() => {
+  return Array.isArray(selectedProduct.value?.variants) ? selectedProduct.value.variants : [];
+});
 
 const onSave = () => {
   // Asegurar ubicación por defecto en Mini Market antes de guardar
   if (isMiniMarket.value && !lotData.value.location) {
     lotData.value.location = "LOCAL";
   }
-  emit("save", lotData.value);
+  const payload = { ...lotData.value };
+  if (!canViewCost.value) {
+    delete payload.unit_cost;
+  }
+  emit("save", payload);
 };
 const onCancel = () => emit("update:modelValue", false);
 </script>
@@ -159,10 +257,13 @@ const onCancel = () => emit("update:modelValue", false);
                 <AppAutocomplete
                   v-if="!props.isEditing"
                   v-model="lotData.product_id"
+                  v-model:search="productSearch"
                   label="Seleccionar Producto"
-                  :items="props.products"
-                  :item-title="(item) => `[${item.id}] ${item.name.toUpperCase()} ${item.laboratory ? ' - ' + item.laboratory.name : ''}`"
+                  :items="productItems"
+                  :item-title="formatProductTitle"
                   item-value="id"
+                  :loading="isSearchingProducts"
+                  :no-filter="useRemoteSearch"
                   placeholder="Busca un producto"
                   variant="outlined"
                   density="comfortable"
@@ -172,9 +273,9 @@ const onCancel = () => emit("update:modelValue", false);
                     <VListItem v-bind="itemProps">
                       <template #title>
                         <div class="d-flex flex-column">
-                          <span class="font-weight-medium">[{{ item.raw.id }}] {{ item.raw.name.toUpperCase() }}</span>
-                          <span class="text-xs text-secondary italic" v-if="item.raw.laboratory">
-                            {{ item.raw.laboratory.name }}
+                          <span class="font-weight-medium">[{{ item.raw.id }}] {{ String(item.raw.name || '').toUpperCase() }}</span>
+                          <span class="text-xs text-secondary italic" v-if="getLaboratoryName(item.raw)">
+                            {{ getLaboratoryName(item.raw) }}
                           </span>
                         </div>
                       </template>
@@ -201,6 +302,21 @@ const onCancel = () => emit("update:modelValue", false);
                 </div>
 
                 <VRow dense>
+                  <VCol v-if="isMiniMarket && availableVariants.length > 0" cols="12" sm="6">
+                    <AppSelect
+                      v-model="lotData.product_variant_id"
+                      label="Variante"
+                      :items="availableVariants"
+                      item-title="name"
+                      item-value="id"
+                      placeholder="Selecciona una variante"
+                      variant="outlined"
+                      density="comfortable"
+                      clearable
+                      class="shadow-sm"
+                    />
+                  </VCol>
+
                   <VCol cols="12" sm="6">
                     <AppTextField 
                       v-model="lotData.lot_number" 
@@ -240,7 +356,7 @@ const onCancel = () => emit("update:modelValue", false);
                     />
                   </VCol>
 
-                  <VCol cols="12" sm="6">
+                  <VCol v-if="canViewCost" cols="12" sm="6">
                     <AppTextField
                       v-model="lotData.unit_cost"
                       label="Precio de Costo"
@@ -254,7 +370,7 @@ const onCancel = () => emit("update:modelValue", false);
                     />
                   </VCol>
 
-                  <VCol v-if="!isMiniMarket" cols="12" sm="6">
+                  <VCol v-if="showLocations && !isMiniMarket" cols="12" sm="6">
                     <AppAutocomplete
                       v-model="lotData.location"
                       label="Ubicación"
@@ -314,6 +430,8 @@ const onCancel = () => emit("update:modelValue", false);
               size="large"
               block
               height="50"
+              :loading="props.loading"
+              :disabled="props.loading"
               class="font-weight-black rounded-lg shadow-primary text-button uppercase"
               @click="onSave" 
             >

@@ -64,7 +64,7 @@ class ProductResource extends JsonResource
             'presentation' => $this->presentation,
             'unit_of_measure' => $this->unit_of_measure,
             'stock_calculado' => $this->stock_calculado ?? 0,
-            'ultima_fecha_vencimiento' => $this->ultima_fecha_vencimiento,
+            'ultima_fecha_vencimiento' => $this->formatPlainDate($this->ultima_fecha_vencimiento),
             'lot_locations' => $this->lot_locations,
             'photo_url' => $this->photo_url ?? $this->master_photo_url ?? null,
             'active_branches' => $this->active_branches ?? [],
@@ -109,7 +109,7 @@ class ProductResource extends JsonResource
                         'id' => $lot->id,
                         'product_id' => $lot->product_id,
                         'lot_number' => $lot->lot_number,
-                        'expiration_date' => $lot->expiration_date,
+                        'expiration_date' => $this->formatPlainDate($lot->expiration_date),
                         'quantity' => $lot->quantity,
                         'location' => $lot->location,
                     ];
@@ -143,5 +143,26 @@ class ProductResource extends JsonResource
                 })->values();
             }),
         ];
+    }
+
+    /**
+     * Normaliza fechas a formato plano Y-m-d para evitar desfases horarios UTC en el frontend.
+     */
+    private function formatPlainDate(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        $stringValue = trim((string) $value);
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})/', $stringValue, $matches)) {
+            return $matches[1];
+        }
+
+        return $stringValue;
     }
 }

@@ -1,9 +1,12 @@
 <script setup>
 import { computed } from "vue";
+import { storeToRefs } from "pinia";
 import AppMobilePagination from "@/components/AppMobilePagination.vue";
 import AppEmptyState from "@/components/AppEmptyState.vue";
-import { formatDateSimple } from "@/utils/formatters";
+import { extractDateOnly, formatDateSimple, parseLocalDate } from "@/utils/formatters";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { useProductFormatting } from "@/composables/useProductFormatting";
+import { useProductPermissions } from "@/composables/useProductPermissions";
 
 const props = defineProps({
   products: { type: Array, required: true },
@@ -11,70 +14,121 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
   itemsPerPage: { type: Number, required: true },
   page: { type: Number, required: true },
+  emptyTitle: { type: String, default: "Sin resultados" },
+  emptyMessage: { type: String, default: "No se encontraron productos que coincidan con los filtros." },
+  emptyIcon: { type: String, default: "tabler-package-off" },
 });
 
 const emit = defineEmits(["update:options", "adjust-lots"]);
 const brandingStore = useBrandingStore();
+const { labels } = storeToRefs(brandingStore);
+const {
+  isPharmacy,
+  isRestaurant,
+  isMiniMarket,
+  showLots,
+  formatPrimaryStock,
+  formatSecondaryStock,
+  getStockColor,
+} = useProductFormatting();
+const { canEdit } = useProductPermissions();
 
-const isRestaurant = computed(() => brandingStore.settings?.business_type === "restaurant");
-const isMiniMarket = computed(() => brandingStore.settings?.business_type === "minimarket");
+const headers = computed(() => {
+  const baseHeaders = [
+    { 
+      title: "ID", 
+      key: "id", 
+      sortable: true,
+      cellClass: "font-weight-black text-primary",
+    },
+    { 
+      title: "PRODUCTO", 
+      key: "name", 
+      sortable: true,
+      width: "45%",
+    },
+    { 
+      title: "EXP.", 
+      key: "next_expiration", 
+      sortable: false,
+    },
+    { 
+      title: "STOCK", 
+      key: "stock_calculado", 
+      sortable: true, 
+      align: "end" 
+    },
+  ];
 
-const headers = computed(() => [
-  { 
-    title: "ID", 
-    key: "id", 
-    sortable: true,
-    cellClass: "font-weight-black text-primary",
-  },
-  { 
-    title: "PRODUCTO", 
-    key: "name", 
-    sortable: true,
-    width: "45%",
-  },
-  { 
-    title: "EXP.", 
-    key: "next_expiration", 
-    sortable: false,
-  },
-  { 
-    title: "STOCK", 
-    key: "stock_calculado", 
-    sortable: true, 
-    align: "end" 
-  },
-  { 
-    title: "Acciones", 
-    key: "actions", 
-    sortable: false, 
-    align: "center" 
-  },
-]);
+  if (canEdit.value) {
+    baseHeaders.push({ 
+      title: "Acciones", 
+      key: "actions", 
+      sortable: false, 
+      align: "center" 
+    });
+  }
 
-const nextExpirationDate = (product) => {
-  if (!product.lots || !Array.isArray(product.lots) || product.lots.length === 0) return "N/A";
+  return baseHeaders;
+});
+
+const WARNING_EXPIRATION_DAYS = 90;
+
+const getExpirationInfo = (product) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const validLots = product.lots.filter((lot) => {
-    if (!lot.expiration_date) return false;
-    const expirationDate = new Date(lot.expiration_date);
-    return !isNaN(expirationDate.getTime()) && expirationDate >= today;
+
+  const lotsWithDate = Array.isArray(product.lots)
+    ? product.lots.filter((lot) => Boolean(parseLocalDate(lot?.expiration_date)))
+    : [];
+
+  if (lotsWithDate.length === 0) {
+    const fallbackDate = parseLocalDate(product.ultima_fecha_vencimiento);
+    if (!fallbackDate) {
+      return { text: "N/A", color: "secondary", status: "none" };
+    }
+    if (fallbackDate < today) {
+      return { text: "EXPIRADO", color: "error", status: "expired" };
+    }
+    const diffDays = Math.ceil((fallbackDate - today) / (1000 * 60 * 60 * 24));
+    return {
+      text: formatDateSimple(product.ultima_fecha_vencimiento),
+      color: diffDays <= WARNING_EXPIRATION_DAYS ? "warning" : "success",
+      status: diffDays <= WARNING_EXPIRATION_DAYS ? "warning" : "valid",
+    };
+  }
+
+  // Priorizar lotes con existencia positiva para calcular el próximo vencimiento real
+  const positiveLots = lotsWithDate.filter((lot) => Number(lot.quantity || 0) > 0);
+  const targetLots = positiveLots.length > 0 ? positiveLots : lotsWithDate;
+
+  const validLots = targetLots.filter((lot) => {
+    const expirationDate = parseLocalDate(lot.expiration_date);
+    return expirationDate && expirationDate >= today;
   });
-  if (validLots.length === 0) return product.ultima_fecha_vencimiento || "EXPIRADO";
-  validLots.sort((a, b) => new Date(a.expiration_date) - new Date(b.expiration_date));
-  const closestDate = new Date(validLots[0].expiration_date);
-  return formatDateSimple(closestDate);
+
+  if (validLots.length === 0) {
+    return { text: "EXPIRADO", color: "error", status: "expired" };
+  }
+
+  validLots.sort((a, b) => parseLocalDate(a.expiration_date) - parseLocalDate(b.expiration_date));
+  const closestLot = validLots[0];
+  const closestDate = parseLocalDate(closestLot.expiration_date);
+  const diffDays = Math.ceil((closestDate - today) / (1000 * 60 * 60 * 24));
+
+  return {
+    text: formatDateSimple(closestLot.expiration_date),
+    color: diffDays <= WARNING_EXPIRATION_DAYS ? "warning" : "success",
+    status: diffDays <= WARNING_EXPIRATION_DAYS ? "warning" : "valid",
+  };
 };
 
 const formatStock = (item) => {
   const stock = Number(item.stock_calculado ?? 0);
-  if (isMiniMarket.value) {
-    return Math.round(stock).toString();
+  if (isRestaurant.value) {
+    return formatPrimaryStock(item);
   }
-  if (!isRestaurant.value) {
-    return stock % 1 === 0 ? stock.toString() : stock.toFixed(2).replace(".", ",");
-  }
-  return stock.toString();
+  return stock % 1 === 0 ? stock.toString() : stock.toFixed(2).replace(".", ",");
 };
 
 const getMergedLots = (lots) => {
@@ -84,7 +138,7 @@ const getMergedLots = (lots) => {
   for (const lot of lots) {
     if (!lot) continue;
     const lotNum = String(lot.lot_number || '').trim();
-    const expDate = String(lot.expiration_date || '').split('T')[0].trim();
+    const expDate = extractDateOnly(lot.expiration_date);
     const loc = String(lot.location || '').trim();
     const key = `${lotNum}|${expDate}|${loc}`;
 
@@ -126,9 +180,9 @@ const getMergedLots = (lots) => {
       >
         <template #no-data>
           <AppEmptyState
-            title="¡Todo Lotificado!"
-            message="No hay productos pendientes de asignación de lotes en el catálogo."
-            icon="tabler-package-off"
+            :title="props.emptyTitle"
+            :message="props.emptyMessage"
+            :icon="props.emptyIcon"
           />
         </template>
 
@@ -150,38 +204,48 @@ const getMergedLots = (lots) => {
               <span
                 class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
                 :class="{ 
-                  'text-warning': item.psychotropic == 1 || item.psychotropic === true
+                  'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true)
                 }"
                 style="max-inline-size: 320px;"
                 :title="item.name"
               >
                 {{ item.name?.toUpperCase() || "—" }}
-                <span v-if="item.iva == 1 || item.iva === true" class="text-xs text-disabled"> (G)</span>
-                <span v-if="item.is_colombian_origin == 1 || item.is_colombian_origin === true" class="text-xs text-disabled"> (COL)</span>
+                <span v-if="isPharmacy && (item.iva == 1 || item.iva === true)" class="text-xs text-disabled"> (G)</span>
+                <span v-if="isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-disabled"> (COL)</span>
               </span>
               <div class="d-flex align-center gap-1 text-super-xs">
                 <span class="text-disabled truncate" style="max-inline-size: 200px;">
-                  {{ item.active_ingredient || item.presentation || 'Sin Especificación' }}
+                  {{ item.active_ingredient || item.presentation || (isRestaurant && item.unit_of_measure ? item.unit_of_measure : 'Sin Especificación') }}
                 </span>
                 <span class="text-disabled mx-1">|</span>
                 <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 150px;">
-                  {{ item.laboratory?.name || 'S/L' }}
+                  {{ item.laboratory?.name || labels.noLabFallback }}
                 </span>
               </div>
             </div>
           </div>
         </template>
 
-        <!-- EXP. -->
+        <!-- EXP. con semáforo -->
         <template #item.next_expiration="{ item }">
-          <span class="text-xs font-weight-medium">{{ nextExpirationDate(item) }}</span>
+          <VChip
+            v-if="getExpirationInfo(item).status !== 'none'"
+            :color="getExpirationInfo(item).color"
+            size="x-small"
+            label
+            variant="tonal"
+            class="font-weight-bold"
+          >
+            {{ getExpirationInfo(item).text }}
+          </VChip>
+          <span v-else class="text-xs text-disabled">N/A</span>
         </template>
 
         <!-- STOCK con chip y desglose flotante al pasar el cursor -->
         <template #item.stock_calculado="{ item }">
           <div class="text-end">
             <VMenu
-              v-if="item.lots && item.lots.length > 0 && brandingStore.settings?.enable_lots !== false"
+              v-if="item.lots && item.lots.length > 0 && showLots"
               open-on-hover
               location="bottom end"
               offset="8px"
@@ -189,7 +253,7 @@ const getMergedLots = (lots) => {
               <template #activator="{ props: menuProps }">
                 <VChip
                   v-bind="menuProps"
-                  :color="item.stock_calculado > 0 ? 'success' : 'error'"
+                  :color="getStockColor(item)"
                   label
                   size="x-small"
                   variant="tonal"
@@ -208,12 +272,16 @@ const getMergedLots = (lots) => {
                 <div style="max-height: 180px; overflow-y: auto;">
                   <div 
                     v-for="lot in getMergedLots(item.lots)" 
-                    :key="`${lot.lot_number}_${lot.expiration_date}`"
+                    :key="`${lot.lot_number}_${lot.expiration_date}_${lot.location || ''}`"
                     class="d-flex align-center justify-space-between py-1 border-bottom-light"
                   >
                     <div class="d-flex flex-column text-left">
                       <span class="text-xs font-weight-bold text-high-emphasis">Lote: {{ lot.lot_number }}</span>
                       <span class="text-super-xs text-disabled">Exp: {{ formatDateSimple(lot.expiration_date) }}</span>
+                      <span v-if="lot.location" class="text-super-xs text-primary font-weight-medium d-flex align-center gap-1 mt-1">
+                        <VIcon icon="tabler-map-pin" size="11" />
+                        {{ lot.location }}
+                      </span>
                     </div>
                     <VChip size="x-small" label color="secondary" variant="flat" class="font-weight-black">
                       {{ lot.quantity }}
@@ -224,7 +292,7 @@ const getMergedLots = (lots) => {
             </VMenu>
             <VChip
               v-else
-              :color="item.stock_calculado > 0 ? 'success' : 'error'"
+              :color="getStockColor(item)"
               label
               size="x-small"
               variant="tonal"
@@ -232,19 +300,24 @@ const getMergedLots = (lots) => {
             >
               {{ formatStock(item) }}
             </VChip>
+            <div v-if="formatSecondaryStock(item)" class="text-super-xs text-disabled mt-1">
+              {{ formatSecondaryStock(item) }}
+            </div>
           </div>
         </template>
 
         <!-- Acciones con IconBtn limpio sin fondo -->
         <template #item.actions="{ item }">
-          <div class="d-flex justify-center gap-1">
+          <div v-if="canEdit" class="d-flex justify-center gap-1">
             <IconBtn
               color="primary"
               size="small"
               @click.stop="emit('adjust-lots', item)"
             >
               <VIcon icon="tabler-package" size="18" />
-              <VTooltip activator="parent" location="top">Crear / Ajustar Lotes</VTooltip>
+              <VTooltip activator="parent" location="top">
+                {{ Number(item.stock_calculado || 0) === 0 ? "Crear Lote" : "Ajustar Lotes" }}
+              </VTooltip>
             </IconBtn>
           </div>
         </template>
@@ -257,9 +330,9 @@ const getMergedLots = (lots) => {
       
       <div v-if="props.products.length === 0 && !props.loading" class="text-center py-8 text-disabled">
         <AppEmptyState
-          title="¡Todo Lotificado!"
-          message="No hay productos pendientes de asignación de lotes en el catálogo."
-          icon="tabler-package-off"
+          :title="props.emptyTitle"
+          :message="props.emptyMessage"
+          :icon="props.emptyIcon"
         />
       </div>
 
@@ -274,17 +347,17 @@ const getMergedLots = (lots) => {
               <span class="text-xs font-weight-black text-primary">#{{ item.id }}</span>
               <span class="text-disabled">|</span>
               <span class="text-xs font-weight-black text-primary uppercase truncate" style="max-inline-size: 150px;">
-                {{ item.laboratory?.name || 'S/L' }}
+                {{ item.laboratory?.name || labels.noLabFallback }}
               </span>
             </div>
             <VChip
-              :color="item.stock_calculado > 0 ? 'success' : 'error'"
+              :color="getStockColor(item)"
               label
               size="x-small"
               variant="tonal"
               class="font-weight-black"
             >
-              {{ formatStock(item) }} UNDS
+              {{ formatStock(item) }}
             </VChip>
           </div>
 
@@ -293,14 +366,30 @@ const getMergedLots = (lots) => {
           </h4>
 
           <div class="d-flex align-center justify-space-between text-super-xs text-medium-emphasis mt-2 pt-2 border-t">
-            <span>Exp: {{ nextExpirationDate(item) }}</span>
+            <div class="d-flex align-center gap-1">
+              <span>Exp:</span>
+              <VChip
+                v-if="getExpirationInfo(item).status !== 'none'"
+                :color="getExpirationInfo(item).color"
+                size="x-small"
+                label
+                variant="tonal"
+                class="font-weight-bold"
+              >
+                {{ getExpirationInfo(item).text }}
+              </VChip>
+              <span v-else class="text-disabled">N/A</span>
+            </div>
             <IconBtn
+              v-if="canEdit"
               color="primary"
               size="small"
               @click.stop="emit('adjust-lots', item)"
             >
               <VIcon icon="tabler-package" size="18" />
-              <VTooltip activator="parent">Asignar Lotes</VTooltip>
+              <VTooltip activator="parent">
+                {{ Number(item.stock_calculado || 0) === 0 ? "Crear Lote" : "Ajustar Lotes" }}
+              </VTooltip>
             </IconBtn>
           </div>
         </VCard>

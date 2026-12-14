@@ -22,7 +22,17 @@ class ProductPermissionService
         $rolesMap = config('product_permissions.roles', []);
         $roleId = (int) $user->role_id;
 
-        return array_values($rolesMap[$roleId] ?? []);
+        if (isset($rolesMap[$roleId])) {
+            return array_values($rolesMap[$roleId]);
+        }
+
+        // Respaldo para roles administrativos creados con un ID distinto al 1 o 4 (ej. en tests)
+        $roleName = strtolower((string) ($user->role?->name ?? ''));
+        if (in_array($roleName, ['admin', 'administrador'], true)) {
+            return array_values($rolesMap[1] ?? []);
+        }
+
+        return [];
     }
 
     /**
