@@ -441,10 +441,10 @@ class OrderActionService
                     ->where('product_id', $product->id)
                     ->firstOrFail();
                 $availableStock = $hasLotVariantCol
-                    ? (float) $product->lots()->where('product_variant_id', $variant->id)->sum('quantity')
+                    ? (float) $product->lots()->available()->where('product_variant_id', $variant->id)->sum('quantity')
                     : (float) $variant->stock;
             } else {
-                $product->loadSum('lots', 'quantity');
+                $product->loadSum(['lots' => fn ($q) => $q->available()], 'quantity');
                 $availableStock = (float) ($product->lots_sum_quantity ?? 0);
             }
 
@@ -596,7 +596,7 @@ class OrderActionService
             // 2. Fetch Rules and Lots (respetando productos excluidos de ofertas por vencimiento)
             $expirationOffers = $promoResolver->getActiveExpirationOffersForProduct((int) $product->id);
 
-            $lotsQuery = $product->lots()->where('quantity', '>', 0);
+            $lotsQuery = $product->lots()->available()->where('quantity', '>', 0);
             if ($variant && $hasLotVariantCol) {
                 $lotsQuery->where('product_variant_id', $variant->id);
             }
@@ -1585,7 +1585,8 @@ class OrderActionService
 
             $lotsByProduct = collect();
             if (!empty($productIds)) {
-                $lockedLots = ProductLot::whereIn('product_id', $productIds)
+                $lockedLots = ProductLot::available()
+                    ->whereIn('product_id', $productIds)
                     ->where('quantity', '>', 0)
                     ->orderBy('expiration_date')
                     ->lockForUpdate()
@@ -1697,7 +1698,7 @@ class OrderActionService
                                 });
                             }
                             
-                            $globalStockAfter = (float) ProductLot::where('product_id', $ingredient->id)->sum('quantity');
+                            $globalStockAfter = (float) ProductLot::available()->where('product_id', $ingredient->id)->sum('quantity');
 
                             \App\Models\InventoryMovement::create([
                                 'product_id' => $ingredient->id,
@@ -1716,7 +1717,7 @@ class OrderActionService
                         }
                         
                         if ($quantityToReduce > 0) {
-                            $fallbackLot = ProductLot::where('product_id', $ingredient->id)->first();
+                            $fallbackLot = ProductLot::available()->where('product_id', $ingredient->id)->first();
                             if (!$fallbackLot) {
                                 $fallbackLot = ProductLot::create([
                                     'product_id' => $ingredient->id,
@@ -1732,7 +1733,7 @@ class OrderActionService
                                 $fallbackLot->save();
                             });
                             
-                            $globalStockAfterFallback = (float) ProductLot::where('product_id', $ingredient->id)->sum('quantity');
+                            $globalStockAfterFallback = (float) ProductLot::available()->where('product_id', $ingredient->id)->sum('quantity');
 
                             \App\Models\InventoryMovement::create([
                                 'product_id' => $ingredient->id,
@@ -1783,7 +1784,9 @@ class OrderActionService
                             });
                         }
 
-                        $globalStockAfter = (float) ProductLot::where('product_id', $detail->product_id)->sum('quantity');
+                        $globalStockAfter = (float) ProductLot::available()
+                            ->where('product_id', $detail->product_id)
+                            ->sum('quantity');
 
                         // Registrar el movimiento de inventario con el lote exacto vendido
                         $saleMovementData = [
@@ -3299,8 +3302,9 @@ class OrderActionService
                     'product_type'   => 'normal',
                 ]);
 
-                // Descontar inventario de lotes FIFO si hay lotes disponibles
-                $lots = ProductLot::where('product_id', $product->id)
+                // Descontar inventario de lotes FIFO disponibles si hay lotes vendibles
+                $lots = ProductLot::available()
+                    ->where('product_id', $product->id)
                     ->where('quantity', '>', 0)
                     ->orderBy('expiration_date', 'asc')
                     ->get();

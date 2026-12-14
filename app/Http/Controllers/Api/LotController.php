@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Exports\ExpiringLotsExport;
+use App\Exports\ProductLotsExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Lots\BatchUpdateLotRequest;
 use App\Http\Requests\Lots\StoreLotRequest;
@@ -14,6 +14,7 @@ use App\Models\ProductLot;
 use App\Services\Lots\LotActionService;
 use App\Services\Lots\LotQueryService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -29,14 +30,26 @@ class LotController extends Controller
     }
 
     /**
-     * Verifica que el módulo de lotes esté habilitado para la vertical actual.
+     * Verifica que el módulo de lotes esté habilitado para la vertical actual usando caché tenant-aware.
      */
     private function ensureLotsEnabled(): void
     {
-        $setting = GeneralSetting::query()->select(['enable_lots', 'business_type'])->first();
-        $enableLots = $setting?->enable_lots ?? true;
+        $tenantId = function_exists('tenancy') && tenancy()->initialized
+            ? (string) tenancy()->tenant?->id
+            : 'central';
 
-        if ($enableLots === false || in_array($setting?->business_type, ['sports_rental', 'saas_admin'], true)) {
+        $config = Cache::remember("lots_enabled_guard:{$tenantId}", 60, function () {
+            $setting = GeneralSetting::query()->select(['enable_lots', 'business_type'])->first();
+            $businessType = $setting?->business_type
+                ?? (function_exists('tenancy') ? tenancy()->tenant?->vertical : null);
+
+            return [
+                'enable_lots' => $setting?->enable_lots ?? true,
+                'business_type' => $businessType,
+            ];
+        });
+
+        if ($config['enable_lots'] === false || in_array($config['business_type'], ['sports_rental', 'saas_admin'], true)) {
             abort(403, 'El módulo de lotes está deshabilitado para esta vertical.');
         }
     }
@@ -75,12 +88,25 @@ class LotController extends Controller
     }
 
     /**
-     * Exporta los lotes filtrados en formato Excel (xlsx) o PDF reutilizando ExpiringLotsExport.
+     * Devuelve los KPIs del cintillo de lotes calculados en una sola consulta agregada.
+     */
+    public function kpis()
+    {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
+        return response()->json([
+            'data' => $this->lotQueryService->getKpis(),
+        ]);
+    }
+
+    /**
+     * Exporta los lotes filtrados en formato Excel (xlsx/csv) o PDF con columnas dinámicas y blindaje de costos.
      */
     public function export(Request $request)
     {
         $this->ensureLotsEnabled();
-        Gate::authorize('viewAny', ProductLot::class);
+        Gate::authorize('export', ProductLot::class);
 
         ini_set('memory_limit', '512M');
         set_time_limit(300);
@@ -92,15 +118,61 @@ class LotController extends Controller
             ]);
         }
 
+        $canViewCost = $request->user()?->can('viewCost', Product::class) ?? false;
+
+        $setting = GeneralSetting::query()
+            ->select(['app_name', 'business_type', 'enable_locations', 'enable_expirations', 'enable_variations'])
+            ->first();
+
+        $businessType = $setting?->business_type
+            ?? (function_exists('tenancy') ? tenancy()->tenant?->vertical : null)
+            ?? 'pharmacy';
+
+        $isRestaurant = $businessType === 'restaurant';
+        $isMiniMarket = $businessType === 'minimarket';
+        $labLabel = in_array($businessType, ['minimarket', 'restaurant', 'sports_rental'], true)
+            ? 'Marca'
+            : 'Laboratorio';
+        $showVariant = $isMiniMarket || (bool) ($setting?->enable_variations ?? false);
+        $showLocation = ($setting?->enable_locations ?? true) && !$isMiniMarket;
+        $showExpiration = $setting?->enable_expirations ?? true;
+
+        $verticalNames = [
+            'pharmacy' => 'Farmacia',
+            'restaurant' => 'Restaurante',
+            'minimarket' => 'Minimarket',
+            'sports_rental' => 'Alquiler Deportivo',
+            'saas_admin' => 'Administración SaaS',
+        ];
+        $companyFallback = $setting?->app_name ?: ($verticalNames[$businessType] ?? 'Tova ERP');
+
         $query = $this->lotQueryService->getFilteredQuery($request);
         $format = strtolower((string) $request->input('format', 'xlsx'));
 
         if ($format === 'pdf') {
-            $lots = $query->limit(2000)->get();
+            $pdfLimit = 2000;
+            $lots = (clone $query)->limit($pdfLimit + 1)->get();
+            $reachedPdfLimit = $lots->count() > $pdfLimit;
+
+            if ($reachedPdfLimit) {
+                $lots = $lots->take($pdfLimit);
+            }
+
             $reportTitle = 'Reporte de Lotes (FEFO)';
 
-            $pdfContent = Pdf::loadView('exports.expiring-lots-pdf', compact('lots', 'reportTitle'))
-                ->setPaper('a4', 'landscape');
+            $pdfContent = Pdf::loadView('exports.product-lots-pdf', compact(
+                'lots',
+                'reportTitle',
+                'canViewCost',
+                'labLabel',
+                'showVariant',
+                'showLocation',
+                'showExpiration',
+                'isRestaurant',
+                'companyFallback',
+                'reachedPdfLimit',
+                'pdfLimit'
+            ))->setPaper('a4', 'landscape');
 
             return $pdfContent->download('reporte-lotes-' . now()->format('Y-m-d') . '.pdf');
         }
@@ -108,7 +180,18 @@ class LotController extends Controller
         $allowedFormat = $format === 'csv' ? 'csv' : 'xlsx';
         $fileName = 'reporte-lotes-' . now()->format('Y-m-d') . '.' . $allowedFormat;
 
-        return Excel::download(new ExpiringLotsExport($query), $fileName);
+        return Excel::download(
+            new ProductLotsExport(
+                query: $query,
+                canViewCost: $canViewCost,
+                labLabel: $labLabel,
+                showVariant: $showVariant,
+                showLocation: $showLocation,
+                showExpiration: $showExpiration,
+                isRestaurant: $isRestaurant
+            ),
+            $fileName
+        );
     }
 
     public function store(StoreLotRequest $request)
@@ -185,7 +268,7 @@ class LotController extends Controller
     public function batchUpdate(BatchUpdateLotRequest $request)
     {
         $this->ensureLotsEnabled();
-        Gate::authorize('create', ProductLot::class);
+        Gate::authorize('update', ProductLot::class);
 
         try {
             $result = $this->lotActionService->batchUpdateLots($request->validated());
@@ -206,28 +289,6 @@ class LotController extends Controller
                 'error' => $e->getMessage(),
             ], 500);
         }
-    }
-
-    public function productsWithInconsistentStock(Request $request)
-    {
-        $this->ensureLotsEnabled();
-        Gate::authorize('viewAny', ProductLot::class);
-
-        $query = $this->lotQueryService->getProductsWithInconsistentStockQuery($request);
-        $perPage = $request->input('itemsPerPage', 10);
-
-        if ($perPage < 1) {
-            $items = $query->get();
-
-            return response()->json(['data' => $items, 'total' => $items->count()]);
-        }
-
-        $paginatedResult = $query->paginate($perPage);
-
-        return response()->json([
-            'data' => $paginatedResult->items(),
-            'total' => $paginatedResult->total(),
-        ]);
     }
 
     public function getProductsPendingLotification(Request $request)
@@ -252,18 +313,6 @@ class LotController extends Controller
         return response()->json([
             'data' => $paginatedResult->items(),
             'total' => $paginatedResult->total(),
-        ]);
-    }
-
-    public function productsWithoutLot()
-    {
-        $this->ensureLotsEnabled();
-        Gate::authorize('viewAny', ProductLot::class);
-
-        $products = $this->lotQueryService->getProductsWithoutLot();
-
-        return response()->json([
-            'data' => $products,
         ]);
     }
 
@@ -452,6 +501,56 @@ class LotController extends Controller
 
         return response()->json([
             'data' => ['data' => $data->values()->all(), 'total' => $paginatedResult->total()],
+        ]);
+    }
+
+    /**
+     * Devuelve el historial sanitario de cambios de estado de un lote y su factura de origen.
+     */
+    public function statusLogs(ProductLot $productLot)
+    {
+        $this->ensureLotsEnabled();
+        Gate::authorize('viewAny', ProductLot::class);
+
+        $productLot->load([
+            'product:id,name',
+            'invoice:id,invoice_number,control_number,received_date',
+        ]);
+
+        $logs = $productLot->statusLogs()
+            ->with('user:id,username')
+            ->get()
+            ->map(function ($log) {
+                return [
+                    'id' => $log->id,
+                    'old_status' => $log->old_status,
+                    'new_status' => $log->new_status,
+                    'reason' => $log->reason,
+                    'quantity_snapshot' => (float) $log->quantity_snapshot,
+                    'user_name' => $log->user?->name ?? 'Sistema',
+                    'created_at' => $log->created_at?->format('Y-m-d H:i:s'),
+                ];
+            })
+            ->values();
+
+        $invoice = $productLot->invoice;
+
+        return response()->json([
+            'data' => [
+                'lot' => [
+                    'id' => $productLot->id,
+                    'lot_number' => $productLot->lot_number,
+                    'product_name' => $productLot->product?->name,
+                    'status' => $productLot->status ?? 'available',
+                    'status_reason' => $productLot->status_reason,
+                    'quantity' => (float) $productLot->quantity,
+                    'invoice_id' => $productLot->invoice_id,
+                    'invoice_reference' => $invoice
+                        ? ($invoice->invoice_number ?: $invoice->control_number ?: "#{$invoice->id}")
+                        : null,
+                ],
+                'logs' => $logs,
+            ],
         ]);
     }
 

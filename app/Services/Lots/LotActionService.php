@@ -4,20 +4,31 @@ declare(strict_types=1);
 
 namespace App\Services\Lots;
 
+use App\Enums\ProductLotStatusEnum;
 use App\Models\InventoryMovement;
 use App\Models\Product;
 use App\Models\ProductLot;
+use App\Models\ProductLotStatusLog;
+use App\Models\ProductVariant;
+use App\Services\Inventory\StockoutService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class LotActionService
 {
     /**
-     * Registra un movimiento en Kardex cuando existe variación neta de cantidad en un lote.
+     * Registra un movimiento en Kardex cuando existe variación neta de stock disponible en un lote.
      */
-    private function recordLotMovement(ProductLot $lot, float $delta, float $stockBefore): void
-    {
+    private function recordLotMovement(
+        ProductLot $lot,
+        float $delta,
+        float $stockBefore,
+        string $movementType = 'adjustment',
+        ?string $countType = null
+    ): void {
         $roundedDelta = round($delta, 4);
         if (abs($roundedDelta) <= 0.0001) {
             return;
@@ -29,15 +40,70 @@ class LotActionService
             'product_id' => $lot->product_id,
             'product_lot_id' => $lot->id,
             'product_variant_id' => $lot->product_variant_id ?? null,
-            'movement_type' => 'adjustment',
+            'movement_type' => $movementType,
             'quantity' => $roundedDelta,
             'invoice_id' => null,
             'supplier_id' => $lot->supplier_id ?? null,
             'order_id' => null,
             'user_id' => Auth::id(),
+            'count_type' => $countType,
             'stock_before' => $roundedBefore,
             'stock_after' => round($roundedBefore + $roundedDelta, 4),
             'movement_date' => now(),
+        ]);
+    }
+
+    /**
+     * Normaliza el estado y motivo de un lote antes de persistirlo.
+     */
+    private function normalizeStatusPayload(array $data, ?string $fallbackStatus = null): array
+    {
+        $status = $data['status'] ?? $fallbackStatus ?? ProductLotStatusEnum::AVAILABLE->value;
+        $data['status'] = $status;
+
+        if ($status === ProductLotStatusEnum::AVAILABLE->value) {
+            $data['status_reason'] = null;
+        } elseif (array_key_exists('status_reason', $data)) {
+            $trimmed = trim((string) ($data['status_reason'] ?? ''));
+            $data['status_reason'] = $trimmed !== '' ? $trimmed : null;
+        }
+
+        return $data;
+    }
+
+    /**
+     * Registra en bitácora y en base de datos los cambios de estado de un lote para trazabilidad sanitaria.
+     */
+    private function recordStatusChange(
+        ProductLot $lot,
+        ?string $oldStatus,
+        string $newStatus,
+        ?string $reason = null,
+        ?int $userId = null
+    ): void {
+        $resolvedUserId = $userId ?? Auth::id();
+
+        if (Schema::hasTable('product_lot_status_logs')) {
+            ProductLotStatusLog::create([
+                'product_lot_id' => $lot->id,
+                'user_id' => $resolvedUserId,
+                'old_status' => $oldStatus,
+                'new_status' => $newStatus,
+                'reason' => $reason,
+                'quantity_snapshot' => (float) $lot->quantity,
+                'created_at' => now(),
+            ]);
+        }
+
+        Log::info('[LotActionService] Cambio de estado de lote', [
+            'product_lot_id' => $lot->id,
+            'product_id' => $lot->product_id,
+            'lot_number' => $lot->lot_number,
+            'old_status' => $oldStatus,
+            'new_status' => $newStatus,
+            'status_reason' => $reason,
+            'quantity' => (float) $lot->quantity,
+            'user_id' => $resolvedUserId,
         ]);
     }
 
@@ -49,11 +115,21 @@ class LotActionService
             ]);
         }
 
+        $data = $this->normalizeStatusPayload($data);
+
         return DB::transaction(function () use ($data) {
-            $stockBefore = (float) ProductLot::where('product_id', $data['product_id'])->sum('quantity');
+            $stockBefore = round((float) ProductLot::where('product_id', $data['product_id'])
+                ->sum('quantity'), 4);
             $lot = ProductLot::create($data);
 
+            // Toda alta física de lote se registra en Kardex según el criterio físico del Observer
             $this->recordLotMovement($lot, (float) $lot->quantity, $stockBefore);
+
+            if (!$lot->isAvailableForSale()) {
+                $this->recordStatusChange($lot, null, (string) $lot->status, $lot->status_reason);
+            }
+
+            Product::whereKey($data['product_id'])->update(['lotification_completed' => true]);
 
             return $lot;
         });
@@ -63,12 +139,35 @@ class LotActionService
     {
         return DB::transaction(function () use ($productLot, $data) {
             $oldQuantity = (float) $productLot->quantity;
-            $stockBefore = (float) ProductLot::where('product_id', $productLot->product_id)->sum('quantity');
+            $oldStatus = (string) ($productLot->status ?: ProductLotStatusEnum::AVAILABLE->value);
+            $oldReason = $productLot->status_reason;
+            $stockBefore = round((float) ProductLot::where('product_id', $productLot->product_id)
+                ->sum('quantity'), 4);
 
-            $productLot->update($data);
+            $normalized = $this->normalizeStatusPayload($data, $oldStatus);
+            $productLot->update($normalized);
 
-            $delta = round((float) $productLot->quantity - $oldQuantity, 4);
-            $this->recordLotMovement($productLot, $delta, $stockBefore);
+            $newQuantity = (float) $productLot->quantity;
+            $newStatus = (string) ($productLot->status ?: ProductLotStatusEnum::AVAILABLE->value);
+            $newReason = $productLot->status_reason;
+
+            $reasonChangedInBlockedState = $oldStatus === $newStatus
+                && $newStatus !== ProductLotStatusEnum::AVAILABLE->value
+                && $oldReason !== $newReason;
+
+            if ($oldStatus !== $newStatus || $reasonChangedInBlockedState) {
+                $this->recordStatusChange($productLot, $oldStatus, $newStatus, $newReason);
+            }
+
+            // Solo registrar en Kardex cuando cambie la cantidad física del lote
+            $delta = round($newQuantity - $oldQuantity, 4);
+            if (abs($delta) > 0.0001) {
+                $movementType = ($oldStatus !== $newStatus && $newStatus === ProductLotStatusEnum::EXPIRED->value)
+                    ? 'expired'
+                    : 'adjustment';
+
+                $this->recordLotMovement($productLot, $delta, $stockBefore, $movementType);
+            }
 
             return $productLot;
         });
@@ -78,11 +177,15 @@ class LotActionService
     {
         DB::transaction(function () use ($productLot) {
             $oldQuantity = (float) $productLot->quantity;
-            $stockBefore = (float) ProductLot::where('product_id', $productLot->product_id)->sum('quantity');
+            $stockBefore = round((float) ProductLot::where('product_id', $productLot->product_id)
+                ->sum('quantity'), 4);
 
             $productLot->update(['quantity' => 0]);
 
-            $this->recordLotMovement($productLot, -$oldQuantity, $stockBefore);
+            $delta = round(0.0 - $oldQuantity, 4);
+            if (abs($delta) > 0.0001) {
+                $this->recordLotMovement($productLot, $delta, $stockBefore);
+            }
         });
     }
 
@@ -188,13 +291,71 @@ class LotActionService
     }
 
     /**
-     * Elimina todos los lotes con cantidad 0, pero siempre deja al menos un lote por producto.
-     * 
-     * Reglas:
-     * - Si el producto tiene otro lote con unidades (>0), elimina TODOS los lotes en 0 de ese producto.
-     * - Si el producto solo tiene lotes en 0, deja el lote en 0 más actual (más reciente) y elimina los demás.
-     * - Si el producto solo tiene un lote (aunque esté en 0), no se elimina.
-     * - Antes de eliminar un lote, transfiere todas sus referencias al lote que se mantiene.
+     * Retorna los IDs de lotes con historial auditable en Kardex, ventas, vencimientos o trazabilidad.
+     *
+     * @param array<int, int> $lotIds
+     * @return array<int, int>
+     */
+    private function getProtectedAuditableLotIds(array $lotIds): array
+    {
+        if (empty($lotIds)) {
+            return [];
+        }
+
+        $protected = [];
+        $schema = DB::getSchemaBuilder();
+
+        $tablesByColumn = [
+            'product_lot_id' => [
+                'inventory_movements',
+                'order_details',
+                'expirations',
+                'product_distributions',
+                'invoice_count_distributions',
+                'sale_count_distributions',
+                'product_counts',
+            ],
+            'lot_id' => [
+                'expired_logs',
+                'price_adjustment_logs',
+                'kitchen_wastes',
+            ],
+            'generated_lot_id' => [
+                'production_orders',
+            ],
+        ];
+
+        foreach ($tablesByColumn as $column => $tables) {
+            foreach ($tables as $table) {
+                if (!$schema->hasTable($table)) {
+                    continue;
+                }
+                if ($table === 'product_counts' && !$schema->hasColumn('product_counts', 'product_lot_id')) {
+                    continue;
+                }
+
+                $found = DB::table($table)
+                    ->whereIn($column, $lotIds)
+                    ->distinct()
+                    ->pluck($column)
+                    ->all();
+
+                foreach ($found as $id) {
+                    $protected[(int) $id] = (int) $id;
+                }
+            }
+        }
+
+        return array_values($protected);
+    }
+
+    /**
+     * Elimina lotes con cantidad <= 0 sin historial auditable, conservando siempre al menos un lote por producto.
+     *
+     * Reglas GxP/Kardex:
+     * - Nunca elimina ni reasigna lotes con historial en Kardex, ventas, vencimientos o trazabilidad.
+     * - Si el producto solo tiene lotes en <= 0, conserva al menos el más reciente.
+     * - Si el producto solo tiene un lote, no se elimina.
      *
      * @return int Número de lotes eliminados
      * @throws \Exception Si ocurre un error durante la eliminación
@@ -203,7 +364,7 @@ class LotActionService
     {
         $deletedCount = 0;
         $errors = [];
-        
+
         try {
             // Obtener solo productos activos (excluye cuarentena is_pending_approval = true y SoftDeletes)
             $productIds = ProductLot::where('quantity', '<=', 0)
@@ -216,128 +377,93 @@ class LotActionService
                 ->distinct()
                 ->pluck('product_id')
                 ->toArray();
-            
+
             if (empty($productIds)) {
                 return 0;
             }
-            
+
+            $hasOffersPivot = DB::getSchemaBuilder()->hasTable('expiration_offer_product_lot');
+
             // Procesar cada producto en una transacción separada para evitar timeouts
             foreach ($productIds as $productId) {
                 try {
                     DB::beginTransaction();
-                    
+
                     // Obtener todos los lotes del producto ordenados por fecha de creación descendente (más reciente primero)
-                    // No usar lockForUpdate para evitar timeouts de bloqueo
                     $allLots = ProductLot::where('product_id', $productId)
                         ->orderBy('created_at', 'desc')
                         ->orderBy('id', 'desc')
                         ->get();
-                    
-                    // Separar lotes en 0 y lotes con cantidad > 0
-                    $zeroLots = $allLots->filter(function ($lot) {
-                        return (float) $lot->quantity <= 0;
-                    })->values();
-                    
-                    $positiveLots = $allLots->filter(function ($lot) {
-                        return (float) $lot->quantity > 0;
-                    });
-                    
-                    $totalLots = $allLots->count();
-                    $zeroLotsCount = $zeroLots->count();
-                    $positiveLotsCount = $positiveLots->count();
-                    
-                    // Si el producto solo tiene un lote, no lo eliminamos (aunque esté en 0)
-                    if ($totalLots === 1) {
+
+                    $zeroLots = $allLots->filter(fn ($lot) => (float) $lot->quantity <= 0)->values();
+                    $positiveLotsCount = $allLots->filter(fn ($lot) => (float) $lot->quantity > 0)->count();
+
+                    // Si el producto solo tiene un lote o no tiene lotes en <= 0, no se elimina ninguno
+                    if ($allLots->count() <= 1 || $zeroLots->isEmpty()) {
                         DB::commit();
                         continue;
                     }
-                    
-                    // Determinar qué lote se mantiene
-                    $lotToKeep = null;
-                    
-                    // Si el producto tiene lotes con cantidad > 0, usar el primero de esos
-                    if ($positiveLotsCount > 0) {
-                        $lotToKeep = $positiveLots->first();
-                    } 
-                    // Si el producto solo tiene lotes en 0, usar el más reciente
-                    else if ($zeroLotsCount === $totalLots && $zeroLotsCount > 1) {
-                        $lotToKeep = $zeroLots->first();
+
+                    // Si todos los lotes están en <= 0 y solo hay 1, conservarlo
+                    if ($positiveLotsCount === 0 && $zeroLots->count() <= 1) {
+                        DB::commit();
+                        continue;
                     }
-                    
-                    // Si el producto tiene lotes con cantidad > 0, eliminar TODOS los lotes en 0
-                    if ($positiveLotsCount > 0 && $lotToKeep) {
-                        foreach ($zeroLots as $lot) {
-                            try {
-                                $lotId = $lot->id;
-                                
-                                // Transferir todas las referencias antes de eliminar
-                                $this->transferLotReferences($lotId, $lotToKeep->id);
-                                
-                                // Eliminar el lote usando SQL directo para evitar el Observer
-                                ProductLot::withoutEvents(function () use ($lotId) {
-                                    DB::table('product_lots')->where('id', $lotId)->delete();
-                                });
-                                
-                                $deletedCount++;
-                            } catch (\Exception $lotException) {
-                                $errors[] = "Producto ID {$productId}, Lote ID {$lotId}: " . $lotException->getMessage();
-                                // Continuar con el siguiente lote en lugar de hacer rollback completo
-                            }
-                        }
-                    } 
-                    // Si el producto solo tiene lotes en 0, dejar el más actual (más reciente) y eliminar los demás
-                    else if ($zeroLotsCount === $totalLots && $zeroLotsCount > 1 && $lotToKeep) {
-                        // El primer lote es el más reciente (ordenado por created_at DESC)
+
+                    // Proteger lotes con historial auditable en Kardex, ventas, vencimientos o trazabilidad
+                    $protectedIds = array_flip($this->getProtectedAuditableLotIds($zeroLots->pluck('id')->all()));
+
+                    // Si todos los lotes están en <= 0, garantizar que al menos el más reciente se conserve
+                    if ($positiveLotsCount === 0) {
                         $mostRecentLot = $zeroLots->first();
-                        
-                        foreach ($zeroLots as $lot) {
-                            if ($lot->id !== $mostRecentLot->id) {
-                                try {
-                                    $lotId = $lot->id;
-                                    
-                                    // Transferir todas las referencias antes de eliminar
-                                    $this->transferLotReferences($lotId, $mostRecentLot->id);
-                                    
-                                    // Eliminar el lote usando SQL directo para evitar el Observer
-                                    ProductLot::withoutEvents(function () use ($lotId) {
-                                        DB::table('product_lots')->where('id', $lotId)->delete();
-                                    });
-                                    
-                                    $deletedCount++;
-                                } catch (\Exception $lotException) {
-                                    $errors[] = "Producto ID {$productId}, Lote ID {$lotId}: " . $lotException->getMessage();
-                                    // Continuar con el siguiente lote
-                                }
+                        $protectedIds[$mostRecentLot->id] = true;
+                    }
+
+                    foreach ($zeroLots as $lot) {
+                        if (isset($protectedIds[$lot->id])) {
+                            continue;
+                        }
+
+                        try {
+                            $lotId = $lot->id;
+
+                            if ($hasOffersPivot) {
+                                DB::table('expiration_offer_product_lot')
+                                    ->where('product_lot_id', $lotId)
+                                    ->delete();
                             }
+
+                            // Eliminar físicamente solo lotes sin historial auditable
+                            ProductLot::withoutEvents(function () use ($lotId) {
+                                DB::table('product_lots')->where('id', $lotId)->delete();
+                            });
+
+                            $deletedCount++;
+                        } catch (\Exception $lotException) {
+                            $errors[] = "Producto ID {$productId}, Lote ID {$lot->id}: " . $lotException->getMessage();
                         }
                     }
-                    
+
                     DB::commit();
-                    
                 } catch (\Exception $e) {
-                    // Si hay error con un producto específico, hacer rollback solo de ese producto
                     DB::rollBack();
                     $errors[] = "Producto ID {$productId}: " . $e->getMessage();
-                    // Continuar con el siguiente producto en lugar de detener todo el proceso
                 }
             }
-            
-            // Si hubo errores pero se procesaron algunos lotes, lanzar excepción con detalles
+
             if (!empty($errors) && $deletedCount === 0) {
                 throw new \Exception(
-                    "No se pudieron eliminar lotes. Errores: " . implode("; ", array_slice($errors, 0, 5)) . 
+                    "No se pudieron eliminar lotes. Errores: " . implode("; ", array_slice($errors, 0, 5)) .
                     (count($errors) > 5 ? " (y " . (count($errors) - 5) . " más)" : "")
                 );
             } elseif (!empty($errors)) {
-                // Si hubo errores pero se eliminaron algunos, solo loguear
-                \Log::warning('Algunos lotes no se pudieron eliminar', ['errors' => $errors]);
+                Log::warning('Algunos lotes no se pudieron eliminar', ['errors' => $errors]);
             }
-            
+
             return $deletedCount;
-            
         } catch (\Exception $e) {
             throw new \Exception(
-                "Error al eliminar lotes con cantidad 0: " . $e->getMessage() . 
+                "Error al eliminar lotes con cantidad 0: " . $e->getMessage() .
                 ($deletedCount > 0 ? " (Se eliminaron {$deletedCount} lotes antes del error)" : ""),
                 0,
                 $e
@@ -349,6 +475,9 @@ class LotActionService
     {
         $productId = $data['product_id'];
         $lotsData = $data['lots'];
+        $isPhysicalAdjustment = !empty($data['is_physical_adjustment']);
+        $adjustmentReason = isset($data['adjustment_reason']) ? trim((string) $data['adjustment_reason']) : null;
+        $countType = $isPhysicalAdjustment ? 'physical_adjustment' : null;
         $errors = [];
 
         DB::beginTransaction();
@@ -376,106 +505,161 @@ class LotActionService
                     $lotsToUpdate[] = ['index' => $index, 'data' => $lotData];
                 }
             }
-            $currentExistingLotsSum = ProductLot::where('product_id', $productId)->sum('quantity');
-            $deletedQuantity = 0;
-            foreach ($lotsToDelete as $lot) {
-                $existingLot = ProductLot::find($lot['data']['id']);
-                if ($existingLot) {
-                    $deletedQuantity += $existingLot->quantity;
-                }
-            }
-            $newTotalQuantity = $currentExistingLotsSum - $deletedQuantity;
-            foreach ($lotsToUpdate as $lot) {
-                $existingLot = ProductLot::find($lot['data']['id']);
-                if ($existingLot) {
-                    $newTotalQuantity = $newTotalQuantity - $existingLot->quantity + (float) $lot['data']['quantity'];
-                }
-            }
-            foreach ($lotsToCreate as $lot) {
-                $newTotalQuantity += (float) $lot['data']['quantity'];
-            }
-            /* 
-               Validación de stock omitida según requerimiento del usuario:
-               "aquí no tiene nada que ver el stock de la tabla productos debe ser igual que por ejemplo lotes"
-            */
-            // if ($newTotalQuantity !== $product->stock) {
-            //     $errors['stock'] = "La cantidad total de lotes ({$newTotalQuantity}) debe ser igual al stock del producto ({$product->stock}).";
-            // }
-            // La validación de estructura y cantidades decimales se realiza en BatchUpdateLotRequest
+            // Precargar lotes existentes del producto en una sola consulta para evitar N+1
+            $existingLots = ProductLot::where('product_id', $productId)->get()->keyBy('id');
 
-            // Calcular valores predeterminados para agilizar el trabajo
-            $averageCost = ProductLot::where('product_id', $productId)
-                ->where('unit_cost', '>', 0)
-                ->avg('unit_cost') ?? $product->unit_cost ?? 0;
+            // Calcular valores predeterminados en memoria
+            $lotsWithCost = $existingLots->filter(fn ($l) => (float) $l->unit_cost > 0);
+            $averageCost = $lotsWithCost->isNotEmpty() ? $lotsWithCost->avg('unit_cost') : ($product->unit_cost ?? 0);
 
-            // Buscar la primera ubicación disponible para usarla como predeterminada
-            $defaultLocation = collect($lotsData)->first(fn($l) => !empty($l['location']))['location'] 
-                ?? ProductLot::where('product_id', $productId)
-                    ->whereNotNull('location')
-                    ->where('location', '!=', '')
-                    ->value('location');
+            $defaultLocation = collect($lotsData)->first(fn ($l) => !empty($l['location']))['location']
+                ?? $existingLots->first(fn ($l) => !empty($l->location))?->location;
 
-            // Saldo acumulado para mantener consistencia secuencial en Kardex por cada lote modificado
-            $runningStock = round((float) ProductLot::where('product_id', $productId)->sum('quantity'), 4);
+            // Saldo acumulado de stock físico total para mantener consistencia secuencial con InventoryMovementObserver
+            $initialPhysicalStock = round((float) $existingLots->sum('quantity'), 4);
+            $runningStock = $initialPhysicalStock;
+            $touchedVariantIds = [];
 
-            foreach ($lotsToDelete as $lotItem) {
-                $lotData = $lotItem['data'];
-                $productLot = ProductLot::find($lotData['id']);
-                if ($productLot) {
-                    $oldQuantity = (float) $productLot->quantity;
-                    $productLot->update([
-                        'quantity' => 0,
-                    ]);
+            ProductLot::withoutEvents(function () use (
+                $lotsToDelete,
+                $lotsToUpdate,
+                $lotsToCreate,
+                $existingLots,
+                $productId,
+                $averageCost,
+                $defaultLocation,
+                $countType,
+                &$runningStock,
+                &$touchedVariantIds
+            ) {
+                foreach ($lotsToDelete as $lotItem) {
+                    $lotData = $lotItem['data'];
+                    $productLot = $existingLots->get($lotData['id']);
+                    if ($productLot) {
+                        if ($productLot->product_variant_id) {
+                            $touchedVariantIds[] = (int) $productLot->product_variant_id;
+                        }
+                        $oldQuantity = (float) $productLot->quantity;
+                        $productLot->update([
+                            'quantity' => 0,
+                        ]);
 
-                    $delta = round(-$oldQuantity, 4);
-                    if (abs($delta) > 0.0001) {
-                        $this->recordLotMovement($productLot, $delta, $runningStock);
-                        $runningStock = round($runningStock + $delta, 4);
+                        $delta = round(0.0 - $oldQuantity, 4);
+                        if (abs($delta) > 0.0001) {
+                            $this->recordLotMovement($productLot, $delta, $runningStock, 'adjustment', $countType);
+                            $runningStock = round($runningStock + $delta, 4);
+                        }
                     }
                 }
-            }
 
-            foreach ($lotsToUpdate as $lotItem) {
-                $lotData = $lotItem['data'];
-                $productLot = ProductLot::find($lotData['id']);
-                if ($productLot) {
-                    $oldQuantity = (float) $productLot->quantity;
-                    $productLot->update([
+                foreach ($lotsToUpdate as $lotItem) {
+                    $lotData = $lotItem['data'];
+                    $productLot = $existingLots->get($lotData['id']);
+                    if ($productLot) {
+                        if ($productLot->product_variant_id) {
+                            $touchedVariantIds[] = (int) $productLot->product_variant_id;
+                        }
+                        $oldQuantity = (float) $productLot->quantity;
+                        $oldStatus = (string) ($productLot->status ?: ProductLotStatusEnum::AVAILABLE->value);
+                        $oldReason = $productLot->status_reason;
+                        $normalizedStatus = $this->normalizeStatusPayload($lotData, $oldStatus);
+
+                        $productLot->update([
+                            'lot_number' => $lotData['lot_number'],
+                            'quantity' => $lotData['quantity'],
+                            'expiration_date' => $lotData['expiration_date'],
+                            'unit_cost' => $lotData['unit_cost'] ?? $averageCost,
+                            'location' => $lotData['location'] ?? $defaultLocation,
+                            'status' => $normalizedStatus['status'],
+                            'status_reason' => $normalizedStatus['status_reason'] ?? $productLot->status_reason,
+                        ]);
+
+                        $newStatus = (string) ($productLot->status ?: ProductLotStatusEnum::AVAILABLE->value);
+                        $newReason = $productLot->status_reason;
+                        $reasonChangedInBlockedState = $oldStatus === $newStatus
+                            && $newStatus !== ProductLotStatusEnum::AVAILABLE->value
+                            && $oldReason !== $newReason;
+
+                        if ($oldStatus !== $newStatus || $reasonChangedInBlockedState) {
+                            $this->recordStatusChange($productLot, $oldStatus, $newStatus, $newReason);
+                        }
+
+                        // Solo registrar en Kardex si existe variación neta en la cantidad física del lote
+                        $delta = round((float) $productLot->quantity - $oldQuantity, 4);
+                        if (abs($delta) > 0.0001) {
+                            $movementType = ($oldStatus !== $newStatus && $newStatus === ProductLotStatusEnum::EXPIRED->value)
+                                ? 'expired'
+                                : 'adjustment';
+                            $this->recordLotMovement($productLot, $delta, $runningStock, $movementType, $countType);
+                            $runningStock = round($runningStock + $delta, 4);
+                        }
+                    }
+                }
+
+                foreach ($lotsToCreate as $lotItem) {
+                    $lotData = $lotItem['data'];
+                    $normalizedStatus = $this->normalizeStatusPayload($lotData);
+
+                    $createdLot = ProductLot::create([
+                        'product_id' => $productId,
+                        'product_variant_id' => $lotData['product_variant_id'] ?? null,
                         'lot_number' => $lotData['lot_number'],
                         'quantity' => $lotData['quantity'],
                         'expiration_date' => $lotData['expiration_date'],
                         'unit_cost' => $lotData['unit_cost'] ?? $averageCost,
                         'location' => $lotData['location'] ?? $defaultLocation,
+                        'status' => $normalizedStatus['status'],
+                        'status_reason' => $normalizedStatus['status_reason'] ?? null,
                     ]);
 
-                    $delta = round((float) $productLot->quantity - $oldQuantity, 4);
+                    if ($createdLot->product_variant_id) {
+                        $touchedVariantIds[] = (int) $createdLot->product_variant_id;
+                    }
+
+                    $delta = round((float) $createdLot->quantity, 4);
                     if (abs($delta) > 0.0001) {
-                        $this->recordLotMovement($productLot, $delta, $runningStock);
+                        $this->recordLotMovement($createdLot, $delta, $runningStock, 'adjustment', $countType);
                         $runningStock = round($runningStock + $delta, 4);
                     }
-                }
-            }
 
-            foreach ($lotsToCreate as $lotItem) {
-                $lotData = $lotItem['data'];
-                $createdLot = ProductLot::create([
+                    if (!$createdLot->isAvailableForSale()) {
+                        $this->recordStatusChange($createdLot, null, (string) $createdLot->status, $createdLot->status_reason);
+                    }
+                }
+            });
+
+            $netDelta = round($runningStock - $initialPhysicalStock, 4);
+            if (($isPhysicalAdjustment || ($adjustmentReason !== null && $adjustmentReason !== '')) && abs($netDelta) > 0.0001) {
+                Log::info('[LotActionService] Ajuste físico registrado en Kardex', [
                     'product_id' => $productId,
-                    'product_variant_id' => $lotData['product_variant_id'] ?? null,
-                    'lot_number' => $lotData['lot_number'],
-                    'quantity' => $lotData['quantity'],
-                    'expiration_date' => $lotData['expiration_date'],
-                    'unit_cost' => $lotData['unit_cost'] ?? $averageCost,
-                    'location' => $lotData['location'] ?? $defaultLocation,
+                    'is_physical_adjustment' => $isPhysicalAdjustment,
+                    'adjustment_reason' => $adjustmentReason,
+                    'net_delta' => $netDelta,
+                    'stock_before' => $initialPhysicalStock,
+                    'stock_after' => $runningStock,
+                    'user_id' => Auth::id(),
                 ]);
-
-                $delta = round((float) $createdLot->quantity, 4);
-                if (abs($delta) > 0.0001) {
-                    $this->recordLotMovement($createdLot, $delta, $runningStock);
-                    $runningStock = round($runningStock + $delta, 4);
-                }
             }
 
-            $product->update(['lotification_completed' => true]);
+            // Única sincronización de stock de producto, variantes y quiebres al cerrar la transacción
+            $totalStock = (float) ProductLot::available()
+                ->where('product_id', $productId)
+                ->where('quantity', '>', 0)
+                ->sum('quantity');
+
+            $product->updateQuietly([
+                'stock' => $totalStock,
+                'lotification_completed' => true,
+            ]);
+            StockoutService::syncStockout($product, $totalStock);
+
+            foreach (array_unique(array_filter($touchedVariantIds)) as $variantId) {
+                $variantStock = (int) round((float) ProductLot::available()
+                    ->where('product_variant_id', $variantId)
+                    ->where('quantity', '>', 0)
+                    ->sum('quantity'));
+                ProductVariant::where('id', $variantId)->update(['stock' => max(0, $variantStock)]);
+            }
 
             DB::commit();
             return ['success' => true];

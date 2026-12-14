@@ -61,4 +61,12 @@ class ProductLotPolicy
     {
         return $this->permissionService->hasCapability($user, 'products.view_cost');
     }
+
+    /**
+     * Determina si el usuario puede exportar lotes.
+     */
+    public function export(User $user): bool
+    {
+        return $this->permissionService->hasCapability($user, 'products.export');
+    }
 }

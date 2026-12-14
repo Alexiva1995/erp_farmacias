@@ -8,12 +8,14 @@ use App\Http\Requests\ExpireMultipleRequest;
 use App\Http\Requests\PriceAdjustmentRequest;
 use App\Http\Resources\ExpirationResource;
 use App\Http\Resources\ExpiredLogResource;
+use App\Models\GeneralSetting;
 use App\Models\ProductLot;
 use App\Services\Expirations\ExpirationActionService;
 use App\Services\Expirations\ExpirationQueryService;
 use App\Services\Resources\ResourceService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Maatwebsite\Excel\Facades\Excel;
 
 class ExpirationController extends Controller
@@ -25,10 +27,36 @@ class ExpirationController extends Controller
     ) {}
 
     /**
+     * Verifica que el módulo de lotes y vencimientos esté habilitado para la vertical actual.
+     */
+    private function ensureLotsEnabled(): void
+    {
+        $tenantId = function_exists('tenancy') && tenancy()->initialized
+            ? (string) tenancy()->tenant?->id
+            : 'central';
+
+        $config = Cache::remember("lots_enabled_guard:{$tenantId}", 60, function () {
+            $setting = GeneralSetting::query()->select(['enable_lots', 'business_type'])->first();
+            $businessType = $setting?->business_type
+                ?? (function_exists('tenancy') ? tenancy()->tenant?->vertical : null);
+
+            return [
+                'enable_lots' => $setting?->enable_lots ?? true,
+                'business_type' => $businessType,
+            ];
+        });
+
+        if ($config['enable_lots'] === false || in_array($config['business_type'], ['sports_rental', 'saas_admin'], true)) {
+            abort(403, 'El módulo de lotes está deshabilitado para esta vertical.');
+        }
+    }
+
+    /**
      * Obtiene una lista de lotes próximos a vencer.
      */
     public function index(Request $request)
     {
+        $this->ensureLotsEnabled();
         $query = $this->queryService->getExpiringLotsQuery($request);
 
         $perPage = (int) $request->input('itemsPerPage', 10);
@@ -54,6 +82,7 @@ class ExpirationController extends Controller
      */
     public function getExpiringAll(Request $request)
     {
+        $this->ensureLotsEnabled();
         $query = $this->queryService->getExpiringLotsQuery($request);
 
         return ExpirationResource::collection($query->get());
@@ -64,6 +93,7 @@ class ExpirationController extends Controller
      */
     public function expire(ProductLot $lot)
     {
+        $this->ensureLotsEnabled();
         try {
             $this->actionService->expireLot($lot);
 
@@ -79,6 +109,7 @@ class ExpirationController extends Controller
      */
     public function previewPriceAdjustment(PriceAdjustmentRequest $request)
     {
+        $this->ensureLotsEnabled();
         try {
             $validated = $request->validated();
 
@@ -100,6 +131,7 @@ class ExpirationController extends Controller
      */
     public function adjustExpiredProductsPrices(PriceAdjustmentRequest $request)
     {
+        $this->ensureLotsEnabled();
         try {
             $validated = $request->validated();
 
@@ -133,6 +165,7 @@ class ExpirationController extends Controller
      */
     public function checkMonthAdjustmentStatus($month)
     {
+        $this->ensureLotsEnabled();
         try {
             $hasAdjustment = $this->actionService->hasMonthPriceAdjustment($month);
 
@@ -150,6 +183,7 @@ class ExpirationController extends Controller
      */
     public function getSummary()
     {
+        $this->ensureLotsEnabled();
         $summaries = $this->queryService->getExpiredLotsSummary();
         return response()->json($summaries);
     }
@@ -159,6 +193,7 @@ class ExpirationController extends Controller
      */
     public function getLotExpired(Request $request)
     {
+        $this->ensureLotsEnabled();
         $query = $this->queryService->getExpiredLotsLogQuery($request);
 
         $perPage = (int) $request->input('itemsPerPage', 10);
@@ -184,6 +219,7 @@ class ExpirationController extends Controller
      */
     public function expireMultiple(ExpireMultipleRequest $request)
     {
+        $this->ensureLotsEnabled();
         $validated = $request->validated();
 
         $result = $this->actionService->expireMultipleLots($validated['lot_ids']);
@@ -206,6 +242,7 @@ class ExpirationController extends Controller
      */
     public function export(Request $request)
     {
+        $this->ensureLotsEnabled();
         ini_set('memory_limit', '512M');
         set_time_limit(300);
 
@@ -230,6 +267,7 @@ class ExpirationController extends Controller
      */
     public function downloadMonthlyReport(string $month)
     {
+        $this->ensureLotsEnabled();
         ini_set('memory_limit', '512M');
         app()->setLocale('es');
         

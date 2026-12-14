@@ -42,10 +42,13 @@ class ProductServicesTest extends TestCase
      */
     private function seedCatalogDependencies(): array
     {
-        $role = Role::create([
-            'name' => 'admin',
-            'display_name' => 'Administrador',
-        ]);
+        $role = Role::firstOrCreate(
+            ['id' => 1],
+            [
+                'name' => 'admin',
+                'display_name' => 'Administrador',
+            ]
+        );
 
         $user = User::create([
             'username' => 'product_tester',

@@ -10,14 +10,16 @@ import { useProductFormatting } from "@/composables/useProductFormatting";
 
 const brandingStore = useBrandingStore();
 const { isMiniMarket } = storeToRefs(brandingStore);
-const { showLocations } = useProductFormatting();
+const { isRestaurant, showLocations, formatPrimaryStock } = useProductFormatting();
 const hideLocationField = computed(() => isMiniMarket.value || !showLocations.value);
 
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
+  product: { type: Object, default: null },
   productName: { type: String, default: "" },
   productId: { type: [String, Number], default: "" },
   laboratory: { type: String, default: "" },
+  variants: { type: Array, default: () => [] },
   lots: { type: Array, default: () => [] },
   targetQuantity: { type: Number, required: true },
   mode: { type: String, default: "adjustment", validator: (v) => ["return", "adjustment"].includes(v) },
@@ -28,9 +30,60 @@ const emit = defineEmits(["update:modelValue", "save"]);
 
 const distributedLots = ref([]);
 const originalLots = ref([]);
+const fetchedProduct = ref(null);
 const isScannerVisible = ref(false);
 const activeScannerLot = ref(null);
 const isLoadingLots = ref(false);
+const isPhysicalAdjustment = ref(false);
+const adjustmentReason = ref("");
+
+const effectiveProduct = computed(() => props.product || fetchedProduct.value || null);
+
+const formatVariantLabel = (variant) => {
+  if (!variant) return "";
+  if (variant.label) return variant.label;
+  const type = String(variant.attribute_type || "").trim();
+  const value = String(variant.attribute_value || "").trim();
+  if (type && value) return `${type}: ${value}`;
+  if (value) return value;
+  return variant.sku || variant.name || `Variante #${variant.id}`;
+};
+
+const availableVariants = computed(() => {
+  const map = new Map();
+  const sources = [
+    ...(Array.isArray(props.variants) ? props.variants : []),
+    ...(Array.isArray(effectiveProduct.value?.variants) ? effectiveProduct.value.variants : []),
+  ];
+  for (const variant of sources) {
+    if (variant?.id && !map.has(variant.id)) {
+      map.set(variant.id, variant);
+    }
+  }
+  for (const lot of distributedLots.value) {
+    if (lot?.variant?.id && !map.has(lot.variant.id)) {
+      map.set(lot.variant.id, lot.variant);
+    }
+  }
+  return Array.from(map.values());
+});
+
+const showVariantSelector = computed(() => {
+  return (isMiniMarket.value || Boolean(brandingStore.settings?.enable_variations)) && availableVariants.value.length > 0;
+});
+
+const mobileQuantityUnit = computed(() => {
+  if (isRestaurant.value && effectiveProduct.value) {
+    const presentation = Number(effectiveProduct.value.presentation) || 1;
+    const unit = effectiveProduct.value.unit_of_measure || "und";
+    if (presentation > 1) {
+      const packName = effectiveProduct.value.pack_unit_name || "PAQ.";
+      return `${packName} (${presentation} ${unit})`;
+    }
+    return String(unit).toUpperCase();
+  }
+  return "UNID.";
+});
 
 const isVisible = computed({
   get: () => props.modelValue,
@@ -43,6 +96,13 @@ const formatDateForInput = (dateString) => {
   return extractDateOnly(dateString);
 };
 
+const LOT_STATUS_OPTIONS = [
+  { title: "Disponible", value: "available" },
+  { title: "Cuarentena", value: "quarantine" },
+  { title: "Retirado", value: "recalled" },
+  { title: "Vencido", value: "expired" },
+];
+
 const initLots = (rawLots) => {
   const lotsArray = (Array.isArray(rawLots) ? rawLots : []).filter(lot => (Number(lot.quantity) || 0) > 0);
   distributedLots.value = lotsArray.map(lot => ({
@@ -53,6 +113,8 @@ const initLots = (rawLots) => {
     location: lot.location || (hideLocationField.value ? "LOCAL" : ""),
     lot_number: lot.lot_number || "",
     expiration_date: lot.expiration_date ? formatDateForInput(lot.expiration_date) : "",
+    status: lot.status || "available",
+    status_reason: lot.status_reason || "",
   }));
   originalLots.value = JSON.parse(JSON.stringify(distributedLots.value));
   tempIdCounter = 0;
@@ -67,6 +129,9 @@ const loadFreshLots = async () => {
   isLoadingLots.value = true;
   try {
     const response = await axios.get(`/lots/product/${props.productId}`);
+    if (response.data?.data?.product) {
+      fetchedProduct.value = response.data.data.product;
+    }
     const fetched = response.data?.data?.data || response.data?.data || [];
     if (Array.isArray(fetched) && fetched.length > 0) {
       initLots(fetched);
@@ -84,6 +149,8 @@ watch(
   () => props.modelValue,
   (isOpening) => {
     if (isOpening) {
+      isPhysicalAdjustment.value = false;
+      adjustmentReason.value = "";
       loadFreshLots();
     }
   },
@@ -94,9 +161,29 @@ const currentLotsStockSum = computed(() => {
   return originalLots.value.reduce((sum, lot) => sum + (Number(lot.quantity) || 0), 0);
 });
 
+const totalPhysicalStock = computed(() => {
+  return distributedLots.value.reduce((sum, lot) => sum + (Number(lot.quantity) || 0), 0);
+});
+
+const availableAtpStock = computed(() => {
+  return distributedLots.value.reduce((sum, lot) => {
+    const status = lot.status || "available";
+    return status === "available" ? sum + (Number(lot.quantity) || 0) : sum;
+  }, 0);
+});
+
+const blockedStock = computed(() => {
+  return distributedLots.value.reduce((sum, lot) => {
+    const status = lot.status || "available";
+    return status !== "available" ? sum + (Number(lot.quantity) || 0) : sum;
+  }, 0);
+});
+
 const objective = computed(() => {
   if (props.mode === "adjustment") {
-    return Number(props.targetQuantity) || 0;
+    return originalLots.value.length > 0
+      ? currentLotsStockSum.value
+      : (Number(props.targetQuantity) || 0);
   }
   return currentLotsStockSum.value + (Number(props.targetQuantity) || 0);
 });
@@ -125,6 +212,15 @@ const discrepancy = computed(() => {
 
 const formatQty = (val) => {
   const num = Number(val) || 0;
+  if (isRestaurant.value && effectiveProduct.value) {
+    const presentation = Number(effectiveProduct.value.presentation) || 1;
+    if (presentation > 1) {
+      return formatPrimaryStock(effectiveProduct.value, num);
+    }
+    const unit = effectiveProduct.value.unit_of_measure || "und";
+    const clean = Number.isInteger(num) ? num.toString() : parseFloat(num.toFixed(3)).toString().replace(".", ",");
+    return `${clean} ${unit}`;
+  }
   return formatNumber(num, Number.isInteger(num) ? 0 : 2);
 };
 
@@ -146,11 +242,6 @@ const hasValidationErrors = computed(() => {
       hasErrors = true;
     }
 
-    if (!lot.expiration_date || String(lot.expiration_date).trim() === "") {
-      currentLotErrors.expiration_date = "Requerido";
-      hasErrors = true;
-    }
-
     if (!hideLocationField.value && (!lot.location || String(lot.location).trim() === "")) {
       currentLotErrors.location = "Ubicación requerida";
       hasErrors = true;
@@ -165,8 +256,19 @@ const hasValidationErrors = computed(() => {
   return hasErrors;
 });
 
+const isAdjustmentReasonValid = computed(() => {
+  if (!isPhysicalAdjustment.value) return true;
+  return String(adjustmentReason.value || "").trim().length > 0;
+});
+
+const adjustmentReasonError = computed(() => {
+  if (!isPhysicalAdjustment.value || isAdjustmentReasonValid.value) return "";
+  return "El motivo es obligatorio para registrar el ajuste en Kardex.";
+});
+
 const canSave = computed(() => {
-  if (Math.abs(discrepancy.value) > 0.0001) return false;
+  if (!isPhysicalAdjustment.value && Math.abs(discrepancy.value) > 0.0001) return false;
+  if (!isAdjustmentReasonValid.value) return false;
   if (hasValidationErrors.value) return false;
   if (hideLocationField.value) return true;
   const missingLocation = distributedLots.value.some(
@@ -178,6 +280,9 @@ const canSave = computed(() => {
 const handleAddNewLot = () => {
   distributedLots.value.push({
     temp_id: `new_${tempIdCounter++}`,
+    product_variant_id: null,
+    status: "available",
+    status_reason: "",
     isNew: true,
     lot_number: "",
     expiration_date: "",
@@ -196,11 +301,15 @@ const handleClearLotQuantity = (lot) => {
 
 const handleSave = () => {
   if (hasValidationErrors.value) {
-    toast.error("Todos los lotes mostrados deben tener lote, vencimiento y ubicación asignada.");
+    toast.error("Todos los lotes mostrados deben tener número de lote y ubicación asignada.");
     return;
   }
-  if (Math.abs(discrepancy.value) > 0.0001) {
+  if (!isPhysicalAdjustment.value && Math.abs(discrepancy.value) > 0.0001) {
     toast.error("Asegúrese de que la diferencia sea 0 para guardar.");
+    return;
+  }
+  if (!isAdjustmentReasonValid.value) {
+    toast.error("Ingrese el motivo del ajuste físico para el Kardex.");
     return;
   }
   if (!canSave.value) {
@@ -217,15 +326,22 @@ const handleSave = () => {
     if (lot.isNew) {
       if (lotQuantity > 0) {
         newLots.push({
+          status: lot.status || "available",
+          status_reason: lot.status === "available" ? null : (String(lot.status_reason || "").trim() || null),
           product_variant_id: lot.product_variant_id ?? null,
           lot_number: lot.lot_number,
-          expiration_date: lot.expiration_date,
+          expiration_date: String(lot.expiration_date || "").trim() || null,
           location: lot.location || "",
           quantity: lotQuantity,
         });
       }
     } else {
       const originalLot = originalLots.value.find(ol => ol.id === lot.id);
+      const currentStatus = lot.status || "available";
+      const originalStatus = originalLot?.status || "available";
+      const currentReason = currentStatus === "available" ? "" : String(lot.status_reason || "").trim();
+      const originalReason = originalStatus === "available" ? "" : String(originalLot?.status_reason || "").trim();
+      const statusChanged = originalStatus !== currentStatus || originalReason !== currentReason;
       
       if (lotQuantity === 0) {
         if (originalLot && Number(originalLot.quantity) !== 0) {
@@ -234,16 +350,18 @@ const handleSave = () => {
     product_variant_id: lot.product_variant_id ?? null,
             quantity: 0,
             lot_number: originalLot.lot_number || "",
-            expiration_date: originalLot.expiration_date || "",
+            expiration_date: String(originalLot.expiration_date || "").trim() || null,
             location: originalLot.location || "",
           });
         }
       } else {
         const hasChanges = 
           (originalLot && Number(originalLot.quantity) !== lotQuantity) ||
+          (originalLot && (originalLot.product_variant_id ?? null) !== (lot.product_variant_id ?? null)) ||
           (originalLot && originalLot.lot_number !== lot.lot_number) ||
-          (originalLot && originalLot.expiration_date !== lot.expiration_date) ||
-          (originalLot && (originalLot.location || "") !== (lot.location || ""));
+          (originalLot && (originalLot.expiration_date || "") !== (lot.expiration_date || "")) ||
+          (originalLot && (originalLot.location || "") !== (lot.location || "")) ||
+          statusChanged;
 
         if (hasChanges) {
           updatedLots.push({
@@ -251,15 +369,22 @@ const handleSave = () => {
     product_variant_id: lot.product_variant_id ?? null,
             quantity: lotQuantity,
             lot_number: lot.lot_number,
-            expiration_date: lot.expiration_date,
+            expiration_date: String(lot.expiration_date || "").trim() || null,
             location: lot.location || "",
+            status: currentStatus,
+            status_reason: currentReason || null,
           });
         }
       }
     }
   }
 
-  emit("save", { updatedLots, newLots });
+  emit("save", {
+    updatedLots,
+    newLots,
+    is_physical_adjustment: isPhysicalAdjustment.value,
+    adjustment_reason: isPhysicalAdjustment.value ? String(adjustmentReason.value || "").trim() : null,
+  });
   closeDialog();
 };
 
@@ -322,6 +447,13 @@ const handleScan = (code) => {
         </div>
       </VCardTitle>
 
+      <VProgressLinear
+        v-if="isLoadingLots"
+        indeterminate
+        color="primary"
+        height="3"
+      />
+
       <VCardText class="pa-4 pa-sm-6 bg-light overflow-y-auto" style="max-height: 75vh;">
         <!-- Fila Única: Perfil del Producto + Resumen de Métricas -->
         <VRow dense class="mb-4 align-stretch">
@@ -382,13 +514,50 @@ const handleScan = (code) => {
               <span class="text-super-xs font-weight-black text-disabled d-block uppercase mb-1 letter-spacing-1">Diferencia</span>
               <div 
                 class="text-h5 font-weight-black leading-none"
-                :class="Math.abs(discrepancy) < 0.0001 ? 'text-success' : 'text-error'"
+                :class="Math.abs(discrepancy) < 0.0001 ? 'text-success' : (isPhysicalAdjustment ? 'text-warning' : 'text-error')"
               >
                 {{ discrepancy > 0 ? '+' : '' }}{{ formatQty(discrepancy) }}
               </div>
             </VCard>
           </VCol>
         </VRow>
+
+        <!-- Desglose Físico vs ATP vs Bloqueado + Modo Ajuste Físico -->
+        <VCard variant="flat" class="pa-3 mb-4 bg-white rounded-xl border shadow-sm">
+          <VRow dense class="align-center">
+            <VCol cols="12" md="6" class="d-flex flex-wrap align-center gap-2">
+              <VChip color="primary" variant="tonal" size="small" class="font-weight-bold">
+                Físico Total: {{ formatQty(totalPhysicalStock) }}
+              </VChip>
+              <VChip color="success" variant="tonal" size="small" class="font-weight-bold">
+                Disponible (ATP): {{ formatQty(availableAtpStock) }}
+              </VChip>
+              <VChip :color="blockedStock > 0 ? 'warning' : 'secondary'" variant="tonal" size="small" class="font-weight-bold">
+                Bloqueado: {{ formatQty(blockedStock) }}
+              </VChip>
+            </VCol>
+            <VCol v-if="props.mode === 'adjustment'" cols="12" md="6" class="d-flex justify-md-end">
+              <VSwitch
+                v-model="isPhysicalAdjustment"
+                label="Modo Ajuste Físico (Merma / Conteo)"
+                color="warning"
+                density="compact"
+                hide-details
+              />
+            </VCol>
+            <VCol v-if="props.mode === 'adjustment' && isPhysicalAdjustment" cols="12" class="mt-2">
+              <AppTextField
+                v-model="adjustmentReason"
+                label="Motivo del ajuste físico (Kardex)"
+                placeholder="Ej. Merma, conteo cíclico, rotura, sobrante..."
+                variant="outlined"
+                density="compact"
+                hide-details="auto"
+                :error-messages="adjustmentReasonError"
+              />
+            </VCol>
+          </VRow>
+        </VCard>
 
         <!-- Tabla Escritorio Premium -->
         <div class="d-none d-md-block">
@@ -401,6 +570,7 @@ const handleScan = (code) => {
                 { title: '', key: 'actions', sortable: false, align: 'center', width: '70px' },
               ]"
               :items="distributedLots"
+              :loading="isLoadingLots"
               :item-value="item => item.isNew ? item.temp_id : item.id"
               density="comfortable"
               class="table-standard"
@@ -438,8 +608,10 @@ const handleScan = (code) => {
                     <AppTextField
                       v-model="(item.raw || item).expiration_date"
                       type="date"
+                      placeholder="Sin vencimiento"
                       variant="outlined"
                       density="comfortable"
+                      clearable
                       class="rounded-lg font-weight-black"
                       hide-details="auto"
                       :error-messages="lotErrors[(item.raw || item).isNew ? (item.raw || item).temp_id : (item.raw || item).id]?.expiration_date"
@@ -460,12 +632,51 @@ const handleScan = (code) => {
                       :error-messages="lotErrors[(item.raw || item).isNew ? (item.raw || item).temp_id : (item.raw || item).id]?.location"
                     />
                   </VCol>
+                  <VCol v-if="showVariantSelector" cols="12" sm="6">
+                    <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Variante</span>
+                    <VSelect
+                      v-model="(item.raw || item).product_variant_id"
+                      :items="availableVariants"
+                      :item-title="formatVariantLabel"
+                      item-value="id"
+                      placeholder="Sin variante"
+                      variant="outlined"
+                      density="compact"
+                      clearable
+                      class="rounded-lg font-weight-bold"
+                      hide-details
+                    />
+                  </VCol>
+                  <VCol cols="12" :sm="(item.raw || item).status && (item.raw || item).status !== 'available' ? 5 : (showVariantSelector ? 6 : 12)">
+                    <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Estado</span>
+                    <VSelect
+                      v-model="(item.raw || item).status"
+                      :items="LOT_STATUS_OPTIONS"
+                      item-title="title"
+                      item-value="value"
+                      variant="outlined"
+                      density="compact"
+                      class="rounded-lg font-weight-bold"
+                      hide-details
+                    />
+                  </VCol>
+                  <VCol v-if="(item.raw || item).status && (item.raw || item).status !== 'available'" cols="12" sm="7">
+                    <span class="text-super-xs font-weight-black text-warning uppercase mb-1 d-block">Motivo (no vendible)</span>
+                    <AppTextField
+                      v-model="(item.raw || item).status_reason"
+                      placeholder="Motivo de cuarentena, retiro o vencimiento..."
+                      variant="outlined"
+                      density="compact"
+                      class="rounded-lg"
+                      hide-details
+                    />
+                  </VCol>
                 </VRow>
               </template>
 
               <template #item.original_stock="{ item }">
                 <VChip v-if="!(item.raw || item).isNew" color="primary" variant="tonal" size="small" class="font-weight-black rounded-lg">
-                  {{ formatNumber(originalLots.find(l => l.id === (item.raw || item).id)?.quantity || 0) }}
+                  {{ formatQty(originalLots.find(l => l.id === (item.raw || item).id)?.quantity || 0) }}
                 </VChip>
                 <VChip v-else color="success" variant="flat" size="x-small" class="font-weight-black uppercase shadow-sm rounded-lg">
                   NUEVO
@@ -507,6 +718,15 @@ const handleScan = (code) => {
                   @click="handleClearLotQuantity(item.raw || item)"
                 />
               </template>
+
+              <template #no-data>
+                <div class="text-center py-8">
+                  <VIcon icon="tabler-package-off" size="40" color="disabled" class="mb-2 opacity-50" />
+                  <div class="text-xs font-weight-black text-disabled uppercase letter-spacing-1">
+                    No hay lotes registrados
+                  </div>
+                </div>
+              </template>
             </VDataTable>
           </VCard>
         </div>
@@ -526,7 +746,7 @@ const handleScan = (code) => {
                     <VIcon :icon="item.isNew ? 'tabler-plus' : 'tabler-package'" size="14" color="white" />
                   </VAvatar>
                   <span class="text-xs font-weight-black uppercase letter-spacing-1" :class="item.isNew ? 'text-success' : 'text-primary'">
-                    {{ item.isNew ? 'Nuevo Ingreso' : `Sistema: ${formatNumber(originalLots.find(l => l.id === item.id)?.quantity || 0)}` }}
+                    {{ item.isNew ? 'Nuevo Ingreso' : `Sistema: ${formatQty(originalLots.find(l => l.id === item.id)?.quantity || 0)}` }}
                   </span>
                 </div>
                 <VBtn 
@@ -569,8 +789,10 @@ const handleScan = (code) => {
                   <AppTextField
                     v-model="item.expiration_date"
                     type="date"
+                    placeholder="Sin vencimiento"
                     variant="outlined"
                     density="comfortable"
+                    clearable
                     class="rounded-lg font-weight-black"
                     :error-messages="lotErrors[item.isNew ? item.temp_id : item.id]?.expiration_date"
                   />
@@ -589,6 +811,45 @@ const handleScan = (code) => {
                     :error-messages="lotErrors[item.isNew ? item.temp_id : item.id]?.location"
                   />
                 </VCol>
+                <VCol v-if="showVariantSelector" cols="12">
+                  <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Variante</span>
+                  <VSelect
+                    v-model="item.product_variant_id"
+                    :items="availableVariants"
+                    :item-title="formatVariantLabel"
+                    item-value="id"
+                    placeholder="Sin variante"
+                    variant="outlined"
+                    density="compact"
+                    clearable
+                    class="rounded-lg font-weight-bold"
+                    hide-details
+                  />
+                </VCol>
+                <VCol cols="12" sm="6">
+                  <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Estado</span>
+                  <VSelect
+                    v-model="item.status"
+                    :items="LOT_STATUS_OPTIONS"
+                    item-title="title"
+                    item-value="value"
+                    variant="outlined"
+                    density="compact"
+                    class="rounded-lg font-weight-bold"
+                    hide-details
+                  />
+                </VCol>
+                <VCol v-if="item.status && item.status !== 'available'" cols="12" sm="6">
+                  <span class="text-super-xs font-weight-black text-warning uppercase mb-1 d-block">Motivo (no vendible)</span>
+                  <AppTextField
+                    v-model="item.status_reason"
+                    placeholder="Motivo..."
+                    variant="outlined"
+                    density="compact"
+                    class="rounded-lg"
+                    hide-details
+                  />
+                </VCol>
                 <VCol cols="12">
                   <div class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center justify-space-between mt-2">
                     <span class="text-super-xs font-weight-black text-high-emphasis uppercase letter-spacing-1">Cantidad Física</span>
@@ -600,7 +861,7 @@ const handleScan = (code) => {
                         hide-details
                         class="mobile-lot-input font-weight-black"
                       />
-                      <span class="text-xs font-weight-black text-primary">UNID.</span>
+                      <span class="text-xs font-weight-black text-primary">{{ mobileQuantityUnit }}</span>
                     </div>
                   </div>
                 </VCol>

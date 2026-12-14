@@ -30,6 +30,15 @@ const props = defineProps({
   showCleanZero:      { type: Boolean, default: true },
   viewMode:           { type: String,  default: "grouped" },
   exportLoading:      { type: Boolean, default: false },
+  subRecipesFilter:   { type: String,  default: "exclude" },
+  statusFilter:       { type: String,  default: null },
+  selectedLocation:   { type: [Number, String], default: null },
+  requiresColdChain:  { type: Boolean, default: false },
+  psychotropic:       { type: Boolean, default: false },
+  locations:          { type: Array,   default: () => [] },
+  sortBy:             { type: String,  default: null },
+  orderBy:            { type: String,  default: null },
+  allowSavedSort:     { type: Boolean, default: true },
 });
 
 const emit = defineEmits([
@@ -42,6 +51,11 @@ const emit = defineEmits([
   "update:endDate",
   "update:isStrictSearch",
   "update:viewMode",
+  "update:subRecipesFilter",
+  "update:statusFilter",
+  "update:selectedLocation",
+  "update:requiresColdChain",
+  "update:psychotropic",
   "clear",
   "add-lot",
   "sort",
@@ -52,6 +66,22 @@ const emit = defineEmits([
 const stockOptions = [
   { title: "Con Stock", value: true  },
   { title: "Sin Stock", value: false },
+];
+
+const statusOptions = [
+  { title: "Disponible", value: "available" },
+  { title: "Cuarentena", value: "quarantine" },
+  { title: "Retirado", value: "recalled" },
+  { title: "Vencido", value: "expired" },
+  { title: "Activos vigentes", value: "active" },
+  { title: "Bloqueados (Cuarentena/Retirado)", value: "blocked" },
+  { title: "Vencidos con stock (fecha superada)", value: "expired_date" },
+];
+
+const subRecipeOptions = [
+  { title: "Solo Insumos", value: "exclude" },
+  { title: "Solo Sub-recetas / Preparaciones", value: "only" },
+  { title: "Todos", value: "all" },
 ];
 
 const sortOptions = [
@@ -67,15 +97,42 @@ const sortOptions = [
 const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
 const { isPharmacy, isRestaurant, isMiniMarket, labels } = storeToRefs(brandingStore);
-const { showExpirations } = useProductFormatting();
-const { canCreate, canEdit, canDelete } = useProductPermissions();
+const { showExpirations, showLocations } = useProductFormatting();
+const { canCreate, canEdit, canDelete, canExport } = useProductPermissions();
 const currentUser = computed(() => authStore.user);
-const selectedSort = ref(null);
 const lastLoadedStorageKey = ref(null);
+
+// Normaliza las llaves de ordenamiento de cada vista a las opciones del menú
+const SORT_KEY_ALIASES = {
+  name: "product.name",
+  stock_calculado: "quantity",
+  next_expiration: "expiration_date",
+};
+
+// Orden real controlado por el padre para que el menú siempre lo refleje
+const activeSort = computed(() => {
+  if (!props.sortBy) return null;
+
+  return {
+    key: SORT_KEY_ALIASES[props.sortBy] || props.sortBy,
+    order: props.orderBy || "asc",
+  };
+});
+
+const locationOptions = computed(() => [
+  { id: "without_location", name: "Sin ubicación" },
+  ...props.locations,
+]);
+
+const showLocationFilter = computed(() => showLocations.value && !isMiniMarket.value);
+const showColdChainFilter = computed(() => isPharmacy.value || isRestaurant.value);
 
 const getStorageKey = () => `product_lots_sort_filter_user_${currentUser.value?.id || "anonymous"}`;
 
 const loadSavedSort = () => {
+  // Si la URL ya define un orden, tiene prioridad sobre localStorage
+  if (!props.allowSavedSort) return;
+
   const storageKey = getStorageKey();
   if (lastLoadedStorageKey.value === storageKey) return;
   lastLoadedStorageKey.value = storageKey;
@@ -86,7 +143,6 @@ const loadSavedSort = () => {
       const parsedSort = JSON.parse(saved);
       const isValidSort = sortOptions.find(opt => opt.key === parsedSort.key && opt.order === parsedSort.order);
       if (isValidSort) {
-        selectedSort.value = parsedSort;
         emit("sort", parsedSort);
       }
     }
@@ -104,7 +160,6 @@ const saveSortFilter = (sortFilter) => {
 };
 
 const handleSortClick = (sortFilter) => {
-  selectedSort.value = sortFilter;
   if(sortFilter.key !== undefined) saveSortFilter(sortFilter);
   else { try { localStorage.removeItem(getStorageKey()); } catch(e){} }
   emit("sort", sortFilter);
@@ -117,6 +172,11 @@ const hasAdvancedFilters = computed(() => {
     props.selectedLaboratory ||
     (isPharmacy.value && props.selectedOrigin) ||
     props.stockStatusFilter !== null ||
+    !!props.statusFilter ||
+    (showLocationFilter.value && !!props.selectedLocation) ||
+    (showColdChainFilter.value && props.requiresColdChain) ||
+    (isPharmacy.value && props.psychotropic) ||
+    (isRestaurant.value && Boolean(brandingStore.settings?.enable_sub_recipes) && props.subRecipesFilter !== "exclude") ||
     (showExpirations.value && (props.startDate || props.endDate))
   );
 });
@@ -128,6 +188,7 @@ const hasAdvancedFilters = computed(() => {
     :has-advanced-filters="hasAdvancedFilters"
     :show-sort="true"
     :sort-options="sortOptions"
+    :selected-sort="activeSort"
     search-placeholder="Lote, Producto, Proveedor..."
     class="py-1"
     @update:search="emit('update:searchQuery', $event)"
@@ -136,16 +197,14 @@ const hasAdvancedFilters = computed(() => {
   >
     <template #search-extra>
       <!-- Búsqueda Estricta -->
-      <VCol cols="auto" class="d-none d-sm-flex">
-        <VCheckbox
-          :model-value="props.isStrictSearch"
-          label="Estricta"
-          color="primary"
-          density="compact"
-          hide-details
-          @update:model-value="emit('update:isStrictSearch', $event)"
-        />
-      </VCol>
+      <VCheckbox
+        :model-value="props.isStrictSearch"
+        label="Estricta"
+        color="primary"
+        density="compact"
+        hide-details
+        @update:model-value="emit('update:isStrictSearch', $event)"
+      />
     </template>
 
     <template #actions-extra>
@@ -170,7 +229,7 @@ const hasAdvancedFilters = computed(() => {
       </VBtnToggle>
 
       <!-- Exportar Excel / PDF con filtros activos -->
-      <VMenu location="bottom end">
+      <VMenu v-if="canExport" location="bottom end">
         <template #activator="{ props: menuProps }">
           <VBtn
             v-bind="menuProps"
@@ -273,6 +332,73 @@ const hasAdvancedFilters = computed(() => {
           hide-details
           prepend-inner-icon="tabler-package"
           @update:model-value="emit('update:stockStatusFilter', $event)"
+        />
+      </VCol>
+
+      <!-- Estado del Lote -->
+      <VCol cols="12" sm="6" md="2">
+        <VSelect
+          :model-value="props.statusFilter"
+          placeholder="Estado del Lote"
+          :items="statusOptions"
+          clearable
+          density="compact"
+          hide-details
+          prepend-inner-icon="tabler-shield-check"
+          @update:model-value="emit('update:statusFilter', $event || null)"
+        />
+      </VCol>
+
+      <!-- Ubicación -->
+      <VCol v-if="showLocationFilter" cols="12" sm="6" md="2">
+        <VSelect
+          :model-value="props.selectedLocation"
+          placeholder="Ubicación"
+          :items="locationOptions"
+          item-title="name"
+          item-value="id"
+          clearable
+          density="compact"
+          hide-details
+          prepend-inner-icon="tabler-map-pin"
+          @update:model-value="emit('update:selectedLocation', $event ?? null)"
+        />
+      </VCol>
+
+      <!-- Cadena de Frío -->
+      <VCol v-if="showColdChainFilter" cols="12" sm="6" md="2" class="d-flex align-center">
+        <VCheckbox
+          :model-value="props.requiresColdChain"
+          label="Cadena de Frío"
+          color="primary"
+          density="compact"
+          hide-details
+          @update:model-value="emit('update:requiresColdChain', Boolean($event))"
+        />
+      </VCol>
+
+      <!-- Psicotrópicos (Solo Farmacia) -->
+      <VCol v-if="isPharmacy" cols="12" sm="6" md="2" class="d-flex align-center">
+        <VCheckbox
+          :model-value="props.psychotropic"
+          label="Psicotrópicos"
+          color="primary"
+          density="compact"
+          hide-details
+          @update:model-value="emit('update:psychotropic', Boolean($event))"
+        />
+      </VCol>
+
+      <!-- Sub-recetas / Preparaciones (Solo Restaurante con sub-recetas habilitadas) -->
+      <VCol v-if="isRestaurant && brandingStore.settings?.enable_sub_recipes" cols="12" sm="6" md="2">
+        <VSelect
+          :model-value="props.subRecipesFilter"
+          placeholder="Tipo de ítem"
+          :items="subRecipeOptions"
+          density="compact"
+          hide-details
+          prepend-inner-icon="tabler-tools-kitchen-2"
+          @update:model-value="emit('update:subRecipesFilter', $event || 'exclude')"
         />
       </VCol>
 

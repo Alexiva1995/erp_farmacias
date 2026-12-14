@@ -1,6 +1,6 @@
 <script setup>
 // Componente maestro de filtros — Estándar de Oro basado en ProductFilters.vue
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 const props = defineProps({
   // Buscador principal
@@ -18,6 +18,8 @@ const props = defineProps({
 
   // Ordenamiento
   sortOptions: { type: Array, default: () => [] },
+  // Orden activo controlado por el padre ({ key, order } o null)
+  selectedSort: { type: Object, default: null },
 
   // Estado
   hasAdvancedFilters: { type: Boolean, default: false },
@@ -51,33 +53,41 @@ const togglePanel = () => {
 };
 
 // ── Ordenamiento ──────────────────────────────────────────────────────────
-const selectedSort = ref(null);
+const currentSort = ref(props.selectedSort ? { ...props.selectedSort } : null);
+
+// Reflejar siempre el orden real controlado por el padre
+watch(
+  () => [props.selectedSort?.key, props.selectedSort?.order],
+  ([key, order]) => {
+    currentSort.value = key ? { key, order } : null;
+  }
+);
 
 const handleSortClick = (option) => {
-  selectedSort.value = { key: option.key, order: option.order };
-  emit("sort", selectedSort.value);
+  currentSort.value = { key: option.key, order: option.order };
+  emit("sort", currentSort.value);
 };
 
 const clearSort = () => {
-  selectedSort.value = null;
+  currentSort.value = null;
   emit("sort", { key: undefined, order: undefined });
 };
 
 const selectedSortIcon = computed(() => {
-  if (!selectedSort.value) return "tabler-sort-ascending";
+  if (!currentSort.value) return "tabler-sort-ascending";
   const opt = props.sortOptions.find(
-    (o) => o.key === selectedSort.value.key && o.order === selectedSort.value.order
+    (o) => o.key === currentSort.value.key && o.order === currentSort.value.order
   );
   return opt?.icon ?? "tabler-sort-ascending";
 });
 
 const isOptionActive = (option) =>
-  selectedSort.value?.key === option.key &&
-  selectedSort.value?.order === option.order;
+  currentSort.value?.key === option.key &&
+  currentSort.value?.order === option.order;
 
 // ── Indicador de filtros avanzados activos ─────────────────────────────────
 const hasBadge = computed(
-  () => (props.hasAdvancedFilters || !!selectedSort.value) && !isPanelVisible.value
+  () => (props.hasAdvancedFilters || !!currentSort.value) && !isPanelVisible.value
 );
 
 // ── Limpiar todo ───────────────────────────────────────────────────────────
@@ -111,7 +121,7 @@ const handleClear = () => {
         </VCol>
 
         <!-- Slot extra izquierda (ej: checkbox "Búsqueda Estricta") -->
-        <VCol v-if="$slots['search-extra']" cols="auto" class="d-none d-sm-flex">
+        <VCol v-if="$slots['search-extra']" cols="12" sm="auto" class="d-flex align-center">
           <slot name="search-extra" />
         </VCol>
 

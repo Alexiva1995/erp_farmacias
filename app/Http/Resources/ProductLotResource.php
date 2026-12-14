@@ -25,10 +25,13 @@ class ProductLotResource extends JsonResource
             'product_id' => $this->product_id,
             'product_variant_id' => $this->product_variant_id,
             'supplier_id' => $this->supplier_id,
+            'invoice_id' => $this->invoice_id,
             'lot_number' => $this->lot_number,
-            'expiration_date' => $this->expiration_date,
+            'expiration_date' => $this->expiration_date?->format('Y-m-d'),
             'quantity' => $this->quantity !== null ? (float) $this->quantity : 0.0,
             'location' => $this->location,
+            'status' => $this->status ?? 'available',
+            'status_reason' => $this->status_reason,
             'unit_cost' => $this->when($canViewCost, fn () => $this->unit_cost !== null ? (float) $this->unit_cost : null),
             'amount_usd' => $this->when($canViewCost, fn () => $this->amount_usd !== null ? (float) $this->amount_usd : null),
             'created_at' => $this->created_at,
@@ -48,6 +51,7 @@ class ProductLotResource extends JsonResource
                     'psychotropic' => (bool) $this->product->psychotropic,
                     'iva' => (bool) $this->product->iva,
                     'is_colombian_origin' => (bool) $this->product->is_colombian_origin,
+                    'requires_cold_chain' => (bool) $this->product->requires_cold_chain,
                     'laboratory_id' => $this->product->laboratory_id,
                     'origin_id' => $this->product->origin_id,
                 ];
@@ -74,12 +78,41 @@ class ProductLotResource extends JsonResource
                     'name' => $this->supplier->name,
                 ] : null;
             }),
-            'variant' => $this->whenLoaded('variant', function () {
-                return $this->variant ? [
-                    'id' => $this->variant->id,
-                    'name' => $this->variant->name,
-                    'sku' => $this->variant->sku ?? null,
+            'invoice' => $this->whenLoaded('invoice', function () {
+                return $this->invoice ? [
+                    'id' => $this->invoice->id,
+                    'invoice_number' => $this->invoice->invoice_number,
+                    'control_number' => $this->invoice->control_number,
+                    'reference' => $this->invoice->invoice_number ?: $this->invoice->control_number,
                 ] : null;
+            }),
+            'variant' => $this->whenLoaded('variant', function () {
+                if (!$this->variant) {
+                    return null;
+                }
+
+                $attributeType = trim((string) ($this->variant->attribute_type ?? ''));
+                $attributeValue = trim((string) ($this->variant->attribute_value ?? ''));
+                $sku = $this->variant->sku ?? null;
+
+                if ($attributeType !== '' && $attributeValue !== '') {
+                    $label = "{$attributeType}: {$attributeValue}";
+                } elseif ($attributeValue !== '') {
+                    $label = $attributeValue;
+                } else {
+                    $label = $sku ?: ('Variante #' . $this->variant->id);
+                }
+
+                return [
+                    'id' => $this->variant->id,
+                    'product_id' => $this->variant->product_id,
+                    'sku' => $sku,
+                    'barcode' => $this->variant->barcode ?? null,
+                    'attribute_type' => $this->variant->attribute_type ?? null,
+                    'attribute_value' => $this->variant->attribute_value ?? null,
+                    'label' => $label,
+                    'name' => $label,
+                ];
             }),
         ];
     }

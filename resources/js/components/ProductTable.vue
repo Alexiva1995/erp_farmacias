@@ -454,10 +454,13 @@ defineExpose({
         </template>
 
         <template #item.name="{ item }">
-          <div class="d-flex align-center gap-x-2 py-2">
+          <div
+            class="d-flex align-center gap-x-2"
+            :class="props.density === 'compact' ? 'py-0' : 'py-2'"
+          >
             <v-avatar
               v-if="showProductPhotos"
-              size="36"
+              :size="props.density === 'compact' ? 28 : 40"
               rounded="sm"
               color="white"
               class="flex-shrink-0 border bg-white"
@@ -975,18 +978,27 @@ defineExpose({
   th,
   .v-data-table__th,
   .v-data-table-header th {
-    height: 36px !important;
+    height: 34px !important;
   }
 
   td,
   .v-data-table__td {
-    padding-block: 4px !important;
-    padding-inline: 10px !important;
+    padding-block: 2px !important;
+    padding-inline: 8px !important;
+    font-size: 0.78rem !important;
+  }
+
+  td:last-child:has(.v-btn--icon) .v-btn--icon,
+  td.text-center:has(.v-btn--icon) .v-btn--icon {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
   }
 }
 
 :deep(.products-table-desktop.v-table--density-comfortable) {
-  --v-table-row-height: 52px;
+  --v-table-row-height: 56px;
 
   th,
   .v-data-table__th,
@@ -996,7 +1008,7 @@ defineExpose({
 
   td,
   .v-data-table__td {
-    padding-block: 12px !important;
+    padding-block: 14px !important;
     padding-inline: 14px !important;
   }
 }
