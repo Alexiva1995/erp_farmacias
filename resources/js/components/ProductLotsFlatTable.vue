@@ -40,6 +40,7 @@ const headers = computed(() => {
     baseHeaders.push({ title: "EXP. (FEFO)", key: "expiration_date", sortable: true });
   }
 
+  baseHeaders.push({ title: "ESTADO", key: "status", sortable: true });
   baseHeaders.push({ title: "STOCK LOTE", key: "quantity", sortable: true, align: "end" });
 
   if (canEdit.value) {
@@ -74,6 +75,17 @@ const getExpirationInfo = (expirationDate) => {
 const formatLotQuantity = (quantity) => {
   const num = Number(quantity ?? 0);
   return num % 1 === 0 ? num.toString() : num.toFixed(2).replace(".", ",");
+};
+
+const LOT_STATUS_META = {
+  available: { label: "Disponible", color: "success", icon: "tabler-check" },
+  quarantine: { label: "Cuarentena", color: "warning", icon: "tabler-alert-triangle" },
+  recalled: { label: "Retirado", color: "error", icon: "tabler-ban" },
+  expired: { label: "Vencido", color: "error", icon: "tabler-calendar-off" },
+};
+
+const getLotStatusMeta = (status) => {
+  return LOT_STATUS_META[status || "available"] || LOT_STATUS_META.available;
 };
 
 const getQuantityColor = (quantity) => {
@@ -170,6 +182,32 @@ const getQuantityColor = (quantity) => {
           <span v-else class="text-xs text-disabled">N/A</span>
         </template>
 
+        <template #item.status="{ item }">
+          <div class="d-flex align-center gap-1">
+            <VChip
+              :color="getLotStatusMeta(item.status).color"
+              size="x-small"
+              label
+              variant="tonal"
+              class="font-weight-bold"
+            >
+              <VIcon :icon="getLotStatusMeta(item.status).icon" size="12" class="me-1" />
+              {{ getLotStatusMeta(item.status).label }}
+            </VChip>
+            <VTooltip v-if="item.status_reason" location="top">
+              <template #activator="{ props: tipProps }">
+                <VIcon
+                  v-bind="tipProps"
+                  icon="tabler-info-circle"
+                  size="15"
+                  :color="getLotStatusMeta(item.status).color"
+                />
+              </template>
+              <span>{{ item.status_reason }}</span>
+            </VTooltip>
+          </div>
+        </template>
+
         <template #item.quantity="{ item }">
           <VChip
             :color="getQuantityColor(item.quantity)"
@@ -240,7 +278,21 @@ const getQuantityColor = (quantity) => {
 
           <div class="d-flex align-center justify-space-between text-super-xs text-medium-emphasis mb-2">
             <span>Lote: <strong>{{ item.lot_number || "—" }}</strong></span>
-            <span>{{ item.location || "Sin ubicación" }}</span>
+            <VChip
+              :color="getLotStatusMeta(item.status).color"
+              size="x-small"
+              label
+              variant="tonal"
+              class="font-weight-bold"
+            >
+              {{ getLotStatusMeta(item.status).label }}
+            </VChip>
+          </div>
+          <div v-if="item.status_reason" class="text-super-xs text-warning mb-2">
+            Motivo: {{ item.status_reason }}
+          </div>
+          <div class="text-super-xs text-medium-emphasis mb-2">
+            Ubicación: {{ item.location || "Sin ubicación" }}
           </div>
 
           <div class="d-flex align-center justify-space-between text-super-xs text-medium-emphasis pt-2 border-t">

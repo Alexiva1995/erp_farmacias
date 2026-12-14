@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ProductLotStatusEnum;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -32,6 +33,8 @@ class ProductLot extends Model
         'expiration_date',
         'quantity',
         'location',
+        'status',
+        'status_reason',
         'unit_cost',
         'amount_usd',
     ];
@@ -44,6 +47,7 @@ class ProductLot extends Model
     protected $casts = [
         'expiration_date' => 'datetime',
         'quantity' => 'float',
+        'status' => 'string',
     ];
 
     /**
@@ -68,6 +72,9 @@ class ProductLot extends Model
         }
         if (empty($this->attributes['lot_number'])) {
             $this->attributes['lot_number'] = 'LOT-INICIAL';
+        }
+        if (empty($this->attributes['status'])) {
+            $this->attributes['status'] = ProductLotStatusEnum::AVAILABLE->value;
         }
 
         return parent::performInsert($query);
@@ -173,5 +180,56 @@ class ProductLot extends Model
         return $query->whereDoesntHave('expirationOffers', function ($q) {
             $q->where('is_active', true);
         });
+    }
+
+    /**
+     * Scope para lotes disponibles para la venta.
+     */
+    public function scopeAvailable(Builder $query): Builder
+    {
+        return $query->where(function (Builder $q) {
+            $q->where('product_lots.status', ProductLotStatusEnum::AVAILABLE->value)
+                ->orWhereNull('product_lots.status');
+        });
+    }
+
+    /**
+     * Scope para lotes bloqueados en cuarentena o retirados del mercado.
+     */
+    public function scopeQuarantinedOrRecalled(Builder $query): Builder
+    {
+        return $query->whereIn('product_lots.status', [
+            ProductLotStatusEnum::QUARANTINE->value,
+            ProductLotStatusEnum::RECALLED->value,
+        ]);
+    }
+
+    /**
+     * Scope para filtrar lotes por un estado específico.
+     */
+    public function scopeByStatus(Builder $query, string $status): Builder
+    {
+        return $query->where('product_lots.status', $status);
+    }
+
+    /**
+     * Indica si el lote está disponible para la venta normal.
+     */
+    public function isAvailableForSale(): bool
+    {
+        $status = $this->status ?: ProductLotStatusEnum::AVAILABLE->value;
+
+        return $status === ProductLotStatusEnum::AVAILABLE->value;
+    }
+
+    /**
+     * Indica si el lote se encuentra en cuarentena o retirado.
+     */
+    public function isQuarantinedOrRecalled(): bool
+    {
+        return in_array($this->status, [
+            ProductLotStatusEnum::QUARANTINE->value,
+            ProductLotStatusEnum::RECALLED->value,
+        ], true);
     }
 }

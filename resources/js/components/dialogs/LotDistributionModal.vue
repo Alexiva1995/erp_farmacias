@@ -43,6 +43,13 @@ const formatDateForInput = (dateString) => {
   return extractDateOnly(dateString);
 };
 
+const LOT_STATUS_OPTIONS = [
+  { title: "Disponible", value: "available" },
+  { title: "Cuarentena", value: "quarantine" },
+  { title: "Retirado", value: "recalled" },
+  { title: "Vencido", value: "expired" },
+];
+
 const initLots = (rawLots) => {
   const lotsArray = (Array.isArray(rawLots) ? rawLots : []).filter(lot => (Number(lot.quantity) || 0) > 0);
   distributedLots.value = lotsArray.map(lot => ({
@@ -53,6 +60,8 @@ const initLots = (rawLots) => {
     location: lot.location || (hideLocationField.value ? "LOCAL" : ""),
     lot_number: lot.lot_number || "",
     expiration_date: lot.expiration_date ? formatDateForInput(lot.expiration_date) : "",
+    status: lot.status || "available",
+    status_reason: lot.status_reason || "",
   }));
   originalLots.value = JSON.parse(JSON.stringify(distributedLots.value));
   tempIdCounter = 0;
@@ -178,6 +187,8 @@ const canSave = computed(() => {
 const handleAddNewLot = () => {
   distributedLots.value.push({
     temp_id: `new_${tempIdCounter++}`,
+    status: "available",
+    status_reason: "",
     isNew: true,
     lot_number: "",
     expiration_date: "",
@@ -217,6 +228,8 @@ const handleSave = () => {
     if (lot.isNew) {
       if (lotQuantity > 0) {
         newLots.push({
+          status: lot.status || "available",
+          status_reason: lot.status === "available" ? null : (String(lot.status_reason || "").trim() || null),
           product_variant_id: lot.product_variant_id ?? null,
           lot_number: lot.lot_number,
           expiration_date: lot.expiration_date,
@@ -226,6 +239,11 @@ const handleSave = () => {
       }
     } else {
       const originalLot = originalLots.value.find(ol => ol.id === lot.id);
+      const currentStatus = lot.status || "available";
+      const originalStatus = originalLot?.status || "available";
+      const currentReason = currentStatus === "available" ? "" : String(lot.status_reason || "").trim();
+      const originalReason = originalStatus === "available" ? "" : String(originalLot?.status_reason || "").trim();
+      const statusChanged = originalStatus !== currentStatus || originalReason !== currentReason;
       
       if (lotQuantity === 0) {
         if (originalLot && Number(originalLot.quantity) !== 0) {
@@ -243,7 +261,8 @@ const handleSave = () => {
           (originalLot && Number(originalLot.quantity) !== lotQuantity) ||
           (originalLot && originalLot.lot_number !== lot.lot_number) ||
           (originalLot && originalLot.expiration_date !== lot.expiration_date) ||
-          (originalLot && (originalLot.location || "") !== (lot.location || ""));
+          (originalLot && (originalLot.location || "") !== (lot.location || "")) ||
+          statusChanged;
 
         if (hasChanges) {
           updatedLots.push({
@@ -253,6 +272,8 @@ const handleSave = () => {
             lot_number: lot.lot_number,
             expiration_date: lot.expiration_date,
             location: lot.location || "",
+            status: currentStatus,
+            status_reason: currentReason || null,
           });
         }
       }
@@ -460,6 +481,30 @@ const handleScan = (code) => {
                       :error-messages="lotErrors[(item.raw || item).isNew ? (item.raw || item).temp_id : (item.raw || item).id]?.location"
                     />
                   </VCol>
+                  <VCol cols="12" :sm="(item.raw || item).status && (item.raw || item).status !== 'available' ? 5 : 12">
+                    <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Estado</span>
+                    <VSelect
+                      v-model="(item.raw || item).status"
+                      :items="LOT_STATUS_OPTIONS"
+                      item-title="title"
+                      item-value="value"
+                      variant="outlined"
+                      density="compact"
+                      class="rounded-lg font-weight-bold"
+                      hide-details
+                    />
+                  </VCol>
+                  <VCol v-if="(item.raw || item).status && (item.raw || item).status !== 'available'" cols="12" sm="7">
+                    <span class="text-super-xs font-weight-black text-warning uppercase mb-1 d-block">Motivo (no vendible)</span>
+                    <AppTextField
+                      v-model="(item.raw || item).status_reason"
+                      placeholder="Motivo de cuarentena, retiro o vencimiento..."
+                      variant="outlined"
+                      density="compact"
+                      class="rounded-lg"
+                      hide-details
+                    />
+                  </VCol>
                 </VRow>
               </template>
 
@@ -587,6 +632,30 @@ const handleScan = (code) => {
                     density="comfortable"
                     class="rounded-lg font-weight-black"
                     :error-messages="lotErrors[item.isNew ? item.temp_id : item.id]?.location"
+                  />
+                </VCol>
+                <VCol cols="12" sm="6">
+                  <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Estado</span>
+                  <VSelect
+                    v-model="item.status"
+                    :items="LOT_STATUS_OPTIONS"
+                    item-title="title"
+                    item-value="value"
+                    variant="outlined"
+                    density="compact"
+                    class="rounded-lg font-weight-bold"
+                    hide-details
+                  />
+                </VCol>
+                <VCol v-if="item.status && item.status !== 'available'" cols="12" sm="6">
+                  <span class="text-super-xs font-weight-black text-warning uppercase mb-1 d-block">Motivo (no vendible)</span>
+                  <AppTextField
+                    v-model="item.status_reason"
+                    placeholder="Motivo..."
+                    variant="outlined"
+                    density="compact"
+                    class="rounded-lg"
+                    hide-details
                   />
                 </VCol>
                 <VCol cols="12">

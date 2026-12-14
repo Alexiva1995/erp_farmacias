@@ -26,7 +26,7 @@ class ProductQueryService
             'laboratory:id,name',
             'origin:id,name',
             'lots' => function ($query) {
-                $query->select(['id', 'product_id', 'lot_number', 'expiration_date', 'quantity', 'location'])
+                $query->select(['id', 'product_id', 'lot_number', 'expiration_date', 'quantity', 'location', 'status', 'status_reason'])
                       ->where('quantity', '>', 0)
                       ->orderBy('expiration_date', 'asc');
             },
@@ -78,12 +78,12 @@ class ProductQueryService
         $lotAggregates = DB::table('product_lots')
             ->select([
                 'product_id',
-                DB::raw('SUM(quantity) as total_stock'),
-                DB::raw('MAX(expiration_date) as max_expiration_date'),
-                DB::raw('MIN(CASE WHEN quantity > 0 THEN expiration_date ELSE NULL END) as min_expiration_date'),
+                DB::raw("SUM(CASE WHEN COALESCE(status, 'available') = 'available' THEN quantity ELSE 0 END) as total_stock"),
+                DB::raw("MAX(CASE WHEN COALESCE(status, 'available') = 'available' THEN expiration_date ELSE NULL END) as max_expiration_date"),
+                DB::raw("MIN(CASE WHEN quantity > 0 AND COALESCE(status, 'available') = 'available' THEN expiration_date ELSE NULL END) as min_expiration_date"),
             ])
             ->selectRaw(
-                'MIN(CASE WHEN quantity > 0 AND expiration_date >= ? THEN expiration_date ELSE NULL END) as next_expiration_date',
+                "MIN(CASE WHEN quantity > 0 AND COALESCE(status, 'available') = 'available' AND expiration_date >= ? THEN expiration_date ELSE NULL END) as next_expiration_date",
                 [$today]
             )
             ->groupBy('product_id');

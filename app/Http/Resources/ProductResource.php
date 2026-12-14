@@ -112,6 +112,8 @@ class ProductResource extends JsonResource
                         'expiration_date' => $this->formatPlainDate($lot->expiration_date),
                         'quantity' => $lot->quantity,
                         'location' => $lot->location,
+                        'status' => $lot->status ?? 'available',
+                        'status_reason' => $lot->status_reason,
                     ];
                 });
             }),

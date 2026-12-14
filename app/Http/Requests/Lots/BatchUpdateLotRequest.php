@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\Lots;
 
+use App\Enums\ProductLotStatusEnum;
 use App\Models\ProductLot;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class BatchUpdateLotRequest extends FormRequest
 {
@@ -24,6 +26,8 @@ class BatchUpdateLotRequest extends FormRequest
             'lots.*.expiration_date' => 'required|date',
             'lots.*.unit_cost' => 'nullable|numeric|min:0',
             'lots.*.location' => 'nullable|string|max:255',
+            'lots.*.status' => ['nullable', 'string', Rule::in(ProductLotStatusEnum::values())],
+            'lots.*.status_reason' => 'nullable|string|max:255',
         ];
     }
 }

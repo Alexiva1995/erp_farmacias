@@ -81,6 +81,13 @@ const fetchRemoteProducts = async (query = "") => {
   }
 };
 
+const LOT_STATUS_OPTIONS = [
+  { title: "Disponible", value: "available" },
+  { title: "Cuarentena", value: "quarantine" },
+  { title: "Retirado", value: "recalled" },
+  { title: "Vencido", value: "expired" },
+];
+
 const defaultLot = {
   product_id: null,
   product_variant_id: null,
@@ -90,6 +97,8 @@ const defaultLot = {
   unit_cost: null,
   expiration_date: "",
   location: "",
+  status: "available",
+  status_reason: "",
 };
 
 const lotData = ref({ ...defaultLot });
@@ -146,6 +155,8 @@ watch(
           unit_cost: props.lotToEdit.unit_cost || null,
           expiration_date: formatDateForInput(props.lotToEdit.expiration_date),
           location: props.lotToEdit.location || (isMiniMarket.value ? "LOCAL" : ""),
+          status: props.lotToEdit.status || "available",
+          status_reason: props.lotToEdit.status_reason || "",
         };
       } else {
         cachedSelectedProduct.value = props.preselectedProduct || null;
@@ -185,6 +196,11 @@ const onSave = () => {
     lotData.value.location = "LOCAL";
   }
   const payload = { ...lotData.value };
+  if (payload.status === "available") {
+    payload.status_reason = null;
+  } else if (typeof payload.status_reason === "string") {
+    payload.status_reason = payload.status_reason.trim() || null;
+  }
   if (!canViewCost.value) {
     delete payload.unit_cost;
   }
@@ -398,6 +414,41 @@ const onCancel = () => emit("update:modelValue", false);
                       clearable
                       class="shadow-sm"
                     />
+                  </VCol>
+
+                  <VCol cols="12" sm="6">
+                    <AppSelect
+                      v-model="lotData.status"
+                      label="Estado del Lote"
+                      :items="LOT_STATUS_OPTIONS"
+                      item-title="title"
+                      item-value="value"
+                      variant="outlined"
+                      density="comfortable"
+                      class="shadow-sm"
+                    />
+                  </VCol>
+
+                  <VCol v-if="lotData.status !== 'available'" cols="12" sm="6">
+                    <AppTextField
+                      v-model="lotData.status_reason"
+                      label="Motivo del Estado"
+                      placeholder="Ej: Envase dañado, alerta sanitaria..."
+                      variant="outlined"
+                      density="comfortable"
+                      class="shadow-sm"
+                    />
+                  </VCol>
+
+                  <VCol v-if="lotData.status !== 'available'" cols="12">
+                    <VAlert
+                      :type="lotData.status === 'quarantine' ? 'warning' : 'error'"
+                      variant="tonal"
+                      density="compact"
+                      icon="tabler-alert-triangle"
+                    >
+                      Este lote no se contabilizará como stock vendible en POS ni en ventas hasta que vuelva a estado Disponible.
+                    </VAlert>
                   </VCol>
                 </VRow>
               </VCard>

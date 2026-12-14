@@ -4,20 +4,26 @@ declare(strict_types=1);
 
 namespace App\Services\Lots;
 
+use App\Enums\ProductLotStatusEnum;
 use App\Models\InventoryMovement;
 use App\Models\Product;
 use App\Models\ProductLot;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class LotActionService
 {
     /**
-     * Registra un movimiento en Kardex cuando existe variación neta de cantidad en un lote.
+     * Registra un movimiento en Kardex cuando existe variación neta de stock disponible en un lote.
      */
-    private function recordLotMovement(ProductLot $lot, float $delta, float $stockBefore): void
-    {
+    private function recordLotMovement(
+        ProductLot $lot,
+        float $delta,
+        float $stockBefore,
+        string $movementType = 'adjustment'
+    ): void {
         $roundedDelta = round($delta, 4);
         if (abs($roundedDelta) <= 0.0001) {
             return;
@@ -29,7 +35,7 @@ class LotActionService
             'product_id' => $lot->product_id,
             'product_lot_id' => $lot->id,
             'product_variant_id' => $lot->product_variant_id ?? null,
-            'movement_type' => 'adjustment',
+            'movement_type' => $movementType,
             'quantity' => $roundedDelta,
             'invoice_id' => null,
             'supplier_id' => $lot->supplier_id ?? null,
@@ -41,6 +47,41 @@ class LotActionService
         ]);
     }
 
+    /**
+     * Normaliza el estado y motivo de un lote antes de persistirlo.
+     */
+    private function normalizeStatusPayload(array $data, ?string $fallbackStatus = null): array
+    {
+        $status = $data['status'] ?? $fallbackStatus ?? ProductLotStatusEnum::AVAILABLE->value;
+        $data['status'] = $status;
+
+        if ($status === ProductLotStatusEnum::AVAILABLE->value) {
+            $data['status_reason'] = null;
+        } elseif (array_key_exists('status_reason', $data)) {
+            $trimmed = trim((string) ($data['status_reason'] ?? ''));
+            $data['status_reason'] = $trimmed !== '' ? $trimmed : null;
+        }
+
+        return $data;
+    }
+
+    /**
+     * Registra en bitácora los cambios de estado de un lote para trazabilidad.
+     */
+    private function logLotStatusChange(ProductLot $lot, string $oldStatus, string $newStatus, ?string $reason): void
+    {
+        Log::info('[LotActionService] Cambio de estado de lote', [
+            'product_lot_id' => $lot->id,
+            'product_id' => $lot->product_id,
+            'lot_number' => $lot->lot_number,
+            'old_status' => $oldStatus,
+            'new_status' => $newStatus,
+            'status_reason' => $reason,
+            'quantity' => (float) $lot->quantity,
+            'user_id' => Auth::id(),
+        ]);
+    }
+
     public function createLot(array $data)
     {
         if ((float) ($data['quantity'] ?? 0) <= 0) {
@@ -49,11 +90,19 @@ class LotActionService
             ]);
         }
 
+        $data = $this->normalizeStatusPayload($data);
+
         return DB::transaction(function () use ($data) {
-            $stockBefore = (float) ProductLot::where('product_id', $data['product_id'])->sum('quantity');
+            $stockBefore = (float) ProductLot::available()
+                ->where('product_id', $data['product_id'])
+                ->sum('quantity');
             $lot = ProductLot::create($data);
 
-            $this->recordLotMovement($lot, (float) $lot->quantity, $stockBefore);
+            if ($lot->isAvailableForSale()) {
+                $this->recordLotMovement($lot, (float) $lot->quantity, $stockBefore);
+            } else {
+                $this->logLotStatusChange($lot, 'new', (string) $lot->status, $lot->status_reason);
+            }
 
             return $lot;
         });
@@ -63,12 +112,30 @@ class LotActionService
     {
         return DB::transaction(function () use ($productLot, $data) {
             $oldQuantity = (float) $productLot->quantity;
-            $stockBefore = (float) ProductLot::where('product_id', $productLot->product_id)->sum('quantity');
+            $oldStatus = (string) ($productLot->status ?: ProductLotStatusEnum::AVAILABLE->value);
+            $stockBefore = (float) ProductLot::available()
+                ->where('product_id', $productLot->product_id)
+                ->sum('quantity');
 
-            $productLot->update($data);
+            $normalized = $this->normalizeStatusPayload($data, $oldStatus);
+            $productLot->update($normalized);
 
-            $delta = round((float) $productLot->quantity - $oldQuantity, 4);
-            $this->recordLotMovement($productLot, $delta, $stockBefore);
+            $newQuantity = (float) $productLot->quantity;
+            $newStatus = (string) ($productLot->status ?: ProductLotStatusEnum::AVAILABLE->value);
+
+            $wasSellable = $oldStatus === ProductLotStatusEnum::AVAILABLE->value ? $oldQuantity : 0.0;
+            $isSellable = $newStatus === ProductLotStatusEnum::AVAILABLE->value ? $newQuantity : 0.0;
+            $delta = round($isSellable - $wasSellable, 4);
+
+            if ($oldStatus !== $newStatus) {
+                $this->logLotStatusChange($productLot, $oldStatus, $newStatus, $productLot->status_reason);
+            }
+
+            $movementType = ($oldStatus !== $newStatus && $newStatus === ProductLotStatusEnum::EXPIRED->value)
+                ? 'expired'
+                : 'adjustment';
+
+            $this->recordLotMovement($productLot, $delta, $stockBefore, $movementType);
 
             return $productLot;
         });
@@ -415,19 +482,20 @@ class LotActionService
                     ->where('location', '!=', '')
                     ->value('location');
 
-            // Saldo acumulado para mantener consistencia secuencial en Kardex por cada lote modificado
-            $runningStock = round((float) ProductLot::where('product_id', $productId)->sum('quantity'), 4);
+            // Saldo acumulado de stock disponible para mantener consistencia secuencial en Kardex
+            $runningStock = round((float) ProductLot::available()->where('product_id', $productId)->sum('quantity'), 4);
 
             foreach ($lotsToDelete as $lotItem) {
                 $lotData = $lotItem['data'];
                 $productLot = ProductLot::find($lotData['id']);
                 if ($productLot) {
                     $oldQuantity = (float) $productLot->quantity;
+                    $wasAvailable = $productLot->isAvailableForSale();
                     $productLot->update([
                         'quantity' => 0,
                     ]);
 
-                    $delta = round(-$oldQuantity, 4);
+                    $delta = $wasAvailable ? round(-$oldQuantity, 4) : 0.0;
                     if (abs($delta) > 0.0001) {
                         $this->recordLotMovement($productLot, $delta, $runningStock);
                         $runningStock = round($runningStock + $delta, 4);
@@ -440,17 +508,33 @@ class LotActionService
                 $productLot = ProductLot::find($lotData['id']);
                 if ($productLot) {
                     $oldQuantity = (float) $productLot->quantity;
+                    $oldStatus = (string) ($productLot->status ?: ProductLotStatusEnum::AVAILABLE->value);
+                    $normalizedStatus = $this->normalizeStatusPayload($lotData, $oldStatus);
+
                     $productLot->update([
                         'lot_number' => $lotData['lot_number'],
                         'quantity' => $lotData['quantity'],
                         'expiration_date' => $lotData['expiration_date'],
                         'unit_cost' => $lotData['unit_cost'] ?? $averageCost,
                         'location' => $lotData['location'] ?? $defaultLocation,
+                        'status' => $normalizedStatus['status'],
+                        'status_reason' => $normalizedStatus['status_reason'] ?? $productLot->status_reason,
                     ]);
 
-                    $delta = round((float) $productLot->quantity - $oldQuantity, 4);
+                    $newStatus = (string) ($productLot->status ?: ProductLotStatusEnum::AVAILABLE->value);
+                    if ($oldStatus !== $newStatus) {
+                        $this->logLotStatusChange($productLot, $oldStatus, $newStatus, $productLot->status_reason);
+                    }
+
+                    $wasSellable = $oldStatus === ProductLotStatusEnum::AVAILABLE->value ? $oldQuantity : 0.0;
+                    $isSellable = $newStatus === ProductLotStatusEnum::AVAILABLE->value ? (float) $productLot->quantity : 0.0;
+                    $delta = round($isSellable - $wasSellable, 4);
+
                     if (abs($delta) > 0.0001) {
-                        $this->recordLotMovement($productLot, $delta, $runningStock);
+                        $movementType = ($oldStatus !== $newStatus && $newStatus === ProductLotStatusEnum::EXPIRED->value)
+                            ? 'expired'
+                            : 'adjustment';
+                        $this->recordLotMovement($productLot, $delta, $runningStock, $movementType);
                         $runningStock = round($runningStock + $delta, 4);
                     }
                 }
@@ -458,6 +542,8 @@ class LotActionService
 
             foreach ($lotsToCreate as $lotItem) {
                 $lotData = $lotItem['data'];
+                $normalizedStatus = $this->normalizeStatusPayload($lotData);
+
                 $createdLot = ProductLot::create([
                     'product_id' => $productId,
                     'product_variant_id' => $lotData['product_variant_id'] ?? null,
@@ -466,12 +552,18 @@ class LotActionService
                     'expiration_date' => $lotData['expiration_date'],
                     'unit_cost' => $lotData['unit_cost'] ?? $averageCost,
                     'location' => $lotData['location'] ?? $defaultLocation,
+                    'status' => $normalizedStatus['status'],
+                    'status_reason' => $normalizedStatus['status_reason'] ?? null,
                 ]);
 
-                $delta = round((float) $createdLot->quantity, 4);
-                if (abs($delta) > 0.0001) {
-                    $this->recordLotMovement($createdLot, $delta, $runningStock);
-                    $runningStock = round($runningStock + $delta, 4);
+                if ($createdLot->isAvailableForSale()) {
+                    $delta = round((float) $createdLot->quantity, 4);
+                    if (abs($delta) > 0.0001) {
+                        $this->recordLotMovement($createdLot, $delta, $runningStock);
+                        $runningStock = round($runningStock + $delta, 4);
+                    }
+                } else {
+                    $this->logLotStatusChange($createdLot, 'new', (string) $createdLot->status, $createdLot->status_reason);
                 }
             }
 

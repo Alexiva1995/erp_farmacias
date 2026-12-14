@@ -74,6 +74,24 @@ const headers = computed(() => {
 
 const WARNING_EXPIRATION_DAYS = 90;
 
+const LOT_STATUS_META = {
+  available: { label: "Disponible", color: "success", icon: "tabler-check" },
+  quarantine: { label: "Cuarentena", color: "warning", icon: "tabler-alert-triangle" },
+  recalled: { label: "Retirado", color: "error", icon: "tabler-ban" },
+  expired: { label: "Vencido", color: "error", icon: "tabler-calendar-off" },
+};
+
+const getLotStatusMeta = (status) => {
+  return LOT_STATUS_META[status || "available"] || LOT_STATUS_META.available;
+};
+
+const getBlockedLotsCount = (product) => {
+  if (!Array.isArray(product?.lots)) return 0;
+  return product.lots.filter(
+    (lot) => Number(lot?.quantity || 0) > 0 && lot?.status && lot.status !== "available"
+  ).length;
+};
+
 const getExpirationInfo = (product) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -98,8 +116,13 @@ const getExpirationInfo = (product) => {
     };
   }
 
-  // Priorizar lotes con existencia positiva para calcular el próximo vencimiento real
-  const positiveLots = lotsWithDate.filter((lot) => Number(lot.quantity || 0) > 0);
+  // Priorizar lotes disponibles con existencia positiva para calcular el próximo vencimiento real
+  const availablePositiveLots = lotsWithDate.filter(
+    (lot) => Number(lot.quantity || 0) > 0 && (!lot.status || lot.status === "available")
+  );
+  const positiveLots = availablePositiveLots.length > 0
+    ? availablePositiveLots
+    : lotsWithDate.filter((lot) => Number(lot.quantity || 0) > 0);
   const targetLots = positiveLots.length > 0 ? positiveLots : lotsWithDate;
 
   const validLots = targetLots.filter((lot) => {
@@ -140,7 +163,8 @@ const getMergedLots = (lots) => {
     const lotNum = String(lot.lot_number || '').trim();
     const expDate = extractDateOnly(lot.expiration_date);
     const loc = String(lot.location || '').trim();
-    const key = `${lotNum}|${expDate}|${loc}`;
+    const status = String(lot.status || 'available').trim();
+    const key = `${lotNum}|${expDate}|${loc}|${status}`;
 
     if (map.has(key)) {
       const existing = map.get(key);
@@ -151,6 +175,8 @@ const getMergedLots = (lots) => {
         lot_number: lot.lot_number,
         expiration_date: lot.expiration_date,
         location: lot.location,
+        status,
+        status_reason: lot.status_reason || null,
         quantity: Number(lot.quantity) || 0,
       });
     }
@@ -251,17 +277,24 @@ const getMergedLots = (lots) => {
               offset="8px"
             >
               <template #activator="{ props: menuProps }">
-                <VChip
-                  v-bind="menuProps"
-                  :color="getStockColor(item)"
-                  label
-                  size="x-small"
-                  variant="tonal"
-                  class="font-weight-black cursor-pointer hover-chip"
-                >
-                  {{ formatStock(item) }}
-                  <VIcon icon="tabler-info-circle" size="12" class="ms-1" />
-                </VChip>
+                  <VChip
+                    v-bind="menuProps"
+                    :color="getStockColor(item)"
+                    label
+                    size="x-small"
+                    variant="tonal"
+                    class="font-weight-black cursor-pointer hover-chip"
+                  >
+                    {{ formatStock(item) }}
+                    <VIcon
+                      v-if="getBlockedLotsCount(item) > 0"
+                      icon="tabler-alert-triangle"
+                      size="12"
+                      color="warning"
+                      class="ms-1"
+                    />
+                    <VIcon v-else icon="tabler-info-circle" size="12" class="ms-1" />
+                  </VChip>
               </template>
               <VCard min-width="280" class="rounded-xl border shadow-lg pa-3">
                 <div class="text-xs font-weight-black text-primary uppercase letter-spacing-1 mb-2 d-flex align-center gap-1">
@@ -272,18 +305,39 @@ const getMergedLots = (lots) => {
                 <div style="max-height: 180px; overflow-y: auto;">
                   <div 
                     v-for="lot in getMergedLots(item.lots)" 
-                    :key="`${lot.lot_number}_${lot.expiration_date}_${lot.location || ''}`"
+                    :key="`${lot.lot_number}_${lot.expiration_date}_${lot.location || ''}_${lot.status || 'available'}`"
                     class="d-flex align-center justify-space-between py-1 border-bottom-light"
                   >
                     <div class="d-flex flex-column text-left">
-                      <span class="text-xs font-weight-bold text-high-emphasis">Lote: {{ lot.lot_number }}</span>
+                      <div class="d-flex align-center gap-1">
+                        <span class="text-xs font-weight-bold text-high-emphasis">Lote: {{ lot.lot_number }}</span>
+                        <VChip
+                          v-if="lot.status && lot.status !== 'available'"
+                          :color="getLotStatusMeta(lot.status).color"
+                          size="x-small"
+                          label
+                          variant="tonal"
+                          class="font-weight-bold"
+                        >
+                          {{ getLotStatusMeta(lot.status).label }}
+                        </VChip>
+                      </div>
                       <span class="text-super-xs text-disabled">Exp: {{ formatDateSimple(lot.expiration_date) }}</span>
                       <span v-if="lot.location" class="text-super-xs text-primary font-weight-medium d-flex align-center gap-1 mt-1">
                         <VIcon icon="tabler-map-pin" size="11" />
                         {{ lot.location }}
                       </span>
+                      <span v-if="lot.status_reason" class="text-super-xs text-warning mt-1">
+                        Motivo: {{ lot.status_reason }}
+                      </span>
                     </div>
-                    <VChip size="x-small" label color="secondary" variant="flat" class="font-weight-black">
+                    <VChip
+                      size="x-small"
+                      label
+                      :color="lot.status && lot.status !== 'available' ? getLotStatusMeta(lot.status).color : 'secondary'"
+                      variant="flat"
+                      class="font-weight-black"
+                    >
                       {{ lot.quantity }}
                     </VChip>
                   </div>
@@ -358,6 +412,13 @@ const getMergedLots = (lots) => {
               class="font-weight-black"
             >
               {{ formatStock(item) }}
+              <VIcon
+                v-if="getBlockedLotsCount(item) > 0"
+                icon="tabler-alert-triangle"
+                size="12"
+                color="warning"
+                class="ms-1"
+              />
             </VChip>
           </div>
 

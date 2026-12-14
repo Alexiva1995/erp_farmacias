@@ -34,7 +34,11 @@ class ProductLotObserver
      */
     public function updated(ProductLot $productLot): void
     {
-        if ($productLot->isDirty('quantity') || $productLot->isDirty('product_variant_id')) {
+        if (
+            $productLot->isDirty('quantity')
+            || $productLot->isDirty('product_variant_id')
+            || $productLot->isDirty('status')
+        ) {
             $this->updateProductStockAndPrice($productLot->product);
             $this->syncVariantStock($productLot->product_variant_id ?? null);
 
@@ -81,7 +85,10 @@ class ProductLotObserver
             return;
         }
 
-        $totalStock = (float) $product->lots()->where('quantity', '>', 0)->sum('quantity');
+        $totalStock = (float) $product->lots()
+            ->available()
+            ->where('quantity', '>', 0)
+            ->sum('quantity');
         $product->updateQuietly(['stock' => $totalStock]);
         \App\Services\Inventory\StockoutService::syncStockout($product, $totalStock);
     }
@@ -95,7 +102,8 @@ class ProductLotObserver
             return;
         }
 
-        $variantStock = (int) round((float) ProductLot::where('product_variant_id', $variantId)
+        $variantStock = (int) round((float) ProductLot::available()
+            ->where('product_variant_id', $variantId)
             ->where('quantity', '>', 0)
             ->sum('quantity'));
 

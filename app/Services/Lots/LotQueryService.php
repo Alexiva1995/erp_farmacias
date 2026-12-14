@@ -128,6 +128,15 @@ class LotQueryService
             $query->whereDate('expiration_date', '<=', $endDate);
         }
 
+        $status = $request->input('status');
+        if (!empty($status)) {
+            if ($status === 'available') {
+                $query->available();
+            } else {
+                $query->byStatus((string) $status);
+            }
+        }
+
         // Aplicar ordenamiento
         $sortBy = $request->input('sortBy', 'id');
         $orderBy = $request->input('orderBy', 'desc');
@@ -278,6 +287,8 @@ class LotQueryService
                 'product_lots.expiration_date',
                 'product_lots.quantity',
                 'product_lots.location',
+                'product_lots.status',
+                'product_lots.status_reason',
             ])
             ->whereHas('product', function ($productQuery) {
                 $productQuery->where('is_sub_recipe', false)->orWhereNull('is_sub_recipe');

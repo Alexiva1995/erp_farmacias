@@ -2,9 +2,11 @@
 
 namespace App\Http\Requests\Lots;
 
+use App\Enums\ProductLotStatusEnum;
 use App\Models\ProductLot;
 use App\Rules\ValidateLotQuantity;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreLotRequest extends FormRequest
 {
@@ -24,6 +26,8 @@ class StoreLotRequest extends FormRequest
             'unit_cost' => 'nullable|numeric|min:0',
             'location' => 'nullable|string|max:255',
             'supplier_id' => 'nullable|exists:suppliers,id',
+            'status' => ['nullable', 'string', Rule::in(ProductLotStatusEnum::values())],
+            'status_reason' => 'nullable|string|max:255',
         ];
     }
 }

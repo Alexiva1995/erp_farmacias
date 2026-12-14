@@ -29,6 +29,8 @@ class ProductLotResource extends JsonResource
             'expiration_date' => $this->expiration_date,
             'quantity' => $this->quantity !== null ? (float) $this->quantity : 0.0,
             'location' => $this->location,
+            'status' => $this->status ?? 'available',
+            'status_reason' => $this->status_reason,
             'unit_cost' => $this->when($canViewCost, fn () => $this->unit_cost !== null ? (float) $this->unit_cost : null),
             'amount_usd' => $this->when($canViewCost, fn () => $this->amount_usd !== null ? (float) $this->amount_usd : null),
             'created_at' => $this->created_at,
