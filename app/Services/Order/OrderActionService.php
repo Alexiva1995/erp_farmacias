@@ -1698,7 +1698,7 @@ class OrderActionService
                                 });
                             }
                             
-                            $globalStockAfter = (float) ProductLot::where('product_id', $ingredient->id)->sum('quantity');
+                            $globalStockAfter = (float) ProductLot::available()->where('product_id', $ingredient->id)->sum('quantity');
 
                             \App\Models\InventoryMovement::create([
                                 'product_id' => $ingredient->id,
@@ -1717,7 +1717,7 @@ class OrderActionService
                         }
                         
                         if ($quantityToReduce > 0) {
-                            $fallbackLot = ProductLot::where('product_id', $ingredient->id)->first();
+                            $fallbackLot = ProductLot::available()->where('product_id', $ingredient->id)->first();
                             if (!$fallbackLot) {
                                 $fallbackLot = ProductLot::create([
                                     'product_id' => $ingredient->id,
@@ -1733,7 +1733,7 @@ class OrderActionService
                                 $fallbackLot->save();
                             });
                             
-                            $globalStockAfterFallback = (float) ProductLot::where('product_id', $ingredient->id)->sum('quantity');
+                            $globalStockAfterFallback = (float) ProductLot::available()->where('product_id', $ingredient->id)->sum('quantity');
 
                             \App\Models\InventoryMovement::create([
                                 'product_id' => $ingredient->id,

@@ -17,14 +17,26 @@ const props = defineProps({
   emptyTitle: { type: String, default: "Sin lotes encontrados" },
   emptyMessage: { type: String, default: "No hay lotes que coincidan con los filtros seleccionados." },
   emptyIcon: { type: String, default: "tabler-package-off" },
+  hasActiveFilters: { type: Boolean, default: false },
+  canAddLot: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["update:options", "adjust-lot"]);
+const emit = defineEmits(["update:options", "adjust-lot", "change-status", "view-history", "clear-filters", "add-lot"]);
 
 const brandingStore = useBrandingStore();
 const { labels } = storeToRefs(brandingStore);
-const { isPharmacy, isRestaurant, showExpirations } = useProductFormatting();
+const {
+  isPharmacy,
+  isRestaurant,
+  isMiniMarket,
+  showExpirations,
+  showLocations,
+  formatPrimaryStock,
+  formatSecondaryStock,
+} = useProductFormatting();
 const { canEdit } = useProductPermissions();
+
+const shouldShowLocation = computed(() => showLocations.value && !isMiniMarket.value);
 
 const WARNING_EXPIRATION_DAYS = 90;
 
@@ -33,8 +45,11 @@ const headers = computed(() => {
     { title: "ID", key: "product_id", sortable: false },
     { title: "PRODUCTO", key: "product.name", sortable: true, width: "34%" },
     { title: "LOTE", key: "lot_number", sortable: true },
-    { title: "UBICACIÓN", key: "location", sortable: true },
   ];
+
+  if (shouldShowLocation.value) {
+    baseHeaders.push({ title: "UBICACIÓN", key: "location", sortable: true });
+  }
 
   if (showExpirations.value) {
     baseHeaders.push({ title: "EXP. (FEFO)", key: "expiration_date", sortable: true });
@@ -42,10 +57,7 @@ const headers = computed(() => {
 
   baseHeaders.push({ title: "ESTADO", key: "status", sortable: true });
   baseHeaders.push({ title: "STOCK LOTE", key: "quantity", sortable: true, align: "end" });
-
-  if (canEdit.value) {
-    baseHeaders.push({ title: "Acciones", key: "actions", sortable: false, align: "center" });
-  }
+  baseHeaders.push({ title: "Acciones", key: "actions", sortable: false, align: "center" });
 
   return baseHeaders;
 });
@@ -53,7 +65,7 @@ const headers = computed(() => {
 const getExpirationInfo = (expirationDate) => {
   const parsed = parseLocalDate(expirationDate);
   if (!parsed) {
-    return { text: "N/A", color: "secondary", status: "none" };
+    return { text: "Sin venc.", color: "secondary", status: "no_expiration" };
   }
 
   const today = new Date();
@@ -72,9 +84,31 @@ const getExpirationInfo = (expirationDate) => {
   };
 };
 
-const formatLotQuantity = (quantity) => {
-  const num = Number(quantity ?? 0);
+const formatLotQuantity = (item) => {
+  const quantity = item?.quantity ?? 0;
+  const num = Number(quantity);
+
+  if (isRestaurant.value && item?.product) {
+    const presentation = Number(item.product.presentation) || 1;
+    if (presentation > 1) {
+      return formatPrimaryStock(item.product, num);
+    }
+    const unit = item.product.unit_of_measure || "und";
+    const clean = Number.isInteger(num) ? num.toString() : parseFloat(num.toFixed(3)).toString().replace(".", ",");
+    return `${clean} ${unit}`;
+  }
+
   return num % 1 === 0 ? num.toString() : num.toFixed(2).replace(".", ",");
+};
+
+const getVariantLabel = (variant) => {
+  if (!variant) return "";
+  if (variant.label) return variant.label;
+  const type = String(variant.attribute_type || "").trim();
+  const value = String(variant.attribute_value || "").trim();
+  if (type && value) return `${type}: ${value}`;
+  if (value) return value;
+  return variant.sku || variant.name || "";
 };
 
 const LOT_STATUS_META = {
@@ -84,8 +118,28 @@ const LOT_STATUS_META = {
   expired: { label: "Vencido", color: "error", icon: "tabler-calendar-off" },
 };
 
-const getLotStatusMeta = (status) => {
+const PAST_DUE_META = { label: "Vencido (Fecha superada)", color: "error", icon: "tabler-calendar-off" };
+
+// Lote marcado como disponible pero con fecha de vencimiento ya superada
+const isPastDueAvailable = (item) => {
+  if ((item?.status || "available") !== "available") return false;
+  const parsed = parseLocalDate(item?.expiration_date);
+  if (!parsed) return false;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  return parsed < today;
+};
+
+const getLotStatusMeta = (status, item = null) => {
+  if (item && isPastDueAvailable(item)) return PAST_DUE_META;
+
   return LOT_STATUS_META[status || "available"] || LOT_STATUS_META.available;
+};
+
+const handleQuickStatus = (item, status) => {
+  emit("change-status", { lot: item, status });
 };
 
 const getQuantityColor = (quantity) => {
@@ -94,6 +148,12 @@ const getQuantityColor = (quantity) => {
   if (num <= 5) return "warning";
   return "success";
 };
+
+const isPsychotropicProduct = (item) =>
+  isPharmacy.value && (item?.product?.psychotropic == 1 || item?.product?.psychotropic === true);
+
+const isColdChainProduct = (item) =>
+  (isPharmacy.value || isRestaurant.value) && (item?.product?.requires_cold_chain == 1 || item?.product?.requires_cold_chain === true);
 </script>
 
 <template>
@@ -117,7 +177,28 @@ const getQuantityColor = (quantity) => {
             :title="props.emptyTitle"
             :message="props.emptyMessage"
             :icon="props.emptyIcon"
-          />
+          >
+            <template #actions>
+              <VBtn
+                v-if="props.hasActiveFilters"
+                color="primary"
+                variant="outlined"
+                prepend-icon="tabler-filter-off"
+                @click="emit('clear-filters')"
+              >
+                Limpiar filtros
+              </VBtn>
+              <VBtn
+                v-else-if="props.canAddLot"
+                color="primary"
+                variant="flat"
+                prepend-icon="tabler-plus"
+                @click="emit('add-lot')"
+              >
+                Añadir lote
+              </VBtn>
+            </template>
+          </AppEmptyState>
         </template>
 
         <template #item.product_id="{ item }">
@@ -132,16 +213,50 @@ const getQuantityColor = (quantity) => {
 
         <template #item.product.name="{ item }">
           <div class="d-flex flex-column py-2 min-width-0">
-            <span
-              class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
-              :class="{ 'text-warning': isPharmacy && item.product?.psychotropic }"
-              style="max-inline-size: 300px;"
-              :title="item.product?.name"
-            >
-              {{ item.product?.name?.toUpperCase() || "—" }}
-              <span v-if="isPharmacy && item.product?.iva" class="text-xs text-disabled"> (G)</span>
-              <span v-if="isPharmacy && item.product?.is_colombian_origin" class="text-xs text-disabled"> (COL)</span>
-            </span>
+            <div class="d-flex align-center gap-1 min-width-0">
+              <span
+                class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
+                :class="{ 'text-warning': isPsychotropicProduct(item) }"
+                style="max-inline-size: 300px;"
+                :title="item.product?.name"
+              >
+                {{ item.product?.name?.toUpperCase() || "—" }}
+                <span v-if="isPharmacy && item.product?.iva" class="text-xs text-disabled"> (G)</span>
+                <span v-if="isPharmacy && item.product?.is_colombian_origin" class="text-xs text-disabled"> (COL)</span>
+              </span>
+              <VChip
+                v-if="isPsychotropicProduct(item)"
+                color="warning"
+                size="x-small"
+                label
+                variant="tonal"
+                class="font-weight-bold flex-shrink-0"
+              >
+                PSI
+              </VChip>
+              <VChip
+                v-if="isColdChainProduct(item)"
+                color="info"
+                size="x-small"
+                label
+                variant="tonal"
+                class="font-weight-bold flex-shrink-0"
+              >
+                <VIcon icon="tabler-snowflake" size="12" class="me-1" />
+                Frío
+                <VTooltip activator="parent" location="top">Requiere cadena de frío</VTooltip>
+              </VChip>
+              <VChip
+                v-if="item.variant && getVariantLabel(item.variant)"
+                color="info"
+                size="x-small"
+                label
+                variant="tonal"
+                class="font-weight-bold flex-shrink-0"
+              >
+                {{ getVariantLabel(item.variant) }}
+              </VChip>
+            </div>
             <div class="d-flex align-center gap-1 text-super-xs">
               <span class="text-disabled truncate" style="max-inline-size: 180px;">
                 {{ item.product?.active_ingredient || item.product?.presentation || (isRestaurant && item.product?.unit_of_measure ? item.product.unit_of_measure : "Sin Especificación") }}
@@ -185,14 +300,14 @@ const getQuantityColor = (quantity) => {
         <template #item.status="{ item }">
           <div class="d-flex align-center gap-1">
             <VChip
-              :color="getLotStatusMeta(item.status).color"
+              :color="getLotStatusMeta(item.status, item).color"
               size="x-small"
               label
-              variant="tonal"
+              :variant="isPastDueAvailable(item) ? 'flat' : 'tonal'"
               class="font-weight-bold"
             >
-              <VIcon :icon="getLotStatusMeta(item.status).icon" size="12" class="me-1" />
-              {{ getLotStatusMeta(item.status).label }}
+              <VIcon :icon="getLotStatusMeta(item.status, item).icon" size="12" class="me-1" />
+              {{ getLotStatusMeta(item.status, item).label }}
             </VChip>
             <VTooltip v-if="item.status_reason" location="top">
               <template #activator="{ props: tipProps }">
@@ -209,27 +324,65 @@ const getQuantityColor = (quantity) => {
         </template>
 
         <template #item.quantity="{ item }">
-          <VChip
-            :color="getQuantityColor(item.quantity)"
-            label
-            size="x-small"
-            variant="tonal"
-            class="font-weight-black"
-          >
-            {{ formatLotQuantity(item.quantity) }}
-          </VChip>
+          <div class="d-flex flex-column align-end">
+            <VChip
+              :color="getQuantityColor(item.quantity)"
+              label
+              size="x-small"
+              variant="tonal"
+              class="font-weight-black"
+            >
+              {{ formatLotQuantity(item) }}
+            </VChip>
+            <span
+              v-if="isRestaurant && item.product && formatSecondaryStock(item.product, item.quantity)"
+              class="text-super-xs text-disabled mt-1"
+            >
+              {{ formatSecondaryStock(item.product, item.quantity) }}
+            </span>
+          </div>
         </template>
 
         <template #item.actions="{ item }">
-          <div v-if="canEdit" class="d-flex justify-center gap-1">
+          <div class="d-flex justify-center gap-1">
             <IconBtn
-              color="primary"
+              color="info"
               size="small"
-              @click.stop="emit('adjust-lot', item)"
+              @click.stop="emit('view-history', item)"
             >
-              <VIcon icon="tabler-package" size="18" />
-              <VTooltip activator="parent" location="top">Ajustar Lotes</VTooltip>
+              <VIcon icon="tabler-history" size="18" />
+              <VTooltip activator="parent" location="top">Historial sanitario</VTooltip>
             </IconBtn>
+            <template v-if="canEdit">
+              <VMenu v-if="isPastDueAvailable(item)" location="bottom end">
+                <template #activator="{ props: menuProps }">
+                  <IconBtn v-bind="menuProps" color="error" size="small" @click.stop>
+                    <VIcon icon="tabler-alert-octagon" size="18" />
+                    <VTooltip activator="parent" location="top">Resolver lote vencido</VTooltip>
+                  </IconBtn>
+                </template>
+                <VList density="compact">
+                  <VListItem
+                    prepend-icon="tabler-calendar-off"
+                    title="Marcar como Vencido"
+                    @click="handleQuickStatus(item, 'expired')"
+                  />
+                  <VListItem
+                    prepend-icon="tabler-alert-triangle"
+                    title="Pasar a Cuarentena"
+                    @click="handleQuickStatus(item, 'quarantine')"
+                  />
+                </VList>
+              </VMenu>
+              <IconBtn
+                color="primary"
+                size="small"
+                @click.stop="emit('adjust-lot', item)"
+              >
+                <VIcon icon="tabler-package" size="18" />
+                <VTooltip activator="parent" location="top">Ajustar Lotes</VTooltip>
+              </IconBtn>
+            </template>
           </div>
         </template>
       </VDataTableServer>
@@ -244,7 +397,28 @@ const getQuantityColor = (quantity) => {
           :title="props.emptyTitle"
           :message="props.emptyMessage"
           :icon="props.emptyIcon"
-        />
+        >
+          <template #actions>
+            <VBtn
+              v-if="props.hasActiveFilters"
+              color="primary"
+              variant="outlined"
+              prepend-icon="tabler-filter-off"
+              @click="emit('clear-filters')"
+            >
+              Limpiar filtros
+            </VBtn>
+            <VBtn
+              v-else-if="props.canAddLot"
+              color="primary"
+              variant="flat"
+              prepend-icon="tabler-plus"
+              @click="emit('add-lot')"
+            >
+              Añadir lote
+            </VBtn>
+          </template>
+        </AppEmptyState>
       </div>
 
       <div v-else class="d-flex flex-column gap-2">
@@ -255,43 +429,96 @@ const getQuantityColor = (quantity) => {
         >
           <div class="d-flex align-center justify-space-between mb-2">
             <div class="d-flex align-center gap-1 min-width-0">
-              <span class="text-xs font-weight-black text-primary">#{{ item.product_id }}</span>
+              <a
+                :href="'/inventory/traceability?q=' + item.product_id"
+                target="_blank"
+                class="text-xs font-weight-black text-primary text-decoration-none"
+                @click.stop
+              >
+                #{{ item.product_id }}
+              </a>
               <span class="text-disabled">|</span>
               <span class="text-xs font-weight-black text-primary text-uppercase truncate" style="max-inline-size: 140px;">
                 {{ item.product?.laboratory?.name || labels.noLabFallback }}
               </span>
             </div>
-            <VChip
-              :color="getQuantityColor(item.quantity)"
-              label
-              size="x-small"
-              variant="tonal"
-              class="font-weight-black"
-            >
-              {{ formatLotQuantity(item.quantity) }}
-            </VChip>
+            <div class="d-flex flex-column align-end">
+              <VChip
+                :color="getQuantityColor(item.quantity)"
+                label
+                size="x-small"
+                variant="tonal"
+                class="font-weight-black"
+              >
+                {{ formatLotQuantity(item) }}
+              </VChip>
+              <span
+                v-if="isRestaurant && item.product && formatSecondaryStock(item.product, item.quantity)"
+                class="text-super-xs text-disabled mt-1"
+              >
+                {{ formatSecondaryStock(item.product, item.quantity) }}
+              </span>
+            </div>
           </div>
 
-          <h4 class="text-xs font-weight-black text-high-emphasis text-uppercase mb-1 text-truncate">
-            {{ item.product?.name || "—" }}
-          </h4>
-
-          <div class="d-flex align-center justify-space-between text-super-xs text-medium-emphasis mb-2">
-            <span>Lote: <strong>{{ item.lot_number || "—" }}</strong></span>
+          <div class="d-flex align-center gap-1 flex-wrap mb-1">
+            <h4
+              class="text-xs font-weight-black text-high-emphasis text-uppercase text-truncate"
+              :class="{ 'text-warning': isPsychotropicProduct(item) }"
+            >
+              {{ item.product?.name?.toUpperCase() || "—" }}
+              <span v-if="isPharmacy && item.product?.iva" class="text-super-xs text-disabled"> (G)</span>
+              <span v-if="isPharmacy && item.product?.is_colombian_origin" class="text-super-xs text-disabled"> (COL)</span>
+            </h4>
             <VChip
-              :color="getLotStatusMeta(item.status).color"
+              v-if="isPsychotropicProduct(item)"
+              color="warning"
               size="x-small"
               label
               variant="tonal"
               class="font-weight-bold"
             >
-              {{ getLotStatusMeta(item.status).label }}
+              PSI
+            </VChip>
+            <VChip
+              v-if="isColdChainProduct(item)"
+              color="info"
+              size="x-small"
+              label
+              variant="tonal"
+              class="font-weight-bold"
+            >
+              <VIcon icon="tabler-snowflake" size="11" class="me-1" />
+              Frío
+            </VChip>
+            <VChip
+              v-if="item.variant && getVariantLabel(item.variant)"
+              color="info"
+              size="x-small"
+              label
+              variant="tonal"
+              class="font-weight-bold"
+            >
+              {{ getVariantLabel(item.variant) }}
+            </VChip>
+          </div>
+
+          <div class="d-flex align-center justify-space-between text-super-xs text-medium-emphasis mb-2">
+            <span>Lote: <strong>{{ item.lot_number || "—" }}</strong></span>
+            <VChip
+              :color="getLotStatusMeta(item.status, item).color"
+              size="x-small"
+              label
+              :variant="isPastDueAvailable(item) ? 'flat' : 'tonal'"
+              class="font-weight-bold"
+            >
+              {{ getLotStatusMeta(item.status, item).label }}
             </VChip>
           </div>
           <div v-if="item.status_reason" class="text-super-xs text-warning mb-2">
             Motivo: {{ item.status_reason }}
           </div>
-          <div class="text-super-xs text-medium-emphasis mb-2">
+          <div v-if="shouldShowLocation" class="text-super-xs text-medium-emphasis mb-2">
             Ubicación: {{ item.location || "Sin ubicación" }}
           </div>
 
@@ -310,15 +537,45 @@ const getQuantityColor = (quantity) => {
               </VChip>
               <span v-else class="text-disabled">N/A</span>
             </div>
-            <IconBtn
-              v-if="canEdit"
-              color="primary"
-              size="small"
-              @click.stop="emit('adjust-lot', item)"
-            >
-              <VIcon icon="tabler-package" size="18" />
-              <VTooltip activator="parent">Ajustar Lotes</VTooltip>
-            </IconBtn>
+            <div class="d-flex align-center gap-1">
+              <IconBtn
+                color="info"
+                size="small"
+                @click.stop="emit('view-history', item)"
+              >
+                <VIcon icon="tabler-history" size="18" />
+                <VTooltip activator="parent">Historial sanitario</VTooltip>
+              </IconBtn>
+              <template v-if="canEdit">
+                <VMenu v-if="isPastDueAvailable(item)" location="top end">
+                  <template #activator="{ props: menuProps }">
+                    <IconBtn v-bind="menuProps" color="error" size="small" @click.stop>
+                      <VIcon icon="tabler-alert-octagon" size="18" />
+                    </IconBtn>
+                  </template>
+                  <VList density="compact">
+                    <VListItem
+                      prepend-icon="tabler-calendar-off"
+                      title="Marcar como Vencido"
+                      @click="handleQuickStatus(item, 'expired')"
+                    />
+                    <VListItem
+                      prepend-icon="tabler-alert-triangle"
+                      title="Pasar a Cuarentena"
+                      @click="handleQuickStatus(item, 'quarantine')"
+                    />
+                  </VList>
+                </VMenu>
+                <IconBtn
+                  color="primary"
+                  size="small"
+                  @click.stop="emit('adjust-lot', item)"
+                >
+                  <VIcon icon="tabler-package" size="18" />
+                  <VTooltip activator="parent">Ajustar Lotes</VTooltip>
+                </IconBtn>
+              </template>
+            </div>
           </div>
         </VCard>
       </div>

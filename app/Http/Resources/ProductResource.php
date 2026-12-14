@@ -64,6 +64,14 @@ class ProductResource extends JsonResource
             'presentation' => $this->presentation,
             'unit_of_measure' => $this->unit_of_measure,
             'stock_calculado' => $this->stock_calculado ?? 0,
+            'blocked_stock' => $this->when(
+                array_key_exists('blocked_stock', $this->resource->getAttributes()),
+                fn () => (float) $this->blocked_stock
+            ),
+            'lots_count' => $this->when(
+                array_key_exists('lots_count', $this->resource->getAttributes()),
+                fn () => (int) $this->lots_count
+            ),
             'ultima_fecha_vencimiento' => $this->formatPlainDate($this->ultima_fecha_vencimiento),
             'lot_locations' => $this->lot_locations,
             'photo_url' => $this->photo_url ?? $this->master_photo_url ?? null,

@@ -445,6 +445,7 @@ class InvoiceActionService
     {
         $enableLots = \App\Models\GeneralSetting::first()?->enable_lots ?? true;
         $hasVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id');
+        $hasInvoiceCol = \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'invoice_id');
         $variantId = $detail->product_variant_id ?? null;
 
         if (!$enableLots) {
@@ -479,6 +480,9 @@ class InvoiceActionService
             if ($hasVariantCol) {
                 $lotData['product_variant_id'] = $variantId;
             }
+            if ($hasInvoiceCol) {
+                $lotData['invoice_id'] = $invoice->id;
+            }
 
             return ProductLot::create($lotData);
         }
@@ -496,6 +500,9 @@ class InvoiceActionService
         ];
         if ($hasVariantCol) {
             $lotData['product_variant_id'] = $variantId;
+        }
+        if ($hasInvoiceCol) {
+            $lotData['invoice_id'] = $invoice->id;
         }
 
         return ProductLot::create($lotData);

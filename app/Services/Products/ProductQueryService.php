@@ -51,7 +51,9 @@ class ProductQueryService
             ->with($with);
 
         return $this->joinLotAggregates($query)
-            ->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado');
+            ->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado')
+            ->selectRaw('COALESCE(lot_sums.blocked_stock, 0) AS blocked_stock')
+            ->selectRaw('COALESCE(lot_sums.lots_count, 0) AS lots_count');
     }
 
     /**
@@ -78,12 +80,14 @@ class ProductQueryService
         $lotAggregates = DB::table('product_lots')
             ->select([
                 'product_id',
-                DB::raw("SUM(CASE WHEN COALESCE(status, 'available') = 'available' THEN quantity ELSE 0 END) as total_stock"),
-                DB::raw("MAX(CASE WHEN COALESCE(status, 'available') = 'available' THEN expiration_date ELSE NULL END) as max_expiration_date"),
-                DB::raw("MIN(CASE WHEN quantity > 0 AND COALESCE(status, 'available') = 'available' THEN expiration_date ELSE NULL END) as min_expiration_date"),
+                DB::raw("SUM(CASE WHEN status = 'available' THEN quantity ELSE 0 END) as total_stock"),
+                DB::raw("SUM(CASE WHEN status != 'available' AND quantity > 0 THEN quantity ELSE 0 END) as blocked_stock"),
+                DB::raw("COUNT(product_lots.id) as lots_count"),
+                DB::raw("MAX(CASE WHEN status = 'available' THEN expiration_date ELSE NULL END) as max_expiration_date"),
+                DB::raw("MIN(CASE WHEN quantity > 0 AND status = 'available' THEN expiration_date ELSE NULL END) as min_expiration_date"),
             ])
             ->selectRaw(
-                "MIN(CASE WHEN quantity > 0 AND COALESCE(status, 'available') = 'available' AND expiration_date >= ? THEN expiration_date ELSE NULL END) as next_expiration_date",
+                "MIN(CASE WHEN quantity > 0 AND status = 'available' AND expiration_date >= ? THEN expiration_date ELSE NULL END) as next_expiration_date",
                 [$today]
             )
             ->groupBy('product_id');
@@ -145,13 +149,21 @@ class ProductQueryService
             $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch, $hasVariantsTable, $hasVariantsSkuCol, $hasBarcodesTable, $includeLotSearch) {
 
                 if ($isStrictSearch) {
-                    // Búsqueda estricta: usar REGEXP con límites de palabra para coincidencias exactas
-                    // Esto evita que "loratadina" coincida con "desloratadina"
-                    $escapedTerm = preg_quote($searchTerm, '/');
-                    $pattern = "(^|[^a-zA-Z0-9]){$escapedTerm}([^a-zA-Z0-9]|$)";
-                    $subQuery->whereRaw("name REGEXP ?", [$pattern])
-                        ->orWhereRaw("active_ingredient REGEXP ?", [$pattern])
-                        ->orWhere('barcode', '=', $searchTerm)
+                    if (DB::getDriverName() === 'mysql') {
+                        // Búsqueda estricta: usar REGEXP con límites de palabra para coincidencias exactas en MySQL
+                        // Esto evita que "loratadina" coincida con "desloratadina"
+                        $escapedTerm = preg_quote($searchTerm, '/');
+                        $pattern = "(^|[^a-zA-Z0-9]){$escapedTerm}([^a-zA-Z0-9]|$)";
+                        $subQuery->whereRaw("name REGEXP ?", [$pattern])
+                            ->orWhereRaw("active_ingredient REGEXP ?", [$pattern]);
+                    } else {
+                        // Fallback compatible con SQLite (tests) cuando no existe REGEXP nativo
+                        $likeTerm = "%{$searchTerm}%";
+                        $subQuery->where('name', 'like', $likeTerm)
+                            ->orWhere('active_ingredient', 'like', $likeTerm);
+                    }
+
+                    $subQuery->orWhere('barcode', '=', $searchTerm)
                         ->orWhere('id', '=', $searchTerm);
                     if ($hasVariantsTable) {
                         $subQuery->orWhereHas('variants', function ($vQuery) use ($searchTerm) {
@@ -377,18 +389,74 @@ class ProductQueryService
             }
         }
 
-        if (!empty($filters['location_id'])) {
-            $locationName = Schema::hasTable('locations')
-                ? DB::table('locations')->where('id', (int) $filters['location_id'])->value('name')
-                : null;
+        if (!empty($filters['psychotropic'])) {
+            $query->where('products.psychotropic', 1);
+        }
 
-            if ($locationName) {
-                $query->whereHas('lots', function ($lotQuery) use ($locationName) {
-                    $lotQuery->where('quantity', '>', 0)
-                        ->where('location', $locationName);
-                });
-            } else {
+        // Filtros a nivel de lote (ubicación y estado) evaluados sobre el mismo lote con existencias
+        $locationFilter = $filters['location_id'] ?? null;
+        $lotStatusFilter = $filters['lot_status'] ?? null;
+
+        if (!empty($locationFilter) || !empty($lotStatusFilter)) {
+            $locationName = null;
+            $withoutLocation = $locationFilter === 'without_location';
+
+            if (!empty($locationFilter) && !$withoutLocation) {
+                if (ctype_digit((string) $locationFilter)) {
+                    $locationName = Schema::hasTable('locations')
+                        ? DB::table('locations')->where('id', (int) $locationFilter)->value('name')
+                        : null;
+                } else {
+                    $locationName = (string) $locationFilter;
+                }
+            }
+
+            if (!empty($locationFilter) && !$withoutLocation && !$locationName) {
                 $query->whereRaw('1 = 0');
+            } else {
+                $today = now()->toDateString();
+
+                $query->whereHas('lots', function ($lotQuery) use ($locationName, $withoutLocation, $lotStatusFilter, $today) {
+                    $lotQuery->where('product_lots.quantity', '>', 0);
+
+                    if ($withoutLocation) {
+                        $lotQuery->whereRaw("TRIM(COALESCE(product_lots.location, '')) = ''");
+                    } elseif ($locationName) {
+                        $lotQuery->where('product_lots.location', $locationName);
+                    }
+
+                    switch ($lotStatusFilter) {
+                        case null:
+                        case '':
+                            break;
+                        case 'available':
+                            $lotQuery->where(function ($q) {
+                                $q->where('product_lots.status', 'available')->orWhereNull('product_lots.status');
+                            });
+                            break;
+                        case 'active':
+                            $lotQuery->where(function ($q) {
+                                $q->where('product_lots.status', 'available')->orWhereNull('product_lots.status');
+                            })->where(function ($q) use ($today) {
+                                $q->whereNull('product_lots.expiration_date')
+                                    ->orWhere('product_lots.expiration_date', '>=', $today);
+                            });
+                            break;
+                        case 'blocked':
+                            $lotQuery->whereIn('product_lots.status', ['quarantine', 'recalled']);
+                            break;
+                        case 'expired_date':
+                        case 'expired_or_past':
+                            $lotQuery->where(function ($q) use ($today) {
+                                $q->where('product_lots.status', 'expired')
+                                    ->orWhere('product_lots.expiration_date', '<', $today);
+                            });
+                            break;
+                        default:
+                            $lotQuery->where('product_lots.status', $lotStatusFilter);
+                            break;
+                    }
+                });
             }
         }
 
@@ -596,14 +664,25 @@ class ProductQueryService
             'onlyDeleted'    => filter_var($request->get('onlyDeleted'), FILTER_VALIDATE_BOOLEAN),
             'product_type'   => $request->input('product_type') ?? $request->input('productType'),
             'restaurant_type'=> $request->input('restaurant_type') ?? $request->input('restaurantType'),
-            'include_sub_recipes' => filter_var($request->get('include_sub_recipes'), FILTER_VALIDATE_BOOLEAN),
-            'is_sub_recipe'  => $request->has('is_sub_recipe') ? filter_var($request->get('is_sub_recipe'), FILTER_VALIDATE_BOOLEAN) : null,
+            'include_sub_recipes' => match ($request->input('subRecipesFilter') ?? $request->input('sub_recipes_filter')) {
+                'only', 'all' => true,
+                'exclude' => false,
+                default => filter_var($request->get('include_sub_recipes'), FILTER_VALIDATE_BOOLEAN),
+            },
+            'is_sub_recipe' => match ($request->input('subRecipesFilter') ?? $request->input('sub_recipes_filter')) {
+                'only' => true,
+                'all' => null,
+                'exclude' => false,
+                default => $request->has('is_sub_recipe') ? filter_var($request->get('is_sub_recipe'), FILTER_VALIDATE_BOOLEAN) : null,
+            },
             'null_barcodes'  => filter_var($request->get('null_barcodes'), FILTER_VALIDATE_BOOLEAN),
             'low_reorder'    => filter_var($request->input('low_reorder'), FILTER_VALIDATE_BOOLEAN),
             'requires_cold_chain' => filter_var($request->input('requires_cold_chain'), FILTER_VALIDATE_BOOLEAN),
             'is_chronic'     => filter_var($request->input('is_chronic'), FILTER_VALIDATE_BOOLEAN),
             'is_active'      => ($request->has('is_active') && $request->input('is_active') !== null && $request->input('is_active') !== '') ? $request->input('is_active') : null,
-            'location_id'    => $request->input('location_id'),
+            'location_id'    => $request->input('location_id') ?? $request->input('locationId') ?? $request->input('location'),
+            'lot_status'     => $request->input('status'),
+            'psychotropic'   => filter_var($request->input('psychotropic'), FILTER_VALIDATE_BOOLEAN),
             'no_sales_days'  => $request->input('no_sales_days'),
         ];
 
@@ -1236,10 +1315,16 @@ class ProductQueryService
      */
     public function getAutocompleteProducts(?string $term, bool $includeSubRecipes): Collection
     {
-        \App\Models\Dish::ensureRestaurantSchema();
-
         $q = trim((string) $term);
-        $query = Product::with(['lots', 'laboratory']);
+        $with = [
+            'lots' => fn ($lotQuery) => $lotQuery->where('quantity', '>', 0)->orderBy('expiration_date', 'asc'),
+            'laboratory',
+        ];
+        if (Schema::hasTable('product_variants')) {
+            $with[] = 'variants:id,product_id,sku,barcode,attribute_type,attribute_value';
+        }
+
+        $query = Product::with($with);
 
         if (!$includeSubRecipes) {
             $query->where(function ($subQ) {
@@ -1260,76 +1345,16 @@ class ProductQueryService
             ->get();
 
         $formattedProducts = $products->map(function ($product) {
-            $activeLots = $product->lots->filter(fn ($lot) => $lot->quantity > 0);
-            $nextLot = $activeLots->sortBy('expiration_date')->first();
+            $activeLots = $product->lots;
+            $nextLot = $activeLots->first();
 
             $unitCost = (float) $product->unit_cost;
             $isSubRecipe = (bool) $product->is_sub_recipe;
 
-            // Resolver costo dinámico si el producto es o está vinculado a una sub-receta
-            if ($unitCost <= 0 || !empty($product->is_sub_recipe)) {
-                try {
-                    $baseDishQuery = \App\Models\Dish::with('ingredients');
-                    if (Schema::hasColumn('dishes', 'output_product_id')) {
-                        $baseDishQuery->where(function ($queryBuilder) use ($product, $isSubRecipe) {
-                            $queryBuilder->where('output_product_id', $product->id);
-                            if ($isSubRecipe) {
-                                $queryBuilder->orWhere(function ($subQ) use ($product) {
-                                    $subQ->whereNull('output_product_id')
-                                        ->whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim((string) $product->name))])
-                                        ->where('status', 3);
-                                });
-                            }
-                        });
-                    } else {
-                        $baseDishQuery->whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim((string) $product->name))])
-                            ->where('status', 3);
-                    }
-
-                    $baseDish = $baseDishQuery->first();
-                    $dishIngredientIds = $baseDish && $baseDish->ingredients
-                        ? $baseDish->ingredients->pluck('id')->map(fn ($id) => (int) $id)->toArray()
-                        : [];
-
-                    if ($baseDish && !in_array((int) $product->id, $dishIngredientIds, true)) {
-                        $isSubRecipe = true;
-                        $yield = (float) ($baseDish->expected_yield_quantity ?: 1.0);
-                        $safeYield = $yield > 0 ? $yield : 1.0;
-
-                        $rawDishCost = 0.0;
-                        if ($baseDish->ingredients && $baseDish->ingredients->isNotEmpty()) {
-                            foreach ($baseDish->ingredients as $ing) {
-                                if ((int) $ing->id === (int) $product->id) {
-                                    continue;
-                                }
-                                $pPortion = (float) ($ing->pivot?->portion ?? 0);
-                                $pUnitCost = (float) ($ing->unit_cost ?? 0);
-                                $pPres = (float) ($ing->presentation ?? 1);
-                                $pPresSafe = $pPres > 0 ? $pPres : 1.0;
-                                $rawDishCost += ($pUnitCost > 0)
-                                    ? round(($pPortion * $pUnitCost) / $pPresSafe, 4)
-                                    : (float) ($ing->pivot?->designated_cost ?? 0);
-                            }
-                        }
-                        $dishCost = $rawDishCost > 0 ? round($rawDishCost * 1.05, 4) : (float) $baseDish->cost_price;
-                        if ($dishCost > 0) {
-                            $unitCost = round($dishCost / $safeYield, 4);
-                            $product->updateQuietly([
-                                'unit_cost' => $unitCost,
-                                'sale_price' => $unitCost,
-                                'is_sub_recipe' => true,
-                            ]);
-                            if (empty($baseDish->output_product_id)) {
-                                $baseDish->updateQuietly(['output_product_id' => $product->id]);
-                            }
-                        }
-                    } elseif ($unitCost <= 0) {
-                        $lotWithCost = $activeLots->first(fn ($l) => (float) $l->unit_cost > 0);
-                        if ($lotWithCost) {
-                            $unitCost = (float) $lotWithCost->unit_cost;
-                        }
-                    }
-                } catch (\Throwable $e) {
+            if ($unitCost <= 0) {
+                $lotWithCost = $activeLots->first(fn ($l) => (float) $l->unit_cost > 0);
+                if ($lotWithCost) {
+                    $unitCost = (float) $lotWithCost->unit_cost;
                 }
             }
 
@@ -1351,8 +1376,17 @@ class ProductQueryService
                 'formatted_details' => $product->formatted_details,
                 'has_stock' => $product->stock > 0,
                 'is_available' => true,
+                'variants' => $product->relationLoaded('variants')
+                    ? $product->variants->map(fn ($variant) => [
+                        'id' => $variant->id,
+                        'product_id' => $variant->product_id,
+                        'sku' => $variant->sku,
+                        'barcode' => $variant->barcode,
+                        'attribute_type' => $variant->attribute_type,
+                        'attribute_value' => $variant->attribute_value,
+                    ])->values()
+                    : [],
                 'lots' => $activeLots
-                    ->sortBy('expiration_date')
                     ->values()
                     ->map(function ($lot) {
                         return [

@@ -190,7 +190,8 @@ class ProductStockQueryPerformanceTest extends TestCase
             ->pluck('name')
             ->all();
 
-        $this->assertContains('idx_lot_product_qty_exp', $indexes);
+        $this->assertContains('idx_lot_prod_status_qty_exp', $indexes);
+        $this->assertContains('idx_lot_status_exp_qty', $indexes);
     }
 
     private function createProduct(string $name): Product

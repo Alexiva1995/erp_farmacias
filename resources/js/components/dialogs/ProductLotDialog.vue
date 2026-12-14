@@ -102,6 +102,40 @@ const defaultLot = {
 };
 
 const lotData = ref({ ...defaultLot });
+const hasNoExpiration = ref(false);
+const hasUserEditedLotNumber = ref(false);
+const isLoadingNextLotNumber = ref(false);
+
+const formatVariantLabel = (variant) => {
+  if (!variant) return "";
+  if (variant.label) return variant.label;
+  const type = String(variant.attribute_type || "").trim();
+  const value = String(variant.attribute_value || "").trim();
+  if (type && value) return `${type}: ${value}`;
+  if (value) return value;
+  return variant.sku || `Variante #${variant.id}`;
+};
+
+const fetchNextLotNumber = async (productId) => {
+  if (!productId || props.isEditing) return;
+  isLoadingNextLotNumber.value = true;
+  try {
+    const { data } = await axios.get(`/products/${productId}/next-lot-number`);
+    const suggested = data?.next_lot_number;
+    // Solo autocompletar si el usuario no escribió un número manualmente
+    if (suggested && !hasUserEditedLotNumber.value && lotData.value.product_id === productId) {
+      lotData.value.lot_number = String(suggested);
+    }
+  } catch (error) {
+    // No bloquear el flujo si falla la sugerencia automática
+  } finally {
+    isLoadingNextLotNumber.value = false;
+  }
+};
+
+const handleLotNumberInput = (value) => {
+  hasUserEditedLotNumber.value = String(value || "").trim().length > 0;
+};
 
 const dialogTitle = computed(() => {
   return props.isEditing ? "Editar Lote" : "Crear Nuevo Lote";
@@ -124,6 +158,7 @@ watch(
     }
     if (!props.isEditing) {
       lotData.value.product_variant_id = null;
+      fetchNextLotNumber(newId);
     }
   }
 );
@@ -141,10 +176,21 @@ watch(productSearch, (val) => {
 });
 
 watch(
+  hasNoExpiration,
+  (isNonPerishable) => {
+    if (isNonPerishable) {
+      lotData.value.expiration_date = "";
+    }
+  }
+);
+
+watch(
   () => props.modelValue,
   (isVisible) => {
     if (isVisible) {
       if (props.isEditing && props.lotToEdit) {
+        const formattedExp = formatDateForInput(props.lotToEdit.expiration_date);
+        hasNoExpiration.value = !formattedExp;
         lotData.value = {
           id: props.lotToEdit.id,
           product_id: props.lotToEdit.product_id,
@@ -153,18 +199,24 @@ watch(
           lot_number: props.lotToEdit.lot_number || "",
           quantity: props.lotToEdit.quantity,
           unit_cost: props.lotToEdit.unit_cost || null,
-          expiration_date: formatDateForInput(props.lotToEdit.expiration_date),
+          expiration_date: formattedExp,
           location: props.lotToEdit.location || (isMiniMarket.value ? "LOCAL" : ""),
           status: props.lotToEdit.status || "available",
           status_reason: props.lotToEdit.status_reason || "",
         };
       } else {
+        hasNoExpiration.value = false;
+        hasUserEditedLotNumber.value = false;
         cachedSelectedProduct.value = props.preselectedProduct || null;
         lotData.value = { 
           ...defaultLot,
           product_id: props.preselectedProduct?.id || null,
           location: isMiniMarket.value ? "LOCAL" : "",
         };
+
+        if (props.preselectedProduct?.id) {
+          fetchNextLotNumber(props.preselectedProduct.id);
+        }
 
         if (useRemoteSearch.value && !props.preselectedProduct) {
           fetchRemoteProducts("");
@@ -196,6 +248,9 @@ const onSave = () => {
     lotData.value.location = "LOCAL";
   }
   const payload = { ...lotData.value };
+  if (hasNoExpiration.value || !payload.expiration_date || String(payload.expiration_date).trim() === "") {
+    payload.expiration_date = null;
+  }
   if (payload.status === "available") {
     payload.status_reason = null;
   } else if (typeof payload.status_reason === "string") {
@@ -323,7 +378,7 @@ const onCancel = () => emit("update:modelValue", false);
                       v-model="lotData.product_variant_id"
                       label="Variante"
                       :items="availableVariants"
-                      item-title="name"
+                      :item-title="formatVariantLabel"
                       item-value="id"
                       placeholder="Selecciona una variante"
                       variant="outlined"
@@ -340,7 +395,9 @@ const onCancel = () => emit("update:modelValue", false);
                       variant="outlined"
                       density="comfortable"
                       placeholder="Ej: L12345"
+                      :loading="isLoadingNextLotNumber"
                       class="shadow-sm"
+                      @update:model-value="handleLotNumberInput"
                     />
                   </VCol>
 
@@ -352,7 +409,15 @@ const onCancel = () => emit("update:modelValue", false);
                       placeholder="YYYY-MM-DD"
                       variant="outlined"
                       density="comfortable"
+                      :disabled="hasNoExpiration"
                       class="shadow-sm"
+                    />
+                    <VCheckbox
+                      v-model="hasNoExpiration"
+                      label="Sin vencimiento (No perecedero)"
+                      density="compact"
+                      hide-details
+                      class="mt-1"
                     />
                   </VCol>
 

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ProductLot extends Model
 {
@@ -29,6 +30,7 @@ class ProductLot extends Model
         'product_id',
         'product_variant_id',
         'supplier_id',
+        'invoice_id',
         'lot_number',
         'expiration_date',
         'quantity',
@@ -51,12 +53,16 @@ class ProductLot extends Model
     ];
 
     /**
-     * Normaliza alias como due_date y garantiza que expiration_date nunca quede vacío al llenar el modelo.
+     * Normaliza alias como due_date y convierte cadenas vacías en null para expiration_date.
      */
     public function fill(array $attributes)
     {
         if (empty($attributes['expiration_date']) && !empty($attributes['due_date'])) {
             $attributes['expiration_date'] = $attributes['due_date'];
+        }
+
+        if (array_key_exists('expiration_date', $attributes) && is_string($attributes['expiration_date']) && trim($attributes['expiration_date']) === '') {
+            $attributes['expiration_date'] = null;
         }
 
         return parent::fill($attributes);
@@ -67,8 +73,8 @@ class ProductLot extends Model
      */
     protected function performInsert(Builder $query): bool
     {
-        if (empty($this->attributes['expiration_date'])) {
-            $this->attributes['expiration_date'] = now()->addYear()->format('Y-m-d');
+        if (array_key_exists('expiration_date', $this->attributes) && is_string($this->attributes['expiration_date']) && trim($this->attributes['expiration_date']) === '') {
+            $this->attributes['expiration_date'] = null;
         }
         if (empty($this->attributes['lot_number'])) {
             $this->attributes['lot_number'] = 'LOT-INICIAL';
@@ -101,6 +107,18 @@ class ProductLot extends Model
         return $this->belongsTo(Supplier::class);
     }
 
+    public function invoice(): BelongsTo
+    {
+        return $this->belongsTo(Invoice::class);
+    }
+
+    public function statusLogs(): HasMany
+    {
+        return $this->hasMany(ProductLotStatusLog::class, 'product_lot_id')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+    }
+
     public function expirations()
     {
         return $this->hasMany(Expiration::class, 'product_lot_id');
@@ -127,6 +145,22 @@ class ProductLot extends Model
             'product_lot_id',
             'expiration_offer_id'
         )->withTimestamps();
+    }
+
+    /**
+     * Accesor para verificar si el lote está vencido por fecha o estado.
+     */
+    public function getIsExpiredAttribute(): bool
+    {
+        if ($this->status === ProductLotStatusEnum::EXPIRED->value) {
+            return true;
+        }
+
+        if (!$this->expiration_date) {
+            return false;
+        }
+
+        return $this->expiration_date->copy()->startOfDay()->lt(now()->startOfDay());
     }
 
     /**
@@ -160,8 +194,12 @@ class ProductLot extends Model
      */
     public function scopeExpiringInMonths($query, $months)
     {
-        return $query->whereRaw("((YEAR(expiration_date) - YEAR(NOW())) * 12 + MONTH(expiration_date) - MONTH(NOW()) + 1) <= ?", [$months])
-                    ->whereRaw("((YEAR(expiration_date) - YEAR(NOW())) * 12 + MONTH(expiration_date) - MONTH(NOW()) + 1) >= 1");
+        $monthsInt = (int) $months;
+        $startDate = now()->startOfMonth()->toDateString();
+        $endDate = now()->startOfMonth()->addMonths($monthsInt - 1)->endOfMonth()->toDateString();
+
+        return $query->whereNotNull('expiration_date')
+            ->whereBetween('expiration_date', [$startDate, $endDate]);
     }
 
     /**
