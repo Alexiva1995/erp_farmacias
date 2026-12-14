@@ -340,8 +340,6 @@ defineExpose({
         :items-length="props.totalProduct"
         :loading="props.loading"
         :sort-by="props.sortBy ? [{ key: props.sortBy, order: props.orderBy || 'asc' }] : []"
-        fixed-header
-        :height="props.products.length > 0 ? 'calc(100vh - 330px)' : undefined"
         class="products-table-desktop"
         :density="props.density === 'comfortable' ? 'comfortable' : 'compact'"
         :show-select="(props.mode === 'products' && (canEdit || canDelete)) || isMasterMode"
@@ -968,5 +966,38 @@ defineExpose({
   font-size: 0.75rem !important;
   font-weight: 700 !important;
   text-transform: uppercase;
+}
+
+/* Respetar densidad seleccionada sobre los estilos globales de tablas */
+:deep(.products-table-desktop.v-table--density-compact) {
+  --v-table-row-height: 36px;
+
+  th,
+  .v-data-table__th,
+  .v-data-table-header th {
+    height: 36px !important;
+  }
+
+  td,
+  .v-data-table__td {
+    padding-block: 4px !important;
+    padding-inline: 10px !important;
+  }
+}
+
+:deep(.products-table-desktop.v-table--density-comfortable) {
+  --v-table-row-height: 52px;
+
+  th,
+  .v-data-table__th,
+  .v-data-table-header th {
+    height: 48px !important;
+  }
+
+  td,
+  .v-data-table__td {
+    padding-block: 12px !important;
+    padding-inline: 14px !important;
+  }
 }
 </style>
