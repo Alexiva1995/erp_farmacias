@@ -267,6 +267,9 @@ class DishServices implements DishContract
                   ->orWhereHas('category', function($catQuery) use ($search) {
                       $catQuery->where('name', 'like', "%{$search}%");
                   });
+                if (is_numeric($search)) {
+                    $q->orWhere('id', (int) $search);
+                }
             });
         }
 

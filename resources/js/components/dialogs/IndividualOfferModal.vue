@@ -154,14 +154,19 @@ const loadAvailableProducts = async (search = "") => {
     if (supportsDishes.value) {
       const dishParams = {
         q: trimmedSearch || undefined,
-        status: 1,
-        itemsPerPage: 20,
+        all: true,
+        sortBy: "name",
+        orderBy: "asc",
       };
       Object.keys(dishParams).forEach((k) => dishParams[k] === undefined && delete dishParams[k]);
       requests.push(axios.get("/dishes", { params: dishParams }));
     }
 
     const results = await Promise.allSettled(requests);
+
+    if (results[1]?.status === "rejected") {
+      console.error("Error al cargar platos:", results[1].reason);
+    }
 
     const productItems =
       results[0]?.status === "fulfilled" && Array.isArray(results[0].value.data?.data)
@@ -179,6 +184,8 @@ const loadAvailableProducts = async (search = "") => {
     const seenDishIds = new Set();
     for (const dish of dishItems) {
       if (!dish?.id || seenDishIds.has(dish.id)) continue;
+      // Excluir sub-recetas base (status 3)
+      if (Number(dish.status) === 3) continue;
       if (isNumeric && Number(dish.id) !== parseInt(trimmedSearch, 10) && !String(dish.name || "").includes(trimmedSearch)) {
         continue;
       }
@@ -216,7 +223,7 @@ const loadAvailableProducts = async (search = "") => {
       });
     }
 
-    availableProducts.value = brandingStore.isRestaurant
+    availableProducts.value = supportsDishes.value
       ? [...mappedDishes, ...mappedProducts]
       : [...mappedProducts, ...mappedDishes];
   } catch (error) {
