@@ -62,6 +62,12 @@ const calculateDiscountPrice = (price, discount) => {
   const discPercent = parseFloat(discount) || 0;
   return (salePrice * (1 - discPercent / 100)).toFixed(2);
 };
+
+const isDishOffer = (item) => Boolean(item?.dish_id || item?.dish);
+const getOfferItemId = (item) => item?.product?.id || item?.dish?.id || item?.id;
+const getOfferItemName = (item) => item?.dish?.name || item?.product?.name || "—";
+const getOfferItemPrice = (item) =>
+  parseFloat(item?.product?.sale_price ?? item?.dish?.designated_price) || 0;
 </script>
 
 <template>
@@ -94,30 +100,50 @@ const calculateDiscountPrice = (price, discount) => {
           />
         </template>
 
-        <!-- ID Column (ID del Producto) -->
+        <!-- ID Column (ID del Producto o Plato) -->
         <template #item.id="{ item }">
           <a
-            :href="'/inventory/traceability?q=' + item.product?.id"
+            v-if="item.product?.id"
+            :href="'/inventory/traceability?q=' + item.product.id"
             target="_blank"
             class="text-decoration-none font-weight-black text-primary"
-            :title="'Ver trazabilidad de producto #' + item.product?.id"
+            :title="'Ver trazabilidad de producto #' + item.product.id"
           >
-            {{ item.product?.id || item.id }}
+            {{ item.product.id }}
           </a>
+          <span v-else class="font-weight-black text-primary">
+            {{ getOfferItemId(item) }}
+          </span>
         </template>
 
-        <!-- Product Column -->
+        <!-- Product / Dish Column -->
         <template #item.product.name="{ item }">
           <div class="d-flex align-center gap-x-2 py-2">
             <div class="d-flex flex-column min-width-0 flex-grow-1">
-              <span
-                class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
-                style="max-inline-size: 420px;"
-                :title="item.product?.name"
-              >
-                {{ item.product?.name?.toUpperCase() || "—" }}
-              </span>
-              <div class="d-flex align-center flex-wrap gap-1 text-super-xs mt-0-5">
+              <div class="d-flex align-center gap-1-5">
+                <VChip
+                  v-if="isDishOffer(item)"
+                  size="x-small"
+                  color="warning"
+                  variant="tonal"
+                  class="font-weight-black flex-shrink-0"
+                >
+                  PLATO
+                </VChip>
+                <span
+                  class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
+                  style="max-inline-size: 420px;"
+                  :title="getOfferItemName(item)"
+                >
+                  {{ getOfferItemName(item).toUpperCase() }}
+                </span>
+              </div>
+              <div v-if="isDishOffer(item)" class="d-flex align-center flex-wrap gap-1 text-super-xs mt-0-5">
+                <span class="text-medium-emphasis font-weight-bold text-uppercase truncate" style="max-inline-size: 240px;">
+                  {{ item.dish?.category?.name || "Menú" }}
+                </span>
+              </div>
+              <div v-else class="d-flex align-center flex-wrap gap-1 text-super-xs mt-0-5">
                 <span class="text-disabled font-weight-normal truncate" style="max-inline-size: 240px;">
                   {{ item.product?.active_ingredient || "—" }}
                 </span>
@@ -145,14 +171,14 @@ const calculateDiscountPrice = (price, discount) => {
         <!-- Sale Price -->
         <template #item.sale_price="{ item }">
           <span class="text-sm font-weight-medium text-medium-emphasis text-decoration-line-through">
-            ${{ (parseFloat(item.product?.sale_price) || 0).toFixed(2) }}
+            ${{ getOfferItemPrice(item).toFixed(2) }}
           </span>
         </template>
 
         <!-- Discount Price -->
         <template #item.discount_price="{ item }">
           <span class="text-sm font-weight-bold text-high-emphasis">
-            ${{ calculateDiscountPrice(item.product?.sale_price, item.discount_percent) }}
+            ${{ calculateDiscountPrice(getOfferItemPrice(item), item.discount_percent) }}
           </span>
         </template>
 
@@ -230,13 +256,26 @@ const calculateDiscountPrice = (price, discount) => {
               <div class="flex-grow-1 min-width-0">
                 <div class="d-flex align-center gap-1 mb-1">
                   <a
-                    :href="'/inventory/traceability?q=' + item.product?.id"
+                    v-if="item.product?.id"
+                    :href="'/inventory/traceability?q=' + item.product.id"
                     target="_blank"
                     class="text-decoration-none text-primary font-weight-black text-super-xs bg-primary-lighten-5 px-1-5 py-0-5 rounded flex-shrink-0"
                   >
-                    ID: {{ item.product?.id || item.id }}
+                    ID: {{ item.product.id }}
                   </a>
-                  <span v-if="item.product?.laboratory?.name" class="text-medium-emphasis font-weight-bold text-super-xs text-uppercase truncate" style="max-inline-size: 140px;">
+                  <span v-else class="text-primary font-weight-black text-super-xs bg-primary-lighten-5 px-1-5 py-0-5 rounded flex-shrink-0">
+                    ID: {{ getOfferItemId(item) }}
+                  </span>
+                  <VChip
+                    v-if="isDishOffer(item)"
+                    size="x-small"
+                    color="warning"
+                    variant="tonal"
+                    class="font-weight-black text-super-xs flex-shrink-0"
+                  >
+                    PLATO
+                  </VChip>
+                  <span v-else-if="item.product?.laboratory?.name" class="text-medium-emphasis font-weight-bold text-super-xs text-uppercase truncate" style="max-inline-size: 140px;">
                     {{ item.product.laboratory.name }}
                   </span>
                   <VSpacer />
@@ -251,7 +290,7 @@ const calculateDiscountPrice = (price, discount) => {
                 </div>
 
                 <h3 class="product-mobile-title font-weight-black text-high-emphasis text-uppercase truncate-2-lines mb-1 text-body-2">
-                  {{ item.product?.name?.toUpperCase() || "SIN NOMBRE" }}
+                  {{ getOfferItemName(item).toUpperCase() }}
                 </h3>
 
                 <div v-if="item.product?.active_ingredient" class="d-flex align-center flex-wrap gap-x-1 text-super-xs">
@@ -267,14 +306,14 @@ const calculateDiscountPrice = (price, discount) => {
               <div class="d-flex flex-column">
                 <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">Normal:</span>
                 <span class="text-xs text-medium-emphasis text-decoration-line-through">
-                  ${{ (parseFloat(item.product?.sale_price) || 0).toFixed(2) }}
+                  ${{ getOfferItemPrice(item).toFixed(2) }}
                 </span>
               </div>
 
               <div class="d-flex flex-column text-center">
                 <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">Oferta:</span>
                 <span class="text-xs font-weight-bold text-high-emphasis">
-                  ${{ calculateDiscountPrice(item.product?.sale_price, item.discount_percent) }}
+                  ${{ calculateDiscountPrice(getOfferItemPrice(item), item.discount_percent) }}
                 </span>
               </div>
 

@@ -12,9 +12,11 @@ class IndividualOfferRepository implements IndividualOfferRepositoryInterface
 {
     public function getPaginated(array $filters = []): LengthAwarePaginator
     {
+        $hasDishes = \Illuminate\Support\Facades\Schema::hasTable('dishes');
         $with = ['product:id,name,active_ingredient,sale_price,unit_cost,laboratory_id', 'product.laboratory:id,name'];
-        if (\Illuminate\Support\Facades\Schema::hasTable('dishes')) {
+        if ($hasDishes) {
             $with[] = 'dish:id,name,designated_price,cost_price,category_id';
+            $with[] = 'dish.category:id,name';
         }
 
         $query = IndividualOffer::query()->with($with);
@@ -23,7 +25,15 @@ class IndividualOfferRepository implements IndividualOfferRepositoryInterface
         $query->addSelect([
             'sales_count' => DB::table('order_details')
                 ->join('orders', 'order_details.order_id', '=', 'orders.id')
-                ->whereColumn('order_details.product_id', 'individual_offers.product_id')
+                ->where(function ($q) {
+                    $q->where(function ($sub) {
+                        $sub->whereNotNull('individual_offers.product_id')
+                            ->whereColumn('order_details.product_id', 'individual_offers.product_id');
+                    })->orWhere(function ($sub) {
+                        $sub->whereNotNull('individual_offers.dish_id')
+                            ->whereColumn('order_details.dish_id', 'individual_offers.dish_id');
+                    });
+                })
                 ->where('orders.status', Order::COMPLETED)
                 ->whereColumn('orders.order_date', '>=', 'individual_offers.start_date')
                 ->whereRaw("orders.order_date <= CONCAT(individual_offers.end_date, ' 23:59:59')")
@@ -36,10 +46,19 @@ class IndividualOfferRepository implements IndividualOfferRepositoryInterface
 
         if (!empty($filters['search'])) {
             $search = $filters['search'];
-            $query->whereHas('product', function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('active_ingredient', 'like', "%{$search}%")
-                  ->orWhere('id', 'like', "%{$search}%");
+            $query->where(function ($outer) use ($search, $hasDishes) {
+                $outer->whereHas('product', function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                      ->orWhere('active_ingredient', 'like', "%{$search}%")
+                      ->orWhere('id', 'like', "%{$search}%");
+                });
+
+                if ($hasDishes) {
+                    $outer->orWhereHas('dish', function ($q) use ($search) {
+                        $q->where('name', 'like', "%{$search}%")
+                          ->orWhere('id', 'like', "%{$search}%");
+                    });
+                }
             });
         }
 
@@ -47,9 +66,14 @@ class IndividualOfferRepository implements IndividualOfferRepositoryInterface
         $orderBy = strtolower($filters['order_by'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
 
         if ($sortBy === 'product.name' || $sortBy === 'product_display') {
-            $query->join('products', 'individual_offers.product_id', '=', 'products.id')
-                ->orderBy('products.name', $orderBy)
-                ->select('individual_offers.*');
+            $query->leftJoin('products', 'individual_offers.product_id', '=', 'products.id');
+            if ($hasDishes) {
+                $query->leftJoin('dishes', 'individual_offers.dish_id', '=', 'dishes.id')
+                    ->orderByRaw("COALESCE(products.name, dishes.name) {$orderBy}");
+            } else {
+                $query->orderBy('products.name', $orderBy);
+            }
+            $query->select('individual_offers.*');
         } else {
             $query->orderBy('individual_offers.id', $orderBy);
         }
@@ -62,6 +86,25 @@ class IndividualOfferRepository implements IndividualOfferRepositoryInterface
     public function findConflictingOffer(int $productId, string $startDate, string $endDate, ?int $ignoreId = null): ?IndividualOffer
     {
         $query = IndividualOffer::where('product_id', $productId)
+            ->where(function ($q) use ($startDate, $endDate) {
+                $q->whereBetween('start_date', [$startDate, $endDate])
+                  ->orWhereBetween('end_date', [$startDate, $endDate])
+                  ->orWhere(function ($sub) use ($startDate, $endDate) {
+                      $sub->where('start_date', '<=', $startDate)
+                          ->where('end_date', '>=', $endDate);
+                  });
+            });
+
+        if ($ignoreId) {
+            $query->where('id', '!=', $ignoreId);
+        }
+
+        return $query->first();
+    }
+
+    public function findConflictingDishOffer(int $dishId, string $startDate, string $endDate, ?int $ignoreId = null): ?IndividualOffer
+    {
+        $query = IndividualOffer::where('dish_id', $dishId)
             ->where(function ($q) use ($startDate, $endDate) {
                 $q->whereBetween('start_date', [$startDate, $endDate])
                   ->orWhereBetween('end_date', [$startDate, $endDate])
@@ -91,12 +134,20 @@ class IndividualOfferRepository implements IndividualOfferRepositoryInterface
 
     public function getOfferAnalytics(IndividualOffer $individualOffer, array $filters = []): array
     {
-        $individualOffer->loadMissing(['product.laboratory']);
+        $relations = ['product.laboratory'];
+        if (\Illuminate\Support\Facades\Schema::hasTable('dishes')) {
+            $relations[] = 'dish';
+        }
+        $individualOffer->loadMissing($relations);
 
         // 1. Obtener todas las órdenes que califican para la oferta en su rango de fechas
         $baseOrdersQuery = DB::table('orders')
             ->join('order_details', 'orders.id', '=', 'order_details.order_id')
-            ->where('order_details.product_id', $individualOffer->product_id)
+            ->when(
+                !empty($individualOffer->dish_id),
+                fn ($q) => $q->where('order_details.dish_id', $individualOffer->dish_id),
+                fn ($q) => $q->where('order_details.product_id', $individualOffer->product_id)
+            )
             ->where('orders.status', Order::COMPLETED)
             ->where('orders.order_date', '>=', $individualOffer->start_date)
             ->whereRaw("orders.order_date <= CONCAT(?, ' 23:59:59')", [$individualOffer->end_date]);

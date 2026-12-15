@@ -4,6 +4,7 @@ import { useDisplay } from "vuetify";
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import { formatCurrency } from "@/utils/currencyFormatter";
+import { useBrandingStore } from "@/stores/useBrandingStore";
 
 const props = defineProps({
   modelValue: {
@@ -35,15 +36,22 @@ const emit = defineEmits(["update:modelValue", "save", "modal-closed"]);
 
 const defaultIndividualOffer = {
   product_id: null,
+  dish_id: null,
   discount_percent: null,
   start_date: "",
   end_date: "",
   one_per_customer: false,
 };
 
+const brandingStore = useBrandingStore();
+const supportsDishes = computed(
+  () => brandingStore.isRestaurant || !!brandingStore.settings?.enable_dishes
+);
+
 const localFormData = ref({ ...defaultIndividualOffer });
 const availableProducts = ref([]);
 const loadingProducts = ref(false);
+const selectedItemKey = ref(null);
 
 const { mobile } = useDisplay();
 
@@ -51,16 +59,42 @@ const dialogTitle = computed(() => {
   return props.isEditing ? "Editar Oferta" : "Nueva Oferta Individual";
 });
 
-// Producto seleccionado
+// Producto o plato seleccionado
 const selectedProduct = computed(() => {
+  const dishId = localFormData.value.dish_id;
+  if (dishId) {
+    const fromList = availableProducts.value.find(
+      (p) => p.item_type === "dish" && Number(p.id) === Number(dishId)
+    );
+    if (fromList) return fromList;
+    const rawDish = props.productOfferToEdit?.dish;
+    if (rawDish) {
+      return {
+        item_key: `dish-${rawDish.id}`,
+        item_type: "dish",
+        id: rawDish.id,
+        name: rawDish.name,
+        sale_price: rawDish.designated_price ?? rawDish.sale_price ?? 0,
+        category_name: rawDish.category?.name || null,
+      };
+    }
+    return null;
+  }
+
   const pid = localFormData.value.product_id;
   if (!pid) return null;
-  const fromList = availableProducts.value.find((p) => p.id === pid);
+  const fromList = availableProducts.value.find(
+    (p) => p.item_type !== "dish" && Number(p.id) === Number(pid)
+  );
   return fromList || props.product || props.productOfferToEdit?.product || null;
 });
 
-// Producto seleccionado en modo edición
+// Producto o plato seleccionado en modo edición
 const selectedProductDisplay = computed(() => {
+  if (localFormData.value.dish_id) {
+    const d = selectedProduct.value || props.productOfferToEdit?.dish;
+    return d ? `${d.id} - ${d.name}` : `Plato ID: ${localFormData.value.dish_id}`;
+  }
   if (!localFormData.value.product_id) return "";
   const p = selectedProduct.value || props.product || props.productOfferToEdit?.product;
   return p ? `${p.id} - ${p.name}` : `ID: ${localFormData.value.product_id}`;
@@ -78,50 +112,116 @@ const priceInfo = computed(() => {
   return { salePrice, finalPrice, savings };
 });
 
-// Cargar productos con búsqueda
+// Sincronizar item seleccionado (producto o plato) con el formulario
+const handleSelectItem = (val) => {
+  selectedItemKey.value = val;
+  if (!val) {
+    localFormData.value.product_id = null;
+    localFormData.value.dish_id = null;
+    return;
+  }
+  if (String(val).startsWith("dish-")) {
+    localFormData.value.dish_id = parseInt(String(val).replace("dish-", ""), 10);
+    localFormData.value.product_id = null;
+  } else {
+    localFormData.value.product_id = parseInt(String(val).replace("product-", ""), 10);
+    localFormData.value.dish_id = null;
+  }
+};
+
+// Cargar productos y platos con búsqueda
 const loadAvailableProducts = async (search = "") => {
   const trimmedSearch = String(search ?? "").trim();
-  if (trimmedSearch.length > 0 && trimmedSearch.length < 2) return;
+  const isNumeric = /^\d+$/.test(trimmedSearch);
+  if (trimmedSearch.length > 0 && !isNumeric && trimmedSearch.length < 2) return;
 
   loadingProducts.value = true;
   try {
-    const params = {
+    const productParams = {
       q: trimmedSearch || undefined,
       itemsPerPage: 20,
       isStrictSearch: false,
       sortBy: "name",
       orderBy: "asc",
     };
-    if (/^\d+$/.test(trimmedSearch)) {
-      params.product_id = parseInt(trimmedSearch, 10);
+    if (isNumeric) {
+      productParams.product_id = parseInt(trimmedSearch, 10);
     }
-    Object.keys(params).forEach((k) => params[k] === undefined && delete params[k]);
+    Object.keys(productParams).forEach((k) => productParams[k] === undefined && delete productParams[k]);
 
-    const response = await axios.get("/products", { params });
-    const items = Array.isArray(response.data?.data) ? response.data.data : [];
-    if (items.length > 0) {
-      const seenIds = new Set();
-      availableProducts.value = items
-        .filter((product) => {
-          if (seenIds.has(product.id)) return false;
-          seenIds.add(product.id);
-          return true;
-        })
-        .map((product) => ({
-          id: product.id,
-          name: product.name,
-          active_ingredient: product.active_ingredient,
-          stock: product.stock_calculado || product.stock || 0,
-          sale_price: product.sale_price,
-          barcode: product.barcode,
-          laboratory: product.laboratory,
-        }));
-    } else {
-      availableProducts.value = [];
+    const requests = [axios.get("/products", { params: productParams })];
+
+    if (supportsDishes.value) {
+      const dishParams = {
+        q: trimmedSearch || undefined,
+        status: 1,
+        itemsPerPage: 20,
+      };
+      Object.keys(dishParams).forEach((k) => dishParams[k] === undefined && delete dishParams[k]);
+      requests.push(axios.get("/dishes", { params: dishParams }));
     }
+
+    const results = await Promise.allSettled(requests);
+
+    const productItems =
+      results[0]?.status === "fulfilled" && Array.isArray(results[0].value.data?.data)
+        ? results[0].value.data.data
+        : [];
+
+    const dishPayload = results[1]?.status === "fulfilled" ? results[1].value.data?.data : null;
+    const dishItems = Array.isArray(dishPayload)
+      ? dishPayload
+      : Array.isArray(dishPayload?.data)
+        ? dishPayload.data
+        : [];
+
+    const mappedDishes = [];
+    const seenDishIds = new Set();
+    for (const dish of dishItems) {
+      if (!dish?.id || seenDishIds.has(dish.id)) continue;
+      if (isNumeric && Number(dish.id) !== parseInt(trimmedSearch, 10) && !String(dish.name || "").includes(trimmedSearch)) {
+        continue;
+      }
+      seenDishIds.add(dish.id);
+      mappedDishes.push({
+        item_key: `dish-${dish.id}`,
+        item_type: "dish",
+        id: dish.id,
+        name: dish.name,
+        active_ingredient: null,
+        stock: null,
+        sale_price: dish.designated_price ?? dish.sale_price ?? 0,
+        barcode: null,
+        laboratory: null,
+        category_name: dish.category?.name || null,
+      });
+    }
+
+    const mappedProducts = [];
+    const seenProductIds = new Set();
+    for (const product of productItems) {
+      if (!product?.id || seenProductIds.has(product.id)) continue;
+      seenProductIds.add(product.id);
+      mappedProducts.push({
+        item_key: `product-${product.id}`,
+        item_type: "product",
+        id: product.id,
+        name: product.name,
+        active_ingredient: product.active_ingredient,
+        stock: product.stock_calculado || product.stock || 0,
+        sale_price: product.sale_price,
+        barcode: product.barcode,
+        laboratory: product.laboratory,
+        category_name: null,
+      });
+    }
+
+    availableProducts.value = brandingStore.isRestaurant
+      ? [...mappedDishes, ...mappedProducts]
+      : [...mappedProducts, ...mappedDishes];
   } catch (error) {
-    console.error("Error al cargar productos:", error);
-    toast.error("Error al cargar productos");
+    console.error("Error al cargar productos/platos:", error);
+    toast.error("Error al cargar productos o platos");
   } finally {
     loadingProducts.value = false;
   }
@@ -165,7 +265,8 @@ watch(
       if (props.isEditing && props.productOfferToEdit) {
         localFormData.value = {
           id: props.productOfferToEdit.id,
-          product_id: props.productOfferToEdit.product_id,
+          product_id: props.productOfferToEdit.product_id ?? null,
+          dish_id: props.productOfferToEdit.dish_id ?? null,
           discount_percent: props.productOfferToEdit.discount_percent,
           start_date: formatDateForInput(props.productOfferToEdit.start_date),
           end_date: formatDateForInput(props.productOfferToEdit.end_date),
@@ -179,8 +280,28 @@ watch(
       }
 
       const targetProduct = props.product || props.productOfferToEdit?.product;
-      if (targetProduct) {
+      const targetDish = props.productOfferToEdit?.dish;
+      if (targetDish && !targetProduct) {
+        const dishObj = {
+          item_key: `dish-${targetDish.id}`,
+          item_type: "dish",
+          id: targetDish.id,
+          name: targetDish.name,
+          active_ingredient: null,
+          stock: null,
+          sale_price: targetDish.designated_price ?? targetDish.sale_price ?? 0,
+          barcode: null,
+          laboratory: null,
+          category_name: targetDish.category?.name || null,
+        };
+        availableProducts.value = [dishObj];
+        localFormData.value.dish_id = dishObj.id;
+        localFormData.value.product_id = null;
+        selectedItemKey.value = dishObj.item_key;
+      } else if (targetProduct) {
         const prodObj = {
+          item_key: `product-${targetProduct.id}`,
+          item_type: "product",
           id: targetProduct.id,
           name: targetProduct.name || targetProduct.product_name,
           active_ingredient: targetProduct.active_ingredient,
@@ -188,12 +309,17 @@ watch(
           sale_price: targetProduct.sale_price,
           barcode: targetProduct.barcode,
           laboratory: targetProduct.laboratory || { name: targetProduct.laboratory_name },
+          category_name: null,
         };
         availableProducts.value = [prodObj];
         localFormData.value.product_id = prodObj.id;
+        localFormData.value.dish_id = null;
+        selectedItemKey.value = prodObj.item_key;
       } else {
+        selectedItemKey.value = null;
         const preselectedId = props.formData?.product_id || localFormData.value?.product_id;
         if (preselectedId) {
+          selectedItemKey.value = `product-${preselectedId}`;
           loadAvailableProducts(String(preselectedId));
         } else {
           loadAvailableProducts("");
@@ -282,16 +408,30 @@ const endDateConfig = computed(() => ({
         <div class="mb-5">
           <div class="d-flex align-center gap-1-5 mb-2">
             <div class="header-indicator primary" />
-            <span class="text-xs font-weight-black text-high-emphasis uppercase letter-spacing-1">Producto en Oferta</span>
+            <span class="text-xs font-weight-black text-high-emphasis uppercase letter-spacing-1">
+              {{ supportsDishes ? "Producto o Plato en Oferta" : "Producto en Oferta" }}
+            </span>
           </div>
 
-          <!-- Producto Seleccionado (Edición o con Selección) -->
+          <!-- Producto o Plato Seleccionado (Edición o con Selección) -->
           <div v-if="props.isEditing || selectedProduct" class="selected-product-box pa-3 rounded-lg border bg-surface">
             <div class="d-flex align-center gap-2 mb-1-5 flex-wrap">
               <span class="text-xs font-weight-black text-primary bg-primary-lighten-5 px-2 py-0-5 rounded">
-                ID: #{{ selectedProduct?.id || localFormData.product_id }}
+                ID: #{{ selectedProduct?.id || localFormData.dish_id || localFormData.product_id }}
               </span>
-              <span v-if="selectedProduct?.laboratory?.name" class="text-xs font-weight-black text-primary text-uppercase">
+              <VChip
+                v-if="selectedProduct?.item_type === 'dish' || localFormData.dish_id"
+                size="x-small"
+                color="warning"
+                variant="tonal"
+                class="font-weight-black"
+              >
+                PLATO
+              </VChip>
+              <span v-if="selectedProduct?.category_name" class="text-xs font-weight-bold text-medium-emphasis text-uppercase">
+                {{ selectedProduct.category_name }}
+              </span>
+              <span v-else-if="selectedProduct?.laboratory?.name" class="text-xs font-weight-black text-primary text-uppercase">
                 LAB: {{ selectedProduct.laboratory.name }}
               </span>
               <VSpacer />
@@ -315,34 +455,46 @@ const endDateConfig = computed(() => ({
             </div>
           </div>
 
-          <!-- Buscador de Producto -->
+          <!-- Buscador de Producto o Plato -->
           <VAutocomplete
             v-if="!props.isEditing"
-            v-model="localFormData.product_id"
-            placeholder="Buscar por nombre, ID o código..."
+            :model-value="selectedItemKey"
+            :placeholder="supportsDishes ? 'Buscar producto o plato por nombre o ID...' : 'Buscar por nombre, ID o código...'"
             variant="outlined"
             :items="availableProducts"
             item-title="name"
-            item-value="id"
+            item-value="item_key"
             clearable
-            no-data-text="No se encontraron productos"
+            :no-data-text="supportsDishes ? 'No se encontraron productos ni platos' : 'No se encontraron productos'"
             :loading="loadingProducts"
             :disabled="props.loading"
             :custom-filter="() => true"
             density="compact"
             hide-details
             class="rounded-lg font-weight-medium mt-2"
-            :error="!!props.formErrors.product_id"
-            :error-messages="props.formErrors.product_id"
+            :error="!!(props.formErrors.product_id || props.formErrors.dish_id)"
+            :error-messages="props.formErrors.product_id || props.formErrors.dish_id"
+            @update:model-value="handleSelectItem"
             @update:search="handleProductSearch"
           >
             <template #item="{ props: itemProps, item: productItem }">
               <VListItem v-bind="{ ...itemProps, title: '' }">
-                <VListItemTitle class="font-weight-black text-sm uppercase">
-                  {{ productItem.raw.name }}
+                <VListItemTitle class="font-weight-black text-sm uppercase d-flex align-center gap-2">
+                  <VChip
+                    v-if="productItem.raw.item_type === 'dish'"
+                    size="x-small"
+                    color="warning"
+                    variant="tonal"
+                    class="font-weight-black"
+                  >
+                    PLATO
+                  </VChip>
+                  <span>{{ productItem.raw.name }}</span>
                 </VListItemTitle>
                 <VListItemSubtitle class="text-super-xs font-weight-bold uppercase">
-                  ID: {{ productItem.raw.id }} | {{ productItem.raw.laboratory?.name || 'S/L' }} | <span class="text-success font-weight-black">${{ productItem.raw.sale_price }}</span>
+                  ID: {{ productItem.raw.id }} |
+                  {{ productItem.raw.item_type === 'dish' ? (productItem.raw.category_name || 'Menú') : (productItem.raw.laboratory?.name || 'S/L') }} |
+                  <span class="text-success font-weight-black">${{ productItem.raw.sale_price }}</span>
                 </VListItemSubtitle>
               </VListItem>
             </template>

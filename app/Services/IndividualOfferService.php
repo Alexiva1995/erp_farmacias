@@ -32,12 +32,25 @@ class IndividualOfferService
             }
         }
 
+        if (!empty($data['dish_id'])) {
+            $conflicting = $this->repository->findConflictingDishOffer(
+                (int) $data['dish_id'],
+                $data['start_date'],
+                $data['end_date']
+            );
+
+            if ($conflicting) {
+                throw new \Exception('Ya existe una oferta activa para este plato en las fechas seleccionadas', 409);
+            }
+        }
+
         return $this->repository->create($data);
     }
 
     public function updateOffer(IndividualOffer $offer, array $data): IndividualOffer
     {
         $productId = $data['product_id'] ?? $offer->product_id;
+        $dishId = $data['dish_id'] ?? $offer->dish_id;
         $startDate = $data['start_date'] ?? $offer->start_date;
         $endDate = $data['end_date'] ?? $offer->end_date;
 
@@ -51,6 +64,19 @@ class IndividualOfferService
 
             if ($conflicting) {
                 throw new \Exception('Ya existe otra oferta activa para este producto en las fechas seleccionadas', 409);
+            }
+        }
+
+        if (!empty($dishId)) {
+            $conflicting = $this->repository->findConflictingDishOffer(
+                (int) $dishId,
+                $startDate,
+                $endDate,
+                $offer->id
+            );
+
+            if ($conflicting) {
+                throw new \Exception('Ya existe otra oferta activa para este plato en las fechas seleccionadas', 409);
             }
         }
 

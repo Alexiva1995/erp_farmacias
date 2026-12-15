@@ -37,7 +37,13 @@ class IndividualOfferController extends Controller
         try {
             $offer = $this->offerService->createOffer($request->validated());
 
-            return (new IndividualOfferResource($offer->load('product')))
+            $relations = ['product'];
+            if (\Illuminate\Support\Facades\Schema::hasTable('dishes')) {
+                $relations[] = 'dish';
+                $relations[] = 'dish.category';
+            }
+
+            return (new IndividualOfferResource($offer->load($relations)))
                 ->response()
                 ->setStatusCode(201);
         } catch (\Exception $e) {
@@ -56,7 +62,13 @@ class IndividualOfferController extends Controller
         try {
             $updatedOffer = $this->offerService->updateOffer($individual, $request->validated());
 
-            return (new IndividualOfferResource($updatedOffer->load('product')))
+            $relations = ['product'];
+            if (\Illuminate\Support\Facades\Schema::hasTable('dishes')) {
+                $relations[] = 'dish';
+                $relations[] = 'dish.category';
+            }
+
+            return (new IndividualOfferResource($updatedOffer->load($relations)))
                 ->response()
                 ->setStatusCode(200);
         } catch (\Exception $e) {

@@ -33,6 +33,7 @@ const filterSearchQueryIndivOffer = ref("");
 const currentIndvOffer = reactive({
   id: null,
   product_id: null,
+  dish_id: null,
   discount_percent: "",
   start_date: "",
   end_date: "",
@@ -56,6 +57,7 @@ const updateTableOptionsOffer = (options) => {
 const formularioError = reactive({
   id: "",
   product_id: "",
+  dish_id: "",
   discount_percent: "",
   start_date: "",
   end_date: "",
@@ -89,6 +91,7 @@ const handleAddIndividualOfferModal = () => {
   Object.assign(currentIndvOffer, {
     id: null,
     product_id: null,
+    dish_id: null,
     discount_percent: "",
     start_date: "",
     end_date: "",
@@ -145,6 +148,7 @@ function limpiarForm() {
   Object.assign(currentIndvOffer, {
     id: null,
     product_id: null,
+    dish_id: null,
     discount_percent: "",
     start_date: "",
     end_date: "",
