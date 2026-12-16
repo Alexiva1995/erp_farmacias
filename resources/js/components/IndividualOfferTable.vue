@@ -1,6 +1,9 @@
 <script setup>
+import { computed } from "vue";
 import AppMobilePagination from "@/components/AppMobilePagination.vue";
 import AppEmptyState from "@/components/AppEmptyState.vue";
+import { useBrandingStore } from "@/stores/useBrandingStore";
+import { formatCurrency } from "@/utils/currencyFormatter";
 
 const props = defineProps({
   productsOffer: { type: Array, required: true },
@@ -63,11 +66,57 @@ const calculateDiscountPrice = (price, discount) => {
   return (salePrice * (1 - discPercent / 100)).toFixed(2);
 };
 
+const brandingStore = useBrandingStore();
+const defaultCurrency = computed(() => brandingStore.settings?.default_currency || "USD");
+
+const activeExchangeRate = computed(() => {
+  const currency = defaultCurrency.value;
+  if (currency === "USD") return 1;
+
+  const rates = Array.isArray(brandingStore.exchangeRates) ? brandingStore.exchangeRates : [];
+  if (currency === "COP") {
+    const copObj =
+      rates.find((r) => r && r.currency_code === "COP") ||
+      rates.find((r) => r && r.currency_code === "COPC");
+    return Number(copObj?.rate || 4000);
+  }
+  if (currency === "BS" || currency === "Bs") {
+    const bsObj = rates.find((r) => r && r.currency_code === "BS");
+    return Number(bsObj?.rate || 1);
+  }
+  return 1;
+});
+
 const isDishOffer = (item) => Boolean(item?.dish_id || item?.dish);
 const getOfferItemId = (item) => item?.product?.id || item?.dish?.id || item?.id;
 const getOfferItemName = (item) => item?.dish?.name || item?.product?.name || "—";
-const getOfferItemPrice = (item) =>
-  parseFloat(item?.product?.sale_price ?? item?.dish?.designated_price) || 0;
+const getOfferItemPrice = (item) => {
+  const currency = defaultCurrency.value;
+  const usdPrice = parseFloat(item?.product?.sale_price ?? item?.dish?.designated_price) || 0;
+  if (currency === "COP") {
+    const designatedCop = item?.dish?.designated_price_cop ?? item?.product?.designated_price_cop;
+    if (designatedCop !== null && designatedCop !== undefined && Number(designatedCop) > 0) {
+      return Math.round(Number(designatedCop));
+    }
+    return Math.round(usdPrice * activeExchangeRate.value);
+  }
+  if (currency === "BS" || currency === "Bs") {
+    return usdPrice * activeExchangeRate.value;
+  }
+  return usdPrice;
+};
+
+const formatOfferNormalPrice = (item) => {
+  return formatCurrency(getOfferItemPrice(item), defaultCurrency.value);
+};
+
+const formatOfferDiscountPrice = (item) => {
+  const basePrice = getOfferItemPrice(item);
+  const discPercent = parseFloat(item?.discount_percent) || 0;
+  const rawFinal = basePrice * (1 - discPercent / 100);
+  const finalPrice = defaultCurrency.value === "COP" ? Math.round(rawFinal) : rawFinal;
+  return formatCurrency(finalPrice, defaultCurrency.value);
+};
 </script>
 
 <template>
@@ -171,14 +220,14 @@ const getOfferItemPrice = (item) =>
         <!-- Sale Price -->
         <template #item.sale_price="{ item }">
           <span class="text-sm font-weight-medium text-medium-emphasis text-decoration-line-through">
-            ${{ getOfferItemPrice(item).toFixed(2) }}
+            {{ formatOfferNormalPrice(item) }}
           </span>
         </template>
 
         <!-- Discount Price -->
         <template #item.discount_price="{ item }">
           <span class="text-sm font-weight-bold text-high-emphasis">
-            ${{ calculateDiscountPrice(getOfferItemPrice(item), item.discount_percent) }}
+            {{ formatOfferDiscountPrice(item) }}
           </span>
         </template>
 
@@ -306,14 +355,14 @@ const getOfferItemPrice = (item) =>
               <div class="d-flex flex-column">
                 <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">Normal:</span>
                 <span class="text-xs text-medium-emphasis text-decoration-line-through">
-                  ${{ getOfferItemPrice(item).toFixed(2) }}
+                  {{ formatOfferNormalPrice(item) }}
                 </span>
               </div>
 
               <div class="d-flex flex-column text-center">
                 <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">Oferta:</span>
                 <span class="text-xs font-weight-bold text-high-emphasis">
-                  ${{ calculateDiscountPrice(getOfferItemPrice(item), item.discount_percent) }}
+                  {{ formatOfferDiscountPrice(item) }}
                 </span>
               </div>
 

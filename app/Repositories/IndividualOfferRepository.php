@@ -15,7 +15,7 @@ class IndividualOfferRepository implements IndividualOfferRepositoryInterface
         $hasDishes = \Illuminate\Support\Facades\Schema::hasTable('dishes');
         $with = ['product:id,name,active_ingredient,sale_price,unit_cost,laboratory_id', 'product.laboratory:id,name'];
         if ($hasDishes) {
-            $with[] = 'dish:id,name,designated_price,cost_price,category_id';
+            $with[] = 'dish:id,name,designated_price,designated_price_cop,cost_price,category_id';
             $with[] = 'dish.category:id,name';
         }
 

@@ -48,6 +48,45 @@ const supportsDishes = computed(
   () => brandingStore.isRestaurant || !!brandingStore.settings?.enable_dishes
 );
 
+const defaultCurrency = computed(() => brandingStore.settings?.default_currency || "USD");
+
+const activeExchangeRate = computed(() => {
+  const currency = defaultCurrency.value;
+  if (currency === "USD") return 1;
+
+  const rates = Array.isArray(brandingStore.exchangeRates) ? brandingStore.exchangeRates : [];
+  if (currency === "COP") {
+    const copObj =
+      rates.find((r) => r && r.currency_code === "COP") ||
+      rates.find((r) => r && r.currency_code === "COPC");
+    return Number(copObj?.rate || 4000);
+  }
+  if (currency === "BS" || currency === "Bs") {
+    const bsObj = rates.find((r) => r && r.currency_code === "BS");
+    return Number(bsObj?.rate || 1);
+  }
+  return 1;
+});
+
+const resolveDisplayPrice = (item) => {
+  if (!item) return 0;
+  const currency = defaultCurrency.value;
+  if (currency === "COP") {
+    if (item.designated_price_cop !== null && item.designated_price_cop !== undefined && Number(item.designated_price_cop) > 0) {
+      return Math.round(Number(item.designated_price_cop));
+    }
+    return Math.round((parseFloat(item.sale_price) || 0) * activeExchangeRate.value);
+  }
+  if (currency === "BS" || currency === "Bs") {
+    return (parseFloat(item.sale_price) || 0) * activeExchangeRate.value;
+  }
+  return parseFloat(item.sale_price) || 0;
+};
+
+const formatDisplayPrice = (item) => {
+  return formatCurrency(resolveDisplayPrice(item), defaultCurrency.value);
+};
+
 const localFormData = ref({ ...defaultIndividualOffer });
 const availableProducts = ref([]);
 const loadingProducts = ref(false);
@@ -75,6 +114,7 @@ const selectedProduct = computed(() => {
         id: rawDish.id,
         name: rawDish.name,
         sale_price: rawDish.designated_price ?? rawDish.sale_price ?? 0,
+        designated_price_cop: rawDish.designated_price_cop ?? null,
         category_name: rawDish.category?.name || null,
       };
     }
@@ -100,16 +140,17 @@ const selectedProductDisplay = computed(() => {
   return p ? `${p.id} - ${p.name}` : `ID: ${localFormData.value.product_id}`;
 });
 
-// Precio con descuento
+// Precio con descuento en la moneda configurada
 const priceInfo = computed(() => {
   const product = selectedProduct.value;
-  if (!product || product.sale_price == null) return null;
-  const salePrice = parseFloat(product.sale_price) || 0;
-  if (salePrice <= 0) return null;
+  if (!product || (product.sale_price == null && product.designated_price_cop == null)) return null;
+  const basePrice = resolveDisplayPrice(product);
+  if (basePrice <= 0) return null;
   const discount = parseFloat(localFormData.value.discount_percent) || 0;
-  const finalPrice = salePrice * (1 - discount / 100);
-  const savings = salePrice - finalPrice;
-  return { salePrice, finalPrice, savings };
+  const rawFinal = basePrice * (1 - discount / 100);
+  const finalPrice = defaultCurrency.value === "COP" ? Math.round(rawFinal) : rawFinal;
+  const savings = basePrice - finalPrice;
+  return { salePrice: basePrice, finalPrice, savings };
 });
 
 // Sincronizar item seleccionado (producto o plato) con el formulario
@@ -198,6 +239,7 @@ const loadAvailableProducts = async (search = "") => {
         active_ingredient: null,
         stock: null,
         sale_price: dish.designated_price ?? dish.sale_price ?? 0,
+        designated_price_cop: dish.designated_price_cop ?? null,
         barcode: null,
         laboratory: null,
         category_name: dish.category?.name || null,
@@ -297,6 +339,7 @@ watch(
           active_ingredient: null,
           stock: null,
           sale_price: targetDish.designated_price ?? targetDish.sale_price ?? 0,
+          designated_price_cop: targetDish.designated_price_cop ?? null,
           barcode: null,
           laboratory: null,
           category_name: targetDish.category?.name || null,
@@ -443,13 +486,13 @@ const endDateConfig = computed(() => ({
               </span>
               <VSpacer />
               <VChip
-                v-if="selectedProduct?.sale_price"
+                v-if="selectedProduct?.sale_price != null || selectedProduct?.designated_price_cop != null"
                 size="x-small"
                 color="primary"
                 variant="tonal"
                 class="font-weight-black"
               >
-                Precio Actual: {{ formatCurrency(selectedProduct.sale_price, 'USD') }}
+                Precio Actual: {{ formatDisplayPrice(selectedProduct) }}
               </VChip>
             </div>
 
@@ -501,7 +544,7 @@ const endDateConfig = computed(() => ({
                 <VListItemSubtitle class="text-super-xs font-weight-bold uppercase">
                   ID: {{ productItem.raw.id }} |
                   {{ productItem.raw.item_type === 'dish' ? (productItem.raw.category_name || 'Menú') : (productItem.raw.laboratory?.name || 'S/L') }} |
-                  <span class="text-success font-weight-black">${{ productItem.raw.sale_price }}</span>
+                  <span class="text-success font-weight-black">{{ formatDisplayPrice(productItem.raw) }}</span>
                 </VListItemSubtitle>
               </VListItem>
             </template>
@@ -614,7 +657,7 @@ const endDateConfig = computed(() => ({
                 size="x-small"
                 class="font-weight-black px-2 rounded"
               >
-                AHORRO: {{ formatCurrency(priceInfo.savings, 'USD') }}
+                AHORRO: {{ formatCurrency(priceInfo.savings, defaultCurrency) }}
               </VChip>
             </div>
 
@@ -623,14 +666,14 @@ const endDateConfig = computed(() => ({
               <div class="d-flex flex-column">
                 <span class="text-super-xs font-weight-bold text-disabled uppercase">Precio Normal</span>
                 <span class="text-sm font-weight-bold text-medium-emphasis text-decoration-line-through">
-                  {{ formatCurrency(priceInfo.salePrice, 'USD') }}
+                  {{ formatCurrency(priceInfo.salePrice, defaultCurrency) }}
                 </span>
               </div>
 
               <div class="d-flex flex-column align-end">
                 <span class="text-super-xs font-weight-black text-success uppercase">Precio Final de Oferta</span>
                 <span class="text-h4 font-weight-950 text-success leading-none">
-                  {{ formatCurrency(priceInfo.finalPrice, 'USD') }}
+                  {{ formatCurrency(priceInfo.finalPrice, defaultCurrency) }}
                 </span>
               </div>
             </div>
