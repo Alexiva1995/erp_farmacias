@@ -489,10 +489,11 @@ const checkExistenceAndSave = async () => {
     :model-value="props.dialog"
     max-width="520px"
     persistent
+    scrollable
     :fullscreen="$vuetify.display.smAndDown"
     @update:model-value="emit('close-modal')"
   >
-    <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface">
+    <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column">
       <!-- Encabezado Corporativo Estándar -->
       <VCardTitle class="pa-0">
         <div class="header-gradient pa-4 d-flex align-center shadow-sm">
@@ -536,7 +537,7 @@ const checkExistenceAndSave = async () => {
         </div>
       </VCardTitle>
 
-      <VCardText class="pa-4 pa-sm-6 d-flex flex-column gap-4 bg-background">
+      <VCardText class="pa-4 pa-sm-6 d-flex flex-column gap-4 bg-background flex-grow-1" style="overflow-y: auto;">
         <!-- Perfil del Producto -->
         <VCard
           variant="flat"
