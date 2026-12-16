@@ -732,6 +732,9 @@ class TransactionRepository implements TransactionContract
     {
         $timeZone = new DateTimeZone((string) config("app.timezone"));
         $hoy = new DateTime("now", $timeZone);
+        $transactionDate = $expense->expense_date
+            ? Carbon::parse($expense->expense_date)->format("Y-m-d")
+            : $hoy->format("Y-m-d");
 
         $data = CreateTransactionData::from([
             "user_id" => $expense->user_id,
@@ -741,7 +744,7 @@ class TransactionRepository implements TransactionContract
             "type" => $expense->count,
             "amount" => $expense->amount,
             "movement_type" => "OUT",
-            "transaction_date" => $hoy->format("Y-m-d")
+            "transaction_date" => $transactionDate,
         ]);
 
         return $this->create($data);

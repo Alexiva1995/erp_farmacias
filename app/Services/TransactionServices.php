@@ -11,6 +11,7 @@ use App\Models\Transaction as ModelsTransaction;
 use App\Repositories\TransactionRepository;
 use DateTime;
 use DateTimeZone;
+use Illuminate\Support\Carbon;
 
 class TransactionServices implements Transaction
 {
@@ -58,6 +59,9 @@ class TransactionServices implements Transaction
     {
         $timeZone = new DateTimeZone((string) config("app.timezone"));
         $hoy = new DateTime("now", $timeZone);
+        $transactionDate = $expense->expense_date
+            ? Carbon::parse($expense->expense_date)->format("Y-m-d")
+            : $hoy->format("Y-m-d");
 
         $data = CreateTransactionData::from([
             "user_id" => $expense->user_id,
@@ -67,7 +71,7 @@ class TransactionServices implements Transaction
             "type" => $expense->count,
             "amount" => $expense->amount,
             "movement_type" => "OUT",
-            "transaction_date" => $hoy->format("Y-m-d")
+            "transaction_date" => $transactionDate,
         ]);
 
         return $this->transactionRepository->create($data);

@@ -45,17 +45,10 @@ class CashClosureActionService
               ->orWhere('description', 'like', "Recaudación Terceros%Cierre de caja #" . $cashClosure->id);
         })->delete();
 
-        // Determinar fecha real de la caja
+        // Determinar fecha real de cierre de la caja (no created_at)
         $transactionDate = $cashClosure->closing_date
             ? Carbon::parse($cashClosure->closing_date)->toDateString()
-            : null;
-
-        if (!$transactionDate) {
-            $lastOrder = $cashClosure->orders()->latest('id')->first();
-            $transactionDate = $lastOrder?->created_at
-                ? Carbon::parse($lastOrder->created_at)->toDateString()
-                : Carbon::parse($cashClosure->created_at ?? now())->toDateString();
-        }
+            : Carbon::now()->toDateString();
 
         $metrics = [
             'bs_mobile' => ['currency' => 'BS', 'type' => 'MOBILE'],
@@ -439,7 +432,7 @@ class CashClosureActionService
                 $cashClosing->update([
                     'status' => CashClosing::CLOSED,
                     'daily_closure_id' => $dailyClosure->id,
-                    'closing_date' => $cashClosing->created_at ?? Carbon::now(),
+                    'closing_date' => $cashClosing->closing_date ?? Carbon::now(),
                 ]);
 
                 $this->generateClosingTransactions($cashClosing);
