@@ -91,6 +91,7 @@ const localFormData = ref({ ...defaultIndividualOffer });
 const availableProducts = ref([]);
 const loadingProducts = ref(false);
 const selectedItemKey = ref(null);
+const targetOfferPrice = ref("");
 
 const { mobile } = useDisplay();
 
@@ -140,15 +141,73 @@ const selectedProductDisplay = computed(() => {
   return p ? `${p.id} - ${p.name}` : `ID: ${localFormData.value.product_id}`;
 });
 
+const selectedBasePrice = computed(() => {
+  const product = selectedProduct.value;
+  if (!product || (product.sale_price == null && product.designated_price_cop == null)) return 0;
+  return resolveDisplayPrice(product);
+});
+
+const syncTargetPriceFromDiscount = (discountVal) => {
+  const base = selectedBasePrice.value;
+  if (base <= 0 || discountVal === "" || discountVal === null || discountVal === undefined) {
+    targetOfferPrice.value = "";
+    return;
+  }
+  const disc = parseFloat(discountVal);
+  if (isNaN(disc)) {
+    targetOfferPrice.value = "";
+    return;
+  }
+  const clampedDisc = Math.min(100, Math.max(0, disc));
+  const rawFinal = base * (1 - clampedDisc / 100);
+  const finalVal = defaultCurrency.value === "COP" ? Math.round(rawFinal) : Number(rawFinal.toFixed(2));
+  targetOfferPrice.value = String(finalVal);
+};
+
+const onDiscountInput = (val) => {
+  localFormData.value.discount_percent = val;
+  syncTargetPriceFromDiscount(val);
+};
+
+const onTargetPriceInput = (val) => {
+  targetOfferPrice.value = val;
+  const base = selectedBasePrice.value;
+  if (base <= 0) return;
+
+  if (val === "" || val === null || val === undefined) {
+    localFormData.value.discount_percent = null;
+    return;
+  }
+
+  const numericTarget = parseFloat(val);
+  if (isNaN(numericTarget)) return;
+
+  const clampedTarget = Math.min(base, Math.max(0, numericTarget));
+  const pct = ((base - clampedTarget) / base) * 100;
+  localFormData.value.discount_percent = Number(pct.toFixed(2));
+};
+
+watch(selectedBasePrice, (newBase) => {
+  if (newBase > 0) {
+    syncTargetPriceFromDiscount(localFormData.value.discount_percent);
+  } else {
+    targetOfferPrice.value = "";
+  }
+});
+
 // Precio con descuento en la moneda configurada
 const priceInfo = computed(() => {
-  const product = selectedProduct.value;
-  if (!product || (product.sale_price == null && product.designated_price_cop == null)) return null;
-  const basePrice = resolveDisplayPrice(product);
+  const basePrice = selectedBasePrice.value;
   if (basePrice <= 0) return null;
-  const discount = parseFloat(localFormData.value.discount_percent) || 0;
-  const rawFinal = basePrice * (1 - discount / 100);
-  const finalPrice = defaultCurrency.value === "COP" ? Math.round(rawFinal) : rawFinal;
+  const parsedTarget = parseFloat(targetOfferPrice.value);
+  let finalPrice;
+  if (!isNaN(parsedTarget) && targetOfferPrice.value !== "") {
+    finalPrice = Math.min(basePrice, Math.max(0, parsedTarget));
+  } else {
+    const discount = parseFloat(localFormData.value.discount_percent) || 0;
+    const rawFinal = basePrice * (1 - discount / 100);
+    finalPrice = defaultCurrency.value === "COP" ? Math.round(rawFinal) : rawFinal;
+  }
   const savings = basePrice - finalPrice;
   return { salePrice: basePrice, finalPrice, savings };
 });
@@ -560,11 +619,11 @@ const endDateConfig = computed(() => ({
 
           <VRow dense>
             <!-- Descuento -->
-            <VCol cols="12" sm="4">
-              <div class="mb-2 mb-sm-0">
+            <VCol cols="12" sm="6">
+              <div class="mb-2">
                 <span class="text-super-xs font-weight-bold text-high-emphasis uppercase mb-1 d-block">% Descuento</span>
                 <VTextField
-                  v-model="localFormData.discount_percent"
+                  :model-value="localFormData.discount_percent"
                   type="number"
                   min="0"
                   max="100"
@@ -578,12 +637,38 @@ const endDateConfig = computed(() => ({
                   :error="!!props.formErrors.discount_percent"
                   :error-messages="props.formErrors.discount_percent"
                   :disabled="props.loading"
+                  @update:model-value="onDiscountInput"
+                />
+              </div>
+            </VCol>
+
+            <!-- Precio Designado de la Oferta -->
+            <VCol cols="12" sm="6">
+              <div class="mb-2">
+                <span class="text-super-xs font-weight-bold text-high-emphasis uppercase mb-1 d-block">
+                  Precio Designado ({{ defaultCurrency }})
+                </span>
+                <VTextField
+                  :model-value="targetOfferPrice"
+                  type="number"
+                  min="0"
+                  :max="selectedBasePrice || undefined"
+                  :step="defaultCurrency === 'COP' ? 100 : 0.01"
+                  :placeholder="defaultCurrency === 'COP' ? 'Ej. 20000' : 'Ej. 10.00'"
+                  variant="outlined"
+                  density="compact"
+                  hide-details
+                  prepend-inner-icon="tabler-currency-dollar"
+                  :suffix="defaultCurrency"
+                  class="rounded-lg font-weight-black"
+                  :disabled="props.loading || selectedBasePrice <= 0"
+                  @update:model-value="onTargetPriceInput"
                 />
               </div>
             </VCol>
 
             <!-- Fecha Inicio -->
-            <VCol cols="12" sm="4">
+            <VCol cols="12" sm="6">
               <div class="mb-2 mb-sm-0">
                 <span class="text-super-xs font-weight-bold text-high-emphasis uppercase mb-1 d-block">Fecha Inicio</span>
                 <AppDateTimePicker
@@ -602,7 +687,7 @@ const endDateConfig = computed(() => ({
             </VCol>
 
             <!-- Fecha Final -->
-            <VCol cols="12" sm="4">
+            <VCol cols="12" sm="6">
               <div>
                 <span class="text-super-xs font-weight-bold text-high-emphasis uppercase mb-1 d-block">Fecha Final</span>
                 <AppDateTimePicker
