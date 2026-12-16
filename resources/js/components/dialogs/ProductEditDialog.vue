@@ -325,6 +325,8 @@ const resetFormData = () => {
   formErrors.value = {};
 };
 
+const createVariantUid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
 // Inicializar formData al cambiar el producto seleccionado
 watch(
   () => props.product,
@@ -370,8 +372,6 @@ watch(
         clonedProduct.supplier_ids = [];
       }
       clonedProduct.supplier_id = clonedProduct.supplier_id || null;
-
-const createVariantUid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
       if (clonedProduct.variants && Array.isArray(clonedProduct.variants)) {
         clonedProduct.variants = clonedProduct.variants.map((v) => ({
