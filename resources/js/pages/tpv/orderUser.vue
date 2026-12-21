@@ -455,7 +455,7 @@ const closeBuysModal = () => {
   skipFiscalForCheckout.value = false;
 };
 const isFlashSubmitting = ref(false);
-const handleFlashCheckout = async ({ method = 'cash_cop', currency = 'COP' } = {}) => {
+const handleFlashCheckout = async ({ method = null, currency = null } = {}) => {
   if (isFlashSubmitting.value || isFinishingOrder.value) return;
   if (!openOrderData.value?.id || !orderItems.value?.length) {
     toast.error('Agrega al menos un producto o plato antes de cobrar.');
@@ -465,7 +465,8 @@ const handleFlashCheckout = async ({ method = 'cash_cop', currency = 'COP' } = {
   isFlashSubmitting.value = true;
   isFinishingOrder.value = true;
   try {
-    const targetCurrency = String(currency || 'COP').toUpperCase();
+    const rawCurrency = String(currency || selectedDisplayCurrency.value || 'USD').toUpperCase();
+    const targetCurrency = rawCurrency === 'VES' ? 'BS' : rawCurrency;
     // Normalizar método específico de efectivo por moneda para cuadrar el cierre de caja
     const resolvedMethod = (!method || method === 'cash')
       ? (targetCurrency === 'BS' ? 'cash_bs' : targetCurrency === 'USD' ? 'cash_usd' : 'cash_cop')
@@ -554,7 +555,7 @@ const handleFlashCheckout = async ({ method = 'cash_cop', currency = 'COP' } = {
       changeAmount: 0,
       changeAmountInCop: 0,
       changeAmountUSD: 0,
-      change_currency_mode: 'COP',
+      change_currency_mode: targetCurrency,
       change_delivered_usd: 0,
       change_delivered_cop: 0,
       currency: targetCurrency,

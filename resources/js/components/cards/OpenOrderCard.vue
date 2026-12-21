@@ -194,10 +194,23 @@ watch(paymentMethodsByCurrency, (newVal) => {
   }
 }, { deep: true });
 
+const flashCurrency = computed(() => {
+  const curr = String(props.selectedDisplayCurrency || 'USD').toUpperCase();
+  if (curr === 'BS' || curr === 'VES') return 'BS';
+  if (curr === 'COP') return 'COP';
+  return 'USD';
+});
+
+const flashPaymentMethod = computed(() => {
+  if (flashCurrency.value === 'BS') return 'cash_bs';
+  if (flashCurrency.value === 'COP') return 'cash_cop';
+  return 'cash_usd';
+});
+
 const handleFlashCheckout = () => {
   emit('flash-checkout', {
-    method: 'cash_cop',
-    currency: 'COP'
+    method: flashPaymentMethod.value,
+    currency: flashCurrency.value,
   });
 };
 
@@ -1275,7 +1288,7 @@ const getIva = (product, currency) => {
                            <VIcon icon="tabler-circle-check" size="20" class="me-1" />
                            <span>Cobrar / Cerrar</span>
                          </VBtn>
-                         <VTooltip v-if="enableFlashCheckout" text="Cobro Rápido Flash (Efectivo COP)" location="top">
+                         <VTooltip v-if="enableFlashCheckout" :text="`Cobro Rápido Flash (Efectivo ${flashCurrency})`" location="top">
                            <template #activator="{ props: tooltipProps }">
                              <VBtn
                                v-bind="tooltipProps"
@@ -1283,12 +1296,12 @@ const getIva = (product, currency) => {
                                variant="flat"
                                height="44"
                                class="rounded-lg px-3 elevation-2 font-weight-black"
+                               :aria-label="`Cobro Rápido Flash (Efectivo ${flashCurrency})`"
                                :loading="isFlashSubmitting"
                                :disabled="isFlashSubmitting || !orderProducts?.length"
                                @click="handleFlashCheckout"
                              >
-                               <VIcon icon="tabler-bolt" size="18" class="me-1" />
-                               <span>COP</span>
+                               <VIcon icon="tabler-bolt" size="18" />
                              </VBtn>
                            </template>
                          </VTooltip>
@@ -1339,7 +1352,7 @@ const getIva = (product, currency) => {
                            <span>COBRAR AHORA</span>
                          </VBtn>
                          
-                         <VTooltip v-if="enableFlashCheckout" text="Cobro Rápido Flash (Efectivo COP)" location="top">
+                         <VTooltip v-if="enableFlashCheckout" :text="`Cobro Rápido Flash (Efectivo ${flashCurrency})`" location="top">
                            <template #activator="{ props: tooltipProps }">
                              <VBtn
                                v-bind="tooltipProps"
@@ -1347,12 +1360,12 @@ const getIva = (product, currency) => {
                                variant="flat"
                                height="44"
                                class="rounded-lg px-3 elevation-2 font-weight-black"
+                               :aria-label="`Cobro Rápido Flash (Efectivo ${flashCurrency})`"
                                :loading="isFlashSubmitting"
                                :disabled="isFlashSubmitting || !orderProducts?.length"
                                @click="handleFlashCheckout"
                              >
-                               <VIcon icon="tabler-bolt" size="18" class="me-1" />
-                               <span>COP</span>
+                               <VIcon icon="tabler-bolt" size="18" />
                              </VBtn>
                            </template>
                          </VTooltip>

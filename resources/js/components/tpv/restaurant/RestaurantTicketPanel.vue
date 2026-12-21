@@ -64,6 +64,26 @@ const handleAssignClient = () => {
 
 const availableCurrencies = ['USD', 'BS', 'COP']
 
+const flashCurrency = computed(() => {
+  const curr = String(props.selectedDisplayCurrency || 'USD').toUpperCase()
+  if (curr === 'BS' || curr === 'VES') return 'BS'
+  if (curr === 'COP') return 'COP'
+  return 'USD'
+})
+
+const flashPaymentMethod = computed(() => {
+  if (flashCurrency.value === 'BS') return 'cash_bs'
+  if (flashCurrency.value === 'COP') return 'cash_cop'
+  return 'cash_usd'
+})
+
+const handleFlashCheckout = () => {
+  emit('flash-checkout', {
+    method: flashPaymentMethod.value,
+    currency: flashCurrency.value,
+  })
+}
+
 const getItemUnitDisplayPrice = (item) => {
   const curr = String(props.selectedDisplayCurrency || 'USD').toUpperCase()
   if (curr === 'BS') return Number(item.price_bs ?? item.base_price_bs ?? 0)
@@ -492,20 +512,20 @@ const handleConfirmCancelOrder = async () => {
         >
           Cobrar
         </VBtn>
-        <VTooltip v-if="enableFlashCheckout" text="Cobro Rápido Flash (Efectivo COP)" location="top">
+        <VTooltip v-if="enableFlashCheckout" :text="`Cobro Rápido Flash (Efectivo ${flashCurrency})`" location="top">
           <template #activator="{ props: tooltipProps }">
             <VBtn
               v-bind="tooltipProps"
               variant="flat"
               color="warning"
               :height="isMobile ? 44 : 36"
+              :aria-label="`Cobro Rápido Flash (Efectivo ${flashCurrency})`"
               :loading="isFlashSubmitting"
               :disabled="!hasOpenOrder || !hasItems || isFlashSubmitting"
-              :class="isMobile ? 'font-weight-black px-3 flex-grow-1' : 'font-weight-black px-3'"
-              @click="emit('flash-checkout', { method: 'cash_cop', currency: 'COP' })"
+              class="font-weight-black px-3"
+              @click="handleFlashCheckout"
             >
-              <VIcon icon="tabler-bolt" size="18" class="me-1" />
-              <span>{{ isMobile ? 'Flash COP' : 'COP' }}</span>
+              <VIcon icon="tabler-bolt" size="18" />
             </VBtn>
           </template>
         </VTooltip>
