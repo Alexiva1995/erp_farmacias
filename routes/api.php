@@ -238,6 +238,12 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::post('/execute-import', [\App\Http\Controllers\Api\A2DataImportController::class, 'executeImport']);
     });
 
+    // Rutas de Importación PSKloud (paquete optimizado .zip)
+    Route::prefix('configuration/data-import/pskloud')->group(function () {
+        Route::post('/preview', [\App\Http\Controllers\Api\PskloudImportController::class, 'preview']);
+        Route::post('/execute', [\App\Http\Controllers\Api\PskloudImportController::class, 'execute']);
+    });
+
 
     // Rutas de Finanzas (Estado de Resultados) - Protegidas por autenticación
     Route::prefix("finances")->group(function () {

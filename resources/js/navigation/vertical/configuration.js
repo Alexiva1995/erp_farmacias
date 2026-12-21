@@ -114,6 +114,10 @@ export default [
             title: 'A2',
             to: 'configuration-import-a2',
           },
+          {
+            title: 'PSKloud',
+            to: 'configuration-import-pskloud',
+          },
         ],
       },
       {
