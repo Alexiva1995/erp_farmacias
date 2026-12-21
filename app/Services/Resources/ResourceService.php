@@ -380,8 +380,11 @@ class ResourceService
         $product->loadSum('lots', 'quantity');
 
         $validStockSum = $product->lots()
-            ->where('expiration_date', '>=', now())
             ->where('quantity', '>', 0)
+            ->where(function ($query) {
+                $query->whereNull('expiration_date')
+                    ->orWhere('expiration_date', '>=', now());
+            })
             ->sum('quantity');
 
         $product->setAttribute('valid_stock_sum', (int) ($validStockSum ?? 0));
