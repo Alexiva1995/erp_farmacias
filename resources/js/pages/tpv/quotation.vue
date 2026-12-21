@@ -160,6 +160,21 @@ const {
 // Modales y Detalles
 const isSaving = ref(false);
 const showRegisterClientModal = ref(false);
+const companies = ref([]);
+const newClientFormData = ref({
+  id: null,
+  identification_type: "V-",
+  identification: "",
+  name: "",
+  last_name: "",
+  email: "",
+  phone: "",
+  address: "",
+  company_id: null,
+  birthdate: null,
+  is_spe: false,
+});
+const newClientFormErrors = ref({});
 const quotationDetails = ref(null);
 const isPrinting = ref(false);
 const barcodeSearchQuery = ref("");
@@ -670,15 +685,79 @@ const handleCleanAfterSave = () => {
   clientIdentification.value = "";
 };
 
-const handleClientRegistered = (client) => {
-  selectedClient.value = client;
+const fetchCompanies = async () => {
+  try {
+    const response = await axios.get("/crm/companies");
+    companies.value = response.data?.data || [];
+  } catch (error) {
+    console.error("Error al cargar empresas:", error);
+  }
+};
+
+const clearClientFormErrors = () => {
+  newClientFormErrors.value = {};
+};
+
+const handleOpenRegisterClient = (identification = "") => {
+  clearClientFormErrors();
+  const raw = String(identification || "").trim().toUpperCase();
+  let idType = "V-";
+  let idNumber = raw.replace(/[^0-9]/g, "");
+  for (const prefix of ["V", "J", "G", "E"]) {
+    if (raw.startsWith(prefix)) {
+      idType = `${prefix}-`;
+      break;
+    }
+  }
+  newClientFormData.value = {
+    id: null,
+    identification_type: idType,
+    identification: idNumber || raw,
+    name: "",
+    last_name: "",
+    email: "",
+    phone: "",
+    address: "",
+    company_id: null,
+    birthdate: null,
+    is_spe: false,
+  };
+  showRegisterClientModal.value = true;
+};
+
+const handleCloseRegisterModal = () => {
   showRegisterClientModal.value = false;
-  toast.success("Cliente registrado exitosamente.");
+  clearClientFormErrors();
+};
+
+const handleSaveNewClient = async (formData) => {
+  clearClientFormErrors();
+  try {
+    const response = await axios.post("/crm/clients", formData);
+    const savedClient = response.data?.data;
+    if (savedClient?.id) {
+      selectedClient.value = savedClient;
+      clientSearchQuery.value = "";
+    }
+    showRegisterClientModal.value = false;
+    toast.success("Cliente registrado exitosamente.");
+  } catch (error) {
+    const errors = error.response?.data?.data?.errors || error.response?.data?.errors;
+    if (errors) {
+      newClientFormErrors.value = errors;
+    }
+    toast.error(error.response?.data?.message || "Error al crear el cliente.");
+  }
+};
+
+const handleSearchClient = () => {
+  fetchSearchedClient((query) => handleOpenRegisterClient(query));
 };
 
 onMounted(async () => {
   await fetchGeneralSettings();
   fetchExchangeRates();
+  fetchCompanies();
   fetchSelectOptions();
   fetchProducts();
   fetchDoctorOffers();
@@ -744,7 +823,7 @@ onUnmounted(() => {
           @remove-quotation-product="removeQuotationItem"
           @remove="removeQuotation"
           @print-quotation="saveAndPrintQuotation"
-          @search-client="fetchSearchedClient"
+          @search-client="handleSearchClient"
           @clean-post-save="handleCleanAfterSave"
         />
       </VCol>
@@ -815,8 +894,14 @@ onUnmounted(() => {
 
     <!-- Modal de Registro Rápido de Cliente -->
     <RegisterClientModal
-      v-model="showRegisterClientModal"
-      @client-registered="handleClientRegistered"
+      :companies="companies"
+      :modalFormulario="showRegisterClientModal"
+      titulo="Registrar Nuevo Cliente"
+      :formData="newClientFormData"
+      :formError="newClientFormErrors"
+      @modalClose="handleCloseRegisterModal"
+      @save="handleSaveNewClient"
+      @clearErrorForm="clearClientFormErrors"
     />
   </div>
 </template>

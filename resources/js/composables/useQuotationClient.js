@@ -88,14 +88,27 @@ export function useQuotationClient() {
     }
   };
 
-  const fetchSearchedClient = async () => {
+  const fetchSearchedClient = async (onNotFound = null) => {
+    const query = String(clientSearchQuery.value || "").trim();
+    if (!query) return;
+
     try {
-      const { data } = await axios.get(`/crm/clients/identification/${clientSearchQuery.value}`);
+      const { data } = await axios.get(`/crm/clients/identification/${query}`);
       selectedClient.value = data.data;
       clientSearchQuery.value = "";
+      if (data.data?.name) {
+        toast.success(`Cliente ${data.data.name} ${data.data.last_name || ""} encontrado.`);
+      }
     } catch (error) {
       if (error.response?.status == 404) {
-        toast.error("No se encontró ningún cliente con esa cédula");
+        if (typeof onNotFound === "function") {
+          toast.info("Cliente no encontrado. Completa el formulario para registrarlo.");
+          onNotFound(query);
+        } else {
+          toast.error("No se encontró ningún cliente con esa cédula");
+        }
+      } else {
+        toast.error("Error al buscar el cliente.");
       }
     }
   };
