@@ -633,6 +633,10 @@ class PskloudImportService
 
         $lotsToInsert = [];
         $now = now();
+        $productColumns = array_flip(Schema::getColumnListing('products'));
+        $masterLabsCache = [];
+        $masterCatsCache = [];
+        $masterOriginsCache = [];
 
         foreach ($rows as $row) {
             $code = trim((string) ($row['code'] ?? ''));
@@ -677,9 +681,50 @@ class PskloudImportService
             $masterId = ($masterProduct && !empty($masterProduct['id'])) ? (int) $masterProduct['id'] : null;
             $productId = $existingByBarcode[$barcode] ?? $existingByBarcode[$code] ?? null;
 
+            // Resolver metadatos y catálogos oficiales desde el Master si está disponible
+            $finalName = $name;
+            $masterMeta = [];
+            if (is_array($masterProduct) && !empty($masterProduct['id'])) {
+                if (!empty($masterProduct['name'])) {
+                    $finalName = trim((string) $masterProduct['name']);
+                }
+                $masterLabId = !$dryRun
+                    ? $this->ensureMasterCatalogRow('laboratories', isset($masterProduct['laboratory_id']) ? (int) $masterProduct['laboratory_id'] : null, $masterProduct['laboratory_name'] ?? null, $masterLabsCache)
+                    : (isset($masterProduct['laboratory_id']) ? (int) $masterProduct['laboratory_id'] : null);
+                $masterCatId = !$dryRun
+                    ? $this->ensureMasterCatalogRow('categories', isset($masterProduct['category_id']) ? (int) $masterProduct['category_id'] : null, $masterProduct['category_name'] ?? null, $masterCatsCache)
+                    : (isset($masterProduct['category_id']) ? (int) $masterProduct['category_id'] : null);
+                $masterOrigId = !$dryRun
+                    ? $this->ensureMasterCatalogRow('origins', isset($masterProduct['origin_id']) ? (int) $masterProduct['origin_id'] : null, $masterProduct['origin_name'] ?? null, $masterOriginsCache)
+                    : (isset($masterProduct['origin_id']) ? (int) $masterProduct['origin_id'] : null);
+
+                if ($masterCatId !== null) {
+                    $categoryId = $masterCatId;
+                }
+                if ($masterLabId !== null) {
+                    $masterMeta['laboratory_id'] = $masterLabId;
+                }
+                if ($masterOrigId !== null) {
+                    $masterMeta['origin_id'] = $masterOrigId;
+                }
+                foreach (['active_ingredient', 'description', 'presentation', 'unit_of_measure', 'photo_url'] as $metaCol) {
+                    if (array_key_exists($metaCol, $masterProduct) && $masterProduct[$metaCol] !== null && $masterProduct[$metaCol] !== '') {
+                        $masterMeta[$metaCol] = $masterProduct[$metaCol];
+                    }
+                }
+                if (array_key_exists('psychotropic', $masterProduct)) {
+                    $masterMeta['psychotropic'] = (bool) $masterProduct['psychotropic'];
+                }
+                if (array_key_exists('iva', $masterProduct) && $masterProduct['iva'] !== null) {
+                    $masterMeta['iva'] = (float) $masterProduct['iva'];
+                }
+            }
+
             if ($productId !== null) {
                 if (!$dryRun) {
-                    DB::table('products')->where('id', $productId)->update([
+                    $updatePayload = array_merge($masterMeta, [
+                        'name' => mb_substr($finalName, 0, 255),
+                        'category_id' => $categoryId,
                         'unit_cost' => $costUsd > 0 ? $costUsd : DB::raw('unit_cost'),
                         'sale_price' => $priceUsd > 0 ? $priceUsd : DB::raw('sale_price'),
                         'stock' => $stock,
@@ -687,6 +732,8 @@ class PskloudImportService
                         'is_active' => (bool) ($row['is_active'] ?? true),
                         'updated_at' => $now,
                     ]);
+                    $updatePayload = array_intersect_key($updatePayload, $productColumns);
+                    DB::table('products')->where('id', $productId)->update($updatePayload);
                     // Crear lote inicial si el producto aún no tiene ningún lote registrado
                     if ($stock > 0 && !isset($productsWithLots[$productId])) {
                         $lotsToInsert[] = [
@@ -706,8 +753,8 @@ class PskloudImportService
                 $stats['products_updated']++;
             } else {
                 if (!$dryRun) {
-                    $payload = [
-                        'name' => mb_substr($name, 0, 255),
+                    $payload = array_merge($masterMeta, [
+                        'name' => mb_substr($finalName, 0, 255),
                         'barcode' => mb_substr($barcode, 0, 100),
                         'category_id' => $categoryId,
                         'unit_cost' => $costUsd,
@@ -718,7 +765,8 @@ class PskloudImportService
                         'lotification_completed' => $stock > 0,
                         'created_at' => $now,
                         'updated_at' => $now,
-                    ];
+                    ]);
+                    $payload = array_intersect_key($payload, $productColumns);
 
                     if ($masterId !== null) {
                         // Siempre prevalece el ID oficial del Catálogo Maestro
@@ -1127,5 +1175,36 @@ class PskloudImportService
             return 0.0;
         }
         return round($value, 2);
+    }
+
+    /**
+     * Asegura que una entidad auxiliar del Master (laboratories, categories, origins) exista localmente con su ID oficial.
+     *
+     * @param array<int, bool> $cache
+     */
+    private function ensureMasterCatalogRow(string $table, ?int $id, ?string $name, array &$cache): ?int
+    {
+        if ($id === null || $id <= 0 || empty($name) || !Schema::hasTable($table)) {
+            return null;
+        }
+        if (isset($cache[$id])) {
+            return $id;
+        }
+        $now = now();
+        $exists = DB::table($table)->where('id', $id)->exists();
+        if (!$exists) {
+            $payload = [
+                'id' => $id,
+                'name' => mb_substr(trim($name), 0, 255),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+            if ($table === 'categories' && Schema::hasColumn('categories', 'type')) {
+                $payload['type'] = 'inventory';
+            }
+            DB::table($table)->insert($payload);
+        }
+        $cache[$id] = true;
+        return $id;
     }
 }
