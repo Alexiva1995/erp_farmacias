@@ -487,15 +487,18 @@ const checkExistenceAndSave = async () => {
 <template>
   <VDialog
     :model-value="props.dialog"
-    max-width="520px"
+    max-width="640px"
     persistent
     scrollable
     :fullscreen="$vuetify.display.smAndDown"
     @update:model-value="emit('close-modal')"
   >
-    <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column">
+    <VCard
+      class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column"
+      :style="$vuetify.display.smAndDown ? undefined : 'max-block-size: 92vh;'"
+    >
       <!-- Encabezado Corporativo Estándar -->
-      <VCardTitle class="pa-0">
+      <VCardTitle class="pa-0 flex-shrink-0">
         <div class="header-gradient pa-4 d-flex align-center shadow-sm">
           <VAvatar
             color="white"
@@ -537,7 +540,8 @@ const checkExistenceAndSave = async () => {
         </div>
       </VCardTitle>
 
-      <VCardText class="pa-4 pa-sm-6 d-flex flex-column gap-4 bg-background flex-grow-1" style="overflow-y: auto;">
+      <VCardText class="pa-4 pa-sm-5 bg-background dialog-scroll-body">
+        <div class="d-flex flex-column gap-4">
         <!-- Perfil del Producto -->
         <VCard
           variant="flat"
@@ -677,7 +681,7 @@ const checkExistenceAndSave = async () => {
             Parámetros de Costo y Margen
           </div>
           <VRow dense>
-            <VCol cols="12">
+            <VCol cols="12" sm="4">
               <AppTextField
                 v-model="taxUsa"
                 label="TAX (USA) (%)"
@@ -690,10 +694,10 @@ const checkExistenceAndSave = async () => {
                 @update:model-value="onMarginManualInput"
               />
             </VCol>
-            <VCol cols="12" sm="6">
+            <VCol cols="12" sm="4">
               <AppTextField
                 v-model="shippingCost"
-                label="Envío por Unidad (USD)"
+                label="Envío / Ud (USD)"
                 placeholder="Ej: 0.90"
                 type="number"
                 prepend-inner-icon="tabler-truck-delivery"
@@ -702,10 +706,10 @@ const checkExistenceAndSave = async () => {
                 @update:model-value="onMarginManualInput"
               />
             </VCol>
-            <VCol cols="12" sm="6">
+            <VCol cols="12" sm="4">
               <AppTextField
                 v-model="packagingCost"
-                label="Embalaje por Unidad (USD)"
+                label="Embalaje / Ud (USD)"
                 placeholder="Ej: 1.20"
                 type="number"
                 prepend-inner-icon="tabler-box"
@@ -826,12 +830,13 @@ const checkExistenceAndSave = async () => {
             Al guardar, el producto quedará <strong>bloqueado</strong> y excluido de ajustes masivos de rentabilidad global.
           </span>
         </VAlert>
+        </div>
       </VCardText>
 
-      <VDivider />
+      <VDivider class="flex-shrink-0" />
 
       <!-- Acciones del Modal -->
-      <VCardActions class="pa-4 bg-surface px-6">
+      <VCardActions class="pa-4 bg-surface px-5 flex-shrink-0">
         <VRow dense class="w-100 ma-0">
           <VCol cols="6" class="pa-1">
             <VBtn
@@ -882,6 +887,12 @@ const checkExistenceAndSave = async () => {
 
 .detail-dialog-card {
   border-radius: 12px !important;
+}
+
+.dialog-scroll-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
 }
 
 .text-super-xs {
