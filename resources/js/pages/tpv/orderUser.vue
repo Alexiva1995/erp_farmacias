@@ -455,7 +455,7 @@ const closeBuysModal = () => {
   skipFiscalForCheckout.value = false;
 };
 const isFlashSubmitting = ref(false);
-const handleFlashCheckout = async ({ method = 'cash_cop', currency = 'COP' } = {}) => {
+const handleFlashCheckout = async ({ method = 'cash_cop', currency = 'COP', forceFiscal = false } = {}) => {
   if (isFlashSubmitting.value || isFinishingOrder.value) return;
   if (!openOrderData.value?.id || !orderItems.value?.length) {
     toast.error('Agrega al menos un producto o plato antes de cobrar.');
@@ -580,7 +580,14 @@ const handleFlashCheckout = async ({ method = 'cash_cop', currency = 'COP' } = {
       creditAmountForPrint.value = 0;
 
       finalizeAndCheckPending();
-      toast.success(`Cobro rápido (${targetCurrency}) completado. Orden #${completedOrderId} cerrada.`);
+      if (forceFiscal) {
+        toast.success(`Factura fiscal en BS creada. Orden #${completedOrderId} enviada a cola fiscal.`);
+        printFiscalPNP(completedOrder).catch((err) => {
+          console.warn('[TPV] Cola fiscal omitida:', err);
+        });
+      } else {
+        toast.success(`Cobro rápido (${targetCurrency}) completado. Orden #${completedOrderId} cerrada.`);
+      }
 
       // Imprimir en segundo plano sin bloquear ni revertir el cierre si el navegador bloquea el pop-up
       printTickeCompletion(completedOrder).catch((err) => {

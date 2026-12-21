@@ -201,6 +201,14 @@ const handleFlashCheckout = () => {
   });
 };
 
+const handleFiscalInvoiceBs = () => {
+  emit('flash-checkout', {
+    method: 'cash_bs',
+    currency: 'BS',
+    forceFiscal: true,
+  });
+};
+
 const discountOptions = computed(() => {
   const enabledOffers = brandingStore.settings?.enabled_offer_types || ['general', 'individual', 'category', 'pack', 'company', 'doctor', 'prescription', 'expiration'];
   const options = [];
@@ -1338,6 +1346,24 @@ const getIva = (product, currency) => {
                            <VIcon icon="tabler-circle-check" size="20" class="me-1" />
                            <span>COBRAR AHORA</span>
                          </VBtn>
+
+                         <VTooltip text="Crear Factura Fiscal en BS (Efectivo BS)" location="top">
+                           <template #activator="{ props: tooltipProps }">
+                             <VBtn
+                               v-bind="tooltipProps"
+                               color="info"
+                               variant="flat"
+                               height="44"
+                               class="rounded-lg px-3 elevation-2 font-weight-bold text-none"
+                               :loading="isFlashSubmitting"
+                               :disabled="isFlashSubmitting || !orderProducts?.length"
+                               @click="handleFiscalInvoiceBs"
+                             >
+                               <VIcon icon="tabler-file-invoice" size="18" class="me-1" />
+                               <span>FACTURA</span>
+                             </VBtn>
+                           </template>
+                         </VTooltip>
                          
                          <VTooltip v-if="enableFlashCheckout" text="Cobro Rápido Flash (Efectivo COP)" location="top">
                            <template #activator="{ props: tooltipProps }">
