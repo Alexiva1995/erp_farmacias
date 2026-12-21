@@ -4,11 +4,11 @@ export function useTpvState({ brandingStore, isRestaurant, isSportsRental }) {
   // --- Modo TPV ---
   const isSimpleTpv = computed(() => brandingStore.settings?.tpv_mode === 'simple')
 
-  const defaultCurrency = computed(() => 'COP')
+  const defaultCurrency = computed(() => String(brandingStore.settings?.default_currency || 'USD').toUpperCase())
 
-  const selectedDisplayCurrency = ref('COP')
-  watch(defaultCurrency, (newVal) => { 
-    if (newVal) selectedDisplayCurrency.value = newVal 
+  const selectedDisplayCurrency = ref(defaultCurrency.value)
+  watch(defaultCurrency, (newVal) => {
+    if (newVal) selectedDisplayCurrency.value = newVal
   }, { immediate: true })
 
   // --- Estado de la sesión de orden ---
