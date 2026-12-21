@@ -117,10 +117,12 @@ const {
   changeAmount,
   changeAmountInCop,
   changeAmountInUsd,
+  changeAmountInBs,
   showChangeAmount,
   changeCurrencyMode,
   customChangeUsdDelivered,
   effectiveChangeDeliveredUsd,
+  effectiveChangeDeliveredBs,
   effectiveChangeDeliveredCop,
   setChangeCurrencyMode,
   setCustomChangeUsdDelivered,
@@ -174,11 +176,13 @@ const {
   changeAmount,
   changeAmountInCop,
   changeAmountInUsd,
+  changeAmountInBs,
   exchangeRates,
   currentProgress,
   brandingStore,
   changeCurrencyMode,
   effectiveChangeDeliveredUsd,
+  effectiveChangeDeliveredBs,
   effectiveChangeDeliveredCop,
 });
 
@@ -335,10 +339,12 @@ const activeDiscountDisplay = computed(() => {
                 :change-amount="changeAmount"
                 :change-amount-in-cop="changeAmountInCop"
                 :change-amount-in-usd="changeAmountInUsd"
+                :change-amount-in-bs="changeAmountInBs"
                 :enable-custom-change-currency="brandingStore?.settings?.enable_custom_change_currency"
                 :change-currency-mode="changeCurrencyMode"
                 :custom-change-usd-delivered="customChangeUsdDelivered"
                 :effective-change-delivered-usd="effectiveChangeDeliveredUsd"
+                :effective-change-delivered-bs="effectiveChangeDeliveredBs"
                 :effective-change-delivered-cop="effectiveChangeDeliveredCop"
                 :get-converted-remaining-amount="getConvertedRemainingAmount"
                 :get-payment-method-label="getPaymentMethodLabel"

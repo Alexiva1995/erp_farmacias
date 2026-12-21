@@ -48,10 +48,12 @@ const props = defineProps({
   changeAmount: Number,
   changeAmountInCop: Number,
   changeAmountInUsd: { type: Number, default: 0 },
+  changeAmountInBs: { type: Number, default: 0 },
   enableCustomChangeCurrency: { type: Boolean, default: false },
   changeCurrencyMode: { type: String, default: 'COP' },
   customChangeUsdDelivered: { type: [Number, String], default: 0 },
   effectiveChangeDeliveredUsd: { type: Number, default: 0 },
+  effectiveChangeDeliveredBs: { type: Number, default: 0 },
   effectiveChangeDeliveredCop: { type: Number, default: 0 },
   getConvertedRemainingAmount: Function,
   getPaymentMethodLabel: Function,
@@ -454,6 +456,10 @@ const emit = defineEmits([
                     <VIcon icon="tabler-coin" size="14" class="me-1" />
                     COP
                   </VBtn>
+                  <VBtn value="BS" size="small" class="flex-grow-1 text-none font-weight-bold" variant="text">
+                    <VIcon icon="tabler-cash" size="14" class="me-1" />
+                    BS
+                  </VBtn>
                   <VBtn value="USD" size="small" class="flex-grow-1 text-none font-weight-bold" variant="text">
                     <VIcon icon="tabler-currency-dollar" size="14" class="me-1" />
                     USD
@@ -473,6 +479,20 @@ const emit = defineEmits([
                 <div class="change-card__secondary">
                   <span>Equivalente en USD:</span>
                   <strong>{{ formatCurrency(changeAmountInUsd, 'USD') }}</strong>
+                </div>
+              </div>
+
+              <!-- CASO 1B: Vuelto en BS en efectivo -->
+              <div v-else-if="changeCurrencyMode === 'BS'">
+                <div class="change-card__amount">
+                  {{ formatCurrency(effectiveChangeDeliveredBs || changeAmountInBs, 'BS') }}
+                </div>
+                <div class="change-card__secondary">
+                  <span>Equivalente en USD:</span>
+                  <strong>{{ formatCurrency(changeAmountInUsd, 'USD') }}</strong>
+                </div>
+                <div class="text-caption text-medium-emphasis mt-1">
+                  100% en Bolívares en efectivo
                 </div>
               </div>
 

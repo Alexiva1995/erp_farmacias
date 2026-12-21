@@ -20,11 +20,13 @@ export function useTpvCheckoutManager({
   changeAmount,
   changeAmountInCop,
   changeAmountInUsd,
+  changeAmountInBs,
   exchangeRates,
   currentProgress,
   brandingStore,
   changeCurrencyMode,
   effectiveChangeDeliveredUsd,
+  effectiveChangeDeliveredBs,
   effectiveChangeDeliveredCop,
 }) {
   const issubmitting = ref(false)
@@ -362,6 +364,7 @@ export function useTpvCheckoutManager({
           changeAmountUSD: changeAmountInUsd?.value || 0,
           change_currency_mode: isCustomChange ? (changeCurrencyMode?.value || 'COP') : 'COP',
           change_delivered_usd: isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : (changeAmountInUsd?.value || 0),
+          change_delivered_bs: isCustomChange ? (effectiveChangeDeliveredBs?.value || 0) : 0,
           change_delivered_cop: isCustomChange ? (effectiveChangeDeliveredCop?.value || 0) : (changeAmountInCop?.value || 0),
           currency: props.selectedCurrency,
         })
@@ -432,6 +435,7 @@ export function useTpvCheckoutManager({
         changeAmountUSD: changeAmountInUsd?.value || 0,
         change_currency_mode: isCustomChange ? (changeCurrencyMode?.value || 'COP') : 'COP',
         change_delivered_usd: isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : (changeAmountInUsd?.value || 0),
+        change_delivered_bs: isCustomChange ? (effectiveChangeDeliveredBs?.value || 0) : 0,
         change_delivered_cop: isCustomChange ? (effectiveChangeDeliveredCop?.value || 0) : (changeAmountInCop?.value || 0),
         currency: props.selectedCurrency,
         applies_spe_tax: appliesSpecialTax.value,

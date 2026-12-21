@@ -441,7 +441,7 @@ const quotationStyleOptions = [
           </VCard>
         </VCol>
 
-        <!-- Gestión de Vueltos Multimoneda (USD / COP / Mixto) -->
+        <!-- Gestión de Vueltos Multimoneda (USD / COP / BS / Mixto) -->
         <VCol cols="12" sm="6" md="4">
           <VCard
             variant="outlined"
@@ -467,7 +467,7 @@ const quotationStyleOptions = [
                       variant="tonal"
                       class="font-weight-bold"
                     >
-                      {{ isCustomChangeCurrency ? 'USD / COP / Mixto' : 'Estándar (COP)' }}
+                      {{ isCustomChangeCurrency ? 'USD / COP / BS / Mixto' : 'Estándar (COP)' }}
                     </VChip>
                   </div>
                 </div>
@@ -480,7 +480,7 @@ const quotationStyleOptions = [
                 />
               </div>
               <p class="text-caption text-medium-emphasis mb-0">
-                Permite al cajero seleccionar la moneda del vuelto (COP, USD o Mixto) e indicar los dólares entregados.
+                Permite al cajero seleccionar la moneda del vuelto (COP, BS efectivo, USD o Mixto) e indicar los dólares entregados.
               </p>
             </div>
           </VCard>

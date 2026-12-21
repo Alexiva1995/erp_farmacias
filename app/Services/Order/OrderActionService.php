@@ -1510,8 +1510,14 @@ class OrderActionService
 
             if ($request->filled('change_currency_mode')) {
                 // Modo de vuelto multimoneda configurado por el cajero
-                $orderId->money_returns = (float) ($request->input('change_delivered_cop', 0));
-                $orderId->usd_conversion = (float) ($request->input('change_delivered_usd', 0));
+                $mode = strtoupper((string) $request->input('change_currency_mode'));
+                if ($mode === 'BS') {
+                    $orderId->money_returns = (float) ($request->input('change_delivered_bs', 0));
+                    $orderId->usd_conversion = 0.0;
+                } else {
+                    $orderId->money_returns = (float) ($request->input('change_delivered_cop', 0));
+                    $orderId->usd_conversion = (float) ($request->input('change_delivered_usd', 0));
+                }
             } else {
                 if ($request->has('changeAmountInCop') && (float)$request->changeAmountInCop > 0) {
                     $orderId->money_returns = (float) $request->changeAmountInCop;
