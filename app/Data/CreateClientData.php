@@ -14,8 +14,8 @@ class CreateClientData extends Data
         public string $name,
         public null|string $last_name,
         public ?string $email,
-        public string $phone,
-        public string $address,
+        public ?string $phone,
+        public ?string $address,
         public ?string $company_id,
         public ?bool $is_spe,
     ) {

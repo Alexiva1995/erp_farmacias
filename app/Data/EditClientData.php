@@ -19,8 +19,8 @@ class EditClientData extends Data
         public string $name,
         public null|string $last_name,
         public null|string $email,
-        public string $phone,
-        public string $address,
+        public ?string $phone,
+        public ?string $address,
         public null|string $company_id,
         #[WithCast(DateTimeInterfaceCast::class, format: 'Y/m/d')]
         public DateTime|null $birthdate,
