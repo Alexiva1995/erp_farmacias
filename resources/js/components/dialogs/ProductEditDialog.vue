@@ -694,14 +694,18 @@ onBeforeUnmount(revokeLocalObjectUrl);
 <template>
   <VDialog
     :model-value="props.modelValue"
-    max-width="1000px"
+    max-width="1160px"
     persistent
     @update:model-value="closeDialog"
     :scrollable="true"
     content-class="d-flex"
     :fullscreen="xs"
   >
-    <VCard v-if="formData" :class="[xs ? 'rounded-0 d-flex flex-column h-100' : 'detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column']">
+    <VCard
+      v-if="formData"
+      :class="[xs ? 'rounded-0 d-flex flex-column h-100' : 'detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column']"
+      :style="xs ? undefined : 'max-block-size: 92vh;'"
+    >
       <!-- Cabecera Premium -->
       <VCardTitle class="pa-0 flex-shrink-0">
         <div :class="[xs ? 'pa-2' : 'py-3 px-5', 'header-gradient d-flex align-center shadow-sm']">
@@ -753,14 +757,14 @@ onBeforeUnmount(revokeLocalObjectUrl);
         </div>
       </VCardTitle>
 
-      <VCardText :class="['pa-0 bg-light d-flex flex-column', xs ? 'flex-grow-1 overflow-y-auto' : 'justify-start']">
+      <VCardText :class="['pa-0 bg-light d-flex flex-column flex-grow-1 overflow-hidden', xs ? 'overflow-y-auto' : 'justify-start']">
         <!-- Pestañas -->
         <VTabs
           v-model="activeTab"
           grow
           color="primary"
           class="border-b mb-0 flex-shrink-0"
-          :height="xs ? 44 : 54"
+          :height="xs ? 44 : 48"
         >
           <VTab :value="0" class="text-button font-weight-black">
             <VIcon icon="tabler-info-circle" class="me-2" size="18" />
@@ -810,8 +814,8 @@ onBeforeUnmount(revokeLocalObjectUrl);
 
         <VWindow
           v-model="activeTab"
-          :class="[xs ? 'pa-2 flex-grow-1 overflow-y-auto' : 'pa-4', 'product-edit-window']"
-          :style="xs ? 'min-block-size: auto !important;' : 'max-block-size: 68vh; overflow-y: auto;'"
+          :class="[xs ? 'pa-2 flex-grow-1 overflow-y-auto' : 'pa-5 flex-grow-1 overflow-y-auto', 'product-edit-window']"
+          style="min-block-size: 0 !important;"
         >
           <!-- Pestaña General (en Farmacia incluye Grupo y bloque compacto de Precios/Stock) -->
           <VWindowItem :value="0" :class="isRestaurantLayout ? 'pa-0' : 'pa-2 pt-0'">

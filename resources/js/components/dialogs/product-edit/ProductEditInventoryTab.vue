@@ -792,9 +792,12 @@ watch(
               >
                 <span v-if="liveMargin" :class="['d-flex align-center gap-1 flex-wrap', liveMargin.isLossOrZero ? 'text-error' : 'text-success']">
                   <VIcon :icon="liveMargin.isLossOrZero ? 'tabler-alert-triangle' : 'tabler-chart-line'" size="16" />
-                  Margen: <strong>{{ liveMargin.marginPct.toFixed(1) }}%</strong>
+                  {{ isMiniMarket ? 'Margen bruto:' : 'Margen:' }} <strong>{{ liveMargin.marginPct.toFixed(1) }}%</strong>
                   <span class="mx-1">|</span>
-                  Utilidad: <strong>${{ liveMargin.profit.toFixed(2) }}</strong>
+                  {{ isMiniMarket ? 'Utilidad bruta:' : 'Utilidad:' }} <strong>${{ liveMargin.profit.toFixed(2) }}</strong>
+                  <span v-if="isMiniMarket && !liveMargin.isLossOrZero" class="text-medium-emphasis font-weight-medium ms-1">
+                    (sin TAX USA, envío, embalaje ni gastos)
+                  </span>
                   <span v-if="liveMargin.isLossOrZero" class="font-weight-black uppercase ms-2">
                     Atención: precio menor o igual al costo
                   </span>
