@@ -39,8 +39,21 @@ export function useTpvQuotations({
 
       if (!products || products.length === 0) return false
 
-      if (client?.id) {
-        const order = await addOrden(client.id)
+      const hasClientWithId = Boolean(client?.id && String(client?.identification || '').trim())
+      let targetClientId = hasClientWithId ? client.id : null
+
+      // Si la cotización no tiene cliente o no tiene cédula, cargar con Consumidor Final
+      if (!targetClientId) {
+        try {
+          const checkClientResp = await axios.get('/tpv/order/client/99999999')
+          targetClientId = checkClientResp.data?.data?.client?.id || null
+        } catch (clientError) {
+          console.error('Error al obtener Consumidor Final para la cotización:', clientError)
+        }
+      }
+
+      if (targetClientId) {
+        const order = await addOrden(targetClientId)
         if (order) {
           selectedClient.value = order.client
         }
@@ -51,7 +64,11 @@ export function useTpvQuotations({
       }
 
       await handleAddQuotationProducts(products)
-      toast.success('Cotización cargada. Productos agregados al pedido.')
+      toast.success(
+        hasClientWithId
+          ? 'Cotización cargada. Productos agregados al pedido.'
+          : 'Cotización cargada a Consumidor Final. Productos agregados al pedido.'
+      )
       return true
     } catch (error) {
       // Si la cotización no existe (404), falla silenciosamente para continuar la verificación por cédula de cliente
