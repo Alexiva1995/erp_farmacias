@@ -94,7 +94,10 @@ class ProductActionService
             $validatedData['sale_price'] = 0;
         } elseif (!$salePriceProvided) {
             if ($validatedData['unit_cost'] > 0) {
-                $validatedData['sale_price'] = $this->calculateSalePrice((float) $validatedData['unit_cost']);
+                $draftProduct = new Product([
+                    'category_id' => $validatedData['category_id'] ?? null,
+                ]);
+                $validatedData['sale_price'] = $this->calculateSalePrice((float) $validatedData['unit_cost'], $draftProduct);
             } else {
                 $validatedData['sale_price'] = 0;
             }
