@@ -379,12 +379,9 @@ class ResourceService
 
         $product->loadSum('lots', 'quantity');
 
+        // Incluir todo lote con stock positivo (incluso vencidos) para mostrarlo y permitir venta en TPV
         $validStockSum = $product->lots()
             ->where('quantity', '>', 0)
-            ->where(function ($query) {
-                $query->whereNull('expiration_date')
-                    ->orWhere('expiration_date', '>=', now());
-            })
             ->sum('quantity');
 
         $product->setAttribute('valid_stock_sum', (int) ($validStockSum ?? 0));
