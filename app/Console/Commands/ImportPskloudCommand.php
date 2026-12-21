@@ -18,6 +18,7 @@ class ImportPskloudCommand extends Command
                             {--tenant= : ID o subdominio del tenant destino (opcional si se ejecuta con tenants:run)}
                             {--seller=1 : ID del usuario vendedor/operador por defecto en el tenant}
                             {--chunk=500 : Tamaño de lote para inserciones masivas}
+                            {--no-master : Omitir homologación y registro en el Catálogo Maestro}
                             {--skip-orders : Omitir importación de ventas históricas 2026+}
                             {--skip-order-details : Importar encabezados de ventas sin renglones (order_details)}
                             {--dry-run : Simular la importación sin escribir en la base de datos}';
@@ -49,6 +50,7 @@ class ImportPskloudCommand extends Command
 
         $options = [
             'dry_run' => (bool) $this->option('dry-run'),
+            'sync_master' => !$this->option('no-master'),
             'skip_orders' => (bool) $this->option('skip-orders'),
             'skip_order_details' => (bool) $this->option('skip-order-details'),
             'seller_id' => (int) $this->option('seller'),

@@ -21,6 +21,7 @@ class ImportPskloudRequest extends FormRequest
         return [
             'package' => ['required', 'file', 'mimes:zip', 'max:102400'],
             'dry_run' => ['sometimes', 'boolean'],
+            'sync_master' => ['sometimes', 'boolean'],
             'skip_orders' => ['sometimes', 'boolean'],
             'skip_order_details' => ['sometimes', 'boolean'],
             'chunk' => ['sometimes', 'integer', 'min:100', 'max:2000'],

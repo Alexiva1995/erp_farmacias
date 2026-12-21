@@ -27,6 +27,10 @@ class PskloudImportService
     /** @var array<string> Fechas ordenadas con tasa */
     private array $rateDates = [];
 
+    public function __construct(
+        protected MasterCatalogClientService $masterClient
+    ) {}
+
     /**
      * Ejecuta la importación completa o parcial desde un archivo .zip o carpeta extraída.
      *
@@ -39,6 +43,7 @@ class PskloudImportService
         @set_time_limit(0);
 
         $dryRun = (bool) ($options['dry_run'] ?? false);
+        $syncMaster = (bool) ($options['sync_master'] ?? true);
         $skipOrders = (bool) ($options['skip_orders'] ?? false);
         $skipOrderDetails = (bool) ($options['skip_order_details'] ?? false);
         $sellerId = (int) ($options['seller_id'] ?? 1);
@@ -49,10 +54,14 @@ class PskloudImportService
         $stats = [
             'categories' => 0,
             'suppliers' => 0,
+            'suppliers_matched_master' => 0,
+            'suppliers_registered_master' => 0,
             'clients' => 0,
             'exchange_rates' => 0,
             'products_created' => 0,
             'products_updated' => 0,
+            'products_matched_master' => 0,
+            'products_registered_master' => 0,
             'lots_created' => 0,
             'invoices_created' => 0,
             'cash_closings_created' => 0,
@@ -79,14 +88,14 @@ class PskloudImportService
             $categoryMap = $this->importCategories($workDir, $dryRun, $stats, $log);
 
             // 3. Proveedores (suplidor)
-            $supplierMap = $this->importSuppliers($workDir, $dryRun, $stats, $log);
+            $supplierMap = $this->importSuppliers($workDir, $syncMaster, $dryRun, $stats, $log);
 
             // 4. Clientes (cliempre)
             $clientMap = $this->importClients($workDir, $dryRun, $stats, $log);
             $genericClientId = $clientMap['__GENERIC__'] ?? 1;
 
             // 5. Productos y lotes iniciales (articulo + existenc)
-            $productMap = $this->importProductsAndLots($workDir, $categoryMap, $dryRun, $stats, $log);
+            $productMap = $this->importProductsAndLots($workDir, $categoryMap, $syncMaster, $dryRun, $stats, $log);
 
             // 6. Facturas de compra 2026+ (gastarti)
             $this->importInvoices($workDir, $supplierMap, $resolvedSellerId, $dryRun, $stats, $log);
@@ -356,11 +365,13 @@ class PskloudImportService
      * @param array<string, int|float|string> $stats
      * @return array<string, int>
      */
-    private function importSuppliers(string $workDir, bool $dryRun, array &$stats, callable $log): array
+    private function importSuppliers(string $workDir, bool $syncMaster, bool $dryRun, array &$stats, callable $log): array
     {
         $map = [];
         $byRif = [];
+        $existingIds = [];
         foreach (Supplier::withTrashed()->select(['id', 'rif'])->get() as $sup) {
+            $existingIds[(int) $sup->id] = true;
             $norm = $this->normalizeId((string) $sup->rif);
             if ($norm !== '') {
                 $byRif[$norm] = (int) $sup->id;
@@ -379,9 +390,38 @@ class PskloudImportService
             $normCode = $this->normalizeId($code);
             $id = $byRif[$normRif] ?? $byRif[$normCode] ?? null;
 
+            // Homologar o registrar en el Catálogo Maestro por RIF para conservar el ID oficial
+            $masterId = null;
+            if ($syncMaster && $rif !== '') {
+                try {
+                    $masterSup = $this->masterClient->findMasterSupplierByRif($rif);
+                    if ($masterSup && !empty($masterSup['id'])) {
+                        $masterId = (int) $masterSup['id'];
+                        $stats['suppliers_matched_master']++;
+                    } elseif (!$dryRun) {
+                        $createdMaster = $this->masterClient->registerSupplierInMaster([
+                            'name' => mb_substr($name, 0, 255),
+                            'social_reason' => mb_substr($name, 0, 255),
+                            'rif' => mb_substr($rif, 0, 50),
+                            'sales_phone' => mb_substr((string) ($row['phone'] ?? ''), 0, 50) ?: null,
+                            'payment_email' => mb_substr((string) ($row['email'] ?? ''), 0, 150) ?: null,
+                            'address' => mb_substr((string) ($row['address'] ?? ''), 0, 255) ?: null,
+                        ]);
+                        if ($createdMaster && !empty($createdMaster['id'])) {
+                            $masterId = (int) $createdMaster['id'];
+                            $stats['suppliers_registered_master']++;
+                        }
+                    } else {
+                        $stats['suppliers_registered_master']++;
+                    }
+                } catch (\Throwable) {
+                    // Continuar localmente si el Master no está disponible
+                }
+            }
+
             if ($id === null) {
                 if (!$dryRun) {
-                    $id = (int) DB::table('suppliers')->insertGetId([
+                    $payload = [
                         'name' => mb_substr($name, 0, 255),
                         'social_reason' => mb_substr($name, 0, 255),
                         'rif' => mb_substr($rif, 0, 50),
@@ -392,9 +432,17 @@ class PskloudImportService
                         'is_active' => true,
                         'created_at' => now(),
                         'updated_at' => now(),
-                    ]);
+                    ];
+                    if ($masterId !== null && !isset($existingIds[$masterId])) {
+                        $payload['id'] = $masterId;
+                        DB::table('suppliers')->insert($payload);
+                        $id = $masterId;
+                    } else {
+                        $id = (int) DB::table('suppliers')->insertGetId($payload);
+                    }
+                    $existingIds[$id] = true;
                 } else {
-                    $id = 0;
+                    $id = $masterId ?? 0;
                 }
                 if ($normRif !== '') {
                     $byRif[$normRif] = $id;
@@ -408,7 +456,7 @@ class PskloudImportService
             $stats['suppliers']++;
         }
 
-        $log("Proveedores procesados: {$stats['suppliers']}");
+        $log("Proveedores procesados: {$stats['suppliers']} (Master match: {$stats['suppliers_matched_master']}, nuevos en Master: {$stats['suppliers_registered_master']})");
         return $map;
     }
 
@@ -500,29 +548,62 @@ class PskloudImportService
     private function importProductsAndLots(
         string $workDir,
         array $categoryMap,
+        bool $syncMaster,
         bool $dryRun,
         array &$stats,
         callable $log
     ): array {
         $map = [];
         $existingByBarcode = [];
+        $existingIds = [];
         foreach (Product::withoutGlobalScope('not_pending')->withTrashed()->select(['id', 'barcode'])->get() as $prod) {
+            $existingIds[(int) $prod->id] = true;
             $bc = trim((string) $prod->barcode);
             if ($bc !== '') {
                 $existingByBarcode[$bc] = (int) $prod->id;
             }
         }
 
-        $lotsToInsert = [];
-        $now = now();
-
+        // Pre-cargar filas para consulta bulk contra el Catálogo Maestro
+        $rows = [];
+        $barcodes = [];
         foreach ($this->readJsonl($workDir, 'products') as $row) {
             $code = trim((string) ($row['code'] ?? ''));
-            $barcode = trim((string) ($row['barcode'] ?? $code));
             $name = trim((string) ($row['name'] ?? ''));
             if ($code === '' || $name === '') {
                 continue;
             }
+            $barcode = trim((string) ($row['barcode'] ?? $code));
+            $rows[] = $row;
+            if ($barcode !== '') {
+                $barcodes[] = $barcode;
+            }
+        }
+
+        $masterMap = [];
+        if ($syncMaster && !empty($barcodes)) {
+            $uniqueBarcodes = array_values(array_unique($barcodes));
+            foreach (array_chunk($uniqueBarcodes, 500) as $bcChunk) {
+                try {
+                    $found = $this->masterClient->lookupBulk($bcChunk);
+                    if (is_array($found)) {
+                        foreach ($found as $bcKey => $masterItem) {
+                            $masterMap[(string) $bcKey] = $masterItem;
+                        }
+                    }
+                } catch (\Throwable) {
+                    // Continuar si falla la consulta en bloque
+                }
+            }
+        }
+
+        $lotsToInsert = [];
+        $now = now();
+
+        foreach ($rows as $row) {
+            $code = trim((string) ($row['code'] ?? ''));
+            $barcode = trim((string) ($row['barcode'] ?? $code));
+            $name = trim((string) ($row['name'] ?? ''));
 
             $costUsd = max(0.0, round((float) ($row['cost_usd'] ?? 0), 4));
             $priceUsd = max(0.0, round((float) ($row['price_usd'] ?? 0), 4));
@@ -532,6 +613,34 @@ class PskloudImportService
                 $categoryId = null;
             }
 
+            // 1. Homologar contra el Catálogo Maestro; si no existe el barcode, registrarlo en el Master para obtener su ID oficial
+            $masterProduct = $masterMap[$barcode] ?? $masterMap[$code] ?? null;
+            if ($syncMaster) {
+                if ($masterProduct && !empty($masterProduct['id'])) {
+                    $stats['products_matched_master']++;
+                } elseif (!$dryRun) {
+                    try {
+                        $createdMaster = $this->masterClient->registerProductInMaster([
+                            'name' => mb_substr($name, 0, 255),
+                            'barcode' => mb_substr($barcode, 0, 100),
+                            'unit_cost' => $costUsd,
+                            'sale_price' => $priceUsd > 0 ? $priceUsd : $costUsd,
+                            'unit_of_measure' => 'UND',
+                        ]);
+                        if ($createdMaster && !empty($createdMaster['id'])) {
+                            $masterProduct = $createdMaster;
+                            $masterMap[$barcode] = $createdMaster;
+                            $stats['products_registered_master']++;
+                        }
+                    } catch (\Throwable) {
+                        // Si el Master falla en un registro puntual, continuar con ID local
+                    }
+                } else {
+                    $stats['products_registered_master']++;
+                }
+            }
+
+            $masterId = ($masterProduct && !empty($masterProduct['id'])) ? (int) $masterProduct['id'] : null;
             $productId = $existingByBarcode[$barcode] ?? $existingByBarcode[$code] ?? null;
 
             if ($productId !== null) {
@@ -547,7 +656,7 @@ class PskloudImportService
                 $stats['products_updated']++;
             } else {
                 if (!$dryRun) {
-                    $productId = (int) DB::table('products')->insertGetId([
+                    $payload = [
                         'name' => mb_substr($name, 0, 255),
                         'barcode' => mb_substr($barcode, 0, 100),
                         'category_id' => $categoryId,
@@ -559,7 +668,17 @@ class PskloudImportService
                         'lotification_completed' => $stock > 0,
                         'created_at' => $now,
                         'updated_at' => $now,
-                    ]);
+                    ];
+
+                    if ($masterId !== null && !isset($existingIds[$masterId])) {
+                        $payload['id'] = $masterId;
+                        DB::table('products')->insert($payload);
+                        $productId = $masterId;
+                    } else {
+                        $productId = (int) DB::table('products')->insertGetId($payload);
+                    }
+                    $existingIds[$productId] = true;
+
                     if ($stock > 0) {
                         $lotsToInsert[] = [
                             'product_id' => $productId,
@@ -574,7 +693,7 @@ class PskloudImportService
                         ];
                     }
                 } else {
-                    $productId = 0;
+                    $productId = $masterId ?? 0;
                     if ($stock > 0) {
                         $stats['lots_created']++;
                     }
@@ -594,7 +713,7 @@ class PskloudImportService
             }
         }
 
-        $log("Productos -> creados: {$stats['products_created']}, actualizados: {$stats['products_updated']}, lotes: {$stats['lots_created']}");
+        $log("Productos -> creados: {$stats['products_created']}, actualizados: {$stats['products_updated']}, Master match: {$stats['products_matched_master']}, nuevos en Master: {$stats['products_registered_master']}, lotes: {$stats['lots_created']}");
         return $map;
     }
 

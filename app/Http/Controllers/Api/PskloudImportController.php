@@ -74,6 +74,7 @@ class PskloudImportController extends Controller
 
             $stats = $this->service->import($fullPath, [
                 'dry_run' => $dryRun,
+                'sync_master' => array_key_exists('sync_master', $validated) ? (bool) $validated['sync_master'] : true,
                 'skip_orders' => (bool) ($validated['skip_orders'] ?? false),
                 'skip_order_details' => (bool) ($validated['skip_order_details'] ?? false),
                 'chunk' => (int) ($validated['chunk'] ?? 500),

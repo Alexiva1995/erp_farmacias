@@ -13,6 +13,7 @@ const importResult = ref(null)
 
 const options = reactive({
   dry_run: true,
+  sync_master: true,
   skip_orders: false,
   skip_order_details: false,
   chunk: 500,
@@ -55,10 +56,14 @@ const resultRows = computed(() => {
   const labels = {
     categories: 'Categorías procesadas',
     suppliers: 'Proveedores procesados',
+    suppliers_matched_master: 'Proveedores homologados en Master',
+    suppliers_registered_master: 'Proveedores registrados nuevos en Master',
     clients: 'Clientes procesados',
     exchange_rates: 'Tasas leídas',
     products_created: 'Productos creados',
     products_updated: 'Productos actualizados',
+    products_matched_master: 'Productos homologados en Master',
+    products_registered_master: 'Productos registrados nuevos en Master',
     lots_created: 'Lotes iniciales creados',
     invoices_created: 'Facturas de compra creadas',
     cash_closings_created: 'Cierres de caja creados',
@@ -88,6 +93,7 @@ const buildFormData = (includeOptions = false) => {
   formData.append('package', selectedFile.value)
   if (includeOptions) {
     formData.append('dry_run', options.dry_run ? '1' : '0')
+    formData.append('sync_master', options.sync_master ? '1' : '0')
     formData.append('skip_orders', options.skip_orders ? '1' : '0')
     formData.append('skip_order_details', options.skip_order_details ? '1' : '0')
     formData.append('chunk', String(options.chunk || 500))
@@ -270,6 +276,14 @@ const executeImport = async () => {
             v-model="options.dry_run"
             color="warning"
             label="Modo simulación (Dry-run, no escribe en BD)"
+            hide-details
+            class="mb-3"
+          />
+
+          <VSwitch
+            v-model="options.sync_master"
+            color="success"
+            label="Enlazar y crear faltantes en Catálogo Maestro"
             hide-details
             class="mb-3"
           />
