@@ -1,5 +1,10 @@
 <script setup lang="js">
+import { computed } from 'vue'
 import { VDateInput } from 'vuetify/labs/VDateInput';
+import { useBrandingStore } from '@/stores/branding'
+
+const brandingStore = useBrandingStore()
+const isContactOptional = computed(() => !!brandingStore?.settings?.tpv_optional_client_contact)
 
 const props= defineProps({
   modalFormulario: {type: Boolean, required: true},
@@ -214,7 +219,7 @@ function formatearFechaCompleta(fechaInput) {
                 <VCol cols="12" sm="6">
                   <VTextField
                     v-model="formData.phone"
-                    label="Teléfono *"
+                    :label="isContactOptional ? 'Teléfono (Opcional)' : 'Teléfono *'"
                     placeholder="Ej: 04141234567, 04121234567"
                     prepend-inner-icon="tabler-phone"
                     :counter="11"
@@ -259,7 +264,7 @@ function formatearFechaCompleta(fechaInput) {
                 <VCol cols="12">
                   <VTextarea
                     v-model="formData.address"
-                    label="Dirección de Domicilio"
+                    :label="isContactOptional ? 'Dirección de Domicilio (Opcional)' : 'Dirección de Domicilio *'"
                     placeholder="Dirección completa para entregas"
                     rows="2"
                     :error-messages="formError.address"

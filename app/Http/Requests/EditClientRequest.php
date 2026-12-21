@@ -31,6 +31,9 @@ class EditClientRequest extends FormRequest
      */
     public function rules(): array
     {
+        $contactOptional = $this->isClientContactOptional();
+        $contactRule = $contactOptional ? 'nullable|string' : 'required|string';
+
         return [
             //
             "id" => "required|numeric|exists:clients,id",
@@ -49,12 +52,24 @@ class EditClientRequest extends FormRequest
 
             ],
             "identification" => "required|string|min:7|max:9",
-            "phone" => "required|string",
-            "address" => "required|string",
+            "phone" => $contactRule,
+            "address" => $contactRule,
             "company_id" => "nullable|exists:companies,id",
             "birthdate" => "nullable|date",
             "is_spe" => "nullable|boolean",
         ];
+    }
+
+    protected function isClientContactOptional(): bool
+    {
+        try {
+            if (!\Illuminate\Support\Facades\Schema::hasColumn('general_settings', 'tpv_optional_client_contact')) {
+                return false;
+            }
+            return (bool) \App\Models\GeneralSetting::query()->value('tpv_optional_client_contact');
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     public function withValidator(Validator $validator): void
@@ -87,7 +102,9 @@ class EditClientRequest extends FormRequest
     protected function validatePhoneRules(Validator $validator, ?string $phone, ?int $ignoreClientId = null): void
     {
         if (empty($phone)) {
-            $validator->errors()->add('phone', 'El número de teléfono es obligatorio.');
+            if (!$this->isClientContactOptional()) {
+                $validator->errors()->add('phone', 'El número de teléfono es obligatorio.');
+            }
             return;
         }
 
