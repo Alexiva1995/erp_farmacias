@@ -117,6 +117,46 @@ class Product extends Model
                 // Silenciar si la tabla aún no existe en entornos heredados o migraciones en curso
             }
         });
+
+        static::updated(function (Product $product): void {
+            if (!$product->wasChanged('group_id')) {
+                return;
+            }
+            if (!function_exists('tenancy') || !tenancy()->initialized) {
+                return;
+            }
+            try {
+                $masterConn = 'master_catalog';
+                if (!\Illuminate\Support\Facades\Schema::connection($masterConn)->hasTable('products')) {
+                    return;
+                }
+                $groupId = $product->group_id !== null ? (int) $product->group_id : null;
+                if ($groupId !== null && \Illuminate\Support\Facades\Schema::connection($masterConn)->hasTable('groups_products')) {
+                    $localGroup = \Illuminate\Support\Facades\DB::table('groups_products')->where('id', $groupId)->first();
+                    if ($localGroup) {
+                        \Illuminate\Support\Facades\DB::connection($masterConn)
+                            ->table('groups_products')
+                            ->updateOrInsert(
+                                ['id' => (int) $localGroup->id],
+                                [
+                                    'name' => mb_substr(trim((string) $localGroup->name), 0, 255),
+                                    'updated_at' => now(),
+                                    'created_at' => now(),
+                                ]
+                            );
+                    }
+                }
+                \Illuminate\Support\Facades\DB::connection($masterConn)
+                    ->table('products')
+                    ->where('id', (int) $product->id)
+                    ->update([
+                        'group_id' => $groupId,
+                        'updated_at' => now(),
+                    ]);
+            } catch (\Throwable) {
+                // No interrumpir operación del tenant si el Master no está accesible
+            }
+        });
     }
 
     /**

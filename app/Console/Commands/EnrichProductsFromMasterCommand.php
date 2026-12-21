@@ -80,7 +80,7 @@ class EnrichProductsFromMasterCommand extends Command
 
         try {
             // 1. Sincronizar catálogos auxiliares conservando sus IDs oficiales del Master
-            foreach (['laboratories', 'categories', 'origins', 'groups'] as $table) {
+            foreach (['laboratories', 'categories', 'origins', 'groups_products'] as $table) {
                 if (!Schema::connection($masterConn)->hasTable($table) || !Schema::hasTable($table)) {
                     continue;
                 }

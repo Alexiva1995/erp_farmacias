@@ -112,6 +112,7 @@ class MasterCatalogService
         $labIds = $products->pluck('laboratory_id')->filter()->unique()->toArray();
         $catIds = $products->pluck('category_id')->filter()->unique()->toArray();
         $origIds = $products->pluck('origin_id')->filter()->unique()->toArray();
+        $groupIds = $products->pluck('group_id')->filter()->unique()->toArray();
 
         $labs = !empty($labIds) && Schema::connection($conn)->hasTable('laboratories')
             ? DB::connection($conn)->table('laboratories')->whereIn('id', $labIds)->pluck('name', 'id')->toArray()
@@ -121,6 +122,9 @@ class MasterCatalogService
             : [];
         $origs = !empty($origIds) && Schema::connection($conn)->hasTable('origins')
             ? DB::connection($conn)->table('origins')->whereIn('id', $origIds)->pluck('name', 'id')->toArray()
+            : [];
+        $groups = !empty($groupIds) && Schema::connection($conn)->hasTable('groups_products')
+            ? DB::connection($conn)->table('groups_products')->whereIn('id', $groupIds)->pluck('name', 'id')->toArray()
             : [];
 
         $results = [];
@@ -134,6 +138,8 @@ class MasterCatalogService
                 'laboratory_name'   => $labs[$product->laboratory_id] ?? null,
                 'category_id'       => $product->category_id,
                 'category_name'     => $cats[$product->category_id] ?? null,
+                'group_id'          => $product->group_id ?? null,
+                'group_name'        => $groups[$product->group_id] ?? null,
                 'origin_id'         => $product->origin_id,
                 'origin_name'       => $origs[$product->origin_id] ?? null,
                 'description'       => $product->description,

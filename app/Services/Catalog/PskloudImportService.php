@@ -637,6 +637,7 @@ class PskloudImportService
         $masterLabsCache = [];
         $masterCatsCache = [];
         $masterOriginsCache = [];
+        $masterGroupsCache = [];
 
         foreach ($rows as $row) {
             $code = trim((string) ($row['code'] ?? ''));
@@ -697,6 +698,9 @@ class PskloudImportService
                 $masterOrigId = !$dryRun
                     ? $this->ensureMasterCatalogRow('origins', isset($masterProduct['origin_id']) ? (int) $masterProduct['origin_id'] : null, $masterProduct['origin_name'] ?? null, $masterOriginsCache)
                     : (isset($masterProduct['origin_id']) ? (int) $masterProduct['origin_id'] : null);
+                $masterGroupId = !$dryRun
+                    ? $this->ensureMasterCatalogRow('groups_products', isset($masterProduct['group_id']) ? (int) $masterProduct['group_id'] : null, $masterProduct['group_name'] ?? null, $masterGroupsCache)
+                    : (isset($masterProduct['group_id']) ? (int) $masterProduct['group_id'] : null);
 
                 if ($masterCatId !== null) {
                     $categoryId = $masterCatId;
@@ -706,6 +710,9 @@ class PskloudImportService
                 }
                 if ($masterOrigId !== null) {
                     $masterMeta['origin_id'] = $masterOrigId;
+                }
+                if ($masterGroupId !== null) {
+                    $masterMeta['group_id'] = $masterGroupId;
                 }
                 foreach (['active_ingredient', 'description', 'presentation', 'unit_of_measure', 'photo_url'] as $metaCol) {
                     if (array_key_exists($metaCol, $masterProduct) && $masterProduct[$metaCol] !== null && $masterProduct[$metaCol] !== '') {
