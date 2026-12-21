@@ -202,6 +202,11 @@ const handleReset2FA = async (id) => {
   }
 };
 
+const handleUpdateOptions = (options) => {
+  if (options.page) page.value = options.page;
+  if (options.itemsPerPage) itemsPerPage.value = options.itemsPerPage;
+};
+
 // Reiniciar la página a 1 si cambia la búsqueda o el filtro activo
 watch([search, showActiveEmployees], () => {
   page.value = 1;
@@ -262,6 +267,7 @@ onUnmounted(() => {
         :total="totalEmployees"
         :employees="employees"
         :loading="loading"
+        @update:options="handleUpdateOptions"
         @fire-employee="handleShowFireEmployeeDialog"
         @edit-employee="handleEditEmployee"
         @delete-employee="handleDeleteEmployee"
