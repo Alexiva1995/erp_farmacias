@@ -698,7 +698,7 @@ const clearClientFormErrors = () => {
   newClientFormErrors.value = {};
 };
 
-const handleOpenRegisterClient = (identification = "") => {
+const handleOpenRegisterClient = async (identification = "") => {
   clearClientFormErrors();
   const raw = String(identification || "").trim().toUpperCase();
   let idType = "V-";
@@ -722,6 +722,29 @@ const handleOpenRegisterClient = (identification = "") => {
     birthdate: null,
     is_spe: false,
   };
+
+  if (idNumber && idType === "V-") {
+    toast.info("Consultando identidad...");
+    try {
+      const cneResponse = await axios.post("/crm/clients/cne-verify", {
+        identification: idNumber,
+      });
+      if (cneResponse.status === 200 && cneResponse.data?.data) {
+        const cneData = cneResponse.data.data;
+        newClientFormData.value = {
+          ...newClientFormData.value,
+          identification: idNumber,
+          identification_type: "V-",
+          name: cneData.name || "",
+          last_name: cneData.last_name || "",
+        };
+        toast.success("Datos precargados desde CNE.");
+      }
+    } catch (cneError) {
+      // Sin resultados en CNE; se continúa con el registro manual
+    }
+  }
+
   showRegisterClientModal.value = true;
 };
 

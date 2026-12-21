@@ -70,11 +70,36 @@ export function useQuotationClient() {
       const responseData = response.data.data;
 
       if (responseData.found === false) {
-        toast.info("Cliente no encontrado. Puede continuar sin cliente o registrarlo.");
+        const rawId = String(identification || "").trim().toUpperCase();
+        const cleanNumber = rawId.replace(/[^0-9]/g, "");
         newClientFormData.value = {
           ...newClientFormData.value,
-          identification: identification,
+          identification: cleanNumber || identification,
+          identification_type: "V-",
         };
+        if (cleanNumber) {
+          toast.info("Consultando identidad...");
+          try {
+            const cneResponse = await axios.post("/crm/clients/cne-verify", {
+              identification: cleanNumber,
+            });
+            if (cneResponse.status === 200 && cneResponse.data?.data) {
+              const cneData = cneResponse.data.data;
+              newClientFormData.value = {
+                ...newClientFormData.value,
+                identification: cleanNumber,
+                identification_type: "V-",
+                name: cneData.name || "",
+                last_name: cneData.last_name || "",
+              };
+              toast.success("Datos precargados desde CNE.");
+            }
+          } catch (cneError) {
+            // Sin resultados en CNE; se permite registro manual
+          }
+        } else {
+          toast.info("Cliente no encontrado. Puede continuar sin cliente o registrarlo.");
+        }
         selectedClient.value = null;
       } else {
         const clientData = responseData.client;
