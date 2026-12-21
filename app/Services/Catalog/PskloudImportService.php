@@ -268,7 +268,8 @@ class PskloudImportService
 
     private function getRateForDate(string $date, float $fallback = 0.0): float
     {
-        if ($fallback > 0) {
+        // PSKloud suele guardar factorcamb = 1 en ventas en Bs; solo usar fallback si es una tasa real (> 1)
+        if ($fallback > 1.0) {
             return $fallback;
         }
         if (isset($this->ratesByDate[$date])) {
@@ -932,9 +933,11 @@ class PskloudImportService
             $orderDate = (string) ($row['order_date'] ?? "{$date} 00:00:00");
             $rate = $this->getRateForDate($date, (float) ($row['exchange_rate'] ?? 0));
 
-            $totalBs = round((float) ($row['total_bs'] ?? 0), 2);
-            $costBs = round((float) ($row['cost_bs'] ?? 0), 2);
-            $totalUsd = $rate > 0 ? round($totalBs / $rate, 2) : 0.0;
+            $totalBs = $this->sanitizeAmount((float) ($row['total_bs'] ?? 0));
+            $costBs = $this->sanitizeAmount((float) ($row['cost_bs'] ?? 0));
+            $taxableBaseBs = $this->sanitizeAmount((float) ($row['taxable_base_bs'] ?? 0));
+            $changeBs = $this->sanitizeAmount((float) ($row['change_bs'] ?? 0), 9999999.99);
+            $totalUsd = $rate > 0 ? $this->sanitizeAmount($totalBs / $rate) : 0.0;
 
             $cliCode = trim((string) ($row['client_code'] ?? ''));
             $cliRif = $this->normalizeId((string) ($row['client_rif'] ?? ''));
@@ -950,10 +953,10 @@ class PskloudImportService
 
             $pay = $row['pay'] ?? null;
             $paymentMethods = is_array($pay) ? [
-                ['method' => 'BS_CASH', 'amount' => (float) ($pay['cash'] ?? 0)],
-                ['method' => 'BS_CARD_DEBIT', 'amount' => (float) ($pay['card_debit'] ?? 0)],
-                ['method' => 'BS_CARD_CREDIT', 'amount' => (float) ($pay['card_credit'] ?? 0)],
-                ['method' => 'BS_OTHER', 'amount' => (float) (($pay['check'] ?? 0) + ($pay['other'] ?? 0))],
+                ['method' => 'BS_CASH', 'amount' => round((float) ($pay['cash'] ?? 0), 2)],
+                ['method' => 'BS_CARD_DEBIT', 'amount' => round((float) ($pay['card_debit'] ?? 0), 2)],
+                ['method' => 'BS_CARD_CREDIT', 'amount' => round((float) ($pay['card_credit'] ?? 0), 2)],
+                ['method' => 'BS_OTHER', 'amount' => round((float) (($pay['check'] ?? 0) + ($pay['other'] ?? 0)), 2)],
             ] : [['method' => 'BS_CASH', 'amount' => $totalBs]];
 
             $batch[] = [
@@ -961,10 +964,10 @@ class PskloudImportService
                 'seller_id' => $sellerId,
                 'cash_closing_id' => $closingId,
                 'total_amount' => $totalBs,
-                'money_returns' => round((float) ($row['change_bs'] ?? 0), 2),
+                'money_returns' => $changeBs,
                 'currency' => 'BS',
                 'total_cost' => $costBs,
-                'taxable_base' => round((float) ($row['taxable_base_bs'] ?? 0), 2),
+                'taxable_base' => $taxableBaseBs,
                 'order_date' => $this->sanitizeDateTime($orderDate),
                 'status' => ($row['status'] ?? 'Completed') === 'Cancelled' ? Order::CANCELLED : Order::COMPLETED,
                 'has_multiple_currencies' => false,
@@ -1078,5 +1081,13 @@ class PskloudImportService
         } catch (\Throwable) {
             return '2026-01-01 00:00:00';
         }
+    }
+
+    private function sanitizeAmount(float $value, float $max = 99999999.99): float
+    {
+        if (!is_finite($value) || $value < 0 || $value > $max) {
+            return 0.0;
+        }
+        return round($value, 2);
     }
 }
