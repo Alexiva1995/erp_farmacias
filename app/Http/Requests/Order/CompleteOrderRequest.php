@@ -115,6 +115,7 @@ class CompleteOrderRequest extends FormRequest
             'changeAmountUSD' => ['nullable', 'numeric', 'min:0'],
             'changeAmountInCop' => ['nullable', 'numeric', 'min:0'],
             'change_currency_mode' => ['nullable', 'string', Rule::in(['COP', 'BS', 'USD', 'MIXED'])],
+            'change_mixed_currency' => ['nullable', 'string', Rule::in(['COP', 'BS'])],
             'change_delivered_usd' => ['nullable', 'numeric', 'min:0'],
             'change_delivered_bs' => ['nullable', 'numeric', 'min:0'],
             'change_delivered_cop' => ['nullable', 'numeric', 'min:0'],

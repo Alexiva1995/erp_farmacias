@@ -388,6 +388,8 @@ export function useTpvCheckoutCalculations(props, payments, brandingStore) {
 
   // Modo de vuelto: 'COP', 'BS', 'USD', 'MIXED'
   const changeCurrencyMode = ref('COP')
+  // Moneda secundaria del vuelto mixto: 'COP' o 'BS'
+  const mixedChangeTargetCurrency = ref('COP')
   const customChangeUsdDelivered = ref(0)
 
   // Establecer modo de vuelto
@@ -400,6 +402,10 @@ export function useTpvCheckoutCalculations(props, payments, brandingStore) {
     } else {
       customChangeUsdDelivered.value = 0
     }
+  }
+
+  const setMixedChangeTargetCurrency = (currency) => {
+    mixedChangeTargetCurrency.value = currency === 'BS' ? 'BS' : 'COP'
   }
 
   // Establecer monto USD entregado
@@ -420,15 +426,27 @@ export function useTpvCheckoutCalculations(props, payments, brandingStore) {
 
   // BS a entregar efectivamente
   const effectiveChangeDeliveredBs = computed(() => {
-    if (changeCurrencyMode.value !== 'BS') {
-      return 0
+    if (changeCurrencyMode.value === 'BS') {
+      return changeAmountInBs.value
     }
-    return changeAmountInBs.value
+    if (changeCurrencyMode.value === 'MIXED' && mixedChangeTargetCurrency.value === 'BS') {
+      const usdDelivered = effectiveChangeDeliveredUsd.value
+      const remainingUsdChange = Math.max(0, roundToTwoDecimalPlaces(changeAmountInUsd.value - usdDelivered))
+      if (remainingUsdChange <= 0.001) {
+        return 0
+      }
+      const bsRate = getEffectiveRate('USD', 'BS')
+      return bsRate > 0 ? roundToTwoDecimalPlaces(remainingUsdChange * bsRate) : 0
+    }
+    return 0
   })
 
   // COP a entregar efectivamente
   const effectiveChangeDeliveredCop = computed(() => {
     if (changeCurrencyMode.value === 'BS') {
+      return 0
+    }
+    if (changeCurrencyMode.value === 'MIXED' && mixedChangeTargetCurrency.value === 'BS') {
       return 0
     }
     if (changeCurrencyMode.value === 'COP') {
@@ -480,11 +498,13 @@ export function useTpvCheckoutCalculations(props, payments, brandingStore) {
     changeAmountInCop,
     showChangeAmount,
     changeCurrencyMode,
+    mixedChangeTargetCurrency,
     customChangeUsdDelivered,
     effectiveChangeDeliveredUsd,
     effectiveChangeDeliveredBs,
     effectiveChangeDeliveredCop,
     setChangeCurrencyMode,
+    setMixedChangeTargetCurrency,
     setCustomChangeUsdDelivered,
   }
 }

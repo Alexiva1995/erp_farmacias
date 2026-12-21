@@ -120,11 +120,13 @@ const {
   changeAmountInBs,
   showChangeAmount,
   changeCurrencyMode,
+  mixedChangeTargetCurrency,
   customChangeUsdDelivered,
   effectiveChangeDeliveredUsd,
   effectiveChangeDeliveredBs,
   effectiveChangeDeliveredCop,
   setChangeCurrencyMode,
+  setMixedChangeTargetCurrency,
   setCustomChangeUsdDelivered,
 } = useTpvCheckoutCalculations(props, payments, brandingStore);
 
@@ -181,6 +183,7 @@ const {
   currentProgress,
   brandingStore,
   changeCurrencyMode,
+  mixedChangeTargetCurrency,
   effectiveChangeDeliveredUsd,
   effectiveChangeDeliveredBs,
   effectiveChangeDeliveredCop,
@@ -342,6 +345,7 @@ const activeDiscountDisplay = computed(() => {
                 :change-amount-in-bs="changeAmountInBs"
                 :enable-custom-change-currency="brandingStore?.settings?.enable_custom_change_currency"
                 :change-currency-mode="changeCurrencyMode"
+                :mixed-change-target-currency="mixedChangeTargetCurrency"
                 :custom-change-usd-delivered="customChangeUsdDelivered"
                 :effective-change-delivered-usd="effectiveChangeDeliveredUsd"
                 :effective-change-delivered-bs="effectiveChangeDeliveredBs"
@@ -364,6 +368,7 @@ const activeDiscountDisplay = computed(() => {
                 @handle-payment-enter="handlePaymentEnter"
                 @remove-payment="removePaymentFromSummary"
                 @update:change-currency-mode="setChangeCurrencyMode"
+                @update:mixed-change-target-currency="setMixedChangeTargetCurrency"
                 @update:custom-change-usd-delivered="setCustomChangeUsdDelivered"
               />
             </div>

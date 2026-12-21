@@ -51,6 +51,7 @@ const props = defineProps({
   changeAmountInBs: { type: Number, default: 0 },
   enableCustomChangeCurrency: { type: Boolean, default: false },
   changeCurrencyMode: { type: String, default: 'COP' },
+  mixedChangeTargetCurrency: { type: String, default: 'COP' },
   customChangeUsdDelivered: { type: [Number, String], default: 0 },
   effectiveChangeDeliveredUsd: { type: Number, default: 0 },
   effectiveChangeDeliveredBs: { type: Number, default: 0 },
@@ -90,6 +91,7 @@ const emit = defineEmits([
   "handle-payment-enter",
   "remove-payment",
   "update:change-currency-mode",
+  "update:mixed-change-target-currency",
   "update:custom-change-usd-delivered",
 ]);
 </script>
@@ -510,8 +512,29 @@ const emit = defineEmits([
                 </div>
               </div>
 
-              <!-- CASO 3: Vuelto MIXTO (USD + COP) -->
+              <!-- CASO 3: Vuelto MIXTO (USD + COP o BS) -->
               <div v-else-if="changeCurrencyMode === 'MIXED'">
+                <div class="mb-2">
+                  <div class="text-caption font-weight-bold text-medium-emphasis mb-1">
+                    Restante en:
+                  </div>
+                  <VBtnToggle
+                    :model-value="mixedChangeTargetCurrency"
+                    mandatory
+                    density="compact"
+                    color="primary"
+                    class="w-100 rounded-lg border bg-surface"
+                    @update:model-value="val => emit('update:mixed-change-target-currency', val)"
+                  >
+                    <VBtn value="COP" size="x-small" class="flex-grow-1 text-none font-weight-bold" variant="text">
+                      USD + COP
+                    </VBtn>
+                    <VBtn value="BS" size="x-small" class="flex-grow-1 text-none font-weight-bold" variant="text">
+                      USD + BS (Efectivo)
+                    </VBtn>
+                  </VBtnToggle>
+                </div>
+
                 <div class="bg-surface pa-2 rounded-lg border mb-2">
                   <div class="d-flex align-center justify-space-between mb-1">
                     <span class="text-caption font-weight-bold text-high-emphasis">USD a entregar:</span>
@@ -541,9 +564,15 @@ const emit = defineEmits([
                     </span>
                   </div>
                   <div class="d-flex justify-space-between align-center">
-                    <span class="text-caption font-weight-bold text-high-emphasis">Restante en COP:</span>
+                    <span class="text-caption font-weight-bold text-high-emphasis">
+                      {{ mixedChangeTargetCurrency === 'BS' ? 'Restante en BS (Efectivo):' : 'Restante en COP:' }}
+                    </span>
                     <span class="text-subtitle-2 font-weight-bold text-primary">
-                      {{ formatCurrency(effectiveChangeDeliveredCop, 'COP') }}
+                      {{
+                        mixedChangeTargetCurrency === 'BS'
+                          ? formatCurrency(effectiveChangeDeliveredBs, 'BS')
+                          : formatCurrency(effectiveChangeDeliveredCop, 'COP')
+                      }}
                     </span>
                   </div>
                 </div>
