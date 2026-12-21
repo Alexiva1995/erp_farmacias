@@ -1,7 +1,7 @@
 <script setup lang="js">
 import { computed } from 'vue'
 import { VDateInput } from 'vuetify/labs/VDateInput';
-import { useBrandingStore } from '@/stores/branding'
+import { useBrandingStore } from '@/stores/useBrandingStore'
 
 const brandingStore = useBrandingStore()
 const isContactOptional = computed(() => !!brandingStore?.settings?.tpv_optional_client_contact)
