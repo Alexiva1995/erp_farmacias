@@ -1623,12 +1623,9 @@ class OrderActionService
                             $recipeBasePortion = isset($effectiveIngredients[$baseProductId]) ? $effectiveIngredients[$baseProductId]['portion'] : 0;
                             $portionToUse = $modPortion > 0 ? $modPortion : $recipeBasePortion;
 
-                            // Reducir o eliminar el insumo base de la receta
-                            if (isset($effectiveIngredients[$baseProductId])) {
-                                $effectiveIngredients[$baseProductId]['portion'] = max(0, $effectiveIngredients[$baseProductId]['portion'] - $portionToUse);
-                                if ($effectiveIngredients[$baseProductId]['portion'] <= 0) {
-                                    unset($effectiveIngredients[$baseProductId]);
-                                }
+                            // Eliminar el insumo base sustituido de la receta para no descontarlo
+                            if (!empty($baseProductId) && isset($effectiveIngredients[$baseProductId])) {
+                                unset($effectiveIngredients[$baseProductId]);
                             }
 
                             // Añadir el insumo sustituto (sabor) con la misma porción de la receta
@@ -2705,11 +2702,8 @@ class OrderActionService
                     : 0.0;
                 $portionToUse = $modPortion > 0 ? $modPortion : $recipeBasePortion;
 
-                if (isset($effectiveIngredients[$baseProductId])) {
-                    $effectiveIngredients[$baseProductId]['portion'] = max(0.0, $effectiveIngredients[$baseProductId]['portion'] - $portionToUse);
-                    if ($effectiveIngredients[$baseProductId]['portion'] <= 0) {
-                        unset($effectiveIngredients[$baseProductId]);
-                    }
+                if (!empty($baseProductId) && isset($effectiveIngredients[$baseProductId])) {
+                    unset($effectiveIngredients[$baseProductId]);
                 }
 
                 if (isset($effectiveIngredients[$mod->product_id])) {
