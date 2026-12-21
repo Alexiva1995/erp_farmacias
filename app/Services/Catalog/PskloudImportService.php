@@ -1044,6 +1044,7 @@ class PskloudImportService
             $batch[] = [
                 'order_id' => $orderMap[$docKey],
                 'product_id' => $productMap[$code],
+                'product_type' => 'normal',
                 'quantity' => $qty,
                 'price' => $priceBs,
                 'price_bs' => $priceBs,
