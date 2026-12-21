@@ -516,24 +516,40 @@ class PskloudImportService
 
             [$idType, $idNum] = $this->splitIdentification($rif);
             $norm = $this->normalizeId($idNum);
+
+            // Descartar identificaciones basura (ej. '.', '?', '-', vacío) y mapearlas al cliente genérico
+            if ($norm === '' || $norm === '0') {
+                $map[$code] = $genericId;
+                $stats['clients']++;
+                continue;
+            }
+
             $id = $byIdNum[$norm] ?? null;
 
             if ($id === null) {
                 if (!$dryRun) {
-                    $id = (int) DB::table('clients')->insertGetId([
-                        'identification_type' => $idType,
-                        'identification' => mb_substr($idNum, 0, 50),
-                        'name' => mb_substr($name, 0, 255),
-                        'address' => mb_substr((string) ($row['address'] ?? ''), 0, 255) ?: null,
-                        'phone' => mb_substr((string) ($row['phone'] ?? ''), 0, 50) ?: null,
-                        'email' => mb_substr((string) ($row['email'] ?? ''), 0, 150) ?: null,
-                        'client_type' => Client::CLIENT_TYPE_NUEVO,
-                        'status' => ($row['is_active'] ?? true) ? 1 : 0,
-                        'balance' => 0.0,
-                        'is_spe' => false,
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]);
+                    try {
+                        $id = (int) DB::table('clients')->insertGetId([
+                            'identification_type' => $idType,
+                            'identification' => mb_substr($idNum, 0, 50),
+                            'name' => mb_substr($name, 0, 255),
+                            'address' => mb_substr((string) ($row['address'] ?? ''), 0, 255) ?: null,
+                            'phone' => mb_substr((string) ($row['phone'] ?? ''), 0, 50) ?: null,
+                            'email' => mb_substr((string) ($row['email'] ?? ''), 0, 150) ?: null,
+                            'client_type' => Client::CLIENT_TYPE_NUEVO,
+                            'status' => ($row['is_active'] ?? true) ? 1 : 0,
+                            'balance' => 0.0,
+                            'is_spe' => false,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                    } catch (\Illuminate\Database\QueryException $e) {
+                        if (($e->errorInfo[1] ?? null) === 1062) {
+                            $id = (int) (DB::table('clients')->where('identification', mb_substr($idNum, 0, 50))->value('id') ?: $genericId);
+                        } else {
+                            throw $e;
+                        }
+                    }
                 } else {
                     $id = 0;
                 }
