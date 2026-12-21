@@ -76,6 +76,10 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+  quotationId: {
+    type: [Number, String],
+    default: null,
+  },
   onSaveQuotation: {
     type: Function,
     default: null,
@@ -447,15 +451,9 @@ const handleCopyWhatsappMessage = async () => {
 };
 const chipColor = "primary";
 
-const fetchLastQuotationNumber = async () => {
-  try {
-    const { data } = await axiosInstance.get("/tpv/quotations/last-number");
-
-    lastNumber.value = data.quotation_id + 1;
-  } catch (error) {
-    lastNumber.value = 1;
-    console.error(error);
-  }
+const fetchLastQuotationNumber = () => {
+  // El número real se asigna desde el backend apenas se agrega el primer producto
+  lastNumber.value = props.quotationId || props.quotationDetails?.id || null;
 };
 
 onMounted(() => {
@@ -473,7 +471,7 @@ onMounted(() => {
         <VCol cols="12">
           <h3 class="d-flex align-center gap-2 text-h5 font-weight-black text-primary">
             <VIcon icon="tabler-receipt" size="28" />
-            Cotización #{{ lastNumber }}
+            {{ props.quotationId ? `Cotización #${props.quotationId}` : 'Nueva Cotización' }}
             <template v-if="props.selectedClient && props.selectedClient.id">
               <span class="text-medium-emphasis font-weight-normal text-subtitle-1 ms-2">
                 — {{ props.selectedClient.name }} {{ props.selectedClient.last_name }}

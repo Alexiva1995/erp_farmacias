@@ -22,6 +22,7 @@ class StoreQuotationRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'quotation_id' => ['nullable', 'integer', 'exists:quotations,id'],
             'total_amount_usd' => ['required', 'numeric', 'min:0'],
             'total_iva_usd' => ['required', 'numeric', 'min:0'],
             'grand_total_usd' => ['required', 'numeric', 'min:0'],

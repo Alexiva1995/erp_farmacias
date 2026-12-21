@@ -251,6 +251,7 @@ const buildPayload = computed(() => {
   const grandTotal = productsUsd + ivaUsd;
 
   return {
+    quotation_id: activeQuotationId.value,
     total_amount_usd: productsUsd,
     total_iva_usd: ivaUsd,
     grand_total_usd: grandTotal,
@@ -398,6 +399,7 @@ const addProductToQuotation = async ({ productId, quantity, productData = null }
 
       quotationItems.value.push(itemToAdd);
       toast.success(`"${itemToAdd.title}" agregado a la cotización.`);
+      await ensureQuotationNumber();
     }
   } catch (error) {
     console.error("Error al agregar producto a cotización:", error);
@@ -522,8 +524,33 @@ const removeQuotationItem = (productId) => {
   toast.success("Producto eliminado exitosamente.");
 };
 
+const activeQuotationId = ref(null);
+const isReservingQuotation = ref(false);
+
+// Reserva inmediatamente el número real único de cotización en BD al agregar el primer producto
+const ensureQuotationNumber = async () => {
+  if (activeQuotationId.value || isReservingQuotation.value || quotationItems.value.length === 0) {
+    return;
+  }
+  isReservingQuotation.value = true;
+  try {
+    const response = await axios.post("/tpv/quotations", buildPayload.value);
+    const created = response.data?.quotation;
+    if (created?.id) {
+      activeQuotationId.value = created.id;
+      quotationDetails.value = created;
+    }
+  } catch (error) {
+    console.warn("No se pudo reservar el número real de cotización:", error);
+  } finally {
+    isReservingQuotation.value = false;
+  }
+};
+
 const removeQuotation = () => {
   quotationItems.value = [];
+  activeQuotationId.value = null;
+  quotationDetails.value = null;
 };
 
 const handleCurrencyChanged = (newCurrency) => {
@@ -540,6 +567,7 @@ const saveQuotation = async () => {
   try {
     const response = await axios.post("/tpv/quotations", buildPayload.value);
     quotationDetails.value = response.data.quotation;
+    activeQuotationId.value = response.data.quotation?.id ?? activeQuotationId.value;
     return response.data.quotation;
   } catch (error) {
     console.error("Error al guardar la cotización:", error);
@@ -559,6 +587,7 @@ const saveAndPrintQuotation = async () => {
   try {
     const response = await axios.post("/tpv/quotations", buildPayload.value);
     quotationDetails.value = response.data.quotation;
+    activeQuotationId.value = response.data.quotation?.id ?? activeQuotationId.value;
     toast.success("Cotización guardada exitosamente. Preparando impresión...");
     isPrinting.value = true;
     await nextTick();
@@ -690,6 +719,7 @@ onUnmounted(() => {
           v-model:client-identification="clientSearchQuery"
           :quotation-products="quotationItems"
           :quotation-details="quotationDetails"
+          :quotation-id="activeQuotationId"
           :selected-display-currency="selectedDisplayCurrency"
           :total-amount-bs="totalAmountBs"
           :total-amount-usd="totalAmountUsd"
