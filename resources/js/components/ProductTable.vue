@@ -500,11 +500,10 @@ defineExpose({
             <div class="d-flex flex-column min-width-0 flex-grow-1">
               <div class="d-flex align-center gap-1">
                 <span
-                  class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
+                  class="text-sm font-weight-black text-high-emphasis text-uppercase text-wrap"
                   :class="{ 
                     'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true)
                   }"
-                  style="max-inline-size: 240px;"
                   :title="item.name"
                 >
                   {{ item.name?.toUpperCase() || "—" }}

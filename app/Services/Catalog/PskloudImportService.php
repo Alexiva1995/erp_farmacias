@@ -592,6 +592,11 @@ class PskloudImportService
                 $existingByBarcode[$bc] = (int) $prod->id;
             }
         }
+        $productsWithLots = DB::table('product_lots')
+            ->distinct()
+            ->pluck('product_id')
+            ->flip()
+            ->all();
 
         // Pre-cargar filas para consulta bulk contra el Catálogo Maestro
         $rows = [];
@@ -678,9 +683,25 @@ class PskloudImportService
                         'unit_cost' => $costUsd > 0 ? $costUsd : DB::raw('unit_cost'),
                         'sale_price' => $priceUsd > 0 ? $priceUsd : DB::raw('sale_price'),
                         'stock' => $stock,
+                        'lotification_completed' => $stock > 0,
                         'is_active' => (bool) ($row['is_active'] ?? true),
                         'updated_at' => $now,
                     ]);
+                    // Crear lote inicial si el producto aún no tiene ningún lote registrado
+                    if ($stock > 0 && !isset($productsWithLots[$productId])) {
+                        $lotsToInsert[] = [
+                            'product_id' => $productId,
+                            'lot_number' => 'PSK-INICIAL',
+                            'expiration_date' => null,
+                            'quantity' => $stock,
+                            'status' => \App\Enums\ProductLotStatusEnum::AVAILABLE->value,
+                            'unit_cost' => $costUsd,
+                            'amount_usd' => round($costUsd * $stock, 2),
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ];
+                        $productsWithLots[$productId] = true;
+                    }
                 }
                 $stats['products_updated']++;
             } else {
