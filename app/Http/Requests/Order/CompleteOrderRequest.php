@@ -124,6 +124,7 @@ class CompleteOrderRequest extends FormRequest
             'spe_surcharge_amount' => ['nullable', 'numeric', 'min:0'],
 
             'prescription_image' => ['nullable', 'file', 'image', 'max:5120'],
+            'generate_invoice' => ['nullable', 'boolean'],
             'skip_fiscal' => ['nullable', 'boolean'],
         ];
     }

@@ -187,6 +187,7 @@ const {
   effectiveChangeDeliveredUsd,
   effectiveChangeDeliveredBs,
   effectiveChangeDeliveredCop,
+  invoiceSwitch,
 });
 
 const closeModal = () => {
@@ -287,7 +288,7 @@ const activeDiscountDisplay = computed(() => {
         </div>
         <div class="ms-6 d-flex align-center">
           <span class="text-caption font-weight-bold me-2 uppercase">Factura</span>
-          <VSwitch v-model="invoiceSwitch" density="compact" color="primary" hide-details readonly disabled />
+          <VSwitch v-model="invoiceSwitch" density="compact" color="primary" hide-details />
         </div>
         <VSpacer />
         <VBtn
