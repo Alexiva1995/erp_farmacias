@@ -433,10 +433,16 @@ class PskloudImportService
                         'created_at' => now(),
                         'updated_at' => now(),
                     ];
-                    if ($masterId !== null && !isset($existingIds[$masterId])) {
-                        $payload['id'] = $masterId;
-                        DB::table('suppliers')->insert($payload);
+                    if ($masterId !== null) {
+                        // Siempre prevalece el ID oficial del Catálogo Maestro
                         $id = $masterId;
+                        if (isset($existingIds[$masterId])) {
+                            unset($payload['created_at']);
+                            DB::table('suppliers')->where('id', $masterId)->update($payload);
+                        } else {
+                            $payload['id'] = $masterId;
+                            DB::table('suppliers')->insert($payload);
+                        }
                     } else {
                         $id = (int) DB::table('suppliers')->insertGetId($payload);
                     }
@@ -670,10 +676,16 @@ class PskloudImportService
                         'updated_at' => $now,
                     ];
 
-                    if ($masterId !== null && !isset($existingIds[$masterId])) {
-                        $payload['id'] = $masterId;
-                        DB::table('products')->insert($payload);
+                    if ($masterId !== null) {
+                        // Siempre prevalece el ID oficial del Catálogo Maestro
                         $productId = $masterId;
+                        if (isset($existingIds[$masterId])) {
+                            unset($payload['created_at']);
+                            DB::table('products')->where('id', $masterId)->update($payload);
+                        } else {
+                            $payload['id'] = $masterId;
+                            DB::table('products')->insert($payload);
+                        }
                     } else {
                         $productId = (int) DB::table('products')->insertGetId($payload);
                     }
