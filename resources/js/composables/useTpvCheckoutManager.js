@@ -29,7 +29,6 @@ export function useTpvCheckoutManager({
   effectiveChangeDeliveredUsd,
   effectiveChangeDeliveredBs,
   effectiveChangeDeliveredCop,
-  invoiceSwitch,
 }) {
   const issubmitting = ref(false)
   const receiptOrderData = ref(null)
@@ -427,9 +426,6 @@ export function useTpvCheckoutManager({
         ? (rawOrder.client?.id ?? rawOrder.client_id ?? null)
         : null
 
-      // Si el switch de factura está disponible, gobierna la emisión fiscal; de lo contrario usa props.skipFiscal
-      const shouldGenerateFiscal = invoiceSwitch !== undefined ? Boolean(invoiceSwitch.value) : !props.skipFiscal
-
       const payload = {
         order_id: orderIdNum,
         client_id: resolvedClientId,
@@ -447,8 +443,7 @@ export function useTpvCheckoutManager({
         currency: props.selectedCurrency,
         applies_spe_tax: appliesSpecialTax.value,
         spe_tax_amount: specialTaxAmount.value,
-        generate_invoice: shouldGenerateFiscal,
-        skip_fiscal: !shouldGenerateFiscal,
+        skip_fiscal: Boolean(props.skipFiscal),
       }
 
       const response = await axios.post(`/tpv/orders/${orderIdNum}/complete`, payload)
@@ -463,9 +458,6 @@ export function useTpvCheckoutManager({
         receiptPayments.value = validPayments
         currentProgress.value = 100
         emit('purchase-completed', response.data)
-        if (shouldGenerateFiscal && invoiceSwitch !== undefined) {
-          emit('print-fiscal', receiptOrderData.value)
-        }
       } else {
         toast.error(response.data?.message || 'Error al procesar la compra.')
       }

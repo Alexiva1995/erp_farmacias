@@ -37,6 +37,10 @@ const handlePrintClick = () => {
   emit('print');
 };
 
+const hasFiscalInvoiceNumber = computed(() =>
+  Boolean(props.orderData?.invoice_number || props.orderData?.fiscal_invoice_number)
+);
+
 const logoSrc = computed(() => brandingStore.settings?.app_logo || BASE64_LOGO_DATA);
 
 
@@ -148,9 +152,17 @@ const formatAsBS = (amount, fromCurrency = "BS") => {
         <VIcon icon="tabler-printer" class="me-2" />
         IMPRIMIR TICKET
       </VBtn>
-      <VBtn color="info" variant="flat" block size="large" class="rounded-lg font-weight-black" @click="emit('print-fiscal', props.orderData)">
+      <VBtn
+        v-if="!hasFiscalInvoiceNumber"
+        color="primary"
+        variant="outlined"
+        block
+        size="large"
+        class="rounded-lg font-weight-black"
+        @click="emit('print-fiscal', props.orderData)"
+      >
         <VIcon icon="tabler-file-invoice" class="me-2" />
-        FACTURA FISCAL
+        EMITIR FACTURA FISCAL
       </VBtn>
       <VBtn color="secondary" variant="tonal" block class="rounded-lg font-weight-bold" @click="emit('cancel')">
         FINALIZAR Y CERRAR

@@ -142,12 +142,12 @@ export function useTpvPrintManager({
   const printFiscalPNP = async (order) => {
     if (!order?.id) return
     try {
-      toast.info('Enviando a cola de impresión fiscal...')
-      const response = await axios.post(`/fiscal/queue/${order.id}`)
-      toast.success(response.data.message || 'Orden encolada correctamente.')
+      toast.info('Emitiendo factura fiscal...')
+      const response = await axios.post(`/tpv/orders/${order.id}/fiscal-invoice`)
+      toast.success(response.data?.message || 'Comprobante fiscal generado e impresión iniciada exitosamente.')
     } catch (error) {
-      console.error('Error al encolar impresión fiscal:', error)
-      toast.error(error.response?.data?.error || 'Error al conectar con el servidor.')
+      console.error('Error al crear e imprimir factura fiscal:', error)
+      toast.error(error.response?.data?.message || error.response?.data?.error || 'Error al crear e imprimir la factura fiscal.')
     }
   }
 

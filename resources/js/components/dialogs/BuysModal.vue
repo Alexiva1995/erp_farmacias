@@ -50,7 +50,6 @@ const dialogVisible = computed({
 });
 
 const currentProgress = ref(0);
-const invoiceSwitch = ref(true);
 const selectedCurrencyTab = ref(props.selectedCurrency || "COP");
 const payments = ref([]);
 
@@ -59,7 +58,6 @@ watch(
   (isVisible) => {
     if (isVisible) {
       currentProgress.value = 0;
-      invoiceSwitch.value = !props.skipFiscal;
       selectedCurrencyTab.value = props.selectedCurrency || "COP";
       payments.value = [
         {
@@ -187,7 +185,6 @@ const {
   effectiveChangeDeliveredUsd,
   effectiveChangeDeliveredBs,
   effectiveChangeDeliveredCop,
-  invoiceSwitch,
 });
 
 const closeModal = () => {
@@ -285,10 +282,6 @@ const activeDiscountDisplay = computed(() => {
         <div class="d-flex align-center">
           <VIcon icon="tabler-shopping-cart-check" color="primary" class="me-2" size="24" />
           <span class="text-h6 font-weight-bold letter-spacing-1 text-high-emphasis">Finalizar Compra</span>
-        </div>
-        <div class="ms-6 d-flex align-center">
-          <span class="text-caption font-weight-bold me-2 uppercase">Factura</span>
-          <VSwitch v-model="invoiceSwitch" density="compact" color="primary" hide-details />
         </div>
         <VSpacer />
         <VBtn
