@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\Client;
 use App\Models\ExchangeRate;
 use App\Models\Product;
+use App\Models\ProductLot;
 use App\Models\Quotation;
 use App\Models\QuotationProduct;
 use App\Models\Role;
@@ -59,6 +60,13 @@ class QuotationManagementTest extends TestCase
             'status' => 'Active',
             'is_active' => true,
             'iva' => 0,
+        ]);
+
+        ProductLot::create([
+            'product_id' => $this->product->id,
+            'lot_number' => 'LOT-IBU-1',
+            'expiration_date' => now()->addYear(),
+            'quantity' => 100,
         ]);
 
         $this->client = Client::create([

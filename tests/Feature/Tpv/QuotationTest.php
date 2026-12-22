@@ -4,6 +4,7 @@ namespace Tests\Feature\Tpv;
 
 use App\Models\Client;
 use App\Models\Product;
+use App\Models\ProductLot;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -24,6 +25,12 @@ class QuotationTest extends TestCase
         $product = Product::factory()->create([
             'sale_price' => 10.00,
             'is_active' => 1,
+        ]);
+        ProductLot::create([
+            'product_id' => $product->id,
+            'lot_number' => 'LOT-TEST-1',
+            'expiration_date' => now()->addYear(),
+            'quantity' => 10,
         ]);
 
         $response = $this->actingAs($user)->postJson('/api/tpv/quotations', [
@@ -62,6 +69,12 @@ class QuotationTest extends TestCase
         ]);
         $client = Client::create(['name' => 'Juan Perez', 'identification' => 'V12345678']);
         $product = Product::factory()->create();
+        ProductLot::create([
+            'product_id' => $product->id,
+            'lot_number' => 'LOT-TEST-2',
+            'expiration_date' => now()->addYear(),
+            'quantity' => 10,
+        ]);
 
         $storeResponse = $this->actingAs($user)->postJson('/api/tpv/quotations', [
             'total_amount_usd' => 15.00,
@@ -87,5 +100,37 @@ class QuotationTest extends TestCase
                 'products',
                 'client',
             ]);
+    }
+
+    public function test_cannot_store_quotation_with_zero_stock_product()
+    {
+        $user = User::create([
+            'name' => 'Test User 3',
+            'username' => 'testuser3',
+            'email' => 'test3@example.com',
+            'password_hash' => bcrypt('password'),
+        ]);
+        $client = Client::create(['name' => 'Maria Lopez', 'identification' => 'V87654321']);
+        $product = Product::factory()->create([
+            'sale_price' => 10.00,
+            'is_active' => 1,
+        ]);
+
+        $response = $this->actingAs($user)->postJson('/api/tpv/quotations', [
+            'total_amount_usd' => 10.00,
+            'total_iva_usd' => 0,
+            'grand_total_usd' => 10.00,
+            'currency' => 'USD',
+            'client_id' => $client->id,
+            'products' => [
+                [
+                    'id' => $product->id,
+                    'quantity' => 1,
+                ]
+            ]
+        ]);
+
+        $response->assertStatus(422)
+            ->assertJsonPath('error_code', 'INSUFFICIENT_STOCK');
     }
 }

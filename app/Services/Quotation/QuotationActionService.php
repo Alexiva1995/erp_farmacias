@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Quotation;
 
 use App\Enums\QuotationStatus;
+use App\Exceptions\InsufficientStockException;
 use App\Models\CashClosing;
 use App\Models\Client;
 use App\Models\Order;
@@ -60,6 +61,9 @@ class QuotationActionService
             $now = now();
             $taxExemptValue = ($validatedData['total_iva_usd'] > 0) ? 1 : 0;
 
+            // Validar stock disponible de los productos (excluyendo platillos sin product_id)
+            $this->validateProductsStock($validatedData['products']);
+
             $quotationId = !empty($validatedData['quotation_id']) ? (int) $validatedData['quotation_id'] : null;
             $payload = [
                 'currency' => Quotation::normalizeCurrencyForDb($validatedData['currency'] ?? 'USD'),
@@ -108,10 +112,74 @@ class QuotationActionService
             DB::commit();
             $quotation->load(['client', 'creator', 'lockedBy', 'products.product', 'products.dish']);
             return $quotation;
+        } catch (InsufficientStockException $e) {
+            DB::rollBack();
+            throw $e;
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error('Error creating quotation: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
             throw $e;
+        }
+    }
+
+    /**
+     * Valida que cada producto agregado a la cotización tenga stock válido suficiente.
+     *
+     * @param array<int, array<string, mixed>> $productsData
+     * @throws InsufficientStockException
+     */
+    private function validateProductsStock(array $productsData): void
+    {
+        $requestedByProduct = [];
+        foreach ($productsData as $itemData) {
+            $productId = isset($itemData['id']) ? (int) $itemData['id'] : 0;
+            if ($productId <= 0) {
+                continue;
+            }
+            $requestedByProduct[$productId] = ($requestedByProduct[$productId] ?? 0) + (int) ($itemData['quantity'] ?? 0);
+        }
+
+        if (empty($requestedByProduct)) {
+            return;
+        }
+
+        $products = Product::query()
+            ->select(['id', 'name'])
+            ->whereIn('id', array_keys($requestedByProduct))
+            ->withSum(['lots as valid_stock_sum' => function ($query) {
+                $query->where('quantity', '>', 0)
+                    ->where(function ($q) {
+                        $q->whereNull('expiration_date')
+                            ->orWhere('expiration_date', '>=', now());
+                    });
+            }], 'quantity')
+            ->get()
+            ->keyBy('id');
+
+        foreach ($requestedByProduct as $productId => $requestedQty) {
+            $product = $products->get($productId);
+            if (!$product) {
+                continue;
+            }
+
+            $availableStock = (int) ($product->valid_stock_sum ?? 0);
+            if ($availableStock <= 0) {
+                throw new InsufficientStockException(
+                    $product->name,
+                    0,
+                    $requestedQty,
+                    "El producto \"{$product->name}\" no tiene stock disponible."
+                );
+            }
+
+            if ($requestedQty > $availableStock) {
+                throw new InsufficientStockException(
+                    $product->name,
+                    $availableStock,
+                    $requestedQty,
+                    "No hay suficiente stock para \"{$product->name}\". Disponible: {$availableStock}. Solicitado: {$requestedQty}."
+                );
+            }
         }
     }
 

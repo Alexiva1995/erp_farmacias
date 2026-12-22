@@ -183,6 +183,10 @@ const handleAddProduct = (productId) => {
   if (quantityToAdd === null || quantityToAdd === undefined || quantityToAdd <= 0) return;
   // Se pasa el objeto completo del producto para evitar un GET extra al agregar
   const productData = props.products.find((p) => p.id === productId) || null;
+  if (Number(productData?.valid_stock_sum ?? 0) <= 0) {
+    inputQuantities.value.set(productId, 0);
+    return;
+  }
   emit("add-product", { productId, quantity: quantityToAdd, productData });
   inputQuantities.value.set(productId, 1);
 };
@@ -206,8 +210,9 @@ const handleAddDish = (dishId) => {
 watch(() => props.products, (newProducts) => {
   const newOrderMap = new Map();
   newProducts.forEach((product) => {
-    let currentQty = product.valid_stock_sum === 0 ? 0 : (inputQuantities.value.get(product.id) || 1);
-    if (currentQty > product.valid_stock_sum && product.valid_stock_sum > 0) currentQty = product.valid_stock_sum;
+    const validStock = Number(product.valid_stock_sum ?? 0);
+    let currentQty = validStock <= 0 ? 0 : (inputQuantities.value.get(product.id) || 1);
+    if (currentQty > validStock && validStock > 0) currentQty = validStock;
     newOrderMap.set(product.id, currentQty);
   });
   inputQuantities.value = newOrderMap;
@@ -215,9 +220,9 @@ watch(() => props.products, (newProducts) => {
 
 const handleInputOrderChange = (productId, val) => {
   let cleanVal = parseInt(val);
-  const maxQty = props.products.find((p) => p.id === productId)?.valid_stock_sum ?? 0;
+  const maxQty = Number(props.products.find((p) => p.id === productId)?.valid_stock_sum ?? 0);
   if (isNaN(cleanVal) || cleanVal < 0) cleanVal = 0;
-  if (maxQty === 0) cleanVal = 0;
+  if (maxQty <= 0) cleanVal = 0;
   else if (cleanVal > maxQty) cleanVal = maxQty;
   inputQuantities.value.set(productId, cleanVal);
 };

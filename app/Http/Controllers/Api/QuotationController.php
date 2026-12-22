@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\InsufficientStockException;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Quotation;
@@ -63,6 +64,8 @@ class QuotationController extends Controller
                 'message'   => 'Cotización guardada exitosamente.',
                 'quotation' => new \App\Http\Resources\QuotationResource($quotation),
             ], 201);
+        } catch (InsufficientStockException $e) {
+            return $e->render($request);
         } catch (\Exception $e) {
             Log::error('Error al procesar solicitud de creación de cotización en el controlador: ' . $e->getMessage(), [
                 'request_data' => $request->validated(),
@@ -167,6 +170,8 @@ class QuotationController extends Controller
                 'message'   => 'Precotización actualizada exitosamente.',
                 'quotation' => new \App\Http\Resources\QuotationResource($quotation),
             ]);
+        } catch (InsufficientStockException $e) {
+            return $e->render($request);
         } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
             return response()->json(['message' => $e->getMessage()], $e->getStatusCode());
         } catch (\Throwable $e) {

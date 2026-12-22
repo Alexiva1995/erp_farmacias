@@ -396,8 +396,13 @@ const addProductToQuotation = async ({ productId, quantity, productData = null }
       productDetails = response.data;
     }
 
-    const availableQuantity = productDetails.valid_stock_sum ?? 0;
-    if (quantity > availableQuantity && availableQuantity > 0) {
+    const availableQuantity = Number(productDetails.valid_stock_sum ?? 0);
+    if (availableQuantity <= 0) {
+      toast.error(`El producto "${productDetails.name}" no tiene stock disponible.`);
+      return;
+    }
+
+    if (quantity > availableQuantity) {
       toast.error(
         `No hay suficiente stock para "${productDetails.name}". Disponible: ${availableQuantity}. Solicitado: ${quantity}.`,
       );
@@ -411,7 +416,7 @@ const addProductToQuotation = async ({ productId, quantity, productData = null }
       const currentSelectedQuantity = quotationItems.value[existingItemIndex].selectedQuantity;
       const newTotalSelectedQuantity = currentSelectedQuantity + quantity;
 
-      if (newTotalSelectedQuantity > availableQuantity && availableQuantity > 0) {
+      if (newTotalSelectedQuantity > availableQuantity) {
         toast.warning(`Ya se agregó la cantidad máxima disponible de "${productDetails.name}"`);
         quotationItems.value[existingItemIndex].selectedQuantity = availableQuantity;
       } else {
@@ -739,7 +744,7 @@ const saveAndPrintQuotation = async () => {
     }, 500);
   } catch (error) {
     console.error("Error al guardar o imprimir la cotización:", error);
-    toast.error("Error al guardar o imprimir la cotización.");
+    toast.error(error.response?.data?.message || "Error al guardar o imprimir la cotización.");
     isPrinting.value = false;
   } finally {
     isSaving.value = false;

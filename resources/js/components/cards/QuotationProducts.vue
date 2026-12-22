@@ -419,7 +419,7 @@ const handleSaveQuotation = async () => {
     if (error == noProductsError) {
       toast.error("No hay productos en la cotización para guardar.");
     } else {
-      toast.error("Hubo un error al guardar la cotización");
+      toast.error(error.response?.data?.message || "Hubo un error al guardar la cotización");
       console.error("Error trying to save quotation", error);
     }
   }
