@@ -28,6 +28,7 @@ class StoreQuotationRequest extends FormRequest
             'grand_total_usd' => ['required', 'numeric', 'min:0'],
             'client_id' => ['nullable', 'numeric', 'exists:clients,id'],
             'currency' => ['required', 'string', 'in:USD,usd,BS,bs,Bs,VES,ves,COP,cop'],
+            'status' => ['nullable', 'string', 'in:draft,open'],
             'notes' => ['nullable', 'string', 'max:500'],
             'products' => ['required', 'array', 'min:1'],
             'products.*.id' => ['nullable', 'required_without:products.*.dish_id', 'exists:products,id'],

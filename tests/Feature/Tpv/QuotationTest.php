@@ -133,4 +133,81 @@ class QuotationTest extends TestCase
         $response->assertStatus(422)
             ->assertJsonPath('error_code', 'INSUFFICIENT_STOCK');
     }
+
+    public function test_draft_quotation_is_hidden_from_tpv_today_until_finalized()
+    {
+        $user = User::create([
+            'name' => 'Test User 4',
+            'username' => 'testuser4',
+            'email' => 'test4@example.com',
+            'password_hash' => bcrypt('password'),
+        ]);
+        $client = Client::create(['name' => 'Carlos Diaz', 'identification' => 'V11223344']);
+        $product = Product::factory()->create([
+            'sale_price' => 10.00,
+            'is_active' => 1,
+        ]);
+        ProductLot::create([
+            'product_id' => $product->id,
+            'lot_number' => 'LOT-TEST-4',
+            'expiration_date' => now()->addYear(),
+            'quantity' => 5,
+        ]);
+
+        // Crear borrador (reserva de número al agregar primer producto)
+        $draftResponse = $this->actingAs($user)->postJson('/api/tpv/quotations', [
+            'total_amount_usd' => 10.00,
+            'total_iva_usd' => 0,
+            'grand_total_usd' => 10.00,
+            'currency' => 'USD',
+            'status' => 'draft',
+            'client_id' => $client->id,
+            'products' => [
+                [
+                    'id' => $product->id,
+                    'quantity' => 1,
+                ]
+            ]
+        ]);
+
+        $draftResponse->assertStatus(201)
+            ->assertJsonPath('quotation.status', 'draft');
+        $quotationId = $draftResponse->json('quotation.id');
+
+        // No debe aparecer en bandeja de TPV hoy
+        $todayDraft = $this->actingAs($user)->getJson('/api/tpv/quotations/today');
+        $todayDraft->assertStatus(200)
+            ->assertJsonPath('counts.open', 0)
+            ->assertJsonCount(0, 'data');
+
+        // No debe poder pasar a caja mientras sea borrador
+        $checkoutDraft = $this->actingAs($user)->postJson("/api/tpv/quotations/{$quotationId}/checkout");
+        $checkoutDraft->assertStatus(409);
+
+        // Finalizar cotización (marcar como lista para caja)
+        $finalizeResponse = $this->actingAs($user)->putJson("/api/tpv/quotations/{$quotationId}", [
+            'total_amount_usd' => 10.00,
+            'total_iva_usd' => 0,
+            'grand_total_usd' => 10.00,
+            'currency' => 'USD',
+            'status' => 'open',
+            'client_id' => $client->id,
+            'products' => [
+                [
+                    'id' => $product->id,
+                    'quantity' => 1,
+                ]
+            ]
+        ]);
+
+        $finalizeResponse->assertStatus(200)
+            ->assertJsonPath('quotation.status', 'open');
+
+        // Ahora sí debe aparecer en bandeja de TPV hoy como abierta
+        $todayOpen = $this->actingAs($user)->getJson('/api/tpv/quotations/today?status=open');
+        $todayOpen->assertStatus(200)
+            ->assertJsonPath('counts.open', 1)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $quotationId);
+    }
 }

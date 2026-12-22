@@ -608,7 +608,10 @@ const ensureQuotationNumber = async () => {
   }
   isReservingQuotation.value = true;
   try {
-    const response = await axios.post("/tpv/quotations", buildPayload.value);
+    const response = await axios.post("/tpv/quotations", {
+      ...buildPayload.value,
+      status: "draft",
+    });
     const created = response.data?.quotation;
     if (created?.id) {
       activeQuotationId.value = created.id;
@@ -648,9 +651,10 @@ const saveQuotation = async () => {
     const endpoint = activeQuotationId.value
       ? `/tpv/quotations/${activeQuotationId.value}`
       : "/tpv/quotations";
+    const finalizePayload = { ...buildPayload.value, status: "open" };
     const response = activeQuotationId.value
-      ? await axios.put(endpoint, buildPayload.value)
-      : await axios.post(endpoint, buildPayload.value);
+      ? await axios.put(endpoint, finalizePayload)
+      : await axios.post(endpoint, finalizePayload);
     quotationDetails.value = response.data.quotation;
     activeQuotationId.value = response.data.quotation?.id ?? activeQuotationId.value;
     return response.data.quotation;
@@ -673,9 +677,10 @@ const saveAndPrintQuotation = async () => {
     const endpoint = activeQuotationId.value
       ? `/tpv/quotations/${activeQuotationId.value}`
       : "/tpv/quotations";
+    const finalizePayload = { ...buildPayload.value, status: "open" };
     const response = activeQuotationId.value
-      ? await axios.put(endpoint, buildPayload.value)
-      : await axios.post(endpoint, buildPayload.value);
+      ? await axios.put(endpoint, finalizePayload)
+      : await axios.post(endpoint, finalizePayload);
     quotationDetails.value = response.data.quotation;
     activeQuotationId.value = response.data.quotation?.id ?? activeQuotationId.value;
     toast.success("Cotización guardada exitosamente. Preparando impresión...");

@@ -75,6 +75,8 @@ class QuotationActionService
                 'notes' => $validatedData['notes'] ?? null,
             ];
 
+            $requestedStatus = $validatedData['status'] ?? null;
+
             // Si ya se reservó o se está editando una cotización existente, actualizar la misma fila
             if ($quotationId !== null) {
                 $quotation = Quotation::lockForUpdate()->findOrFail($quotationId);
@@ -86,12 +88,19 @@ class QuotationActionService
                     throw new ConflictHttpException('Esta cotización ya fue cobrada y no puede modificarse. Cree un complemento.');
                 }
 
+                // Al finalizar un borrador (o guardar explícitamente como open), marcar como lista para caja
+                if ($requestedStatus === QuotationStatus::OPEN->value && $currentStatus === QuotationStatus::DRAFT) {
+                    $payload['status'] = QuotationStatus::OPEN->value;
+                }
+
                 // No sobreescribir el creador original al editar una precotización existente
                 unset($payload['created_by']);
                 $quotation->update($payload);
                 QuotationProduct::where('quotation_id', $quotation->id)->delete();
             } else {
-                $payload['status'] = QuotationStatus::OPEN->value;
+                $payload['status'] = $requestedStatus === QuotationStatus::DRAFT->value
+                    ? QuotationStatus::DRAFT->value
+                    : QuotationStatus::OPEN->value;
                 $quotation = Quotation::create($payload);
             }
 
@@ -202,7 +211,8 @@ class QuotationActionService
         $todayEnd = Carbon::today()->endOfDay();
 
         $baseQuery = Quotation::query()
-            ->whereBetween('created_at', [$todayStart, $todayEnd]);
+            ->whereBetween('created_at', [$todayStart, $todayEnd])
+            ->where('status', '!=', QuotationStatus::DRAFT->value);
 
         // Contadores rápidos por estado para los badges del TPV
         $countsRaw = (clone $baseQuery)
@@ -306,6 +316,10 @@ class QuotationActionService
                 : (QuotationStatus::tryFrom((string) ($quotation->status ?? 'open')) ?? QuotationStatus::OPEN);
 
             $orderCurrency = Quotation::normalizeCurrencyForApi($quotation->currency);
+
+            if ($status === QuotationStatus::DRAFT) {
+                throw new ConflictHttpException('Esta precotización aún está en borrador. Finalícela para enviarla a caja.');
+            }
 
             if ($status === QuotationStatus::COMPLETED) {
                 throw new ConflictHttpException('Esta precotización ya fue cobrada.');

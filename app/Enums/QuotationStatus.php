@@ -6,6 +6,7 @@ namespace App\Enums;
 
 enum QuotationStatus: string
 {
+    case DRAFT = 'draft';
     case OPEN = 'open';
     case IN_CHECKOUT = 'in_checkout';
     case COMPLETED = 'completed';
@@ -18,6 +19,7 @@ enum QuotationStatus: string
     public function label(): string
     {
         return match ($this) {
+            self::DRAFT => 'Borrador',
             self::OPEN => 'Abierta',
             self::IN_CHECKOUT => 'En caja',
             self::COMPLETED => 'Cobrada',
@@ -32,6 +34,7 @@ enum QuotationStatus: string
     public function color(): string
     {
         return match ($this) {
+            self::DRAFT => 'secondary',
             self::OPEN => 'warning',
             self::IN_CHECKOUT => 'info',
             self::COMPLETED => 'success',

@@ -385,8 +385,8 @@ const generateWhatsappMessage = () => {
 
 const handleShareButtonClick = async () => {
   try {
-    // Guardar la cotización si no está guardada
-    if (!props.quotationDetails?.id && props.onSaveQuotation) {
+    // Guardar y finalizar la cotización si aún no está guardada o sigue en borrador
+    if ((!props.quotationDetails?.id || props.quotationDetails?.status === "draft") && props.onSaveQuotation) {
       await props.onSaveQuotation();
     }
 
@@ -427,8 +427,8 @@ const handleSaveQuotation = async () => {
 
 const handleCopyWhatsappMessage = async () => {
   try {
-    // Guardar la cotización si no está guardada
-    if (!props.quotationDetails?.id && props.onSaveQuotation) {
+    // Guardar y finalizar la cotización si aún no está guardada o sigue en borrador
+    if ((!props.quotationDetails?.id || props.quotationDetails?.status === "draft") && props.onSaveQuotation) {
       await props.onSaveQuotation();
     }
 
