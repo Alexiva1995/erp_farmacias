@@ -87,7 +87,10 @@ class InitializeTenancyIfTenantDomain
                         $tenant = \App\Models\Tenant::withoutEvents(function () use ($candidateId) {
                             return \App\Models\Tenant::firstOrCreate(
                                 ['id' => $candidateId],
-                                ['company_name' => ucwords(str_replace(['-', '_'], ' ', $candidateId))]
+                                [
+                                    'company_name' => ucwords(str_replace(['-', '_'], ' ', $candidateId)),
+                                    'is_master' => false,
+                                ]
                             );
                         });
                         Domain::firstOrCreate(['domain' => $host], ['tenant_id' => $tenant->id]);

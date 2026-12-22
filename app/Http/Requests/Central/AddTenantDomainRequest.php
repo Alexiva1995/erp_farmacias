@@ -23,8 +23,10 @@ class AddTenantDomainRequest extends FormRequest
      */
     public function rules(): array
     {
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+
         return [
-            'domain' => ['required', 'string', 'max:150', 'unique:domains,domain'],
+            'domain' => ['required', 'string', 'max:150', "unique:{$centralConn}.domains,domain"],
         ];
     }
 

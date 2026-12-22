@@ -23,9 +23,11 @@ class StoreExternalTenantRequest extends FormRequest
      */
     public function rules(): array
     {
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+
         return [
             'company_name' => ['required', 'string', 'max:100'],
-            'tenant_id' => ['required', 'string', 'max:50', 'alpha_dash', 'unique:tenants,id'],
+            'tenant_id' => ['required', 'string', 'max:50', 'alpha_dash', "unique:{$centralConn}.tenants,id"],
             'domain' => ['required', 'string', 'max:150'],
             'vertical' => ['nullable', 'string', 'max:50'],
             'plan' => ['required', 'string', 'max:50'],

@@ -31,7 +31,8 @@ class TenantManagementController extends Controller
     {
         try {
             // Auto-reparar registros y usuarios si aplica antes del listado
-            if (\Illuminate\Support\Facades\Schema::hasTable('tenants')) {
+            $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+            if (\Illuminate\Support\Facades\Schema::connection($centralConn)->hasTable('tenants')) {
                 $tenants = Tenant::with('domains')->get();
                 foreach ($tenants as $tenant) {
                     if ($tenant->domains->isEmpty() && !empty($tenant->id)) {

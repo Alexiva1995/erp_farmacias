@@ -28,6 +28,27 @@ class Tenant extends BaseTenant implements TenantWithDatabase
         'seller_id' => 'integer',
     ];
 
+    /**
+     * Garantiza a nivel de modelo que no pueda duplicarse is_master = 1 en la BD central.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (self $tenant): void {
+            if (!($tenant->is_master ?? false)) {
+                return;
+            }
+
+            $anotherMasterExists = self::query()
+                ->where('is_master', true)
+                ->when($tenant->id !== null && $tenant->id !== '', fn ($q) => $q->where('id', '!=', $tenant->id))
+                ->exists();
+
+            if ($anotherMasterExists) {
+                throw new \DomainException('Solo puede existir un Tenant Maestro (is_master = 1) en la BD central.');
+            }
+        });
+    }
+
     public function getIncrementing(): bool
     {
         return false;

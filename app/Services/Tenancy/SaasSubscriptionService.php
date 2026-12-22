@@ -38,6 +38,14 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
     }
 
     /**
+     * Resuelve el nombre de la conexión central de Tenancy.
+     */
+    protected function centralConnection(): string
+    {
+        return (string) config('tenancy.database.central_connection', config('database.default'));
+    }
+
+    /**
      * @inheritDoc
      */
     public function getPlans(bool $onlyActive = false): Collection
@@ -188,8 +196,9 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
 
         // Asegurar sincronización de tenants clientes hacia saas_subscriptions (excluyendo Tenant Maestro)
         $masterTenantIds = [];
-        if (Schema::hasTable('tenants')) {
-            $hasMasterCol = Schema::hasColumn('tenants', 'is_master');
+        $centralSchema = Schema::connection($this->centralConnection());
+        if ($centralSchema->hasTable('tenants')) {
+            $hasMasterCol = $centralSchema->hasColumn('tenants', 'is_master');
             $tenantsQuery = Tenant::with('domains');
             if ($hasMasterCol) {
                 $masterTenantIds = Tenant::where('is_master', true)->pluck('id')->all();
@@ -293,7 +302,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
     {
         $autoApprove = (bool) ($data['auto_approve'] ?? true);
 
-        $payment = DB::transaction(function () use ($data, $userId, $autoApprove) {
+        $payment = DB::connection($this->centralConnection())->transaction(function () use ($data, $userId, $autoApprove) {
             $subscription = null;
 
             if (!empty($data['saas_subscription_id'])) {
@@ -384,7 +393,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
     {
         $shouldNotify = false;
 
-        $payment = DB::transaction(function () use ($paymentId, $userId, &$shouldNotify) {
+        $payment = DB::connection($this->centralConnection())->transaction(function () use ($paymentId, $userId, &$shouldNotify) {
             $payment = $this->repository->findPaymentById($paymentId);
             if (!$payment || !$payment->subscription) {
                 throw new InvalidArgumentException('Pago o suscripción no encontrada.');
@@ -456,7 +465,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
     {
         $becameApproved = false;
 
-        $payment = DB::transaction(function () use ($paymentId, $data, &$becameApproved) {
+        $payment = DB::connection($this->centralConnection())->transaction(function () use ($paymentId, $data, &$becameApproved) {
             $payment = $this->repository->findPaymentById($paymentId);
             if (!$payment) {
                 throw new InvalidArgumentException('El registro de pago no existe.');
@@ -528,7 +537,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
      */
     public function deletePayment(int $paymentId): bool
     {
-        return DB::transaction(function () use ($paymentId) {
+        return DB::connection($this->centralConnection())->transaction(function () use ($paymentId) {
             $payment = $this->repository->findPaymentById($paymentId);
             if (!$payment) {
                 throw new InvalidArgumentException('El registro de pago no existe.');
@@ -654,7 +663,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
      */
     public function updateSubscription(string $tenantId, array $data): SaasSubscription
     {
-        return DB::transaction(function () use ($tenantId, $data): SaasSubscription {
+        return DB::connection($this->centralConnection())->transaction(function () use ($tenantId, $data): SaasSubscription {
             $tenant = Tenant::find($tenantId);
             $subscription = $this->repository->findByTenantId($tenantId);
 

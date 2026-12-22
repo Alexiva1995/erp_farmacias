@@ -38,6 +38,14 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
     }
 
     /**
+     * Resuelve el nombre de la conexión central de Tenancy.
+     */
+    protected function centralConnection(): string
+    {
+        return (string) config('tenancy.database.central_connection', config('database.default'));
+    }
+
+    /**
      * @inheritDoc
      */
     public function getPaginatedInvoices(array $filters = [], int $perPage = 25): LengthAwarePaginator
@@ -63,7 +71,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
      */
     public function createInvoice(array $data, ?int $userId = null): SaasInvoice
     {
-        return DB::transaction(function () use ($data, $userId): SaasInvoice {
+        return DB::connection($this->centralConnection())->transaction(function () use ($data, $userId): SaasInvoice {
             $subscription = null;
             if (!empty($data['saas_subscription_id'])) {
                 $subscription = SaasSubscription::with('plan')->find((int) $data['saas_subscription_id']);
@@ -214,7 +222,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
      */
     public function voidInvoice(int $invoiceId, ?string $reason = null, ?int $userId = null): SaasInvoice
     {
-        return DB::transaction(function () use ($invoiceId, $reason, $userId): SaasInvoice {
+        return DB::connection($this->centralConnection())->transaction(function () use ($invoiceId, $reason, $userId): SaasInvoice {
             $invoice = $this->getInvoiceById($invoiceId);
 
             if ($invoice->isVoided()) {
@@ -245,7 +253,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
      */
     public function recalculateInvoice(int $invoiceId): SaasInvoice
     {
-        return DB::transaction(function () use ($invoiceId): SaasInvoice {
+        return DB::connection($this->centralConnection())->transaction(function () use ($invoiceId): SaasInvoice {
             $invoice = $this->getInvoiceById($invoiceId);
 
             if ($invoice->isVoided()) {
@@ -275,8 +283,9 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
     public function markOverdueInvoices(?Carbon $referenceDate = null): array
     {
         $today = ($referenceDate ? clone $referenceDate : Carbon::today())->startOfDay();
+        $centralSchema = Schema::connection($this->centralConnection());
 
-        if (!Schema::hasTable('saas_invoices')) {
+        if (!$centralSchema->hasTable('saas_invoices')) {
             return [
                 'marked_overdue' => 0,
                 'reference_date' => $today->format('Y-m-d'),
@@ -291,7 +300,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
             ->whereDate('due_date', '<', $today->format('Y-m-d'));
 
         // Blindaje defensivo: excluir cualquier factura hipotética ligada a un Tenant Maestro
-        if (Schema::hasTable('tenants') && Schema::hasColumn('tenants', 'is_master')) {
+        if ($centralSchema->hasTable('tenants') && $centralSchema->hasColumn('tenants', 'is_master')) {
             $masterIds = Tenant::where('is_master', true)->pluck('id')->all();
             if (!empty($masterIds)) {
                 $query->whereNotIn('tenant_id', $masterIds);
@@ -318,7 +327,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
         ?UploadedFile $proofFile = null,
         ?int $userId = null
     ): SaasSubscriptionPayment {
-        return DB::transaction(function () use ($invoiceId, $data, $proofFile, $userId): SaasSubscriptionPayment {
+        return DB::connection($this->centralConnection())->transaction(function () use ($invoiceId, $data, $proofFile, $userId): SaasSubscriptionPayment {
             $invoice = $this->getInvoiceById($invoiceId);
 
             if ($invoice->isVoided()) {
@@ -421,7 +430,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
      */
     public function getPortfolioMetrics(array $filters = []): array
     {
-        if (!Schema::hasTable('saas_invoices')) {
+        if (!Schema::connection($this->centralConnection())->hasTable('saas_invoices')) {
             return [
                 'period_from' => null,
                 'period_to' => null,

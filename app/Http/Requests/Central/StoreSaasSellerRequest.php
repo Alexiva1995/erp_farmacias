@@ -25,8 +25,10 @@ class StoreSaasSellerRequest extends FormRequest
      */
     public function rules(): array
     {
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+
         return [
-            'code' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]+$/', Rule::unique('saas_sellers', 'code')],
+            'code' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]+$/', Rule::unique("{$centralConn}.saas_sellers", 'code')],
             'name' => ['required', 'string', 'max:150'],
             'email' => ['nullable', 'email', 'max:150'],
             'phone' => ['nullable', 'string', 'max:50'],

@@ -26,6 +26,7 @@ class StoreSaasPlanRequest extends FormRequest
     public function rules(): array
     {
         $planId = $this->route('id');
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
 
         return [
             'code' => [
@@ -33,7 +34,7 @@ class StoreSaasPlanRequest extends FormRequest
                 'string',
                 'max:50',
                 'regex:/^[a-z0-9_-]+$/',
-                Rule::unique('saas_plans', 'code')->ignore($planId),
+                Rule::unique("{$centralConn}.saas_plans", 'code')->ignore($planId),
             ],
             'name' => ['required', 'string', 'max:120'],
             'description' => ['nullable', 'string', 'max:500'],

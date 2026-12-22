@@ -6,6 +6,7 @@ namespace App\Http\Middleware;
 
 use App\Enums\SaasSubscriptionStatusEnum;
 use App\Models\SaasSubscription;
+use App\Services\Tenancy\SaasSettingsService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -14,6 +15,12 @@ use Symfony\Component\HttpFoundation\Response;
 
 class EnsureTenantSubscriptionIsActive
 {
+    public function __construct(
+        protected ?SaasSettingsService $settingsService = null
+    ) {
+        $this->settingsService ??= app(SaasSettingsService::class);
+    }
+
     /**
      * Verifica que la licencia del tenant activo no esté suspendida al intentar ejecutar operaciones de escritura.
      *
@@ -21,8 +28,8 @@ class EnsureTenantSubscriptionIsActive
      */
     public function handle(Request $request, Closure $next): Response
     {
-        // Bloqueo duro deshabilitado por defecto mediante config('saas.enforce_suspensions', false).
-        if (!config('saas.enforce_suspensions', false)) {
+        // Bloqueo duro gobernado desde configuración central SaaS (saas_settings con respaldo en config/saas.php).
+        if (!$this->settingsService->enforceSuspensions()) {
             return $next($request);
         }
 

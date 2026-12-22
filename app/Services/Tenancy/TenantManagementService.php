@@ -14,6 +14,14 @@ use Stancl\Tenancy\Database\Models\Domain;
 class TenantManagementService
 {
     /**
+     * Resuelve el nombre de la conexión central de Tenancy.
+     */
+    protected function centralConnection(): string
+    {
+        return (string) config('tenancy.database.central_connection', config('database.default'));
+    }
+
+    /**
      * Listar todos los tenants registrados y detectar bases de datos huérfanas en MySQL.
      *
      * @return array<int, array<string, mixed>>
@@ -22,9 +30,10 @@ class TenantManagementService
     {
         $result = [];
         $registeredDbNames = [];
+        $centralConn = $this->centralConnection();
 
         // 1. Obtener tenants registrados
-        if (Schema::hasTable('tenants')) {
+        if (Schema::connection($centralConn)->hasTable('tenants')) {
             $tenants = Tenant::with(['domains', 'parentTenant:id,company_name', 'seller:id,code,name,is_active', 'subscription'])
                 ->withCount('branches')
                 ->orderBy('created_at', 'desc')
@@ -49,7 +58,7 @@ class TenantManagementService
         // 2. Obtener bases de datos físicas en MySQL
         try {
             $prefix = (string) config('tenancy.database.prefix', 'tovaerp_tenant_');
-            $rawDatabases = collect(DB::select('SHOW DATABASES'))->pluck('Database')->values();
+            $rawDatabases = collect(DB::connection($centralConn)->select('SHOW DATABASES'))->pluck('Database')->values();
 
             // Filtrar bases de datos sospechosas de tenants del ERP
             $tenantDatabases = $rawDatabases->filter(function (string $dbName) use ($prefix, $registeredDbNames): bool {
@@ -119,9 +128,10 @@ class TenantManagementService
         Domain::where('tenant_id', $id)->delete();
 
         // 3. Eliminar base de datos física en MySQL solo si no es remoto
+        $centralConn = $this->centralConnection();
         if (!$isRemote && !empty($dbName)) {
             try {
-                DB::statement("DROP DATABASE IF EXISTS `{$dbName}`");
+                DB::connection($centralConn)->statement("DROP DATABASE IF EXISTS `{$dbName}`");
             } catch (\Throwable $e) {
                 Log::error("Error al ejecutar DROP DATABASE para `{$dbName}`: " . $e->getMessage());
             }
@@ -129,7 +139,7 @@ class TenantManagementService
 
         // 4. Eliminar registro del tenant y su suscripción en base central
         try {
-            if (Schema::hasTable('saas_subscriptions')) {
+            if (Schema::connection($centralConn)->hasTable('saas_subscriptions')) {
                 \App\Models\SaasSubscription::where('tenant_id', $id)->delete();
             }
         } catch (\Throwable) {
@@ -156,6 +166,11 @@ class TenantManagementService
     public function linkExistingDatabase(array $data): array
     {
         $tenantId = strtolower(trim((string) $data['tenant_id']));
+        $existingTarget = Tenant::withTrashed()->find($tenantId);
+        if ($existingTarget && $existingTarget->isMaster()) {
+            throw new \DomainException("No se puede revincular ni sobrescribir el Tenant Maestro '{$tenantId}'.");
+        }
+
         $dbName = trim((string) $data['database']);
         $companyName = !empty($data['company_name']) ? (string) $data['company_name'] : ucfirst($tenantId);
         $vertical = !empty($data['vertical']) ? (string) $data['vertical'] : \App\Enums\BusinessVerticalEnum::PHARMACY->value;
@@ -171,6 +186,7 @@ class TenantManagementService
                     'company_name' => $companyName,
                     'tenancy_db_name' => $dbName,
                     'vertical' => $vertical,
+                    'is_master' => false,
                 ]
             );
         });
@@ -261,16 +277,23 @@ class TenantManagementService
      */
     public function createExternalTenant(array $data): Tenant
     {
+        $targetId = (string) $data['tenant_id'];
+        $existingTarget = Tenant::withTrashed()->find($targetId);
+        if ($existingTarget && $existingTarget->isMaster()) {
+            throw new \DomainException("No se puede registrar un tenant externo usando el identificador del Tenant Maestro '{$targetId}'.");
+        }
+
         $cleanDomain = preg_replace('#^https?://#i', '', trim((string) $data['domain']));
         $cleanDomain = rtrim((string) $cleanDomain, '/');
 
         // Crear el registro sin disparar eventos de creación de BD local
-        $tenant = Tenant::withoutEvents(function () use ($data) {
+        $tenant = Tenant::withoutEvents(function () use ($data, $targetId) {
             return Tenant::create([
-                'id' => (string) $data['tenant_id'],
+                'id' => $targetId,
                 'company_name' => (string) $data['company_name'],
                 'vertical' => (string) ($data['vertical'] ?? 'pharmacy'),
                 'is_remote' => true,
+                'is_master' => false,
                 'plan' => (string) $data['plan'],
                 'monthly_price' => (float) $data['monthly_price'],
                 'billing_date' => (string) $data['billing_date'],

@@ -39,8 +39,9 @@ class TenantProvisioningService
         // 0.1 Limpiar base de datos huérfana previa si existía
         $dbPrefix = config('tenancy.database.prefix', 'tovaerp_tenant_');
         $dbName = $dbPrefix . $data['tenant_id'];
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
         try {
-            \Illuminate\Support\Facades\DB::statement("DROP DATABASE IF EXISTS `{$dbName}`");
+            \Illuminate\Support\Facades\DB::connection($centralConn)->statement("DROP DATABASE IF EXISTS `{$dbName}`");
         } catch (\Throwable) {
         }
 

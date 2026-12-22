@@ -26,6 +26,8 @@ class UpdateSaasSubscriptionRequest extends FormRequest
      */
     public function rules(): array
     {
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+
         return [
             'plan_code' => ['sometimes', 'required', 'string', 'max:50'],
             'billing_cycle' => ['sometimes', 'required', 'string', Rule::in(SaasBillingCycleEnum::values())],
@@ -41,7 +43,7 @@ class UpdateSaasSubscriptionRequest extends FormRequest
             'max_users' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:10000'],
             'max_branches' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:500'],
             'module_overrides' => ['sometimes', 'nullable', 'array'],
-            'seller_id' => ['sometimes', 'nullable', 'integer', Rule::exists('saas_sellers', 'id')->whereNull('deleted_at')],
+            'seller_id' => ['sometimes', 'nullable', 'integer', Rule::exists("{$centralConn}.saas_sellers", 'id')->whereNull('deleted_at')],
             'seller_name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ];

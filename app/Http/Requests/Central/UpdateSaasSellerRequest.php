@@ -26,6 +26,7 @@ class UpdateSaasSellerRequest extends FormRequest
     public function rules(): array
     {
         $sellerId = $this->route('id');
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
 
         return [
             'code' => [
@@ -34,7 +35,7 @@ class UpdateSaasSellerRequest extends FormRequest
                 'string',
                 'max:50',
                 'regex:/^[A-Za-z0-9_-]+$/',
-                Rule::unique('saas_sellers', 'code')->ignore($sellerId),
+                Rule::unique("{$centralConn}.saas_sellers", 'code')->ignore($sellerId),
             ],
             'name' => ['sometimes', 'required', 'string', 'max:150'],
             'email' => ['nullable', 'email', 'max:150'],

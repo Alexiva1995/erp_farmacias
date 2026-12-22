@@ -23,9 +23,11 @@ class AssignTenantSellerRequest extends FormRequest
      */
     public function rules(): array
     {
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+
         return [
             'tenant_id' => ['required', 'string', 'max:100'],
-            'seller_id' => ['nullable', 'integer', 'exists:saas_sellers,id'],
+            'seller_id' => ['nullable', 'integer', "exists:{$centralConn}.saas_sellers,id"],
             'reason' => ['nullable', 'string', 'max:255'],
         ];
     }

@@ -23,6 +23,14 @@ class SaasSellerService implements SaasSellerServiceInterface
     ) {}
 
     /**
+     * Resuelve el nombre de la conexión central de Tenancy.
+     */
+    protected function centralConnection(): string
+    {
+        return (string) config('tenancy.database.central_connection', config('database.default'));
+    }
+
+    /**
      * @inheritDoc
      */
     public function getPaginatedSellers(array $filters = [], int $perPage = 25): LengthAwarePaginator
@@ -79,7 +87,8 @@ class SaasSellerService implements SaasSellerServiceInterface
         $updated = $this->repository->update($seller, $data);
 
         // Mantener sincronizado seller_name en suscripciones activas para retrocompatibilidad
-        if (isset($data['name']) && Schema::hasTable('saas_subscriptions') && Schema::hasColumn('saas_subscriptions', 'seller_id')) {
+        $centralSchema = Schema::connection($this->centralConnection());
+        if (isset($data['name']) && $centralSchema->hasTable('saas_subscriptions') && $centralSchema->hasColumn('saas_subscriptions', 'seller_id')) {
             SaasSubscription::where('seller_id', $updated->id)->update(['seller_name' => $updated->name]);
         }
 
@@ -117,7 +126,9 @@ class SaasSellerService implements SaasSellerServiceInterface
         ?int $assignedBy = null,
         ?string $assignedByName = null
     ): SaasSellerAssignment {
-        return DB::transaction(function () use ($tenantId, $newSellerId, $reason, $assignedBy, $assignedByName) {
+        $centralConn = $this->centralConnection();
+
+        return DB::connection($centralConn)->transaction(function () use ($centralConn, $tenantId, $newSellerId, $reason, $assignedBy, $assignedByName) {
             $tenant = Tenant::find($tenantId);
             if (!$tenant) {
                 throw new InvalidArgumentException("La empresa '{$tenantId}' no existe.");
@@ -141,11 +152,12 @@ class SaasSellerService implements SaasSellerServiceInterface
             $tenant->save();
 
             // Sincronizar también en saas_subscriptions para mantener consistencia con vistas existentes
-            if (Schema::hasTable('saas_subscriptions')) {
+            $centralSchema = Schema::connection($centralConn);
+            if ($centralSchema->hasTable('saas_subscriptions')) {
                 $updatePayload = [
                     'seller_name' => $newSeller?->name,
                 ];
-                if (Schema::hasColumn('saas_subscriptions', 'seller_id')) {
+                if ($centralSchema->hasColumn('saas_subscriptions', 'seller_id')) {
                     $updatePayload['seller_id'] = $newSeller?->id;
                 }
                 SaasSubscription::where('tenant_id', $tenant->id)->update($updatePayload);
