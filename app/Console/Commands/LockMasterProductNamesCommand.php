@@ -15,6 +15,7 @@ class LockMasterProductNamesCommand extends Command
      * @var string
      */
     protected $signature = 'products:lock-master-names
+                            {--all-local : Toma todos los códigos de barras de la BD local actual y los bloquea en local y en master}
                             {--from-file= : Ruta CSV/TXT con códigos de barras a bloquear (ej: exportado de Victoria)}
                             {--from-db= : Base de datos MySQL hermana para leer los códigos de barras}
                             {--from-db-user= : Usuario MySQL opcional para --from-db}
@@ -37,27 +38,47 @@ class LockMasterProductNamesCommand extends Command
         $dryRun = (bool) $this->option('dry-run');
         $syncLocal = (bool) $this->option('sync-local');
 
+        $allLocal = (bool) $this->option('all-local');
         $excludeTenants = $this->option('from-tenant') ? explode(',', (string) $this->option('from-tenant')) : [];
         $excludeDbs = $this->option('from-db') ? explode(',', (string) $this->option('from-db')) : [];
         $excludeFile = $this->option('from-file') ? (string) $this->option('from-file') : null;
         $excludeDbUser = $this->option('from-db-user') ? (string) $this->option('from-db-user') : null;
         $excludeDbPass = $this->option('from-db-pass') !== null ? (string) $this->option('from-db-pass') : null;
 
-        if (empty($excludeTenants) && empty($excludeDbs) && $excludeFile === null) {
-            $this->error('Debes indicar al menos una fuente: --from-file, --from-db o --from-tenant.');
+        if (!$allLocal && empty($excludeTenants) && empty($excludeDbs) && $excludeFile === null) {
+            $this->error('Debes indicar al menos una fuente: --all-local, --from-file, --from-db o --from-tenant.');
             return self::FAILURE;
         }
 
-        $resolved = $service->resolveExcludedBarcodes(
-            $excludeTenants,
-            $excludeDbs,
-            $excludeFile,
-            $excludeDbUser,
-            $excludeDbPass
-        );
+        if ($allLocal) {
+            $centralConn = config('tenancy.database.central_connection', 'mysql');
+            $localBarcodes = DB::connection($centralConn)
+                ->table('products')
+                ->whereNotNull('barcode')
+                ->whereRaw("TRIM(barcode) != ''")
+                ->distinct()
+                ->pluck('barcode')
+                ->map(static fn ($bc): string => trim((string) $bc))
+                ->filter()
+                ->values()
+                ->toArray();
 
-        $barcodes = array_keys($resolved['barcodes']);
-        $this->info('Fuentes leídas: ' . implode(', ', $resolved['sources']));
+            $barcodes = $localBarcodes;
+            $sources = ["local:{$centralConn} (" . count($localBarcodes) . ')'];
+            $syncLocal = true;
+        } else {
+            $resolved = $service->resolveExcludedBarcodes(
+                $excludeTenants,
+                $excludeDbs,
+                $excludeFile,
+                $excludeDbUser,
+                $excludeDbPass
+            );
+            $barcodes = array_keys($resolved['barcodes']);
+            $sources = $resolved['sources'];
+        }
+
+        $this->info('Fuentes leídas: ' . implode(', ', $sources));
         $this->info('Códigos de barras únicos encontrados: ' . count($barcodes));
 
         if (empty($barcodes)) {
