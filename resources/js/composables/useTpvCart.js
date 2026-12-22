@@ -248,23 +248,34 @@ export function useTpvCart({
 
       // ── Optimistic UI: Actualización instantánea en la interfaz de usuario ──
       const isExisting = orderItems.value.some((item) => item.product_id === productDetails.id)
+      const isGeneralPreDiscounted = productDetails.discount_type === 'general' || productDetails.discount_type === 'fixed_price'
+      const rawUsdForCart = isGeneralPreDiscounted
+        ? (productDetails.original_price ?? productDetails.designated_price ?? productDetails.price ?? productDetails.sale_price)
+        : (productDetails.designated_price ?? productDetails.price ?? productDetails.sale_price)
+      const rawBsForCart = isGeneralPreDiscounted
+        ? (productDetails.original_price_bs ?? productDetails.price_bs)
+        : productDetails.price_bs
+      const rawCopForCart = isGeneralPreDiscounted
+        ? (productDetails.original_price_cop ?? productDetails.price_cop)
+        : productDetails.price_cop
+
       const formattedOptimisticItem = formatOrderItemForFrontend({
         id: currentItemInOrder?.order_detail_id || 'temp_' + Date.now(),
         quantity: newTotalQuantity,
         price_usd_unit: payload.price_usd_unit,
         price_at_product: payload.price_at_product,
-        discount_percentage: currentItemInOrder?.discount_percentage || 0,
-        discount_type: currentItemInOrder?.discount_type || null,
+        discount_percentage: currentItemInOrder?.discount_percentage || productDetails.discount_percentage || 0,
+        discount_type: currentItemInOrder?.discount_type || productDetails.discount_type || null,
         product: {
           id: productDetails.id,
           name: productDetails.name,
           active_ingredient: productDetails.active_ingredient,
           barcode: productDetails.barcode,
-          price: productDetails.designated_price ?? productDetails.price ?? productDetails.sale_price,
+          price: rawUsdForCart,
           designated_price: productDetails.designated_price ?? null,
           designated_price_cop: productDetails.designated_price_cop ?? null,
-          price_bs: productDetails.price_bs,
-          price_cop: productDetails.price_cop,
+          price_bs: rawBsForCart,
+          price_cop: rawCopForCart,
           unit_cost: productDetails.unit_cost,
           valid_stock_sum: availableQuantity,
           lots_sum_quantity: availableQuantity,

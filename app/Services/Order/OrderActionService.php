@@ -3241,7 +3241,9 @@ class OrderActionService
         }
         $now = Carbon::now();
         $promotions = \App\Models\GeneralPromotion::where('is_active', true)->get()
-            ->filter(fn ($p) => $p->isCurrentlyValid($now) && empty($p->coupon_code) && empty($p->min_order_amount));
+            ->filter(fn ($p) => $p->isCurrentlyValid($now)
+                && trim((string) ($p->coupon_code ?? '')) === ''
+                && (float) ($p->min_order_amount ?? 0) <= 0);
         if ($promotions->isEmpty()) {
             return $products;
         }
@@ -3250,13 +3252,17 @@ class OrderActionService
         $fixedPricePromos = $promotions->where('type', 'fixed_price');
 
         foreach ($products as $product) {
-            // Ignorar packs o productos excluidos en promociones generales
-            if ((isset($product->item_type) && $product->item_type === 'pack') || !empty($product->exclude_from_promotions)) {
+            // Ignorar packs, productos excluidos o ítems con descuento individual/categoría/caducidad
+            if (
+                (isset($product->item_type) && $product->item_type === 'pack')
+                || !empty($product->exclude_from_promotions)
+                || in_array($product->discount_type ?? null, ['expiration', 'individual', 'category'], true)
+            ) {
                 continue;
             }
             $categoryId = $product->category_id ?? null;
 
-            // 1. Aplicar descuento general (porcentaje) sin acumular múltiples generales
+            // 1. Aplicar descuento general (porcentaje) sin acumular múltiples generales salvo stackable=true
             if ($generalPromos->isNotEmpty()) {
                 foreach ($generalPromos as $promo) {
                     $discountPct = $promo->getEffectiveDiscountPercentage();
@@ -3269,10 +3275,14 @@ class OrderActionService
                     }
 
                     $factor = (1 - ($discountPct / 100));
-                    
+
                     $origPrice = isset($product->original_price) ? $product->original_price : $product->sale_price;
+                    $origPriceCop = isset($product->original_price_cop) ? $product->original_price_cop : $product->price_cop;
+                    $origPriceBs = isset($product->original_price_bs) ? $product->original_price_bs : $product->price_bs;
                     $this->setDynamicAttribute($product, 'original_price', $origPrice);
-                    
+                    $this->setDynamicAttribute($product, 'original_price_cop', $origPriceCop);
+                    $this->setDynamicAttribute($product, 'original_price_bs', $origPriceBs);
+
                     $this->setDynamicAttribute($product, 'sale_price', round(((float) $product->sale_price) * $factor, 2));
                     $this->setDynamicAttribute($product, 'price_cop', round(((float) $product->price_cop) * $factor, 2));
                     $this->setDynamicAttribute($product, 'price_bs', round(((float) $product->price_bs) * $factor, 2));
@@ -3286,6 +3296,10 @@ class OrderActionService
                             $this->setDynamicAttribute($variant, 'original_price', $vOrigPrice);
                             $this->setDynamicAttribute($variant, 'price', round(((float) $variant->price) * $factor, 2));
                         }
+                    }
+
+                    if (empty($promo->stackable)) {
+                        break;
                     }
                 }
             }

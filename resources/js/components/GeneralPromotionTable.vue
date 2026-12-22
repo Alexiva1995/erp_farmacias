@@ -32,7 +32,7 @@ const headers = [
 const getPromoTypeName = (item) => {
   switch (item.type) {
     case "general":
-      return `Oferta General (${parseFloat(item.fixed_price || 0).toFixed(1)}% OFF)`;
+      return `Oferta General (${parseFloat(item.discount_percentage ?? item.fixed_price ?? 0).toFixed(1)}% OFF)`;
     case "fixed_price":
       return `Precio Fijo ($${parseFloat(item.fixed_price || 0).toFixed(2)})`;
     case "2x1":

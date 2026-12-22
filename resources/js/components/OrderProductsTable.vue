@@ -126,8 +126,22 @@ const isCeActiveInProduction = computed(() => {
   );
 });
 
-const calculatePriceWithDiscount = (basePrice, product = null) => {
+const calculatePriceWithDiscount = (basePrice, product = null, currency = 'USD') => {
   const price = parseFloat(basePrice) || 0;
+  // Si el backend ya descontó el precio (promoción general/precio fijo), evitar doble descuento
+  if (product && (product.discount_type === 'general' || product.discount_type === 'fixed_price')) {
+    const prodPct = parseFloat(product.discount_percentage || 0);
+    const globalPct = shouldApplyDiscount.value && props.currentDiscount > 0 ? parseFloat(props.currentDiscount) : 0;
+    if (globalPct > prodPct) {
+      const origPrice = currency === 'BS'
+        ? (product.original_price_bs ?? price)
+        : currency === 'COP'
+          ? (product.original_price_cop ?? price)
+          : (product.original_price ?? price);
+      return (parseFloat(origPrice) || price) * (1 - globalPct / 100);
+    }
+    return price;
+  }
   const discountPcts = [];
   const prodPct = parseFloat(product?.discount_percentage || product?.discount_percentage_expiration || 0);
   if (prodPct > 0) {
@@ -141,7 +155,7 @@ const calculatePriceWithDiscount = (basePrice, product = null) => {
 };
 
 const calculatePriceWithIVAAndDiscount = (basePrice, product, currency = 'USD') => {
-  let effectivePrice = calculatePriceWithDiscount(basePrice, product);
+  let effectivePrice = calculatePriceWithDiscount(basePrice, product, currency);
   let taxRate = product.iva == 1 ? 0.16 : 0;
   let priceWithTax = taxRate > 0 ? effectivePrice * (1 + taxRate) : effectivePrice;
   if (isCeActiveInProduction.value && (currency === 'USD' || currency === 'COP')) {
@@ -496,7 +510,7 @@ const getRowClass = (item) => {
           <del v-if="item.original_price_cop && Number(item.original_price_cop) > Number(item.price_cop)" class="precio-tachado font-weight-medium text-caption text-disabled text-decoration-line-through">
             {{ calculateAndFormatCopPriceWithIVA(item.original_price_cop, item) }}
           </del>
-          <del v-else-if="calculatePriceWithIVA(item.price_cop, item) > calculatePriceWithIVAAndDiscount(item.price_cop, item)" class="precio-tachado font-weight-medium text-caption text-disabled text-decoration-line-through">
+          <del v-else-if="calculatePriceWithIVA(item.price_cop, item, 'COP') > calculatePriceWithIVAAndDiscount(item.price_cop, item, 'COP')" class="precio-tachado font-weight-medium text-caption text-disabled text-decoration-line-through">
             {{ calculateAndFormatCopPriceWithIVA(item.price_cop, item) }}
           </del>
           <span :class="getPriceClass(item)" class="font-weight-black text-primary text-body-2">

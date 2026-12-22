@@ -419,8 +419,10 @@ const getOriginalBasePrice = (product, currency) => {
 
 // Precio unitario con descuento e IVA para mostrar "c/u"
 const getPricePerUnit = (product, currency) => {
-  // Para USD, usar original_price_usd como fuente de verdad (product.price puede ser COP en canchas)
-  const usdBase = product.original_price_usd ?? product.base_price ?? product.price ?? 0;
+  // Para USD en canchas usar original_price_usd (product.price puede venir en COP); en productos usar base_price/price ya descontado
+  const usdBase = product.is_court
+    ? (product.original_price_usd ?? product.base_price ?? product.price ?? 0)
+    : (product.base_price ?? product.price ?? product.original_price_usd ?? 0);
   let basePrice = 0;
   if (product.discountApplied) {
     basePrice =
@@ -449,8 +451,10 @@ const getPricePerUnit = (product, currency) => {
 };
 
 const getProductPriceSinIva = (product, currency) => {
-  // Para USD, usar original_price_usd como fuente de verdad
-  const usdBase = product.original_price_usd ?? product.base_price ?? product.price ?? 0;
+  // Para USD en canchas usar original_price_usd; en productos usar base_price/price ya descontado
+  const usdBase = product.is_court
+    ? (product.original_price_usd ?? product.base_price ?? product.price ?? 0)
+    : (product.base_price ?? product.price ?? product.original_price_usd ?? 0);
   let basePrice = 0;
   if (product.discountApplied) {
     basePrice =
