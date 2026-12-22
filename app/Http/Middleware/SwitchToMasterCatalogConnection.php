@@ -177,7 +177,7 @@ class SwitchToMasterCatalogConnection
      */
     protected function ensureMasterSchemaReady(string $sourceConn): void
     {
-        $cacheKey = 'master_catalog_aux_tables_ready_v3';
+        $cacheKey = 'master_catalog_aux_tables_ready_v4';
         if (Cache::get($cacheKey) === true) {
             return;
         }
@@ -242,6 +242,41 @@ class SwitchToMasterCatalogConnection
                         }
                     });
                 }
+            }
+
+            // Asegurar columnas recientes en product_lots dentro de tovaerp_master (status, status_reason)
+            if ($masterSchema->hasTable('product_lots')) {
+                $missingStatus = !$masterSchema->hasColumn('product_lots', 'status');
+                $missingStatusReason = !$masterSchema->hasColumn('product_lots', 'status_reason');
+
+                if ($missingStatus || $missingStatusReason) {
+                    $masterSchema->table('product_lots', function (\Illuminate\Database\Schema\Blueprint $table) use ($missingStatus, $missingStatusReason) {
+                        if ($missingStatus) {
+                            $table->string('status', 32)->default('available')->after('location');
+                        }
+                        if ($missingStatusReason) {
+                            $table->string('status_reason', 255)->nullable()->after('status');
+                        }
+                    });
+                }
+
+                // Asegurar índice compuesto de estado de lotes si no existe
+                $hasStatusIndex = collect(
+                    DB::connection('master_catalog')->select("SHOW INDEX FROM `product_lots` WHERE Key_name = ?", ['idx_lot_product_status_exp'])
+                )->isNotEmpty();
+
+                if (!$hasStatusIndex && $masterSchema->hasColumn('product_lots', 'status')) {
+                    $masterSchema->table('product_lots', function (\Illuminate\Database\Schema\Blueprint $table) {
+                        $table->index(['product_id', 'status', 'expiration_date'], 'idx_lot_product_status_exp');
+                    });
+                }
+            }
+
+            // Asegurar columna is_sub_recipe en products dentro de tovaerp_master
+            if ($masterSchema->hasTable('products') && !$masterSchema->hasColumn('products', 'is_sub_recipe')) {
+                $masterSchema->table('products', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    $table->boolean('is_sub_recipe')->default(false);
+                });
             }
 
             Cache::put($cacheKey, true, now()->addHours(12));

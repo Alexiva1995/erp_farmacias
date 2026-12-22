@@ -94,8 +94,7 @@ class MasterCatalogBranchService
 
                 foreach ($rows as $row) {
                     $rId = (int) $row->id;
-                    if (in_array(
-Id, $productIds, true)) {
+                    if (in_array($rId, $productIds, true)) {
                         $matchedMasterIds[$rId] = true;
                     }
 
