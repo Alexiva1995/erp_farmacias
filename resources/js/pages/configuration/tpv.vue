@@ -21,6 +21,7 @@ const errorMessage = ref('')
 // Estado por defecto del formulario de TPV
 const defaultSettings = {
   tpv_mode: 'complete',
+  tpv_sales_flow: 'classic',
   tpv_style: 'pharmacy',
   enable_flash_checkout: false,
   enable_zoom: false,
@@ -86,6 +87,7 @@ const fetchSettings = async () => {
   const fields = [
     'default_currency',
     'tpv_mode',
+    'tpv_sales_flow',
     'tpv_style',
     'enable_flash_checkout',
     'enable_zoom',
@@ -116,6 +118,7 @@ const fetchSettings = async () => {
 
     const loadedData = {
       tpv_mode: settings.tpv_mode || 'complete',
+      tpv_sales_flow: settings.tpv_sales_flow || 'classic',
       tpv_style: settings.tpv_style || 'pharmacy',
       enable_flash_checkout: !!settings.enable_flash_checkout,
       enable_zoom: !!settings.enable_zoom,
@@ -196,6 +199,7 @@ const saveSettings = async () => {
     const payload = {
       default_currency: formState.default_currency,
       tpv_mode: formState.tpv_mode,
+      tpv_sales_flow: formState.tpv_sales_flow,
       tpv_style: formState.tpv_style,
       enable_flash_checkout: formState.enable_flash_checkout,
       enable_zoom: formState.enable_zoom,
@@ -352,6 +356,7 @@ onMounted(() => {
       <!-- Configuración General del TPV -->
       <TpvGeneralSettingsCard
         v-model:tpv-mode="formState.tpv_mode"
+        v-model:tpv-sales-flow="formState.tpv_sales_flow"
         v-model:tpv-style="formState.tpv_style"
         v-model:enable-flash-checkout="formState.enable_flash_checkout"
         v-model:enable-zoom="formState.enable_zoom"

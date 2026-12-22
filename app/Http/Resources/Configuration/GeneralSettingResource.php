@@ -205,6 +205,7 @@ class GeneralSettingResource extends JsonResource
             'return_window_days' => (int) ($this->return_window_days ?? 2),
             'require_return_approval' => (bool) ($this->require_return_approval ?? true),
             'tpv_mode' => $this->tpv_mode ?? 'complete',
+            'tpv_sales_flow' => $this->tpv_sales_flow ?? 'classic',
             'enable_product_types' => (bool) ($this->enable_product_types ?? true),
             'show_product_photos' => (bool) ($this->show_product_photos ?? false),
             'enabled_product_types' => $this->enabled_product_types ?? ['redundantes', 'col', 'iva', 'exento', 'novaventa', 'eliminados', 'pvp', 'ingredients', 'mixed'],

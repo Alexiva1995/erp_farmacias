@@ -42,6 +42,8 @@ class Order extends Model
         'total_amount_usd',
         'dining_table_id',
         'parent_order_id',
+        'quotation_id',
+        'quoted_by',
         'guests_count',
         'service_charge_percentage',
         'service_charge_amount',
@@ -97,6 +99,16 @@ class Order extends Model
     public function seller()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function quotation()
+    {
+        return $this->belongsTo(Quotation::class, 'quotation_id');
+    }
+
+    public function quotedBy()
+    {
+        return $this->belongsTo(User::class, 'quoted_by');
     }
 
     public function cashClosing()

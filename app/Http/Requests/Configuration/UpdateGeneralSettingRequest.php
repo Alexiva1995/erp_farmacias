@@ -163,6 +163,7 @@ class UpdateGeneralSettingRequest extends FormRequest
             'return_window_days' => 'nullable|integer|min:1|max:365',
             'require_return_approval' => 'nullable|boolean',
             'tpv_mode' => 'nullable|string|in:simple,complete',
+            'tpv_sales_flow' => 'nullable|string|in:classic,pre_quotation,hybrid',
             'enable_product_types' => 'nullable|boolean',
             'show_product_photos' => 'nullable|boolean',
             'enabled_product_types' => 'nullable|array',

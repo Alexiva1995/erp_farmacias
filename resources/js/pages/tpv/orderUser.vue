@@ -1,5 +1,6 @@
 <script setup>
 import TpvHeaderBar from "@/components/tpv/TpvHeaderBar.vue";
+import TpvOpenQuotationsDrawer from "@/components/tpv/TpvOpenQuotationsDrawer.vue";
 import TpvOrderMainSection from "@/components/tpv/TpvOrderMainSection.vue";
 import TpvCatalogSection from "@/components/tpv/TpvCatalogSection.vue";
 import TpvZoomSection from "@/components/tpv/TpvZoomSection.vue";
@@ -28,7 +29,7 @@ import { useTpvQuotations } from "@/composables/useTpvQuotations";
 import { useTpvState } from "@/composables/useTpvState";
 import { useTpvInit } from "@/composables/useTpvInit";
 import { useTpvKeyboardShortcuts } from "@/composables/useTpvKeyboardShortcuts";
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 
 // ─── Stores ───────────────────────────────────────────────────────────────────
 const brandingStore = useBrandingStore();
@@ -353,15 +354,65 @@ const {
 });
 
 // ─── Cotizaciones ─────────────────────────────────────────────────────────────
-const { handleLoadQuotation, handleIdentifyAndStart, handleAddQuotationProducts } =
-  useTpvQuotations({
-    addOrden,
-    selectedClient,
-    pendingQuotationProducts,
-    verifyClient: (val) => verifyClient(val),
-    addProductToOrder,
-    fetchProducts,
-  });
+const showQuotationsModal = ref(false);
+const openQuotationsCount = ref(0);
+const quotationsDrawerRef = ref(null);
+
+const showQuotationsBar = computed(() => {
+  const flow = String(brandingStore.settings?.tpv_sales_flow || "classic");
+  const enabled = brandingStore.settings?.enable_quotations !== false;
+  return enabled || flow === "pre_quotation" || flow === "hybrid";
+});
+
+const fetchOpenQuotationsCount = async () => {
+  if (!showQuotationsBar.value) return;
+  try {
+    const response = await axios.get("/tpv/quotations/today", {
+      params: { status: "open", itemsPerPage: 1 },
+    });
+    openQuotationsCount.value = Number(response.data?.counts?.open || 0);
+  } catch {
+    // Silencioso en carga de contador
+  }
+};
+
+const handleCountsUpdated = (newCounts) => {
+  openQuotationsCount.value = Number(newCounts?.open || 0);
+};
+
+const handleCheckoutFromDrawer = async (quotationId) => {
+  const loaded = await handleLoadQuotation(quotationId);
+  if (loaded) {
+    showQuotationsModal.value = false;
+  }
+};
+
+onMounted(() => {
+  fetchOpenQuotationsCount();
+});
+
+const {
+  handleLoadQuotation,
+  handleReopenActiveQuotation,
+  handleIdentifyAndStart,
+  handleAddQuotationProducts,
+} = useTpvQuotations({
+  addOrden,
+  selectedClient,
+  selectedDisplayCurrency,
+  openOrderData,
+  hasOpenOrder,
+  orderItems,
+  pendingQuotationProducts,
+  verifyClient: (val) => verifyClient(val),
+  addProductToOrder,
+  fetchProducts,
+  fetchOpenOrder: () => fetchOpenOrder(),
+  onQuotationsChanged: () => {
+    fetchOpenQuotationsCount();
+    quotationsDrawerRef.value?.fetchQuotations?.(true);
+  },
+});
 
 // ─── Gestión de clientes ──────────────────────────────────────────────────────
 const {
@@ -684,9 +735,14 @@ useTpvInit({
       :is-restaurant="isRestaurant"
       :is-sports-rental="isSportsRental"
       :pedidos-list="pedidosList || []"
+      :show-quotations-bar="showQuotationsBar"
+      :open-quotations-count="openQuotationsCount"
+      :active-quotation-id="openOrderData?.quotation_id || null"
       @select-pedido="selectPedido"
       @select-reservation="selectReservation"
       @handle-no-show="handleNoShow"
+      @open-quotations-modal="showQuotationsModal = true"
+      @reopen-active-quotation="handleReopenActiveQuotation"
     />
 
     <!-- Workspace Dedicado para Modo Restaurante -->
@@ -917,6 +973,15 @@ useTpvInit({
       :selected-display-currency="selectedDisplayCurrency || 'USD'"
       :exchange-rates="exchangeRates"
       @confirm="handleAddDishToOrder"
+    />
+
+    <TpvOpenQuotationsDrawer
+      ref="quotationsDrawerRef"
+      v-model="showQuotationsModal"
+      :current-user-id="currentUser?.id || null"
+      :is-processing="isFinishingOrder"
+      @checkout-quotation="handleCheckoutFromDrawer"
+      @counts-updated="handleCountsUpdated"
     />
   </div>
 </template>

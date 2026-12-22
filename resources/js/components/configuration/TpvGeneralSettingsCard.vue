@@ -6,6 +6,10 @@ const props = defineProps({
     type: String,
     default: 'complete'
   },
+  tpvSalesFlow: {
+    type: String,
+    default: 'classic'
+  },
   tpvStyle: {
     type: String,
     default: 'pharmacy'
@@ -62,6 +66,7 @@ const props = defineProps({
 
 const emit = defineEmits([
   'update:tpvMode',
+  'update:tpvSalesFlow',
   'update:tpvStyle',
   'update:enableFlashCheckout',
   'update:enableZoom',
@@ -79,6 +84,17 @@ const isCompleteMode = computed({
   get: () => props.tpvMode === 'complete',
   set: (val) => emit('update:tpvMode', val ? 'complete' : 'simple')
 })
+
+const currentSalesFlow = computed({
+  get: () => props.tpvSalesFlow || 'classic',
+  set: (val) => emit('update:tpvSalesFlow', val)
+})
+
+const salesFlowOptions = [
+  { title: 'Clásico (Directo en caja)', value: 'classic' },
+  { title: 'Precotización → Caja', value: 'pre_quotation' },
+  { title: 'Híbrido (Ambos modos)', value: 'hybrid' }
+]
 
 const currentStyle = computed({
   get: () => props.tpvStyle,
@@ -654,6 +670,25 @@ const quotationStyleOptions = [
                   hide-details="auto"
                   :disabled="!canEdit || isSaving"
                 />
+              </VCol>
+
+              <VCol cols="12" md="6">
+                <label class="text-caption font-weight-bold text-medium-emphasis d-block mb-1">
+                  Modo de Flujo de Venta (TPV)
+                </label>
+                <VSelect
+                  v-model="currentSalesFlow"
+                  :items="salesFlowOptions"
+                  item-title="title"
+                  item-value="value"
+                  variant="outlined"
+                  density="comfortable"
+                  hide-details="auto"
+                  :disabled="!canEdit || isSaving"
+                />
+                <p class="text-caption text-medium-emphasis mt-1 mb-0">
+                  En modo Precotización o Híbrido, el empleado puede crear precotizaciones abiertas y cobrarlas en caja conservando su moneda (USD, BS o COP).
+                </p>
               </VCol>
             </VRow>
           </VCard>

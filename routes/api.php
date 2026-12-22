@@ -528,7 +528,12 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::get("/quotation", [QuotationController::class, "index"]);
         Route::get("/quotation/{product}", [QuotationController::class, "show"]);
         Route::get("/quotations/list", [QuotationController::class, "list"]);
+        Route::get("/quotations/today", [QuotationController::class, "today"]);
         Route::post("/quotations", [QuotationController::class, "store"]);
+        Route::put("/quotations/{quotationId}", [QuotationController::class, "update"]);
+        Route::post("/quotations/{quotationId}/checkout", [QuotationController::class, "checkout"]);
+        Route::post("/quotations/{quotationId}/reopen", [QuotationController::class, "reopen"]);
+        Route::post("/quotations/{quotationId}/cancel", [QuotationController::class, "cancel"]);
         Route::get("/quotations/{quotationId}/products", [QuotationController::class, "showProducts"]);
         Route::get("/quotations/last-number", [QuotationController::class, "getLastNumber"]);
         Route::get("/order", [OrderController::class, "index"]);

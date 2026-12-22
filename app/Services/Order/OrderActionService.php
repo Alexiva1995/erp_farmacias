@@ -877,6 +877,19 @@ class OrderActionService
         try {
             $order->status = Order::ABANDONED;
             $order->save();
+
+            // Si la orden provenía de una precotización aún no cobrada, devolverla a abiertas
+            if ($order->quotation_id) {
+                \App\Models\Quotation::where('id', $order->quotation_id)
+                    ->where('status', \App\Enums\QuotationStatus::IN_CHECKOUT->value)
+                    ->update([
+                        'status' => \App\Enums\QuotationStatus::OPEN->value,
+                        'locked_by' => null,
+                        'locked_at' => null,
+                        'order_id' => null,
+                    ]);
+            }
+
             DB::commit();
             return $order;
         } catch (\Throwable $e) {
@@ -2344,6 +2357,19 @@ class OrderActionService
             if (\Illuminate\Support\Facades\Schema::hasTable('courts')) {
                 $finalLoad[] = 'details.court';
             }
+            // Si la orden provenía de una precotización, marcarla como cobrada y vincular la orden
+            if ($orderId->quotation_id) {
+                \App\Models\Quotation::where('id', $orderId->quotation_id)
+                    ->where('status', '!=', \App\Enums\QuotationStatus::COMPLETED->value)
+                    ->update([
+                        'status' => \App\Enums\QuotationStatus::COMPLETED->value,
+                        'order_id' => $orderId->id,
+                        'completed_at' => now(),
+                        'locked_by' => null,
+                        'locked_at' => null,
+                    ]);
+            }
+
             $orderId->load($finalLoad);
             DB::commit();
             return [
@@ -2484,6 +2510,19 @@ class OrderActionService
             try {
                 $order->status = Order::CANCELLED;
                 $order->save();
+
+                // Si la orden provenía de una precotización en caja, devolverla a abiertas para no perderla
+                if ($order->quotation_id) {
+                    \App\Models\Quotation::where('id', $order->quotation_id)
+                        ->where('status', \App\Enums\QuotationStatus::IN_CHECKOUT->value)
+                        ->update([
+                            'status' => \App\Enums\QuotationStatus::OPEN->value,
+                            'locked_by' => null,
+                            'locked_at' => null,
+                            'order_id' => null,
+                        ]);
+                }
+
                 DB::connection($connection)->commit();
                 return $order;
             } catch (\Throwable $e) {

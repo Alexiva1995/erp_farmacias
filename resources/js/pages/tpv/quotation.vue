@@ -7,6 +7,7 @@ import RegisterClientModal from "@/components/dialogs/ClientFormDialoge.vue";
 import PackDetailsModal from "@/components/dialogs/PackDetailsModal.vue";
 import axios from "@/plugins/axios";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { toast } from "@/plugins/sweetalert";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useQuotationClient } from "@/composables/useQuotationClient";
@@ -19,7 +20,11 @@ import { roundUpToNearestHundred } from "@/utils/roundUpToNearesHundred.js";
 import { useTpvCalculations } from "@/composables/useTpvCalculations";
 
 // ─── Configuración y Estado Base ─────────────────────────────────────────────
+const route = useRoute();
+const router = useRouter();
 const brandingStore = useBrandingStore();
+const isEditingExistingQuotation = ref(false);
+const hasUserSelectedCurrency = ref(false);
 const isRestaurant = ref(false);
 const enableDishes = ref(false);
 const isSpecialTaxpayer = ref(false);
@@ -53,6 +58,55 @@ const loadQuotationFromLocalStorage = () => {
     } catch (e) {
       console.error("Error al cargar cotización guardada:", e);
     }
+  }
+};
+
+// Carga una precotización existente para edición conservando moneda, cliente y productos
+const loadQuotationForEdit = async (quotationId) => {
+  if (!quotationId) return;
+  try {
+    const response = await axios.get(`/tpv/quotations/${quotationId}/products`);
+    const data = response.data || {};
+    const status = String(data.status || "open").toLowerCase();
+
+    if (status === "completed") {
+      toast.warning("Esta precotización ya fue cobrada. Cree un complemento desde la bandeja del TPV.");
+      return;
+    }
+
+    activeQuotationId.value = Number(data.quotation_id || quotationId);
+    isEditingExistingQuotation.value = true;
+
+    // Aplicar exactamente la moneda guardada en la precotización
+    if (data.currency) {
+      const normalizedCurrency = String(data.currency).toUpperCase() === "VES"
+        ? "BS"
+        : String(data.currency).toUpperCase();
+      selectedDisplayCurrency.value = normalizedCurrency;
+      hasUserSelectedCurrency.value = true;
+    }
+
+    if (data.client) {
+      selectedClient.value = data.client;
+    }
+
+    quotationItems.value = [];
+    const productsList = Array.isArray(data.products) ? data.products : [];
+    for (const item of productsList) {
+      if (item.dish_id && item.dish) {
+        await handleAddDishToQuotation({ dish: item.dish, quantity: item.units || 1 });
+      } else if (item.product_id) {
+        await addProductToQuotation({
+          productId: item.product_id,
+          quantity: item.units || 1,
+        });
+      }
+    }
+
+    toast.success(`Precotización #${activeQuotationId.value} cargada para edición (${selectedDisplayCurrency.value}).`);
+  } catch (error) {
+    console.error("Error al cargar precotización para edición:", error);
+    toast.error("No se pudo cargar la precotización para editar.");
   }
 };
 
@@ -205,7 +259,7 @@ const selectedDisplayCurrency = ref(defaultCurrency.value);
 watch(
   defaultCurrency,
   (newVal) => {
-    if (newVal && availableCurrencies.value.includes(newVal)) {
+    if (!hasUserSelectedCurrency.value && !isEditingExistingQuotation.value && newVal && availableCurrencies.value.includes(newVal)) {
       selectedDisplayCurrency.value = newVal;
     }
   },
@@ -566,10 +620,16 @@ const removeQuotation = () => {
   quotationItems.value = [];
   activeQuotationId.value = null;
   quotationDetails.value = null;
+  isEditingExistingQuotation.value = false;
+  if (route.query?.edit) {
+    router.replace({ query: { ...route.query, edit: undefined } });
+  }
 };
 
 const handleCurrencyChanged = (newCurrency) => {
-  selectedDisplayCurrency.value = newCurrency;
+  const normalized = String(newCurrency || "USD").toUpperCase();
+  selectedDisplayCurrency.value = normalized === "VES" ? "BS" : normalized;
+  hasUserSelectedCurrency.value = true;
 };
 
 // ─── Guardar e Imprimir ───────────────────────────────────────────────────────
@@ -580,7 +640,12 @@ const saveQuotation = async () => {
 
   isSaving.value = true;
   try {
-    const response = await axios.post("/tpv/quotations", buildPayload.value);
+    const endpoint = activeQuotationId.value
+      ? `/tpv/quotations/${activeQuotationId.value}`
+      : "/tpv/quotations";
+    const response = activeQuotationId.value
+      ? await axios.put(endpoint, buildPayload.value)
+      : await axios.post(endpoint, buildPayload.value);
     quotationDetails.value = response.data.quotation;
     activeQuotationId.value = response.data.quotation?.id ?? activeQuotationId.value;
     return response.data.quotation;
@@ -600,7 +665,12 @@ const saveAndPrintQuotation = async () => {
 
   isSaving.value = true;
   try {
-    const response = await axios.post("/tpv/quotations", buildPayload.value);
+    const endpoint = activeQuotationId.value
+      ? `/tpv/quotations/${activeQuotationId.value}`
+      : "/tpv/quotations";
+    const response = activeQuotationId.value
+      ? await axios.put(endpoint, buildPayload.value)
+      : await axios.post(endpoint, buildPayload.value);
     quotationDetails.value = response.data.quotation;
     activeQuotationId.value = response.data.quotation?.id ?? activeQuotationId.value;
     toast.success("Cotización guardada exitosamente. Preparando impresión...");
@@ -786,7 +856,13 @@ onMounted(async () => {
   fetchDoctorOffers();
   fetchPrescriptionOffers();
   fetchCompanyOffers();
-  loadQuotationFromLocalStorage();
+
+  const editId = route.query?.edit;
+  if (editId) {
+    await loadQuotationForEdit(editId);
+  } else {
+    loadQuotationFromLocalStorage();
+  }
 });
 
 onUnmounted(() => {
@@ -796,6 +872,39 @@ onUnmounted(() => {
 
 <template>
   <div>
+    <!-- Banner informativo al editar una precotización abierta existente -->
+    <VAlert
+      v-if="isEditingExistingQuotation && activeQuotationId"
+      type="info"
+      variant="tonal"
+      density="compact"
+      class="mb-3 rounded-lg"
+    >
+      <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+        <span>
+          Editando precotización <strong>#{{ activeQuotationId }}</strong> — Moneda: <strong>{{ selectedDisplayCurrency }}</strong>
+        </span>
+        <div class="d-flex align-center gap-2">
+          <VBtn
+            size="x-small"
+            variant="outlined"
+            color="primary"
+            to="/tpv/orderUser"
+          >
+            Ir a Caja (TPV)
+          </VBtn>
+          <VBtn
+            size="x-small"
+            variant="text"
+            color="secondary"
+            @click="removeQuotation"
+          >
+            Nueva precotización
+          </VBtn>
+        </div>
+      </div>
+    </VAlert>
+
     <!-- Fila Superior: Resumen de Totales y Carrito de Cotización -->
     <VRow class="mb-4">
       <VCol cols="12" sm="12" md="6">

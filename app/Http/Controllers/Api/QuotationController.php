@@ -133,21 +133,172 @@ class QuotationController extends Controller
             return response()->json(['message' => 'Quotation not found'], 404);
         }
 
-        $quotation->load(['client', 'products.product', 'products.dish']);
+        $quotation->load(['client', 'creator', 'lockedBy', 'products.product', 'products.dish']);
+
+        $status = $quotation->status instanceof \App\Enums\QuotationStatus
+            ? $quotation->status
+            : (\App\Enums\QuotationStatus::tryFrom((string) ($quotation->status ?? 'open')) ?? \App\Enums\QuotationStatus::OPEN);
 
         return response()->json([
             'quotation_id' => $quotation->id,
+            'currency'     => Quotation::normalizeCurrencyForApi($quotation->currency),
+            'status'       => $status->value,
+            'status_label' => $status->label(),
+            'notes'        => $quotation->notes,
             'products'     => \App\Http\Resources\QuotationProductResource::collection($quotation->products),
             'client'       => $quotation->client,
         ]);
     }
 
     /**
-     * Update the specified resource in storage.
+     * Actualizar una precotización existente (solo si no está cobrada).
      */
-    public function update(Request $request, string $id)
+    public function update(StoreQuotationRequest $request, int|string $id)
     {
-        //
+        $rawId = trim((string) $id);
+        if (!ctype_digit($rawId) || (int) $rawId <= 0) {
+            return response()->json(['message' => 'Cotización no encontrada.'], 404);
+        }
+
+        try {
+            $quotation = $this->quotationActionService->updateQuotation((int) $rawId, $request->validated());
+
+            return response()->json([
+                'message'   => 'Precotización actualizada exitosamente.',
+                'quotation' => new \App\Http\Resources\QuotationResource($quotation),
+            ]);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->getStatusCode());
+        } catch (\Throwable $e) {
+            Log::error('Error al actualizar precotización: ' . $e->getMessage(), [
+                'quotation_id' => $rawId,
+                'trace'        => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'message' => 'Ocurrió un error al actualizar la precotización.',
+                'error'   => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Bandeja de precotizaciones del día actual con contadores por estado.
+     */
+    public function today(Request $request)
+    {
+        $status = $request->input('status');
+        $search = $request->input('q');
+        $perPage = (int) $request->input('itemsPerPage', 20);
+
+        $result = $this->quotationActionService->getTodayQuotations($status, $search, $perPage);
+        $paginator = $result['paginator'];
+
+        return response()->json([
+            'data'   => \App\Http\Resources\QuotationResource::collection($paginator->items()),
+            'total'  => $paginator->total(),
+            'counts' => $result['counts'],
+        ]);
+    }
+
+    /**
+     * Toma una precotización de forma atómica y la abre como orden activa en TPV con su moneda original.
+     */
+    public function checkout(int|string $quotationId)
+    {
+        $rawId = trim((string) $quotationId);
+        if (!ctype_digit($rawId) || (int) $rawId <= 0) {
+            return response()->json(['message' => 'Precotización no encontrada.'], 404);
+        }
+
+        try {
+            $result = $this->quotationActionService->startCheckout((int) $rawId, (int) auth()->id());
+
+            return response()->json([
+                'message'   => 'Precotización cargada en caja.',
+                'currency'  => $result['currency'],
+                'warnings'  => $result['warnings'],
+                'order'     => $result['order'],
+                'quotation' => new \App\Http\Resources\QuotationResource($result['quotation']),
+            ]);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->getStatusCode());
+        } catch (\Throwable $e) {
+            Log::error('Error al pasar precotización a caja: ' . $e->getMessage(), [
+                'quotation_id' => $rawId,
+                'trace'        => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'message' => 'No se pudo cargar la precotización en caja.',
+                'error'   => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Reabre una precotización (en caja → abierta, o cobrada → crea complemento).
+     */
+    public function reopen(int|string $quotationId)
+    {
+        $rawId = trim((string) $quotationId);
+        if (!ctype_digit($rawId) || (int) $rawId <= 0) {
+            return response()->json(['message' => 'Precotización no encontrada.'], 404);
+        }
+
+        try {
+            $result = $this->quotationActionService->reopenQuotation((int) $rawId, (int) auth()->id());
+
+            return response()->json([
+                'mode'      => $result['mode'],
+                'message'   => $result['message'],
+                'quotation' => new \App\Http\Resources\QuotationResource($result['quotation']),
+            ]);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->getStatusCode());
+        } catch (\Throwable $e) {
+            Log::error('Error al reabrir precotización: ' . $e->getMessage(), [
+                'quotation_id' => $rawId,
+                'trace'        => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'message' => 'No se pudo reabrir la precotización.',
+                'error'   => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Anula una precotización que aún no ha sido cobrada.
+     */
+    public function cancel(int|string $quotationId)
+    {
+        $rawId = trim((string) $quotationId);
+        if (!ctype_digit($rawId) || (int) $rawId <= 0) {
+            return response()->json(['message' => 'Precotización no encontrada.'], 404);
+        }
+
+        try {
+            $quotation = $this->quotationActionService->cancelQuotation((int) $rawId, (int) auth()->id());
+
+            return response()->json([
+                'message'   => "Precotización #{$quotation->id} anulada.",
+                'quotation' => new \App\Http\Resources\QuotationResource($quotation),
+            ]);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->getStatusCode());
+        } catch (\Throwable $e) {
+            Log::error('Error al anular precotización: ' . $e->getMessage(), [
+                'quotation_id' => $rawId,
+                'trace'        => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'message' => 'No se pudo anular la precotización.',
+                'error'   => $e->getMessage(),
+            ], 500);
+        }
     }
 
     /**
@@ -176,7 +327,8 @@ class QuotationController extends Controller
     public function list(Request $request)
     {
         $query = Quotation::query()
-            ->with(['client', 'creator']);
+            ->with(['client:id,name,last_name,identification', 'creator:id,name,username', 'lockedBy:id,name,username'])
+            ->withCount('products');
 
         $sortBy = $request->input('sortBy');
         $orderBy = strtolower($request->input('orderBy', 'desc')) === 'asc' ? 'asc' : 'desc';
