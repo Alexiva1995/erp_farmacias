@@ -130,9 +130,6 @@ const handleClear = () => {
         <!-- ── Grupo de botones de acción ─────────────────────────────── -->
         <div class="d-flex align-center justify-center justify-sm-end flex-wrap w-100 w-sm-auto gap-1">
 
-          <!-- Slot para acciones previas a filtros (ej. Inhabilitar/Habilitar masivo) -->
-          <slot name="prepend-actions" />
-
           <!-- Ordenar Por -->
           <VMenu v-if="showSort && sortOptions.length > 0">
             <template #activator="{ props: menuProps }">
@@ -178,6 +175,9 @@ const handleClear = () => {
             <VTooltip activator="parent" location="top">Filtros Avanzados</VTooltip>
             <VBadge v-if="hasBadge" color="error" dot offset-x="3" offset-y="-3" />
           </VBtn>
+
+          <!-- Slot para acciones adicionales antes de exportar (ej. Densidad, Eliminar masivo) -->
+          <slot name="prepend-actions" />
 
           <!-- Exportar -->
           <VMenu v-if="showExport">
