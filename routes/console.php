@@ -225,8 +225,8 @@ Schedule::call(function () {
     ->name('generate-fiscal-books-current-period')
     ->withoutOverlapping();
 
-// Procesar vencimientos, periodos de gracia y suspensiones de licencias SaaS
-Schedule::command('saas:process-subscriptions')
-    ->dailyAt('00:15')
-    ->withoutOverlapping();
+// Suspensión automática de licencias SaaS deshabilitada
+// Schedule::command('saas:process-subscriptions')
+//     ->dailyAt('00:15')
+//     ->withoutOverlapping();
 

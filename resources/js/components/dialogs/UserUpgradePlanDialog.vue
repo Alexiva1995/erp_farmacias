@@ -183,16 +183,6 @@ onMounted(() => {
           <!-- Pestaña 1: Resumen de Licencia e Historial -->
           <VWindowItem value="overview">
             <div v-if="subscription">
-              <VAlert
-                v-if="!subscription.can_operate"
-                type="error"
-                variant="tonal"
-                class="mb-4"
-                title="Licencia Suspendida por Vencimiento"
-              >
-                Tu suscripción se encuentra vencida. Reporta tu pago en la pestaña <strong>Reportar Pago / Renovar</strong> para restablecer todas las operaciones.
-              </VAlert>
-
               <VRow class="mb-4">
                 <VCol cols="12" md="6">
                   <VCard variant="outlined" class="pa-4 rounded-lg h-100">

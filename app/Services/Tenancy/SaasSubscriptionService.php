@@ -631,65 +631,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
      */
     public function processExpirationsAndSuspensions(): array
     {
-        if (!$this->hasSaasTables()) {
-            return ['moved_to_past_due' => 0, 'moved_to_suspended' => 0];
-        }
-
-        $today = Carbon::today()->format('Y-m-d');
-        $movedToPastDue = 0;
-        $movedToSuspended = 0;
-
-        // 1. Pasar de active/trial a past_due cuando vence current_period_ends_at
-        $expiredActives = SaasSubscription::query()
-            ->whereIn('status', [SaasSubscriptionStatusEnum::ACTIVE->value, SaasSubscriptionStatusEnum::TRIAL->value])
-            ->whereNotNull('current_period_ends_at')
-            ->whereDate('current_period_ends_at', '<', $today)
-            ->get();
-
-        foreach ($expiredActives as $sub) {
-            $graceEnd = $sub->grace_period_ends_at
-                ? Carbon::parse($sub->grace_period_ends_at)->format('Y-m-d')
-                : Carbon::parse($sub->current_period_ends_at)->addDays(5)->format('Y-m-d');
-
-            $sub->update([
-                'status' => SaasSubscriptionStatusEnum::PAST_DUE->value,
-                'grace_period_ends_at' => $graceEnd,
-            ]);
-
-            if ($sub->tenant_id) {
-                $this->flushTenantSubscriptionCache((string) $sub->tenant_id);
-            }
-            $movedToPastDue++;
-        }
-
-        // 2. Pasar de past_due a suspended cuando vence grace_period_ends_at
-        $expiredGrace = SaasSubscription::query()
-            ->where('status', SaasSubscriptionStatusEnum::PAST_DUE->value)
-            ->whereNotNull('grace_period_ends_at')
-            ->whereDate('grace_period_ends_at', '<', $today)
-            ->get();
-
-        foreach ($expiredGrace as $sub) {
-            $sub->update([
-                'status' => SaasSubscriptionStatusEnum::SUSPENDED->value,
-                'suspended_at' => now(),
-            ]);
-
-            if ($sub->tenant_id) {
-                $tenant = Tenant::find($sub->tenant_id);
-                if ($tenant) {
-                    $tenant->is_branch_active = false;
-                    $tenant->save();
-                }
-                $this->flushTenantSubscriptionCache((string) $sub->tenant_id);
-            }
-            $movedToSuspended++;
-        }
-
-        return [
-            'moved_to_past_due' => $movedToPastDue,
-            'moved_to_suspended' => $movedToSuspended,
-        ];
+        // Suspensión automática de licencias deshabilitada
+        return ['moved_to_past_due' => 0, 'moved_to_suspended' => 0];
     }
 
     /**
