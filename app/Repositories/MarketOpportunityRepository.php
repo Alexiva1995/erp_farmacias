@@ -151,7 +151,9 @@ class MarketOpportunityRepository implements MarketOpportunityRepositoryInterfac
             default      => "(CASE WHEN sub.total_sold_completed > 0 THEN ((sub.promedio_calculado + sub.total_sold_completed) / 2) ELSE sub.promedio_calculado END)",
         };
 
-        $query = ProductSupplier::query()
+        // La subconsulta $sub ya excluye registros con soft delete; usar withTrashed() evita
+        // que Eloquent agregue "product_suppliers"."deleted_at" is null sobre el alias "sub".
+        $query = ProductSupplier::withTrashed()
             ->fromSub($sub, 'sub')
             ->select(
                 'sub.id',

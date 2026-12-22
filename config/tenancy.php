@@ -49,7 +49,8 @@ return [
      * Database tenancy config. Used by DatabaseTenancyBootstrapper.
      */
     'database' => [
-        'central_connection' => env('DB_CONNECTION', 'mysql'),
+        // Conexión central unificada (apunta a tovaerp_master por defecto junto con master_catalog)
+        'central_connection' => env('TENANCY_CENTRAL_CONNECTION', env('DB_CONNECTION', 'mysql')),
 
         /**
          * Connection used as a "template" for the dynamically created tenant database connection.

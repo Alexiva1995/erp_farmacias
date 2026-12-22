@@ -17,7 +17,7 @@ return [
     | Configuración del Servidor Master (Para Farmacias Esclavas)
     |--------------------------------------------------------------------------
     */
-    'master_url' => rtrim(env('MASTER_API_URL', 'https://farmaciabs.com/api/v1/master-catalog'), '/'),
+    'master_url' => rtrim((string) env('MASTER_API_URL', ''), '/'),
     'master_asset_url' => rtrim((string) env('MASTER_ASSET_URL', ''), '/'),
     'master_key' => env('MASTER_API_KEY', ''),
 
@@ -30,10 +30,8 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Rutas opcionales de archivos .env hermanos (VPS cPanel)
+    | Rutas opcionales de archivos .env externos (solo si se configuran en .env)
     |--------------------------------------------------------------------------
-    | Evita rutas fijas en código; si no se configuran, la autodetección de
-    | credenciales entre cuentas hermanas del VPS permanece desactivada.
     */
     'sibling_envs' => array_filter([
         'farmaciabs_erp2' => env('CATALOG_SIBLING_ENV_FARMACIABS', ''),
