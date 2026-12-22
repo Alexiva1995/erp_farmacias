@@ -16,8 +16,9 @@ use Symfony\Component\HttpFoundation\Response;
 class SwitchToMasterCatalogConnection
 {
     /**
-     * Tablas requeridas en tovaerp_master para que todas las vistas de Inventario,
-     * Laboratorios, Grupos y Proveedores funcionen sin errores de JOIN o subconsultas.
+     * Núcleo mínimo requerido en tovaerp_master para el catálogo maestro y las
+     * vistas administrativas de Productos, Laboratorios, Grupos y Proveedores.
+     * No incluye tablas operativas de tenant (lotes, facturas, órdenes, movimientos).
      */
     private const REQUIRED_TABLES = [
         'general_settings',
@@ -30,40 +31,7 @@ class SwitchToMasterCatalogConnection
         'suppliers',
         'supplier_connections',
         'products',
-        'product_lots',
-        'product_profitability',
         'product_variants',
-        'product_pack_items',
-        'product_suppliers',
-        'product_counts',
-        'product_failures',
-        'product_stockouts',
-        'category_offers',
-        'category_profitability',
-        'individual_offers',
-        'invoices',
-        'invoice_details',
-        'order_details',
-        'auto_orders',
-        'auto_replenishment_configs',
-        'expirations',
-        'expired_logs',
-        'inventory_movements',
-        'quotation_products',
-        'returns',
-        'invoice_returns',
-        'payment_rules',
-        'retentions',
-        'psychotropic_controls',
-        'supplier_connection_statuses',
-        'supplier_discounts',
-        'supplier_laboratories',
-        'supplier_payment_methods',
-        'supplier_ratings',
-        'supplier_scores',
-        'suppliers_config_products',
-        'employee_laboratory',
-        'employee_product',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -134,8 +102,8 @@ class SwitchToMasterCatalogConnection
     }
 
     /**
-     * Verifica la conexión a master_catalog; si falla por permisos entre usuarios cPanel hermanos,
-     * intenta usar las credenciales del .env de zorcasalud.tovaerp.com.
+     * Verifica la conexión a master_catalog; si falla, intenta opcionalmente con
+     * credenciales de archivos .env externos declarados en config('catalog.sibling_envs').
      */
     protected function ensureMasterCatalogConnected(string $fallbackConn): bool
     {
@@ -188,7 +156,7 @@ class SwitchToMasterCatalogConnection
      */
     protected function ensureMasterSchemaReady(string $sourceConn): void
     {
-        $cacheKey = 'master_catalog_aux_tables_ready_v4';
+        $cacheKey = 'master_catalog_aux_tables_ready_v5';
         if (Cache::get($cacheKey) === true) {
             return;
         }
@@ -253,41 +221,6 @@ class SwitchToMasterCatalogConnection
                         }
                     });
                 }
-            }
-
-            // Asegurar columnas recientes en product_lots dentro de tovaerp_master (status, status_reason)
-            if ($masterSchema->hasTable('product_lots')) {
-                $missingStatus = !$masterSchema->hasColumn('product_lots', 'status');
-                $missingStatusReason = !$masterSchema->hasColumn('product_lots', 'status_reason');
-
-                if ($missingStatus || $missingStatusReason) {
-                    $masterSchema->table('product_lots', function (\Illuminate\Database\Schema\Blueprint $table) use ($missingStatus, $missingStatusReason) {
-                        if ($missingStatus) {
-                            $table->string('status', 32)->default('available')->after('location');
-                        }
-                        if ($missingStatusReason) {
-                            $table->string('status_reason', 255)->nullable()->after('status');
-                        }
-                    });
-                }
-
-                // Asegurar índice compuesto de estado de lotes si no existe
-                $hasStatusIndex = collect(
-                    DB::connection('master_catalog')->select("SHOW INDEX FROM `product_lots` WHERE Key_name = ?", ['idx_lot_product_status_exp'])
-                )->isNotEmpty();
-
-                if (!$hasStatusIndex && $masterSchema->hasColumn('product_lots', 'status')) {
-                    $masterSchema->table('product_lots', function (\Illuminate\Database\Schema\Blueprint $table) {
-                        $table->index(['product_id', 'status', 'expiration_date'], 'idx_lot_product_status_exp');
-                    });
-                }
-            }
-
-            // Asegurar columna is_sub_recipe en products dentro de tovaerp_master
-            if ($masterSchema->hasTable('products') && !$masterSchema->hasColumn('products', 'is_sub_recipe')) {
-                $masterSchema->table('products', function (\Illuminate\Database\Schema\Blueprint $table) {
-                    $table->boolean('is_sub_recipe')->default(false);
-                });
             }
 
             Cache::put($cacheKey, true, now()->addHours(12));
