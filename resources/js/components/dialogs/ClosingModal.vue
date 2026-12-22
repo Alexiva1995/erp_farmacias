@@ -58,6 +58,7 @@ const globalTotals = computed(() => {
     total_bs_card_credito: 0,
     total_bs_transfer: 0,
     total_bs_mobile: 0,
+    total_bs_biopago: 0,
     total_cop_transfer: 0,
     total_cop_spare: 0,
     total_usd_credit: 0,
@@ -68,6 +69,7 @@ const globalTotals = computed(() => {
     total_bs_card_payment_credit: 0,
     total_bs_transfer_payment_credit: 0,
     total_bs_mobile_payment_credit: 0,
+    total_bs_biopago_payment_credit: 0,
     total_cop_cash_payment_credit: 0,
     total_cop_transfer_payment_credit: 0,
     total_usd_cash_delivery: 0,
@@ -79,6 +81,7 @@ const globalTotals = computed(() => {
     total_bs_card_credito_delivery: 0,
     total_bs_transfer_delivery: 0,
     total_bs_mobile_delivery: 0,
+    total_bs_biopago_delivery: 0,
     total_cop_cash_delivery: 0,
     total_cop_transfer_delivery: 0,
     total_usd_cash_conversion: 0,
@@ -100,6 +103,7 @@ const globalTotals = computed(() => {
     acc.total_bs_card_credito += parseFloat(closing.bs_card_credit) || 0;
     acc.total_bs_transfer += parseFloat(closing.bs_transfer) || 0;
     acc.total_bs_mobile += parseFloat(closing.bs_mobile) || 0;
+    acc.total_bs_biopago += parseFloat(closing.bs_biopago) || 0;
 
     acc.total_cop_cash += parseFloat(closing.cop_cash) || 0;
     acc.total_cop_transfer += parseFloat(closing.cop_transfer) || 0;
@@ -115,6 +119,7 @@ const globalTotals = computed(() => {
     acc.total_bs_card_payment_credit += parseFloat(closing.bs_card_payment_credit) || 0;
     acc.total_bs_transfer_payment_credit += parseFloat(closing.bs_transfer_payment_credit) || 0;
     acc.total_bs_mobile_payment_credit += parseFloat(closing.bs_mobile_payment_credit) || 0;
+    acc.total_bs_biopago_payment_credit += parseFloat(closing.bs_biopago_payment_credit) || 0;
     acc.total_cop_cash_payment_credit += parseFloat(closing.cop_cash_payment_credit) || 0;
     acc.total_cop_transfer_payment_credit += parseFloat(closing.cop_transfer_payment_credit) || 0;
 
@@ -127,6 +132,7 @@ const globalTotals = computed(() => {
     acc.total_bs_card_credito_delivery += (parseFloat(closing.bs_card_credit) || 0);
     acc.total_bs_transfer_delivery += (parseFloat(closing.bs_transfer) || 0) + (parseFloat(closing.bs_transfer_payment_credit) || 0);
     acc.total_bs_mobile_delivery += (parseFloat(closing.bs_mobile) || 0) + (parseFloat(closing.bs_mobile_payment_credit) || 0);
+    acc.total_bs_biopago_delivery += (parseFloat(closing.bs_biopago) || 0) + (parseFloat(closing.bs_biopago_payment_credit) || 0);
     acc.total_cop_cash_delivery += (parseFloat(closing.cop_delivered) || 0) + (parseFloat(closing.cop_cash_payment_credit) || 0);
     acc.total_cop_transfer_delivery += (parseFloat(closing.cop_transfer) || 0) + (parseFloat(closing.cop_transfer_payment_credit) || 0);
 
@@ -159,6 +165,7 @@ const bsPayments = computed(() => {
     { label: "T. Crédito", amount: totals.total_bs_card_credito, currency: "BS" },
     { label: "Transferencia", amount: totals.total_bs_transfer, currency: "BS" },
     { label: "Pago Móvil", amount: totals.total_bs_mobile, currency: "BS" },
+    { label: "BIOPAGO", amount: totals.total_bs_biopago, currency: "BS" },
   ];
   return paymentsList.filter((p) => p.amount > 0);
 });
@@ -231,6 +238,7 @@ const delivery = computed(() => {
     { label: "Tarjeta Crédito", amount: totals.total_bs_card_credito_delivery, currency: "BS" },
     { label: "Transferencia", amount: totals.total_bs_transfer_delivery, currency: "BS" },
     { label: "Pago Móvil", amount: totals.total_bs_mobile_delivery, currency: "BS" },
+    { label: "BIOPAGO", amount: totals.total_bs_biopago_delivery, currency: "BS" },
     { label: "Efectivo (COP)", amount: totals.total_cop_cash_delivery, currency: "COP" },
     { label: "Transferencia (COP)", amount: totals.total_cop_transfer_delivery, currency: "COP" },
   ];

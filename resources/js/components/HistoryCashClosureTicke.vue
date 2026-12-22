@@ -29,6 +29,7 @@ const translatePaymentMethod = (method) => {
     transfer: 'Transferencia',
     mobile: 'Pago Móvil',
     mobile_payment: 'Pago Móvil',
+    biopago: 'BIOPAGO',
     debit_card: 'Tarjeta de Débito',
     credit_card: 'Tarjeta de Crédito',
     card: 'Tarjeta',

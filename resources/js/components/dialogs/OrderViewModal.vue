@@ -228,6 +228,7 @@ const getPaymentMethodLabel = (methodValue, currency) => {
       { label: "Efectivo", value: "cash_bs" },
       { label: "Pago Móvil", value: "mobile_payment" },
       { label: "Transferencia", value: "bank_transfer_bs" },
+      { label: "BIOPAGO", value: "biopago" },
       { label: "Tarjeta", value: "card" },
       { label: "T. Débito", value: "debit_card" },
       { label: "T. Crédito", value: "credit_card" },
@@ -266,7 +267,7 @@ const paymentBadges = computed(() => {
     const curr = p.currency || props.selectedCurrency || "";
     let color = "success";
     if (p.method === "credit" || p.isDebt) color = "primary";
-    else if (["debit_card", "credit_card", "card"].includes(p.method)) color = "info";
+    else if (["debit_card", "credit_card", "card", "biopago"].includes(p.method)) color = "info";
     else if (["binance", "paypal"].includes(p.method)) color = "warning";
     return {
       label: label || "Efectivo",

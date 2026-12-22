@@ -3,6 +3,7 @@ export const translateMethod = (method) => {
     cash_cop: "Efectivo",
     bank_transfer: "Transferencia",
     mobile_payment: "Pago Móvil",
+    biopago: "BIOPAGO",
     bank_transfer_bs: "Transferencia",
     debit_card: "T. Debito",
     credit_card: "T. Crédito",

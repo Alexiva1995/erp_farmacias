@@ -99,6 +99,7 @@ const getPaymentDetail = (item, currency) => {
       let val = 0;
       if (m.value === 'cash_bs') val = parseFloat(item.bs_cash || 0);
       else if (m.value === 'mobile_payment') val = parseFloat(item.bs_mobile || 0);
+      else if (m.value === 'biopago') val = parseFloat(item.bs_biopago || 0);
       else if (m.value === 'debit_card') val = parseFloat(item.bs_card_debito || 0);
       else if (m.value === 'credit_card') val = parseFloat(item.bs_card_credit || 0);
       else if (m.value === 'bank_transfer_bs') val = parseFloat(item.bs_transfer || 0);
@@ -288,7 +289,7 @@ const getAvatarColor = (id) => {
         <template #item.total_bs="{ item }">
           <div class="d-flex align-center justify-end gap-1">
             <span class="text-sm font-weight-bold text-warning">
-              {{ fmtBs(parseFloat(item.bs_cash || 0) + parseFloat(item.bs_card_debito || 0) + parseFloat(item.bs_card_credit || 0) + parseFloat(item.bs_transfer || 0) + parseFloat(item.bs_mobile || 0)) }}
+              {{ fmtBs(parseFloat(item.bs_cash || 0) + parseFloat(item.bs_card_debito || 0) + parseFloat(item.bs_card_credit || 0) + parseFloat(item.bs_transfer || 0) + parseFloat(item.bs_mobile || 0) + parseFloat(item.bs_biopago || 0)) }}
             </span>
             <VMenu v-if="getPaymentDetail(item, 'BS').length > 1" open-on-hover close-on-content-click location="top">
               <template #activator="{ props: menuProps }">
@@ -472,7 +473,7 @@ const getAvatarColor = (id) => {
                 >Venta Bs.</span
               >
               <span class="text-xs font-weight-black text-warning">{{
-                fmtBs(parseFloat(item.bs_cash || 0) + parseFloat(item.bs_card_debito || 0) + parseFloat(item.bs_card_credit || 0) + parseFloat(item.bs_transfer || 0) + parseFloat(item.bs_mobile || 0))
+                fmtBs(parseFloat(item.bs_cash || 0) + parseFloat(item.bs_card_debito || 0) + parseFloat(item.bs_card_credit || 0) + parseFloat(item.bs_transfer || 0) + parseFloat(item.bs_mobile || 0) + parseFloat(item.bs_biopago || 0))
               }}</span>
             </div>
             <VDivider class="my-1 opacity-5" />
@@ -497,7 +498,7 @@ const getAvatarColor = (id) => {
                 >Banco Bs.</span
               >
               <span class="text-xs font-weight-black text-info">{{
-                fmtBs(parseFloat(item.bs_card_debito || 0) + parseFloat(item.bs_card_credit || 0) + parseFloat(item.bs_transfer || 0))
+                fmtBs(parseFloat(item.bs_card_debito || 0) + parseFloat(item.bs_card_credit || 0) + parseFloat(item.bs_transfer || 0) + parseFloat(item.bs_biopago || 0))
               }}</span>
             </div>
           </div>

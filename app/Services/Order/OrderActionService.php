@@ -2250,6 +2250,9 @@ class OrderActionService
                         case 'mobile_payment':
                             $current_cash->bs_mobile += $amount;
                             break;
+                        case 'biopago':
+                            $current_cash->bs_biopago += $amount;
+                            break;
                         case 'bank_transfer_bs':
                             $current_cash->bs_transfer += $amount;
                             break;
@@ -2634,6 +2637,9 @@ class OrderActionService
                             break;
                         case 'mobile_payment':
                             $cashClosing->bs_mobile -= $amount;
+                            break;
+                        case 'biopago':
+                            $cashClosing->bs_biopago -= $amount;
                             break;
                         case 'bank_transfer_bs':
                             $cashClosing->bs_transfer -= $amount;

@@ -68,6 +68,7 @@ const getPaymentDetail = (item, currency) => {
     BS: [
       { value: 'cash_bs', label: 'Efectivo' },
       { value: 'mobile_payment', label: 'Pago Móvil' },
+      { value: 'biopago', label: 'BIOPAGO' },
       { value: 'debit_card', label: 'Tarjeta Débito' },
       { value: 'credit_card', label: 'Tarjeta Crédito' },
       { value: 'bank_transfer_bs', label: 'Transferencia' }
@@ -117,6 +118,7 @@ const getPaymentDetail = (item, currency) => {
       let val = 0;
       if (m.value === 'cash_bs') val = parseFloat(item.bs_cash || 0);
       else if (m.value === 'mobile_payment') val = parseFloat(item.bs_mobile || 0);
+      else if (m.value === 'biopago') val = parseFloat(item.bs_biopago || 0);
       else if (m.value === 'debit_card') val = parseFloat(item.bs_card_debito || 0);
       else if (m.value === 'credit_card') val = parseFloat(item.bs_card_credit || 0);
       else if (m.value === 'bank_transfer_bs') val = parseFloat(item.bs_transfer || 0);

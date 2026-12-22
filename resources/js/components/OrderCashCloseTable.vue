@@ -43,6 +43,7 @@ const paymentMethodLabels = {
   bank_transfer: "Transferencia",
   cash_bs: "Efectivo",
   mobile_payment: "Pago Móvil",
+  biopago: "BIOPAGO",
   bank_transfer_bs: "Transferencia",
   card: "Tarjeta",
   cash_usd: "Efectivo",

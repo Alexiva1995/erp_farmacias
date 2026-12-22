@@ -335,6 +335,7 @@ class TransactionRepository implements TransactionContract
 
         $metrics = [
             'bs_mobile' => ['currency' => 'BS', 'type' => 'MOBILE'],
+            'bs_biopago' => ['currency' => 'BS', 'type' => 'BIOPAGO'],
             'bs_transfer' => ['currency' => 'BS', 'type' => 'TRANSFER'],
             'bs_card_debito' => ['currency' => 'BS', 'type' => 'CARD'],
             'bs_card_credit' => ['currency' => 'BS', 'type' => 'CARD'],
@@ -351,6 +352,7 @@ class TransactionRepository implements TransactionContract
             'bs_card_payment_credit' => ['currency' => 'BS', 'type' => 'CARD'],
             'bs_transfer_payment_credit' => ['currency' => 'BS', 'type' => 'TRANSFER'],
             'bs_mobile_payment_credit' => ['currency' => 'BS', 'type' => 'MOBILE'],
+            'bs_biopago_payment_credit' => ['currency' => 'BS', 'type' => 'BIOPAGO'],
             'cop_cash_payment_credit' => ['currency' => 'COP', 'type' => 'CASH'],
             'cop_transfer_payment_credit' => ['currency' => 'COP', 'type' => 'TRANSFER'],
             'usd_transfer_payment_credit' => ['currency' => 'USD', 'type' => 'TRANSFER'],
@@ -565,6 +567,7 @@ class TransactionRepository implements TransactionContract
             'BS' => [
                 'CASH' => 'bs_cash',
                 'MOBILE' => 'bs_mobile',
+                'BIOPAGO' => 'bs_biopago',
                 'TRANSFER' => 'bs_transfer',
                 'CARD' => 'bs_card_debito',
             ],

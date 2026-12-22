@@ -31,6 +31,7 @@ const bsPayments = computed(() => [
   { label: "T. Crédito", amount: getValue("bs_card_credit"), currency: "BS" },
   { label: "Transferencia", amount: getValue("bs_transfer"), currency: "BS" },
   { label: "Pago Móvil", amount: getValue("bs_mobile"), currency: "BS" },
+  { label: "BIOPAGO", amount: getValue("bs_biopago"), currency: "BS" },
 ]);
 
 const copPayments = computed(() => [
@@ -213,6 +214,11 @@ const delivery = computed(() => [
   {
     label: "Pago Móvil (Bs)",
     amount: getValueDelivery("bs_mobile", "bs_mobile_payment_credit"),
+    currency: "BS",
+  },
+  {
+    label: "BIOPAGO (Bs)",
+    amount: getValueDelivery("bs_biopago", "bs_biopago_payment_credit"),
     currency: "BS",
   },
   {

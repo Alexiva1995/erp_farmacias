@@ -263,6 +263,7 @@ class CashClosureQueryService
             DB::raw('SUM(cop_transfer) as cop_transfer'),
             DB::raw('SUM(bs_cash) as bs_cash'),
             DB::raw('SUM(bs_mobile) as bs_mobile'),
+            DB::raw('SUM(bs_biopago) as bs_biopago'),
             DB::raw('SUM(bs_transfer) as bs_transfer'),
             DB::raw('SUM(bs_card_debito) as bs_card_debito'),
             DB::raw('SUM(bs_card_credit) as bs_card_credit'),
@@ -286,6 +287,7 @@ class CashClosureQueryService
             $usd   = (float) $summary->amount_usd_month;
             $bsMethods = (float) $summary->bs_cash
                 + (float) $summary->bs_mobile
+                + (float) $summary->bs_biopago
                 + (float) $summary->bs_transfer
                 + (float) $summary->bs_card_debito
                 + (float) $summary->bs_card_credit;
@@ -322,6 +324,7 @@ class CashClosureQueryService
             $object->cop_spare = (float)$summary->cop_spare;
             $object->bs_cash = (float)$summary->bs_cash;
             $object->bs_mobile = (float)$summary->bs_mobile;
+            $object->bs_biopago = (float)$summary->bs_biopago;
             $object->bs_transfer = (float)$summary->bs_transfer;
             $object->bs_card_debito = (float)$summary->bs_card_debito;
             $object->bs_card_credit = (float)$summary->bs_card_credit;

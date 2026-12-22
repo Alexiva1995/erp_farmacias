@@ -150,6 +150,7 @@ const paymentMethodOptions = [
   { title: "Tarjeta Débito", value: "debit_card" },
   { title: "Tarjeta Crédito", value: "credit_card" },
   { title: "Transferencia BS", value: "bank_transfer_bs" },
+  { title: "BIOPAGO", value: "biopago" },
   { title: "Transferencia COP", value: "bank_transfer" },
   { title: "Binance", value: "binance" },
   { title: "Crédito", value: "credit" },

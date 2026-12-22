@@ -63,7 +63,7 @@ export function useTpvCheckoutManager({
       (p) => p.method === methodValue && p.currency === targetCurrency
     )
 
-    const isMultiAllowed = ['debit_card', 'credit_card', 'card', 'mobile_payment', 'bank_transfer', 'bank_transfer_bs'].includes(methodValue)
+    const isMultiAllowed = ['debit_card', 'credit_card', 'card', 'mobile_payment', 'biopago', 'bank_transfer', 'bank_transfer_bs'].includes(methodValue)
 
     if (existingPayments.length > 0) {
       // Si hay un pago del mismo método que está actualmente en edición o sin confirmar monto

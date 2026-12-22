@@ -52,6 +52,7 @@ class CashClosureActionService
 
         $metrics = [
             'bs_mobile' => ['currency' => 'BS', 'type' => 'MOBILE'],
+            'bs_biopago' => ['currency' => 'BS', 'type' => 'BIOPAGO'],
             'bs_transfer' => ['currency' => 'BS', 'type' => 'TRANSFER'],
             'bs_card_debito' => ['currency' => 'BS', 'type' => 'CARD'],
             'bs_card_credit' => ['currency' => 'BS', 'type' => 'CARD'],
@@ -70,6 +71,7 @@ class CashClosureActionService
             'bs_card_payment_credit' => ['currency' => 'BS', 'type' => 'CARD'],
             'bs_transfer_payment_credit' => ['currency' => 'BS', 'type' => 'TRANSFER'],
             'bs_mobile_payment_credit' => ['currency' => 'BS', 'type' => 'MOBILE'],
+            'bs_biopago_payment_credit' => ['currency' => 'BS', 'type' => 'BIOPAGO'],
             'cop_cash_payment_credit' => ['currency' => 'COP', 'type' => 'CASH'],
             'cop_transfer_payment_credit' => ['currency' => 'COP', 'type' => 'TRANSFER'],
             'usd_transfer_payment_credit' => ['currency' => 'USD', 'type' => 'TRANSFER'],
@@ -392,7 +394,8 @@ class CashClosureActionService
                 + (float) $cashClosings->sum('bs_card_debito')
                 + (float) $cashClosings->sum('bs_card_credit')
                 + (float) $cashClosings->sum('bs_transfer')
-                + (float) $cashClosings->sum('bs_mobile');
+                + (float) $cashClosings->sum('bs_mobile')
+                + (float) $cashClosings->sum('bs_biopago');
 
             $dailyClosure = DailyCashClosure::create([
                 'total_sales'          => $cashClosings->sum('total_sales'),
@@ -407,6 +410,7 @@ class CashClosureActionService
                 'bs_card_credit'       => $cashClosings->sum('bs_card_credit'),
                 'bs_transfer'          => $cashClosings->sum('bs_transfer'),
                 'bs_mobile'            => $cashClosings->sum('bs_mobile'),
+                'bs_biopago'           => $cashClosings->sum('bs_biopago'),
                 // Desglose USD por método
                 'usd_cash'             => $cashClosings->sum('usd_cash'),
                 'usd_transfer'         => $cashClosings->sum('usd_transfer'),
@@ -755,6 +759,7 @@ class CashClosureActionService
                     'bs_card_credit' => 0,
                     'bs_transfer' => 0,
                     'bs_mobile' => 0,
+                    'bs_biopago' => 0,
                     'usd_cash' => 0,
                     'usd_transfer' => 0,
                     'usd_paypal' => 0,
@@ -815,7 +820,8 @@ class CashClosureActionService
             + (float) $cashClosings->sum('bs_card_debito')
             + (float) $cashClosings->sum('bs_card_credit')
             + (float) $cashClosings->sum('bs_transfer')
-            + (float) $cashClosings->sum('bs_mobile');
+            + (float) $cashClosings->sum('bs_mobile')
+            + (float) $cashClosings->sum('bs_biopago');
 
         $dailyClosure->update([
             'total_sales' => $cashClosings->sum('total_sales'),
@@ -828,6 +834,7 @@ class CashClosureActionService
             'bs_card_credit' => $cashClosings->sum('bs_card_credit'),
             'bs_transfer' => $cashClosings->sum('bs_transfer'),
             'bs_mobile' => $cashClosings->sum('bs_mobile'),
+            'bs_biopago' => $cashClosings->sum('bs_biopago'),
             'usd_cash' => $cashClosings->sum('usd_cash'),
             'usd_transfer' => $cashClosings->sum('usd_transfer'),
             'usd_paypal' => $cashClosings->sum('usd_paypal'),

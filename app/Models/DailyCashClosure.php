@@ -24,6 +24,7 @@ class DailyCashClosure extends Model
         'bs_card_credit',
         'bs_transfer',
         'bs_mobile',
+        'bs_biopago',
         // Desglose USD por método
         'usd_cash',
         'usd_transfer',
@@ -100,7 +101,7 @@ class DailyCashClosure extends Model
 
         public function getTotalBsPaymentInUsd(Collection $cashClosings): float
     {
-        $totalBs = $cashClosings->sum('bs_card_payment_credit') + $cashClosings->sum('bs_cash_payment_credit') + $cashClosings->sum('bs_transfer_payment_credit') + $cashClosings->sum('bs_mobile_payment_credit');
+        $totalBs = $cashClosings->sum('bs_card_payment_credit') + $cashClosings->sum('bs_cash_payment_credit') + $cashClosings->sum('bs_transfer_payment_credit') + $cashClosings->sum('bs_mobile_payment_credit') + $cashClosings->sum('bs_biopago_payment_credit');
         $exchangeRate = $this->getServiceExchangeRate('BS');
         if ($exchangeRate > 0) {
             return round($totalBs / $exchangeRate, 2);
@@ -121,7 +122,7 @@ class DailyCashClosure extends Model
 
         public function getTotalBsDeliveryInUsd(Collection $cashClosings): float
     {
-        $totalBs = $cashClosings->sum('bs_mobile') + $cashClosings->sum('bs_transfer') + $cashClosings->sum('bs_card') + $cashClosings->sum('bs_cash') + $cashClosings->sum('bs_third_party_cash');
+        $totalBs = $cashClosings->sum('bs_mobile') + $cashClosings->sum('bs_biopago') + $cashClosings->sum('bs_transfer') + $cashClosings->sum('bs_card') + $cashClosings->sum('bs_cash') + $cashClosings->sum('bs_third_party_cash');
         $exchangeRate = $this->getServiceExchangeRate('BS');
         if ($exchangeRate > 0) {
             return round($totalBs / $exchangeRate, 2);

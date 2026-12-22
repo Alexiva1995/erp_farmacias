@@ -51,7 +51,7 @@ const getPaymentMethodLabel = (methodValue, currency) => {
     BS: [
       { label: "Efectivo", value: "cash_bs" }, { label: "Pago Móvil", value: "mobile_payment" },
       { label: "Transferencia", value: "bank_transfer_bs" }, { label: "Tarjeta", value: "card" },
-      { label: "T. Débito", value: "debit_card" }, { label: "T. Crédito", value: "credit_card" },
+      { label: "T. Débito", value: "debit_card" }, { label: "T. Crédito", value: "credit_card" }, { label: "BIOPAGO", value: "biopago" },
     ],
     USD: [
       { label: "Efectivo", value: "cash_usd" }, { label: "Binance", value: "binance" },

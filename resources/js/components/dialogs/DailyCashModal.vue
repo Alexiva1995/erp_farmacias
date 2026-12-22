@@ -49,9 +49,9 @@ const processedClosings = computed(() => {
     .map((closing) => {
       const bsSum = 
         parseFloat(closing.bs_cash || 0) + parseFloat(closing.bs_card_debito || 0) + parseFloat(closing.bs_card_credit || 0) +
-        parseFloat(closing.bs_transfer || 0) + parseFloat(closing.bs_mobile || 0) +
+        parseFloat(closing.bs_transfer || 0) + parseFloat(closing.bs_mobile || 0) + parseFloat(closing.bs_biopago || 0) +
         parseFloat(closing.bs_cash_payment_credit || 0) + parseFloat(closing.bs_card_payment_credit || 0) +
-        parseFloat(closing.bs_transfer_payment_credit || 0) + parseFloat(closing.bs_mobile_payment_credit || 0);
+        parseFloat(closing.bs_transfer_payment_credit || 0) + parseFloat(closing.bs_mobile_payment_credit || 0) + parseFloat(closing.bs_biopago_payment_credit || 0);
       
       const copSum = 
         parseFloat(closing.cop_cash || 0) + parseFloat(closing.cop_transfer || 0) + parseFloat(closing.cop_delivered || 0) +

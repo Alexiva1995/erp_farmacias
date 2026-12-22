@@ -21,6 +21,7 @@ class CashClosingResource extends JsonResource
 
         $bsMethodsSum = (float)$this->bs_cash
             + (float)$this->bs_mobile
+            + (float)$this->bs_biopago
             + (float)$this->bs_transfer
             + $bsDebitoCredit;
 
@@ -40,6 +41,7 @@ class CashClosingResource extends JsonResource
             'bs_cash' => (float)$this->bs_cash,
             'bs_transfer' => (float)$this->bs_transfer,
             'bs_mobile' => (float)$this->bs_mobile,
+            'bs_biopago' => (float)$this->bs_biopago,
             'cop_cash' => (float)$this->cop_cash,
             'cop_transfer' => (float)$this->cop_transfer,
             'cop_conversion' => (float)$this->cop_conversion,

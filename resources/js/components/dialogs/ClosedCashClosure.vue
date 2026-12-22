@@ -101,7 +101,7 @@ const totalGlobalDebt = computed(() => parseFloat(props.cashClosureData?.total_g
 const totalAbonos = computed(() => {
   return [
     'usd_cash_payment_credit', 'usd_binance_payment_credit', 'usd_paypal_payment_credit',
-    'bs_cash_payment_credit', 'bs_mobile_payment_credit', 'bs_transfer_payment_credit', 'bs_card_payment_credit',
+    'bs_cash_payment_credit', 'bs_mobile_payment_credit', 'bs_biopago_payment_credit', 'bs_transfer_payment_credit', 'bs_card_payment_credit',
     'cop_cash_payment_credit', 'cop_transfer_payment_credit'
   ].reduce((sum, key) => sum + (parseFloat(props.cashClosureData?.[key]) || 0), 0);
 });
@@ -121,6 +121,7 @@ const usdFields = computed(() => [
 const bsFields = computed(() => [
   { label: 'Efectivo',       val: props.cashClosureData?.bs_cash },
   { label: 'Pago Móvil',    val: props.cashClosureData?.bs_mobile },
+  { label: 'BIOPAGO',       val: props.cashClosureData?.bs_biopago },
   { label: 'Transferencia', val: props.cashClosureData?.bs_transfer },
   { label: 'T. Débito',     val: props.cashClosureData?.bs_card_debito },
   { label: 'T. Crédito',    val: props.cashClosureData?.bs_card_credit },

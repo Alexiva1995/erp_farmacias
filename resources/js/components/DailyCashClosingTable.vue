@@ -71,12 +71,13 @@ const getTotalBs = (item) => {
   if (!item) return 0;
   const cash = parseFloat(item.bs_cash || 0);
   const mobile = parseFloat(item.bs_mobile || 0);
+  const biopago = parseFloat(item.bs_biopago || 0);
   const transfer = parseFloat(item.bs_transfer || 0);
   const debito = parseFloat(item.bs_card_debito || 0);
   const credit = parseFloat(item.bs_card_credit || 0);
   const card = parseFloat(item.bs_card || 0);
   const pos = debito > 0 || credit > 0 ? debito + credit : card;
-  const sumMethods = cash + mobile + transfer + pos;
+  const sumMethods = cash + mobile + biopago + transfer + pos;
   return sumMethods > 0 ? sumMethods : parseFloat(item.total_bs || 0);
 };
 
@@ -141,6 +142,7 @@ const getPaymentDetail = (item, currency) => {
       let val = 0;
       if (m.value === "cash_bs")           val = parseFloat(item.bs_cash || 0);
       else if (m.value === "mobile_payment")  val = parseFloat(item.bs_mobile || 0);
+      else if (m.value === "biopago")         val = parseFloat(item.bs_biopago || 0);
       else if (m.value === "debit_card")   val = parseFloat(item.bs_card_debito || 0);
       else if (m.value === "credit_card")  val = parseFloat(item.bs_card_credit || 0);
       else if (m.value === "bank_transfer_bs") val = parseFloat(item.bs_transfer || 0);
@@ -149,6 +151,7 @@ const getPaymentDetail = (item, currency) => {
     if (details.length === 0) {
       if (parseFloat(item.bs_cash || 0) > 0) details.push({ label: "Efectivo", value: fmtBs(item.bs_cash) });
       if (parseFloat(item.bs_mobile || 0) > 0) details.push({ label: "Pago Móvil", value: fmtBs(item.bs_mobile) });
+      if (parseFloat(item.bs_biopago || 0) > 0) details.push({ label: "BIOPAGO", value: fmtBs(item.bs_biopago) });
       if (parseFloat(item.bs_card_debito || 0) + parseFloat(item.bs_card_credit || 0) + parseFloat(item.bs_card || 0) > 0) {
         details.push({ label: "Punto de Venta", value: fmtBs(parseFloat(item.bs_card_debito || 0) + parseFloat(item.bs_card_credit || 0) + parseFloat(item.bs_card || 0)) });
       }

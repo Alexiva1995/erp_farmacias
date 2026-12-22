@@ -469,6 +469,9 @@ class CreditsActionService
             case 'mobile_payment':
                 $cash->bs_mobile_payment_credit = max(0, (float) $cash->bs_mobile_payment_credit + $delta);
                 break;
+            case 'biopago':
+                $cash->bs_biopago_payment_credit = max(0, (float) $cash->bs_biopago_payment_credit + $delta);
+                break;
             case 'bank_transfer_bs':
                 $cash->bs_transfer_payment_credit = max(0, (float) $cash->bs_transfer_payment_credit + $delta);
                 break;

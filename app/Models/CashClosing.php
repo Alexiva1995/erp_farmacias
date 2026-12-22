@@ -29,6 +29,7 @@ class CashClosing extends Model
         'bs_cash',
         'bs_transfer',
         'bs_mobile',
+        'bs_biopago',
         'cop_cash',
         'cop_transfer',
         'cop_conversion',
@@ -51,6 +52,7 @@ class CashClosing extends Model
         'bs_cash_payment_credit',
         'bs_transfer_payment_credit',
         'bs_mobile_payment_credit',
+        'bs_biopago_payment_credit',
         'cop_cash_payment_credit',
         'cop_transfer_payment_credit',
         'cop_conversion_payment_credit',
@@ -140,7 +142,8 @@ class CashClosing extends Model
             + (float) $this->bs_card_debito
             + (float) $this->bs_card_credit
             + (float) $this->bs_transfer
-            + (float) $this->bs_mobile;
+            + (float) $this->bs_mobile
+            + (float) $this->bs_biopago;
         $this->total_bs  = $bsMethodsSum > 0
             ? $bsMethodsSum
             : (float) $this->orders()->where('currency', 'BS')->where('status', 'Completed')->sum('total_amount');

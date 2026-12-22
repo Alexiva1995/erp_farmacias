@@ -7,7 +7,7 @@ enum TransactionType: string
     /**
      * Tipos
      * 
-     * BS (Efectivo, Tarjeta, Pago movil, Transferencia)
+     * BS (Efectivo, Tarjeta, Pago movil, Transferencia, Biopago)
      * COP (Efectivo, Transferencia)
      * USD (Efectivo, binance, paypal, credito)
      */
@@ -15,6 +15,7 @@ enum TransactionType: string
     case CARD = 'CARD';
     case TRANSFER = 'TRANSFER';
     case MOBILE = 'MOBILE';
+    case BIOPAGO = 'BIOPAGO';
     case BINANCE = 'BINANCE';
     case PAYPAL = 'PAYPAL';
     case CREDIT = 'CREDIT';
@@ -27,6 +28,7 @@ enum TransactionType: string
             self::CARD => 'Tarjeta',
             self::TRANSFER => 'Transferencia',
             self::MOBILE => 'Pago móvil',
+            self::BIOPAGO => 'Biopago',
             self::BINANCE => 'Binance',
             self::PAYPAL => 'PayPal',
             self::CREDIT => 'Crédito',
