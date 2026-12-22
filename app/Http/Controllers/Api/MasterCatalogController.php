@@ -173,7 +173,16 @@ class MasterCatalogController extends Controller
     {
         set_time_limit(120);
 
-        $stats = $syncService->syncMissingImages(limit: 20, force: false, dryRun: false);
+        try {
+            $stats = $syncService->syncMissingImages(limit: 20, force: false, dryRun: false);
+        } catch (\RuntimeException $e) {
+            \Illuminate\Support\Facades\Log::warning('MasterCatalogController::syncFarmatodoImages: ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Catálogo Maestro no disponible para sincronizar imágenes.',
+            ], 503);
+        }
 
         return response()->json([
             'message' => $stats['aborted']

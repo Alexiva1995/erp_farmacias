@@ -15,24 +15,21 @@ use Illuminate\Support\Facades\Schema;
 class SupplierMasterSyncService
 {
     /**
-     * Resuelve el nombre de la conexión a la base de datos Master.
+     * Resuelve el nombre de la conexión a la base de datos Master sin fallback silencioso.
      */
-    public function getMasterConnectionName(): string
+    public function getMasterConnectionName(): ?string
     {
         try {
-            if (Schema::connection('master_catalog')->hasTable('suppliers')) {
+            if (config('database.connections.master_catalog') && Schema::connection('master_catalog')->hasTable('suppliers')) {
                 return 'master_catalog';
             }
         } catch (\Throwable $e) {
-            // Ignorar y continuar con fallback central
+            Log::warning("SupplierMasterSyncService: conexión 'master_catalog' no disponible: " . $e->getMessage());
+            return null;
         }
 
-        $central = config('tenancy.database.central_connection', 'mysql');
-        if (Schema::connection($central)->hasTable('suppliers')) {
-            return $central;
-        }
-
-        return DB::getDefaultConnection();
+        Log::warning("SupplierMasterSyncService: tabla 'suppliers' no disponible en 'master_catalog'.");
+        return null;
     }
 
     /**
@@ -45,7 +42,7 @@ class SupplierMasterSyncService
     {
         $masterConn = $this->getMasterConnectionName();
 
-        if (!Schema::connection($masterConn)->hasTable('suppliers')) {
+        if ($masterConn === null || !Schema::connection($masterConn)->hasTable('suppliers')) {
             return [
                 'data' => [],
                 'total' => 0,
@@ -289,6 +286,9 @@ class SupplierMasterSyncService
         bool $isActive = true
     ): array {
         $masterConn = $this->getMasterConnectionName();
+        if ($masterConn === null) {
+            throw new \RuntimeException("La conexión 'master_catalog' no está disponible para activar proveedores.");
+        }
 
         $masterSup = DB::connection($masterConn)->table('suppliers')
             ->where('id', $masterSupplierId)
@@ -389,6 +389,9 @@ class SupplierMasterSyncService
         }
 
         $masterConn = $masterConn ?: $this->getMasterConnectionName();
+        if ($masterConn === null) {
+            return 0;
+        }
         $cleanEmail = !empty($senderEmail) ? trim($senderEmail) : null;
 
         $masterConnections = collect();

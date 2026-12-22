@@ -174,17 +174,21 @@ class MasterCatalogBranchService
             } catch (\Throwable) {
             }
 
-            // 3. Cuentas hermanas en VPS cPanel (farmaciabs y tovaerp/zorcasalud)
-            $siblingConfigs = [
-                'farmaciabs_erp2' => [
-                    'env' => '/home/farmaciabs/public_html/erp3/.env',
-                    'name' => 'Farmacia BS',
-                ],
-                'tovaerp_zorca' => [
-                    'env' => '/home/tovaerp/zorcasalud.tovaerp.com/.env',
-                    'name' => 'Zorca Salud',
-                ],
+            // 3. Cuentas hermanas configuradas opcionalmente vía config('catalog.sibling_envs')
+            $configuredSiblings = (array) config('catalog.sibling_envs', []);
+            $siblingNames = [
+                'farmaciabs_erp2' => 'Farmacia BS',
+                'tovaerp_zorca' => 'Zorca Salud',
             ];
+            $siblingConfigs = [];
+            foreach ($configuredSiblings as $dbName => $envPath) {
+                if (is_string($envPath) && trim($envPath) !== '') {
+                    $siblingConfigs[$dbName] = [
+                        'env' => $envPath,
+                        'name' => $siblingNames[$dbName] ?? ucfirst((string) $dbName),
+                    ];
+                }
+            }
 
             foreach ($siblingConfigs as $dbName => $info) {
                 if (isset($configuredDatabases[$dbName])) {

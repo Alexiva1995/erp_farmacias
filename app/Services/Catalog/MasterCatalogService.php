@@ -11,18 +11,22 @@ class MasterCatalogService
 {
     /**
      * Retorna el nombre de la conexión que apunta al catálogo maestro tovaerp_master.
+     * Sin fallback silencioso a la conexión central para evitar escrituras cruzadas.
      */
     protected function getMasterConnection(): string
     {
         $conn = 'master_catalog';
         try {
-            if (Schema::connection($conn)->hasTable('products')) {
+            if (config("database.connections.{$conn}") && Schema::connection($conn)->hasTable('products')) {
                 return $conn;
             }
-        } catch (\Throwable) {
-            // Fallback a conexión central si aún no se inicializó tovaerp_master
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("MasterCatalogService: conexión '{$conn}' no disponible: " . $e->getMessage());
+            throw new \RuntimeException("La conexión '{$conn}' no está disponible.");
         }
-        return config('tenancy.database.central_connection', 'mysql');
+
+        \Illuminate\Support\Facades\Log::warning("MasterCatalogService: tabla 'products' no disponible en '{$conn}'.");
+        throw new \RuntimeException("La conexión '{$conn}' no está inicializada.");
     }
 
     /**

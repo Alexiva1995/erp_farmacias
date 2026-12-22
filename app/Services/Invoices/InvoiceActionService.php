@@ -331,14 +331,60 @@ class InvoiceActionService
             // Activar productos pendientes de aprobación (is_pending_approval = true) al finalizar la carga
             foreach ($invoice->details as $detail) {
                 if ($detail->product && $detail->product->is_pending_approval) {
-                    $detail->product->update([
-                        'is_pending_approval' => false,
-                    ]);
+                    $this->activatePendingProduct($detail->product);
                 }
             }
 
             return $invoice->fresh(['details.product', 'supplier', 'uploadedBy', 'registeredBy', 'loadedBy', 'orderedBy']);
         });
+    }
+
+    /**
+     * Saca un producto de cuarentena e intenta homologarlo/registrarlo en master_catalog sin bloquear al tenant.
+     */
+    private function activatePendingProduct(\App\Models\Product $product): void
+    {
+        $product->update([
+            'is_pending_approval' => false,
+        ]);
+
+        $barcode = trim((string) ($product->barcode ?? ''));
+        if ($barcode === '' || !config('database.connections.master_catalog')) {
+            return;
+        }
+
+        try {
+            if (!\Illuminate\Support\Facades\Schema::connection('master_catalog')->hasTable('products')) {
+                return;
+            }
+
+            $existsInMaster = DB::connection('master_catalog')
+                ->table('products')
+                ->where('barcode', $barcode)
+                ->exists();
+
+            if ($existsInMaster) {
+                return;
+            }
+
+            $product->loadMissing(['laboratory:id,name', 'category:id,name', 'origin:id,name']);
+
+            app(\App\Services\Catalog\MasterCatalogService::class)->registerMasterProduct([
+                'name' => $product->name,
+                'barcode' => $barcode,
+                'active_ingredient' => $product->active_ingredient,
+                'laboratory_name' => $product->laboratory?->name,
+                'category_name' => $product->category?->name,
+                'origin_name' => $product->origin?->name,
+                'presentation' => $product->presentation,
+                'unit_of_measure' => $product->unit_of_measure,
+                'psychotropic' => (bool) ($product->psychotropic ?? false),
+                'iva' => (float) ($product->iva ?? 0),
+                'photo_url' => $product->getRawOriginal('photo_url'),
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("No se pudo homologar producto aprobado #{$product->id} ({$barcode}) en master_catalog: " . $e->getMessage());
+        }
     }
     public function approveInvoice(Invoice $invoice, array $data): Invoice
     {
@@ -382,9 +428,7 @@ class InvoiceActionService
             // Activar productos pendientes de aprobación (is_pending_approval = true)
             foreach ($invoice->details as $detail) {
                 if ($detail->product && $detail->product->is_pending_approval) {
-                    $detail->product->update([
-                        'is_pending_approval' => false,
-                    ]);
+                    $this->activatePendingProduct($detail->product);
                 }
             }
 

@@ -34,20 +34,22 @@ class ProductNameStandardizationService
     }
 
     /**
-     * Obtener el nombre de la conexión al catálogo maestro.
+     * Obtener el nombre de la conexión al catálogo maestro sin fallback silencioso a central.
      */
     public function getMasterConnection(): string
     {
         $conn = 'master_catalog';
         try {
-            if (Schema::connection($conn)->hasTable('products')) {
+            if (config("database.connections.{$conn}") && Schema::connection($conn)->hasTable('products')) {
                 return $conn;
             }
-        } catch (\Throwable) {
-            // Fallback a la conexión central si master_catalog no está disponible
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("ProductNameStandardizationService: conexión '{$conn}' no disponible: " . $e->getMessage());
+            throw new \RuntimeException("La conexión '{$conn}' no está disponible.");
         }
 
-        return config('tenancy.database.central_connection', 'mysql');
+        \Illuminate\Support\Facades\Log::warning("ProductNameStandardizationService: tabla 'products' no disponible en '{$conn}'.");
+        throw new \RuntimeException("La conexión '{$conn}' no está inicializada.");
     }
 
     /**

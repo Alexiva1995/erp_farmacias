@@ -17,16 +17,31 @@ class VerifyMasterCatalogToken
     {
         $expectedSecret = config('catalog.master_secret');
 
-        // Si no está configurado un secreto, permitir en desarrollo o rechazar en prod
+        // En producción aplicar fail-closed si no está configurado el secreto
         if (empty($expectedSecret)) {
+            if (app()->environment('production')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Acceso denegado al Catálogo Maestro. Secreto de API no configurado en producción.',
+                ], 403);
+            }
+
             return $next($request);
         }
 
-        $providedKey = $request->header('X-Master-Key') 
-            ?? $request->bearerToken() 
+        $providedKey = $request->header('X-Master-Key')
+            ?? $request->bearerToken()
             ?? $request->query('api_key');
 
-        if (!$providedKey || !hash_equals((string) $expectedSecret, (string) $providedKey)) {
+        // En producción rechazar explícitamente tokens vacíos o malformados con 403
+        if (!is_string($providedKey) || trim($providedKey) === '' || preg_match('/\s/', $providedKey) === 1) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Acceso no autorizado al Catálogo Maestro. Clave de API vacía o malformada.',
+            ], app()->environment('production') ? 403 : 401);
+        }
+
+        if (!hash_equals((string) $expectedSecret, $providedKey)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Acceso no autorizado al Catálogo Maestro. Clave de API inválida o ausente.',

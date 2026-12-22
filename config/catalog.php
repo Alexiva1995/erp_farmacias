@@ -27,4 +27,18 @@ return [
     |--------------------------------------------------------------------------
     */
     'master_secret' => env('MASTER_CATALOG_SECRET', env('APP_KEY')),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Rutas opcionales de archivos .env hermanos (VPS cPanel)
+    |--------------------------------------------------------------------------
+    | Evita rutas fijas en código; si no se configuran, la autodetección de
+    | credenciales entre cuentas hermanas del VPS permanece desactivada.
+    */
+    'sibling_envs' => array_filter([
+        'farmaciabs_erp2' => env('CATALOG_SIBLING_ENV_FARMACIABS', ''),
+        'tovaerp_zorca' => env('CATALOG_SIBLING_ENV_ZORCA', ''),
+    ]),
+
+    'master_sibling_env' => env('CATALOG_MASTER_SIBLING_ENV', ''),
 ];
