@@ -280,12 +280,27 @@ const handleKpiSelect = (key) => {
     orderBy.value = "asc";
   } else if (key === "out_of_stock") {
     lowReorder.value = false;
+    if (sortBy.value === "next_expiration") {
+      sortBy.value = "name";
+      orderBy.value = "asc";
+    }
     stockStatusFilter.value = stockStatusFilter.value === false ? null : false;
   } else if (key === "expiring_soon") {
-    sortBy.value = "next_expiration";
-    orderBy.value = "asc";
+    stockStatusFilter.value = null;
+    lowReorder.value = false;
+    if (sortBy.value === "next_expiration" && orderBy.value === "asc") {
+      sortBy.value = "name";
+      orderBy.value = "asc";
+    } else {
+      sortBy.value = "next_expiration";
+      orderBy.value = "asc";
+    }
   } else if (key === "low_reorder") {
     stockStatusFilter.value = null;
+    if (sortBy.value === "next_expiration") {
+      sortBy.value = "name";
+      orderBy.value = "asc";
+    }
     lowReorder.value = !lowReorder.value;
   }
 };
