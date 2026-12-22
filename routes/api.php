@@ -1467,38 +1467,126 @@ Route::prefix('supervisor')->group(function () {
     Route::post('/cleaning-executions/{executionId}/cancel', [EmployeeCleaningActivityController::class, 'cancelExecution']);
 });
 
-Route::get('central/suppliers-audit', [\App\Http\Controllers\Api\Central\SupplierTenantAuditController::class, 'index']);
+// Rutas administrativas centrales protegidas con Sanctum + contexto Maestro (is_master / central_domains) + Policies.
+// Excepciones públicas documentadas para clientes remotos y webhooks:
+// - POST /api/public/licenses/verify (validación de llave de licencia por instancias remotas/híbridas)
+// - GET  /api/public/saas/plans (catálogo público de planes para landings/portales)
+// - GET  /api/public/saas/tenants/{tenantId}/report-cash-payment (webhook firmado temporalmente vía URL::temporarySignedRoute)
+// - /api/my-subscription/* (portal autenticado del tenant cliente, opera en su propio contexto)
+Route::get('central/suppliers-audit', [\App\Http\Controllers\Api\Central\SupplierTenantAuditController::class, 'index'])
+    ->middleware(['auth:sanctum', 'master_context', 'throttle:api', 'can:auditSuppliers,App\Models\Tenant']);
 
-Route::prefix('central/tenants')->group(function () {
-    Route::get('/', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'index']);
-    Route::post('/', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'store']);
-    Route::post('/external', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'storeExternal']);
-    Route::post('/link', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'link']);
-    Route::patch('/{id}/billing', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'updateBilling']);
-    Route::patch('/{tenantId}/status', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'toggleStatus']);
-    Route::post('/{tenantId}/regenerate-key', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'regenerateKey']);
-    Route::post('/{tenantId}/send-billing-email', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'sendBillingEmail']);
-    Route::post('/{tenantId}/send-founder-plan-email', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'sendFounderPlanEmail']);
-    Route::post('/{id}/domains', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'addDomain']);
-    Route::post('/{id}/replicate-demo', [\App\Http\Controllers\Api\DemoSyncController::class, 'replicateDemoTenant']);
-    Route::delete('/{id}/domains/{domainId}', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'removeDomain']);
-    Route::delete('/{id}', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'destroy']);
+Route::prefix('central/tenants')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'index'])
+        ->middleware('can:viewAny,App\Models\Tenant');
+    Route::post('/', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'store'])
+        ->middleware('can:create,App\Models\Tenant');
+    Route::post('/external', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'storeExternal'])
+        ->middleware('can:create,App\Models\Tenant');
+    Route::post('/link', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'link'])
+        ->middleware('can:create,App\Models\Tenant');
+    Route::patch('/{id}/billing', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'updateBilling'])
+        ->middleware('can:update,App\Models\Tenant');
+    Route::patch('/{tenantId}/status', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'toggleStatus'])
+        ->middleware('can:changeStatus,App\Models\SaasSubscription');
+    Route::post('/{tenantId}/regenerate-key', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'regenerateKey'])
+        ->middleware('can:update,App\Models\SaasSubscription');
+    Route::post('/{tenantId}/send-billing-email', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'sendBillingEmail'])
+        ->middleware('can:sendBillingEmail,App\Models\SaasSubscription');
+    Route::post('/{tenantId}/send-founder-plan-email', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'sendFounderPlanEmail'])
+        ->middleware('can:sendBillingEmail,App\Models\SaasSubscription');
+    Route::post('/{id}/domains', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'addDomain'])
+        ->middleware('can:manageDomains,App\Models\Tenant');
+    Route::post('/{id}/replicate-demo', [\App\Http\Controllers\Api\DemoSyncController::class, 'replicateDemoTenant'])
+        ->middleware('can:replicateDemo,App\Models\Tenant');
+    Route::delete('/{id}/domains/{domainId}', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'removeDomain'])
+        ->middleware('can:manageDomains,App\Models\Tenant');
+    Route::delete('/{id}', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'destroy'])
+        ->middleware('can:delete,App\Models\Tenant');
 });
 
 // Rutas del Administrador de Suscripciones SaaS & Licencias
-Route::prefix('central/saas')->group(function () {
-    Route::get('/metrics', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'metrics']);
-    Route::get('/plans', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'plans']);
-    Route::post('/plans', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'storePlan']);
-    Route::put('/plans/{id}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'updatePlan']);
-    Route::delete('/plans/{id}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'destroyPlan']);
-    Route::get('/payments', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'payments']);
-    Route::post('/payments', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'storePayment']);
-    Route::put('/payments/{paymentId}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'updatePayment']);
-    Route::delete('/payments/{paymentId}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'destroyPayment']);
-    Route::post('/payments/{paymentId}/approve', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'approvePayment']);
-    Route::post('/payments/{paymentId}/reject', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'rejectPayment']);
-    Route::post('/process-expirations', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'processExpirations']);
+Route::prefix('central/saas')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
+    Route::get('/metrics', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'metrics'])
+        ->middleware('can:viewAny,App\Models\SaasSubscription');
+    Route::get('/plans', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'plans'])
+        ->middleware('can:viewAny,App\Models\SaasSubscription');
+    Route::post('/plans', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'storePlan'])
+        ->middleware('can:managePlans,App\Models\SaasSubscription');
+    Route::put('/plans/{id}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'updatePlan'])
+        ->middleware('can:managePlans,App\Models\SaasSubscription');
+    Route::delete('/plans/{id}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'destroyPlan'])
+        ->middleware('can:managePlans,App\Models\SaasSubscription');
+    Route::get('/payments', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'payments'])
+        ->middleware('can:viewAny,App\Models\SaasSubscription');
+    Route::post('/payments', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'storePayment'])
+        ->middleware('can:managePayments,App\Models\SaasSubscription');
+    Route::put('/payments/{paymentId}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'updatePayment'])
+        ->middleware('can:managePayments,App\Models\SaasSubscription');
+    Route::delete('/payments/{paymentId}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'destroyPayment'])
+        ->middleware('can:deletePayment,App\Models\SaasSubscription');
+    Route::post('/payments/{paymentId}/approve', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'approvePayment'])
+        ->middleware('can:managePayments,App\Models\SaasSubscription');
+    Route::post('/payments/{paymentId}/reject', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'rejectPayment'])
+        ->middleware('can:managePayments,App\Models\SaasSubscription');
+    Route::post('/process-expirations', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'processExpirations'])
+        ->middleware('can:processExpirations,App\Models\SaasSubscription');
+});
+
+// Rutas de Vendedores y Asignación de Cartera SaaS (protegidas con Sanctum + contexto Maestro + SaasSellerPolicy)
+Route::prefix('central/saas/sellers')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'index'])
+        ->middleware('can:viewAny,App\Models\SaasSeller');
+    Route::get('/assignments', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'assignmentHistory'])
+        ->middleware('can:viewAny,App\Models\SaasSeller');
+    Route::post('/assign-tenant', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'assignTenant'])
+        ->middleware('can:assignTenant,App\Models\SaasSeller');
+    Route::get('/{id}', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'show'])
+        ->middleware('can:view,App\Models\SaasSeller');
+    Route::get('/{id}/portfolio', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'portfolio'])
+        ->middleware('can:viewAny,App\Models\SaasSeller');
+    Route::post('/', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'store'])
+        ->middleware('can:create,App\Models\SaasSeller');
+    Route::put('/{id}', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'update'])
+        ->middleware('can:update,App\Models\SaasSeller');
+    Route::delete('/{id}', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'destroy'])
+        ->middleware('can:delete,App\Models\SaasSeller');
+});
+
+// Rutas de edición/consulta de Licencias SaaS por tenant (protegidas con Sanctum + contexto Maestro + SaasSubscriptionPolicy)
+Route::prefix('central/saas/subscriptions')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
+    Route::get('/{tenantId}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'showSubscription'])
+        ->middleware('can:view,App\Models\SaasSubscription');
+    Route::put('/{tenantId}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'updateSubscription'])
+        ->middleware('can:update,App\Models\SaasSubscription');
+    Route::patch('/{tenantId}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'updateSubscription'])
+        ->middleware('can:update,App\Models\SaasSubscription');
+});
+
+// Rutas de Facturación e Historial de Pagos SaaS (protegidas con Sanctum + contexto Maestro + SaasInvoicePolicy)
+Route::prefix('central/saas/invoices')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'index'])
+        ->middleware('can:viewAny,App\Models\SaasInvoice');
+    Route::get('/metrics', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'metrics'])
+        ->middleware('can:viewAny,App\Models\SaasInvoice');
+    Route::get('/payments', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'payments'])
+        ->middleware('can:viewAny,App\Models\SaasInvoice');
+    Route::get('/{id}', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'show'])
+        ->whereNumber('id')
+        ->middleware('can:view,App\Models\SaasInvoice');
+    Route::post('/', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'store'])
+        ->middleware('can:create,App\Models\SaasInvoice');
+    Route::post('/from-subscription/{tenantOrSubscription}', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'storeFromSubscription'])
+        ->middleware('can:create,App\Models\SaasInvoice');
+    Route::post('/{id}/void', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'void'])
+        ->whereNumber('id')
+        ->middleware('can:void,App\Models\SaasInvoice');
+    Route::post('/{id}/recalculate', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'recalculate'])
+        ->whereNumber('id')
+        ->middleware('can:update,App\Models\SaasInvoice');
+    Route::post('/{id}/payments', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'storePayment'])
+        ->whereNumber('id')
+        ->middleware('can:registerPayment,App\Models\SaasInvoice');
 });
 
 // Portal de Suscripción del Cliente (Tenant)

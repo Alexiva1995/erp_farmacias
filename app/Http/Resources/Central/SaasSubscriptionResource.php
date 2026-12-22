@@ -22,14 +22,15 @@ class SaasSubscriptionResource extends JsonResource
         $statusEnum = SaasSubscriptionStatusEnum::tryFrom((string) $this->status) ?? SaasSubscriptionStatusEnum::ACTIVE;
         $cycleEnum = SaasBillingCycleEnum::tryFrom((string) $this->billing_cycle) ?? SaasBillingCycleEnum::MONTHLY;
 
-        $daysRemaining = null;
-        if ($this->current_period_ends_at) {
-            $daysRemaining = (int) Carbon::today()->diffInDays(Carbon::parse($this->current_period_ends_at)->startOfDay(), false);
-        }
+        $isMaster = $this->isMasterTenant();
+        $daysRemaining = $this->daysRemaining();
+        $graceDaysRemaining = $this->graceDaysRemaining();
+        $effectiveModules = $this->effectiveModules();
 
         return [
             'id' => $this->id,
             'tenant_id' => $this->tenant_id,
+            'is_master' => $isMaster,
             'company_name' => $this->company_name,
             'contact_name' => $this->contact_name,
             'contact_email' => $this->contact_email,
@@ -45,24 +46,35 @@ class SaasSubscriptionResource extends JsonResource
             'status' => $statusEnum->value,
             'status_label' => $statusEnum->label(),
             'status_color' => $statusEnum->color(),
-            'can_operate' => $statusEnum->canOperate(),
+            'can_operate' => $isMaster ? true : $statusEnum->canOperate(),
+            'is_expired' => $this->isExpired(),
+            'is_in_grace' => $this->isInGracePeriod(),
             'price_agreed_usd' => (float) $this->price_agreed_usd,
             'mrr_equivalent_usd' => round((float) $this->price_agreed_usd / max(1, $cycleEnum->monthsCount()), 2),
             'starts_at' => $this->starts_at?->format('Y-m-d'),
             'trial_ends_at' => $this->trial_ends_at?->format('Y-m-d'),
             'current_period_ends_at' => $this->current_period_ends_at?->format('Y-m-d'),
             'grace_period_ends_at' => $this->grace_period_ends_at?->format('Y-m-d'),
+            'grace_ends_at' => $this->grace_period_ends_at?->format('Y-m-d'),
             'days_remaining' => $daysRemaining,
+            'grace_days_remaining' => $graceDaysRemaining,
             'suspended_at' => $this->suspended_at?->toIso8601String(),
             'is_remote' => (bool) $this->is_remote,
             'auto_renew' => (bool) $this->auto_renew,
-            'max_users' => (int) ($this->max_users ?? 5),
-            'max_branches' => (int) ($this->max_branches ?? 1),
-            'seller_name' => $this->seller_name,
+            'max_users' => $this->max_users !== null ? (int) $this->max_users : null,
+            'max_branches' => $this->max_branches !== null ? (int) $this->max_branches : null,
+            'effective_max_users' => $this->effectiveMaxUsers(),
+            'effective_max_branches' => $this->effectiveMaxBranches(),
+            'module_overrides' => $this->module_overrides ?? [],
+            'effective_modules' => $effectiveModules,
+            'seller_id' => $this->seller_id ? (int) $this->seller_id : null,
+            'seller_code' => $this->whenLoaded('seller', fn () => $this->seller?->code),
+            'seller_name' => $this->whenLoaded('seller', fn () => $this->seller?->name ?? $this->seller_name, $this->seller_name),
             'notes' => $this->notes,
             'payments' => SaasSubscriptionPaymentResource::collection($this->whenLoaded('payments')),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
+            'deleted_at' => $this->deleted_at?->toIso8601String(),
         ];
     }
 }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use Carbon\Carbon;
+
 enum SaasBillingCycleEnum: string
 {
     case MONTHLY = 'monthly';
@@ -35,6 +37,22 @@ enum SaasBillingCycleEnum: string
             self::ANNUAL => 12,
             self::LIFETIME => 120,
         };
+    }
+
+    /**
+     * Indica si el ciclo requiere renovación periódica (las licencias vitalicias no vencen por fecha).
+     */
+    public function isRecurring(): bool
+    {
+        return $this !== self::LIFETIME;
+    }
+
+    /**
+     * Calcula la nueva fecha de fin de periodo sumando los meses del ciclo.
+     */
+    public function addPeriod(Carbon $date): Carbon
+    {
+        return (clone $date)->addMonthsNoOverflow($this->monthsCount());
     }
 
     /**

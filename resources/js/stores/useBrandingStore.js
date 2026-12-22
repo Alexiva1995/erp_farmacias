@@ -71,7 +71,8 @@ export const useBrandingStore = defineStore('branding', () => {
     enable_sub_recipes: false,
     enabled_telegram_views: ['configuration', 'generales', 'farmacia', 'restaurante', 'cosmeticos', 'alquileres'],
     is_tenant: false,
-    is_master: true,
+    // Fail-closed en arranque en frío hasta recibir /public/bootstrap-config
+    is_master: false,
     subscription: null,
   })
 
@@ -89,6 +90,9 @@ export const useBrandingStore = defineStore('branding', () => {
     const v = (settings.value.vertical || settings.value.business_type || '').toLowerCase()
     return v === 'saas_admin'
   })
+
+  // Bandera real de Tenant Maestro / contexto central reportada por /public/bootstrap-config
+  const isMaster = computed(() => Boolean(settings.value.is_master))
 
   const isMiniMarket = computed(() => {
     const v = (settings.value.vertical || settings.value.business_type || '').toLowerCase()
@@ -217,6 +221,7 @@ export const useBrandingStore = defineStore('branding', () => {
             localStorage.setItem('vertical', settings.value.vertical)
           }
         } catch (e) {
+          settings.value.is_master = false
           console.warn('Error fetching bootstrap config:', e)
         }
 
@@ -337,6 +342,7 @@ export const useBrandingStore = defineStore('branding', () => {
     isMiniMarket,
     isSportsRental,
     isSaasAdmin,
+    isMaster,
     labels,
     fetchSettings,
     fetchExchangeRates,

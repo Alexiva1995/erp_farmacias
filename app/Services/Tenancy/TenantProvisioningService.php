@@ -26,9 +26,15 @@ class TenantProvisioningService
      */
     public function createTenant(array $data): Tenant
     {
-        // 0. Si existía un registro incompleto previo, limpiarlo sin disparar eventos de base de datos
+        // 0. Proteger el Tenant Maestro contra sobrescritura accidental
+        $existingTarget = Tenant::withTrashed()->find($data['tenant_id']);
+        if ($existingTarget && $existingTarget->isMaster()) {
+            throw new \DomainException("No se puede reprovisionar ni sobrescribir el Tenant Maestro '{$data['tenant_id']}'.");
+        }
+
+        // 0.1 Si existía un registro incompleto previo, limpiarlo sin disparar eventos de base de datos
         \Stancl\Tenancy\Database\Models\Domain::whereIn('tenant_id', [$data['tenant_id'], '0'])->delete();
-        Tenant::whereIn('id', [$data['tenant_id'], '0'])->delete();
+        Tenant::withTrashed()->whereIn('id', [$data['tenant_id'], '0'])->where('is_master', false)->forceDelete();
 
         // 0.1 Limpiar base de datos huérfana previa si existía
         $dbPrefix = config('tenancy.database.prefix', 'tovaerp_tenant_');
@@ -54,6 +60,7 @@ class TenantProvisioningService
             'billing_date' => $billingDate,
             'can_create_branches' => (bool) ($data['can_create_branches'] ?? ($planCode !== 'basic')),
             'max_branches' => (int) ($data['max_branches'] ?? ($planCode === 'pro' ? 5 : ($planCode === 'enterprise' ? 50 : 1))),
+            'is_master' => false,
         ]);
 
         // 2. Asociar el dominio / subdominio

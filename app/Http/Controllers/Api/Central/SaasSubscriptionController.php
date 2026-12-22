@@ -10,18 +10,23 @@ use App\Http\Requests\Central\SendFounderPlanEmailRequest;
 use App\Http\Requests\Central\StoreSaasPaymentRequest;
 use App\Http\Requests\Central\StoreSaasPlanRequest;
 use App\Http\Requests\Central\UpdateSaasPaymentRequest;
+use App\Http\Requests\Central\UpdateSaasSubscriptionRequest;
 use App\Http\Requests\Central\VerifyLicenseRequest;
 use App\Http\Resources\Central\SaasPlanResource;
 use App\Http\Resources\Central\SaasSubscriptionPaymentResource;
 use App\Http\Resources\Central\SaasSubscriptionResource;
+use App\Services\Tenancy\SaasSettingsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class SaasSubscriptionController extends Controller
 {
     public function __construct(
-        protected SaasSubscriptionServiceInterface $subscriptionService
-    ) {}
+        protected SaasSubscriptionServiceInterface $subscriptionService,
+        protected ?SaasSettingsService $settingsService = null
+    ) {
+        $this->settingsService ??= app(SaasSettingsService::class);
+    }
 
     /**
      * Obtener métricas financieras y operativas de suscripciones (MRR, ARR, vencimientos).
@@ -169,17 +174,56 @@ class SaasSubscriptionController extends Controller
     }
 
     /**
+     * Obtener detalle de la suscripción/licencia de un tenant.
+     */
+    public function showSubscription(string $tenantId): JsonResponse
+    {
+        $tenant = \App\Models\Tenant::find($tenantId);
+        if (!$tenant) {
+            return response()->json(['message' => "Tenant '{$tenantId}' no encontrado."], 404);
+        }
+
+        $subscription = $this->subscriptionService->syncTenantSubscription($tenant);
+        $subscription->load(['plan', 'tenant:id,is_master,seller_id', 'seller:id,code,name']);
+
+        return response()->json([
+            'data' => new SaasSubscriptionResource($subscription),
+        ]);
+    }
+
+    /**
+     * Actualizar vigencia, límites, overrides de módulos y vendedor de una licencia SaaS.
+     */
+    public function updateSubscription(UpdateSaasSubscriptionRequest $request, string $tenantId): JsonResponse
+    {
+        try {
+            $subscription = $this->subscriptionService->updateSubscription($tenantId, $request->validated());
+
+            return response()->json([
+                'message' => 'Licencia actualizada exitosamente.',
+                'data' => new SaasSubscriptionResource($subscription),
+            ]);
+        } catch (\DomainException | \InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /**
      * Cambiar estado operativo de la licencia de un tenant (activar, suspender, etc.).
      */
     public function toggleStatus(Request $request, string $tenantId): JsonResponse
     {
-        $status = (string) $request->input('status', 'active');
-        $subscription = $this->subscriptionService->changeSubscriptionStatus($tenantId, $status);
+        try {
+            $status = (string) $request->input('status', 'active');
+            $subscription = $this->subscriptionService->changeSubscriptionStatus($tenantId, $status);
 
-        return response()->json([
-            'message' => 'Estado de la licencia actualizado exitosamente.',
-            'data' => new SaasSubscriptionResource($subscription),
-        ]);
+            return response()->json([
+                'message' => 'Estado de la licencia actualizado exitosamente.',
+                'data' => new SaasSubscriptionResource($subscription),
+            ]);
+        } catch (\DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
     }
 
     /**
@@ -201,9 +245,15 @@ class SaasSubscriptionController extends Controller
     public function processExpirations(): JsonResponse
     {
         $result = $this->subscriptionService->processExpirationsAndSuspensions();
+        $enforced = (bool) ($result['enforced'] ?? false);
+        $movedToGrace = (int) ($result['moved_to_grace'] ?? 0);
+
+        $message = $enforced
+            ? "Corte procesado: {$movedToGrace} en gracia, {$result['moved_to_past_due']} vencidas, {$result['moved_to_suspended']} suspendidas."
+            : 'Modo sin bloqueo activo (SAAS_ENFORCE_SUSPENSIONS=false). No se aplicaron suspensiones automáticas.';
 
         return response()->json([
-            'message' => "Corte procesado: {$result['moved_to_past_due']} en periodo de gracia, {$result['moved_to_suspended']} suspendidas.",
+            'message' => $message,
             'data' => $result,
         ]);
     }
@@ -298,7 +348,7 @@ class SaasSubscriptionController extends Controller
             $subscription->update(['contact_email' => $recipient]);
         }
 
-        $rate = (float) ($validated['rate'] ?? 3400);
+        $rate = (float) ($validated['rate'] ?? $this->settingsService->defaultCopRate());
         $data = $this->buildBillingData($tenant, $subscription, $rate);
 
         try {
@@ -382,7 +432,11 @@ class SaasSubscriptionController extends Controller
         try {
             $this->configureDynamicMailer();
             $adminEmail = trim((string) (\App\Models\GeneralSetting::first()?->gmail_sync_email ?? ''));
-            $notifyTo = $adminEmail !== '' ? $adminEmail : 'Alexisjose95@gmail.com';
+            $configNotifyEmail = trim((string) ($this->settingsService->billing()['admin_notify_email'] ?? ''));
+            $notifyTo = $adminEmail !== '' ? $adminEmail : $configNotifyEmail;
+            if ($notifyTo === '') {
+                return response('No hay correo administrativo configurado para notificaciones de pago.', 422);
+            }
 
             $body = "El cliente del sitio {$domain} (Tenant: {$tenant->id}) ha informado que realizará el pago de su mensualidad en EFECTIVO.\n\n"
                 . "Plan: {$planName}\n"
@@ -441,6 +495,8 @@ class SaasSubscriptionController extends Controller
         $bsRate = max($eurRate, $binanceRate);
         $bsRateSource = $binanceRate >= $eurRate && $binanceRate > 0 ? 'Binance' : 'EUR';
 
+        $billing = $this->settingsService->billing();
+
         return [
             'site_url' => "https://{$domain}/",
             'site_name' => $domain,
@@ -455,14 +511,14 @@ class SaasSubscriptionController extends Controller
             'bs_rate' => $bsRate,
             'bs_rate_source' => $bsRateSource,
             'bs_amount' => $usdAmount * $bsRate,
-            'bs_banco' => 'Banco de Venezuela',
-            'bs_cuenta' => '01020828990000161732',
-            'bs_titular' => 'Alexis Varela',
-            'bs_cedula' => 'V-24.150.980',
-            'banco_cuenta' => '91201530453',
-            'banco_titular' => 'Estefanny Torrado',
-            'banco_cc' => '1148456331',
-            'binance_email' => 'Alexisjose95@gmail.com',
+            'bs_banco' => (string) ($billing['bs_banco'] ?? ''),
+            'bs_cuenta' => (string) ($billing['bs_cuenta'] ?? ''),
+            'bs_titular' => (string) ($billing['bs_titular'] ?? ''),
+            'bs_cedula' => (string) ($billing['bs_cedula'] ?? ''),
+            'banco_cuenta' => (string) ($billing['cop_cuenta'] ?? ''),
+            'banco_titular' => (string) ($billing['cop_titular'] ?? ''),
+            'banco_cc' => (string) ($billing['cop_cc'] ?? ''),
+            'binance_email' => (string) ($billing['binance_email'] ?? ''),
             'cash_report_url' => \Illuminate\Support\Facades\URL::temporarySignedRoute(
                 'saas.report-cash-payment',
                 now()->addDays(30),

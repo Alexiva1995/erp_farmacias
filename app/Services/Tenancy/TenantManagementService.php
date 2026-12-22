@@ -25,7 +25,7 @@ class TenantManagementService
 
         // 1. Obtener tenants registrados
         if (Schema::hasTable('tenants')) {
-            $tenants = Tenant::with(['domains', 'parentTenant:id,company_name'])
+            $tenants = Tenant::with(['domains', 'parentTenant:id,company_name', 'seller:id,code,name,is_active', 'subscription'])
                 ->withCount('branches')
                 ->orderBy('created_at', 'desc')
                 ->get();
@@ -97,6 +97,10 @@ class TenantManagementService
     public function deleteTenantAndDatabase(string $id, ?string $databaseName = null): array
     {
         $tenant = Tenant::find($id);
+        if ($tenant && $tenant->isMaster()) {
+            throw new \DomainException('El Tenant Maestro no puede ser eliminado ni su base de datos destruida.');
+        }
+
         $isRemote = (bool) ($tenant?->is_remote ?? false);
 
         // 1. Determinar el nombre exacto de la base de datos
@@ -132,9 +136,9 @@ class TenantManagementService
         }
 
         if ($tenant) {
-            $tenant->delete();
+            $tenant->forceDelete();
         } else {
-            Tenant::where('id', $id)->delete();
+            Tenant::withTrashed()->where('id', $id)->forceDelete();
         }
 
         return [
@@ -310,6 +314,9 @@ class TenantManagementService
         if (isset($data['status'])) {
             $statusEnum = \App\Enums\SaasSubscriptionStatusEnum::tryFrom((string) $data['status']);
             if ($statusEnum) {
+                if ($tenant->isMaster() && !$statusEnum->canOperate()) {
+                    throw new \DomainException('El Tenant Maestro no puede ser suspendido ni cancelado.');
+                }
                 $tenant->is_branch_active = $statusEnum->canOperate();
             }
         }

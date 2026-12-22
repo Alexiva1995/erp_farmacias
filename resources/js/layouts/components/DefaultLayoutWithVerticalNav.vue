@@ -32,10 +32,10 @@ const processedNavItems = computed(() => {
   const currentVertical = (brandingStore.settings.vertical || brandingStore.settings.business_type || localStorage.getItem('vertical') || localStorage.getItem('business_type') || 'pharmacy').toLowerCase();
   const isRestaurantVertical = currentVertical === 'restaurant';
   const isSaasAdminVertical = currentVertical === 'saas_admin';
-  const currentHost = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
-  const isMasterAllowedDomain = currentHost.includes('farmaciabs.com') || currentHost === 'localhost' || currentHost === '127.0.0.1' || currentHost.endsWith('.test');
+  // Fail-closed: no exponer menús del Tenant Maestro hasta confirmar is_master desde /public/bootstrap-config
+  const isMasterContext = Boolean(brandingStore.isLoaded && brandingStore.isMaster);
 
-  if (isSaasAdminVertical && !(brandingStore.settings.is_tenant ?? false)) {
+  if (isSaasAdminVertical && isMasterContext) {
     const saasDirectItem = {
       title: 'Suscripciones & Licencias',
       to: 'configuration-tenants',
@@ -66,7 +66,7 @@ const processedNavItems = computed(() => {
     }
 
     if (title === 'master' || to.startsWith('master-')) {
-      return isMasterAllowedDomain;
+      return isMasterContext;
     }
 
     if (title === 'reservas' || to === 'reservations') {

@@ -1,0 +1,663 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Tenancy;
+
+use App\Contracts\Repositories\SaasInvoiceRepositoryInterface;
+use App\Contracts\Tenancy\SaasInvoiceServiceInterface;
+use App\Contracts\Tenancy\SaasSubscriptionServiceInterface;
+use App\Enums\SaasBillingCycleEnum;
+use App\Enums\SaasCommissionTypeEnum;
+use App\Enums\SaasInvoiceStatusEnum;
+use App\Enums\SaasSubscriptionStatusEnum;
+use App\Models\SaasInvoice;
+use App\Models\SaasPlan;
+use App\Models\SaasSeller;
+use App\Models\SaasSubscription;
+use App\Models\SaasSubscriptionPayment;
+use App\Models\Tenant;
+use Carbon\Carbon;
+use DomainException;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+
+class SaasInvoiceService implements SaasInvoiceServiceInterface
+{
+    public function __construct(
+        protected SaasInvoiceRepositoryInterface $repository,
+        protected SaasSubscriptionServiceInterface $subscriptionService,
+        protected ?SaasSettingsService $settingsService = null
+    ) {
+        $this->settingsService ??= app(SaasSettingsService::class);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getPaginatedInvoices(array $filters = [], int $perPage = 25): LengthAwarePaginator
+    {
+        return $this->repository->paginate($filters, max(1, min($perPage, 100)));
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getInvoiceById(int $id): SaasInvoice
+    {
+        $invoice = $this->repository->findById($id);
+        if (!$invoice) {
+            throw new InvalidArgumentException("No se encontró la factura #{$id}.");
+        }
+
+        return $invoice;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function createInvoice(array $data, ?int $userId = null): SaasInvoice
+    {
+        return DB::transaction(function () use ($data, $userId): SaasInvoice {
+            $subscription = null;
+            if (!empty($data['saas_subscription_id'])) {
+                $subscription = SaasSubscription::with('plan')->find((int) $data['saas_subscription_id']);
+            }
+
+            $tenantId = (string) ($data['tenant_id'] ?? $subscription?->tenant_id ?? '');
+            if ($tenantId === '') {
+                throw new InvalidArgumentException('Debe especificar el tenant o suscripción para emitir la factura.');
+            }
+
+            $tenant = Tenant::find($tenantId);
+            if ($tenant && $tenant->isMaster()) {
+                throw new DomainException('No se pueden emitir facturas de licencia para el Tenant Maestro.');
+            }
+
+            if (!$subscription && $tenant) {
+                $subscription = SaasSubscription::with('plan')
+                    ->where('tenant_id', $tenantId)
+                    ->first();
+            }
+
+            $subtotalUsd = round(max(0.0, (float) ($data['subtotal_usd'] ?? 0)), 2);
+            $discountUsd = round(max(0.0, (float) ($data['discount_usd'] ?? 0)), 2);
+            if ($discountUsd > $subtotalUsd) {
+                $discountUsd = $subtotalUsd;
+            }
+            $totalUsd = round(max(0.0, $subtotalUsd - $discountUsd), 2);
+
+            $dueDate = !empty($data['due_date'])
+                ? Carbon::parse((string) $data['due_date'])->startOfDay()
+                : Carbon::today()->addDays($this->settingsService->defaultGraceDays())->startOfDay();
+
+            // Snapshot de vendedor al momento de emisión
+            $sellerId = array_key_exists('seller_id', $data) && $data['seller_id'] !== null
+                ? (int) $data['seller_id']
+                : ($subscription?->seller_id ?? $tenant?->seller_id);
+            $sellerName = $data['seller_name'] ?? null;
+            if ($sellerId !== null && empty($sellerName)) {
+                $sellerName = SaasSeller::where('id', $sellerId)->value('name') ?? $subscription?->seller_name;
+            }
+
+            $initialStatus = $dueDate->lt(Carbon::today())
+                ? ($totalUsd <= 0.009 ? SaasInvoiceStatusEnum::PAID->value : SaasInvoiceStatusEnum::OVERDUE->value)
+                : ($totalUsd <= 0.009 ? SaasInvoiceStatusEnum::PAID->value : SaasInvoiceStatusEnum::PENDING->value);
+
+            $invoice = $this->repository->create([
+                'invoice_number' => $data['invoice_number'] ?? $this->generateUniqueInvoiceNumber(),
+                'tenant_id' => $tenantId,
+                'saas_subscription_id' => $subscription?->id,
+                'seller_id' => $sellerId,
+                'seller_name' => $sellerName,
+                'period_start' => !empty($data['period_start']) ? Carbon::parse((string) $data['period_start'])->format('Y-m-d') : null,
+                'period_end' => !empty($data['period_end']) ? Carbon::parse((string) $data['period_end'])->format('Y-m-d') : null,
+                'due_date' => $dueDate->format('Y-m-d'),
+                'subtotal_usd' => $subtotalUsd,
+                'discount_usd' => $discountUsd,
+                'total_usd' => $totalUsd,
+                'paid_usd' => 0.00,
+                'balance_usd' => $totalUsd,
+                'status' => $initialStatus,
+                'notes' => $data['notes'] ?? null,
+                'issued_by' => $userId,
+            ]);
+
+            return $this->getInvoiceById((int) $invoice->id);
+        });
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function createInvoiceFromSubscription(string|int $subscriptionOrTenant, array $overrides = [], ?int $userId = null): SaasInvoice
+    {
+        $subscription = null;
+        if (is_numeric($subscriptionOrTenant)) {
+            $subscription = SaasSubscription::with('plan')->find((int) $subscriptionOrTenant);
+        }
+
+        if (!$subscription) {
+            $tenant = Tenant::find((string) $subscriptionOrTenant);
+            if ($tenant && $tenant->isMaster()) {
+                throw new DomainException('No se pueden emitir facturas de licencia para el Tenant Maestro.');
+            }
+
+            if ($tenant) {
+                $subscription = $this->subscriptionService->syncTenantSubscription($tenant);
+                $subscription->loadMissing('plan');
+            } else {
+                $subscription = SaasSubscription::with('plan')
+                    ->where('tenant_id', (string) $subscriptionOrTenant)
+                    ->first();
+            }
+        }
+
+        if (!$subscription) {
+            throw new InvalidArgumentException('No se encontró la suscripción o tenant especificado.');
+        }
+
+        if ($subscription->isMasterTenant()) {
+            throw new DomainException('No se pueden emitir facturas de licencia para el Tenant Maestro.');
+        }
+
+        $cycle = SaasBillingCycleEnum::tryFrom((string) $subscription->billing_cycle) ?? SaasBillingCycleEnum::MONTHLY;
+        $months = max(1, $cycle->monthsCount());
+
+        $periodStart = !empty($overrides['period_start'])
+            ? Carbon::parse((string) $overrides['period_start'])->startOfDay()
+            : ($subscription->current_period_ends_at
+                ? Carbon::parse($subscription->current_period_ends_at)->startOfDay()
+                : Carbon::today());
+
+        $periodEnd = !empty($overrides['period_end'])
+            ? Carbon::parse((string) $overrides['period_end'])->startOfDay()
+            : ($cycle->isRecurring() ? (clone $periodStart)->addMonthsNoOverflow($months) : clone $periodStart);
+
+        $dueDate = !empty($overrides['due_date'])
+            ? Carbon::parse((string) $overrides['due_date'])->startOfDay()
+            : clone $periodStart;
+
+        $planListPrice = (float) ($subscription->plan?->price_usd
+            ?? SaasPlan::where('code', strtolower((string) $subscription->plan_code))->value('price_usd')
+            ?? $subscription->price_agreed_usd);
+        $agreedPrice = (float) ($subscription->price_agreed_usd > 0 ? $subscription->price_agreed_usd : $planListPrice);
+
+        $subtotalUsd = array_key_exists('subtotal_usd', $overrides)
+            ? (float) $overrides['subtotal_usd']
+            : max($planListPrice, $agreedPrice);
+        $discountUsd = array_key_exists('discount_usd', $overrides)
+            ? (float) $overrides['discount_usd']
+            : max(0.0, round($subtotalUsd - $agreedPrice, 2));
+
+        return $this->createInvoice([
+            'tenant_id' => $subscription->tenant_id,
+            'saas_subscription_id' => $subscription->id,
+            'seller_id' => $overrides['seller_id'] ?? $subscription->seller_id,
+            'seller_name' => $overrides['seller_name'] ?? $subscription->seller_name,
+            'period_start' => $periodStart->format('Y-m-d'),
+            'period_end' => $periodEnd->format('Y-m-d'),
+            'due_date' => $dueDate->format('Y-m-d'),
+            'subtotal_usd' => $subtotalUsd,
+            'discount_usd' => $discountUsd,
+            'notes' => $overrides['notes'] ?? "Cargo de licencia {$subscription->plan_code} ({$periodStart->format('d/m/Y')} - {$periodEnd->format('d/m/Y')})",
+        ], $userId);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function voidInvoice(int $invoiceId, ?string $reason = null, ?int $userId = null): SaasInvoice
+    {
+        return DB::transaction(function () use ($invoiceId, $reason, $userId): SaasInvoice {
+            $invoice = $this->getInvoiceById($invoiceId);
+
+            if ($invoice->isVoided()) {
+                return $invoice;
+            }
+
+            $approvedPaid = (float) SaasSubscriptionPayment::query()
+                ->where('saas_invoice_id', $invoice->id)
+                ->where('status', 'approved')
+                ->sum('amount_usd');
+
+            if ($approvedPaid > 0.009) {
+                throw new DomainException('No se puede anular una factura que ya tiene pagos aprobados. Rechace o revierta los pagos primero.');
+            }
+
+            return $this->repository->update($invoice, [
+                'status' => SaasInvoiceStatusEnum::VOIDED->value,
+                'balance_usd' => 0.00,
+                'void_reason' => $reason ?: 'Anulada por administración',
+                'voided_at' => now(),
+                'voided_by' => $userId,
+            ]);
+        });
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function recalculateInvoice(int $invoiceId): SaasInvoice
+    {
+        return DB::transaction(function () use ($invoiceId): SaasInvoice {
+            $invoice = $this->getInvoiceById($invoiceId);
+
+            if ($invoice->isVoided()) {
+                return $invoice;
+            }
+
+            $approvedPaid = round((float) SaasSubscriptionPayment::query()
+                ->where('saas_invoice_id', $invoice->id)
+                ->where('status', 'approved')
+                ->sum('amount_usd'), 2);
+
+            $totalUsd = round(max(0.0, (float) $invoice->total_usd), 2);
+            $balanceUsd = round(max(0.0, $totalUsd - $approvedPaid), 2);
+            $status = $invoice->resolveStatus($approvedPaid, $totalUsd)->value;
+
+            return $this->repository->update($invoice, [
+                'paid_usd' => $approvedPaid,
+                'balance_usd' => $balanceUsd,
+                'status' => $status,
+            ]);
+        });
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function markOverdueInvoices(?Carbon $referenceDate = null): array
+    {
+        $today = ($referenceDate ? clone $referenceDate : Carbon::today())->startOfDay();
+
+        if (!Schema::hasTable('saas_invoices')) {
+            return [
+                'marked_overdue' => 0,
+                'reference_date' => $today->format('Y-m-d'),
+            ];
+        }
+
+        $query = SaasInvoice::query()
+            ->where('status', SaasInvoiceStatusEnum::PENDING->value)
+            ->where('balance_usd', '>', 0)
+            ->where('paid_usd', '<=', 0.009)
+            ->whereNotNull('due_date')
+            ->whereDate('due_date', '<', $today->format('Y-m-d'));
+
+        // Blindaje defensivo: excluir cualquier factura hipotética ligada a un Tenant Maestro
+        if (Schema::hasTable('tenants') && Schema::hasColumn('tenants', 'is_master')) {
+            $masterIds = Tenant::where('is_master', true)->pluck('id')->all();
+            if (!empty($masterIds)) {
+                $query->whereNotIn('tenant_id', $masterIds);
+            }
+        }
+
+        $marked = $query->update([
+            'status' => SaasInvoiceStatusEnum::OVERDUE->value,
+            'updated_at' => now(),
+        ]);
+
+        return [
+            'marked_overdue' => (int) $marked,
+            'reference_date' => $today->format('Y-m-d'),
+        ];
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function registerInvoicePayment(
+        int $invoiceId,
+        array $data,
+        ?UploadedFile $proofFile = null,
+        ?int $userId = null
+    ): SaasSubscriptionPayment {
+        return DB::transaction(function () use ($invoiceId, $data, $proofFile, $userId): SaasSubscriptionPayment {
+            $invoice = $this->getInvoiceById($invoiceId);
+
+            if ($invoice->isVoided()) {
+                throw new DomainException('No se pueden registrar pagos sobre una factura anulada.');
+            }
+
+            $amountUsd = round((float) ($data['amount_usd'] ?? 0), 2);
+            if ($amountUsd <= 0) {
+                throw new InvalidArgumentException('El monto del pago en USD debe ser mayor a cero.');
+            }
+
+            $currentPaid = round((float) SaasSubscriptionPayment::query()
+                ->where('saas_invoice_id', $invoice->id)
+                ->where('status', 'approved')
+                ->sum('amount_usd'), 2);
+            $currentBalance = round(max(0.0, (float) $invoice->total_usd - $currentPaid), 2);
+
+            if ($currentBalance <= 0.009) {
+                throw new DomainException('La factura ya se encuentra pagada en su totalidad.');
+            }
+
+            $autoApprove = (bool) ($data['auto_approve'] ?? true);
+            if ($autoApprove && $amountUsd > ($currentBalance + 0.009)) {
+                throw new DomainException(
+                    'El monto del pago (' . number_format($amountUsd, 2) . ' USD) excede el saldo pendiente (' . number_format($currentBalance, 2) . ' USD).'
+                );
+            }
+
+            $subscription = $invoice->subscription;
+            if (!$subscription && $invoice->tenant_id) {
+                $tenant = Tenant::find($invoice->tenant_id);
+                if ($tenant) {
+                    $subscription = $this->subscriptionService->syncTenantSubscription($tenant);
+                    $invoice->update(['saas_subscription_id' => $subscription->id]);
+                }
+            }
+
+            if (!$subscription) {
+                throw new InvalidArgumentException('La factura no tiene una suscripción vinculada para imputar el pago.');
+            }
+
+            $proofPath = $data['proof_path'] ?? null;
+            if ($proofFile !== null) {
+                $proofPath = $proofFile->store('saas/payment-proofs', 'public');
+            }
+
+            $exchangeRate = (float) ($data['exchange_rate'] ?? 1.0);
+            if ($exchangeRate <= 0) {
+                $exchangeRate = 1.0;
+            }
+            $amountPaidCurrency = isset($data['amount_paid_currency'])
+                ? (float) $data['amount_paid_currency']
+                : round($amountUsd * $exchangeRate, 2);
+
+            $receiptNumber = 'SAAS-' . now()->format('Ymd') . '-' . strtoupper(Str::random(5));
+
+            $payment = $this->repository->createPayment([
+                'saas_subscription_id' => $subscription->id,
+                'saas_invoice_id' => $invoice->id,
+                'tenant_id' => $invoice->tenant_id,
+                'plan_code' => $data['plan_code'] ?? $subscription->plan_code,
+                'receipt_number' => $receiptNumber,
+                'amount_usd' => $amountUsd,
+                'exchange_rate' => $exchangeRate,
+                'amount_paid_currency' => $amountPaidCurrency,
+                'currency' => strtoupper((string) ($data['currency'] ?? 'USD')),
+                'payment_method' => (string) ($data['payment_method'] ?? 'transfer'),
+                'reference_number' => $data['reference_number'] ?? null,
+                'proof_path' => $proofPath,
+                'status' => $autoApprove ? 'approved' : 'pending',
+                'period_starts_at' => $invoice->period_start?->format('Y-m-d'),
+                'period_ends_at' => $invoice->period_end?->format('Y-m-d'),
+                'paid_at' => !empty($data['paid_at']) ? Carbon::parse((string) $data['paid_at']) : now(),
+                'reported_by' => $data['reported_by'] ?? ($autoApprove ? 'Administrador Central' : $subscription->company_name),
+                'approved_by' => $autoApprove ? $userId : null,
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            $updatedInvoice = $this->recalculateInvoice((int) $invoice->id);
+
+            $renewSubscription = (bool) ($data['renew_subscription'] ?? true);
+            if ($autoApprove && $renewSubscription && $updatedInvoice->isPaid() && $updatedInvoice->period_end) {
+                $this->applyPaidInvoicePeriodToSubscription($subscription, $updatedInvoice);
+            }
+
+            return $payment->fresh(['subscription:id,tenant_id,company_name,license_key', 'invoice:id,invoice_number,total_usd,paid_usd,balance_usd,status']);
+        });
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getPaginatedPayments(array $filters = [], int $perPage = 25): LengthAwarePaginator
+    {
+        return $this->repository->paginatePayments($filters, max(1, min($perPage, 100)));
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function getPortfolioMetrics(array $filters = []): array
+    {
+        if (!Schema::hasTable('saas_invoices')) {
+            return [
+                'period_from' => null,
+                'period_to' => null,
+                'accounts_receivable_usd' => 0.0,
+                'overdue_usd' => 0.0,
+                'overdue_count' => 0,
+                'open_invoices_count' => 0,
+                'paid_invoices_count' => 0,
+                'voided_invoices_count' => 0,
+                'collected_in_period_usd' => 0.0,
+                'pending_payments_count' => 0,
+                'earned_commissions_usd' => 0.0,
+                'estimated_commissions_usd' => 0.0,
+                'by_seller' => [],
+            ];
+        }
+
+        $today = Carbon::today();
+        $from = !empty($filters['from'])
+            ? Carbon::parse((string) $filters['from'])->startOfDay()
+            : Carbon::today()->startOfMonth();
+        $to = !empty($filters['to'])
+            ? Carbon::parse((string) $filters['to'])->endOfDay()
+            : Carbon::today()->endOfMonth();
+
+        $sellerFilterId = !empty($filters['seller_id']) ? (int) $filters['seller_id'] : null;
+
+        $invoiceQuery = SaasInvoice::query()
+            ->select(['id', 'seller_id', 'due_date', 'total_usd', 'paid_usd', 'balance_usd', 'status']);
+
+        if ($sellerFilterId !== null) {
+            $invoiceQuery->where('seller_id', $sellerFilterId);
+        }
+
+        $invoices = $invoiceQuery->get();
+
+        $arUsd = 0.0;
+        $overdueUsd = 0.0;
+        $overdueCount = 0;
+        $openCount = 0;
+        $paidCount = 0;
+        $voidedCount = 0;
+
+        foreach ($invoices as $inv) {
+            $status = (string) $inv->status;
+            $balance = (float) $inv->balance_usd;
+
+            if ($status === SaasInvoiceStatusEnum::VOIDED->value) {
+                $voidedCount++;
+                continue;
+            }
+
+            if ($status === SaasInvoiceStatusEnum::PAID->value) {
+                $paidCount++;
+                continue;
+            }
+
+            if (in_array($status, [
+                SaasInvoiceStatusEnum::PENDING->value,
+                SaasInvoiceStatusEnum::PARTIAL->value,
+                SaasInvoiceStatusEnum::OVERDUE->value,
+            ], true)) {
+                $openCount++;
+                $arUsd += $balance;
+
+                $isOverdue = $status === SaasInvoiceStatusEnum::OVERDUE->value
+                    || ($inv->due_date && Carbon::parse($inv->due_date)->startOfDay()->lt($today));
+
+                if ($isOverdue) {
+                    $overdueCount++;
+                    $overdueUsd += $balance;
+                }
+            }
+        }
+
+        // Pagos aprobados en el periodo para cobrado real y comisiones devengadas
+        $paymentsQuery = SaasSubscriptionPayment::query()
+            ->select(['id', 'saas_subscription_id', 'saas_invoice_id', 'amount_usd', 'status', 'paid_at'])
+            ->with([
+                'invoice:id,seller_id,seller_name',
+                'subscription:id,seller_id,seller_name',
+            ])
+            ->whereBetween('paid_at', [$from, $to]);
+
+        if ($sellerFilterId !== null) {
+            $paymentsQuery->where(function ($q) use ($sellerFilterId) {
+                $q->whereHas('invoice', fn ($iq) => $iq->where('seller_id', $sellerFilterId))
+                    ->orWhereHas('subscription', fn ($sq) => $sq->where('seller_id', $sellerFilterId));
+            });
+        }
+
+        $periodPayments = $paymentsQuery->get();
+
+        $collectedInPeriod = 0.0;
+        $pendingPaymentsCount = 0;
+        $collectedBySeller = [];
+        $pendingBySeller = [];
+
+        foreach ($periodPayments as $payment) {
+            $sellerId = $payment->invoice?->seller_id ?? $payment->subscription?->seller_id;
+            $amount = (float) $payment->amount_usd;
+
+            if ((string) $payment->status === 'approved') {
+                $collectedInPeriod += $amount;
+                if ($sellerId !== null) {
+                    $collectedBySeller[(int) $sellerId] = ($collectedBySeller[(int) $sellerId] ?? 0.0) + $amount;
+                }
+            } elseif ((string) $payment->status === 'pending') {
+                $pendingPaymentsCount++;
+                if ($sellerId !== null) {
+                    $pendingBySeller[(int) $sellerId] = ($pendingBySeller[(int) $sellerId] ?? 0.0) + $amount;
+                }
+            }
+        }
+
+        $sellerIds = array_values(array_unique(array_merge(array_keys($collectedBySeller), array_keys($pendingBySeller))));
+        $sellers = !empty($sellerIds)
+            ? SaasSeller::query()
+                ->select(['id', 'code', 'name', 'commission_type', 'commission_value'])
+                ->whereIn('id', $sellerIds)
+                ->get()
+                ->keyBy('id')
+            : collect();
+
+        $earnedCommissions = 0.0;
+        $estimatedCommissions = 0.0;
+        $bySeller = [];
+
+        foreach ($sellerIds as $sid) {
+            $seller = $sellers->get($sid);
+            if (!$seller) {
+                continue;
+            }
+
+            $collected = round((float) ($collectedBySeller[$sid] ?? 0.0), 2);
+            $pending = round((float) ($pendingBySeller[$sid] ?? 0.0), 2);
+
+            $earned = $collected > 0 ? $this->calculateSellerCommission($seller, $collected) : 0.0;
+            $estimated = ($collected + $pending) > 0
+                ? $this->calculateSellerCommission($seller, $collected + $pending)
+                : 0.0;
+
+            $earnedCommissions += $earned;
+            $estimatedCommissions += $estimated;
+
+            $bySeller[] = [
+                'seller_id' => $seller->id,
+                'seller_code' => $seller->code,
+                'seller_name' => $seller->name,
+                'commission_type' => $seller->commission_type,
+                'commission_value' => (float) $seller->commission_value,
+                'collected_usd' => $collected,
+                'pending_usd' => $pending,
+                'earned_commission_usd' => round($earned, 2),
+                'estimated_commission_usd' => round($estimated, 2),
+            ];
+        }
+
+        return [
+            'period_from' => $from->format('Y-m-d'),
+            'period_to' => $to->format('Y-m-d'),
+            'accounts_receivable_usd' => round($arUsd, 2),
+            'overdue_usd' => round($overdueUsd, 2),
+            'overdue_count' => $overdueCount,
+            'open_invoices_count' => $openCount,
+            'paid_invoices_count' => $paidCount,
+            'voided_invoices_count' => $voidedCount,
+            'collected_in_period_usd' => round($collectedInPeriod, 2),
+            'pending_payments_count' => $pendingPaymentsCount,
+            'earned_commissions_usd' => round($earnedCommissions, 2),
+            'estimated_commissions_usd' => round($estimatedCommissions, 2),
+            'by_seller' => $bySeller,
+        ];
+    }
+
+    /**
+     * Calcula la comisión de un vendedor según su tipo (porcentaje o monto fijo).
+     */
+    protected function calculateSellerCommission(SaasSeller $seller, float $amountUsd): float
+    {
+        $type = SaasCommissionTypeEnum::tryFrom((string) $seller->commission_type) ?? SaasCommissionTypeEnum::PERCENTAGE;
+        $value = (float) $seller->commission_value;
+
+        return match ($type) {
+            SaasCommissionTypeEnum::PERCENTAGE => round($amountUsd * ($value / 100), 2),
+            SaasCommissionTypeEnum::FIXED => round($value, 2),
+        };
+    }
+
+    /**
+     * Extiende la suscripción del tenant únicamente cuando la factura queda pagada totalmente.
+     */
+    protected function applyPaidInvoicePeriodToSubscription(SaasSubscription $subscription, SaasInvoice $invoice): void
+    {
+        $newEnd = Carbon::parse($invoice->period_end)->startOfDay();
+        $currentEnd = $subscription->current_period_ends_at
+            ? Carbon::parse($subscription->current_period_ends_at)->startOfDay()
+            : null;
+
+        if ($currentEnd && $newEnd->lt($currentEnd)) {
+            return;
+        }
+
+        $graceDays = (int) ($subscription->plan?->grace_days ?? $this->settingsService->defaultGraceDays());
+        $graceEnd = (clone $newEnd)->addDays($graceDays);
+
+        $subscription->update([
+            'status' => SaasSubscriptionStatusEnum::ACTIVE->value,
+            'current_period_ends_at' => $newEnd->format('Y-m-d'),
+            'grace_period_ends_at' => $graceEnd->format('Y-m-d'),
+            'suspended_at' => null,
+        ]);
+
+        if ($subscription->tenant_id) {
+            $tenant = Tenant::find($subscription->tenant_id);
+            if ($tenant) {
+                $tenant->billing_date = $newEnd->format('Y-m-d');
+                $tenant->is_branch_active = true;
+                $tenant->save();
+            }
+
+            $this->subscriptionService->flushTenantSubscriptionCache((string) $subscription->tenant_id);
+        }
+    }
+
+    /**
+     * Genera un número de folio único para la factura de licencia.
+     */
+    protected function generateUniqueInvoiceNumber(): string
+    {
+        $prefix = 'INV-SAAS-' . now()->format('Ym');
+
+        do {
+            $candidate = $prefix . '-' . strtoupper(Str::random(5));
+        } while (SaasInvoice::withTrashed()->where('invoice_number', $candidate)->exists());
+
+        return $candidate;
+    }
+}

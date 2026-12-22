@@ -1,0 +1,32 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Requests\Central;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class AssignTenantSellerRequest extends FormRequest
+{
+    /**
+     * Determina si el usuario está autorizado para realizar esta solicitud.
+     */
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Reglas de validación para asignar o reasignar un tenant a un vendedor.
+     *
+     * @return array<string, \Illuminate\Contracts\Validation\ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        return [
+            'tenant_id' => ['required', 'string', 'max:100'],
+            'seller_id' => ['nullable', 'integer', 'exists:saas_sellers,id'],
+            'reason' => ['nullable', 'string', 'max:255'],
+        ];
+    }
+}

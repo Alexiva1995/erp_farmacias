@@ -85,6 +85,13 @@ interface SaasSubscriptionServiceInterface
     public function changeSubscriptionStatus(string $tenantId, string $status): SaasSubscription;
 
     /**
+     * Actualizar vigencia, límites, overrides de módulos y vendedor asignado de una licencia SaaS.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function updateSubscription(string $tenantId, array $data): SaasSubscription;
+
+    /**
      * Regenerar la llave de licencia de un tenant.
      */
     public function regenerateLicenseKey(string $tenantId): SaasSubscription;

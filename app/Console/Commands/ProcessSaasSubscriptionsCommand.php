@@ -31,8 +31,14 @@ class ProcessSaasSubscriptionsCommand extends Command
         $this->info('Procesando ciclo de vida de suscripciones SaaS...');
 
         $result = $subscriptionService->processExpirationsAndSuspensions();
+        $enforced = (bool) ($result['enforced'] ?? false);
 
-        $this->info("Licencias movidas a periodo de gracia (past_due): {$result['moved_to_past_due']}");
+        if (!$enforced) {
+            $this->warn('Bloqueo desactivado (SAAS_ENFORCE_SUSPENSIONS=false). No se ejecutaron transiciones.');
+        }
+
+        $this->info('Licencias movidas a periodo de gracia (grace): ' . (int) ($result['moved_to_grace'] ?? 0));
+        $this->info("Licencias movidas a mora vencida (past_due): {$result['moved_to_past_due']}");
         $this->info("Licencias suspendidas por mora (suspended): {$result['moved_to_suspended']}");
 
         return self::SUCCESS;

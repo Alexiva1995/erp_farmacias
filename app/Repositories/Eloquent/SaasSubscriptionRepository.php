@@ -93,7 +93,12 @@ class SaasSubscriptionRepository implements SaasSubscriptionRepositoryInterface
      */
     public function findByTenantId(string $tenantId): ?SaasSubscription
     {
-        return SaasSubscription::with(['plan', 'payments' => fn ($q) => $q->orderBy('paid_at', 'desc')->limit(10)])
+        return SaasSubscription::with([
+            'plan',
+            'tenant:id,is_master,seller_id',
+            'seller:id,code,name',
+            'payments' => fn ($q) => $q->orderBy('paid_at', 'desc')->limit(10),
+        ])
             ->where('tenant_id', $tenantId)
             ->first();
     }
@@ -103,7 +108,7 @@ class SaasSubscriptionRepository implements SaasSubscriptionRepositoryInterface
      */
     public function findByLicenseKey(string $licenseKey): ?SaasSubscription
     {
-        return SaasSubscription::with('plan')
+        return SaasSubscription::with(['plan', 'tenant:id,is_master,seller_id', 'seller:id,code,name'])
             ->where('license_key', strtoupper(trim($licenseKey)))
             ->first();
     }
@@ -158,12 +163,19 @@ class SaasSubscriptionRepository implements SaasSubscriptionRepositoryInterface
                 'auto_renew',
                 'max_users',
                 'max_branches',
+                'module_overrides',
+                'seller_id',
                 'seller_name',
                 'notes',
                 'created_at',
                 'updated_at',
+                'deleted_at',
             ])
-            ->with(['plan:id,code,name,billing_cycle,price_usd'])
+            ->with([
+                'plan:id,code,name,billing_cycle,price_usd,grace_days,max_users,max_branches,included_modules',
+                'tenant:id,is_master,seller_id',
+                'seller:id,code,name',
+            ])
             ->orderBy('current_period_ends_at', 'asc')
             ->get();
     }

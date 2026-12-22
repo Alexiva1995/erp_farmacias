@@ -147,6 +147,22 @@ class AppServiceProvider extends ServiceProvider
             \App\Contracts\Tenancy\SaasSubscriptionServiceInterface::class,
             \App\Services\Tenancy\SaasSubscriptionService::class
         );
+        $this->app->bind(
+            \App\Contracts\Repositories\SaasSellerRepositoryInterface::class,
+            \App\Repositories\Eloquent\SaasSellerRepository::class
+        );
+        $this->app->bind(
+            \App\Contracts\Tenancy\SaasSellerServiceInterface::class,
+            \App\Services\Tenancy\SaasSellerService::class
+        );
+        $this->app->bind(
+            \App\Contracts\Repositories\SaasInvoiceRepositoryInterface::class,
+            \App\Repositories\Eloquent\SaasInvoiceRepository::class
+        );
+        $this->app->bind(
+            \App\Contracts\Tenancy\SaasInvoiceServiceInterface::class,
+            \App\Services\Tenancy\SaasInvoiceService::class
+        );
         $this->app->bind(PurchaseOrder::class, PurchaseOrderServices::class);
         $this->app->bind(
             \App\Contracts\Suppliers\PurchaseOrderByLaboratoryServiceInterface::class,
@@ -530,6 +546,10 @@ class AppServiceProvider extends ServiceProvider
     {
         \Illuminate\Support\Facades\Gate::policy(\App\Models\Product::class, \App\Policies\ProductPolicy::class);
         \Illuminate\Support\Facades\Gate::policy(\App\Models\ProductLot::class, \App\Policies\ProductLotPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\Tenant::class, \App\Policies\TenantPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasSeller::class, \App\Policies\SaasSellerPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasSubscription::class, \App\Policies\SaasSubscriptionPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasInvoice::class, \App\Policies\SaasInvoicePolicy::class);
 
         // Forzar HTTPS en todas las URLs generadas por Laravel
         if ($this->app->environment('production') || str_starts_with(config('app.url'), 'https')) {

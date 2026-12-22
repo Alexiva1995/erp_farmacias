@@ -32,7 +32,7 @@ class SaasPlanResource extends JsonResource
             'grace_days' => (int) ($this->grace_days ?? 5),
             'max_users' => (int) ($this->max_users ?? 5),
             'max_branches' => (int) ($this->max_branches ?? 1),
-            'included_modules' => $this->included_modules ?? [],
+            'included_modules' => $this->sanitizedIncludedModules(),
             'features' => $this->features ?? [],
             'is_active' => (bool) $this->is_active,
             'subscriptions_count' => $this->whenCounted('subscriptions', (int) ($this->subscriptions_count ?? 0)),

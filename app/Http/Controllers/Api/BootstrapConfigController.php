@@ -16,10 +16,12 @@ class BootstrapConfigController extends Controller
         $enabledModules = \App\Providers\ModuleServiceProvider::getEnabledModules();
 
         $isTenant = function_exists('tenancy') && tenancy()->initialized;
+        $isMaster = !$isTenant;
 
         $tenantVertical = null;
         if ($isTenant && tenancy()->tenant) {
             $tenantVertical = tenancy()->tenant->vertical;
+            $isMaster = (bool) (tenancy()->tenant->is_master ?? false);
         }
 
         $vertical = $tenantVertical ?: $businessType;
@@ -68,7 +70,7 @@ class BootstrapConfigController extends Controller
                 'vertical' => $vertical,
                 'enabled_modules' => $enabledModules,
                 'is_tenant' => $isTenant,
-                'is_master' => !$isTenant,
+                'is_master' => $isMaster,
                 'current_branch' => $currentBranch,
                 'can_create_branches' => $canCreateBranches,
                 'subscription' => $subscriptionData,

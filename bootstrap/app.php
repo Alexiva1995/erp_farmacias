@@ -16,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'module' => \App\Http\Middleware\CheckModule::class,
             'master_catalog' => \App\Http\Middleware\VerifyMasterCatalogToken::class,
+            'master_context' => \App\Http\Middleware\EnsureMasterContext::class,
         ]);
 
         $middleware->group('api', [

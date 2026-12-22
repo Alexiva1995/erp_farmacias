@@ -16,6 +16,7 @@ class SaasSubscriptionPayment extends Model
 
     protected $fillable = [
         'saas_subscription_id',
+        'saas_invoice_id',
         'tenant_id',
         'plan_code',
         'receipt_number',
@@ -25,6 +26,7 @@ class SaasSubscriptionPayment extends Model
         'currency',
         'payment_method',
         'reference_number',
+        'proof_path',
         'status',
         'period_starts_at',
         'period_ends_at',
@@ -35,6 +37,7 @@ class SaasSubscriptionPayment extends Model
     ];
 
     protected $casts = [
+        'saas_invoice_id' => 'integer',
         'amount_usd' => 'float',
         'exchange_rate' => 'float',
         'amount_paid_currency' => 'float',
@@ -49,5 +52,13 @@ class SaasSubscriptionPayment extends Model
     public function subscription(): BelongsTo
     {
         return $this->belongsTo(SaasSubscription::class, 'saas_subscription_id');
+    }
+
+    /**
+     * Factura de licencia a la que se imputa el pago (opcional para retrocompatibilidad).
+     */
+    public function invoice(): BelongsTo
+    {
+        return $this->belongsTo(SaasInvoice::class, 'saas_invoice_id');
     }
 }

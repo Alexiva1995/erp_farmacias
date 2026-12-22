@@ -63,15 +63,19 @@ class TenantResource extends JsonResource
         $plan = $this->plan ?? 'basic';
         $defaultPrice = $plan === 'pro' ? 50.0 : ($plan === 'enterprise' ? 499.0 : 30.0);
 
-        $subscription = null;
-        try {
-            $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
-            if (\Illuminate\Support\Facades\Schema::connection($centralConn)->hasTable('saas_subscriptions')) {
-                $subscription = \App\Models\SaasSubscription::where('tenant_id', (string) $this->id)->first();
+        $subscription = $this->relationLoaded('subscription') ? $this->getRelation('subscription') : null;
+        if (!$this->relationLoaded('subscription')) {
+            try {
+                $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+                if (\Illuminate\Support\Facades\Schema::connection($centralConn)->hasTable('saas_subscriptions')) {
+                    $subscription = \App\Models\SaasSubscription::where('tenant_id', (string) $this->id)->first();
+                }
+            } catch (\Throwable) {
+                $subscription = null;
             }
-        } catch (\Throwable) {
-            $subscription = null;
         }
+
+        $seller = $this->relationLoaded('seller') ? $this->getRelation('seller') : null;
 
         $statusVal = $subscription?->status ?? 'active';
         $statusEnum = \App\Enums\SaasSubscriptionStatusEnum::tryFrom((string) $statusVal) ?? \App\Enums\SaasSubscriptionStatusEnum::ACTIVE;
@@ -91,6 +95,7 @@ class TenantResource extends JsonResource
             'company_name' => $this->company_name ?? $this->id,
             'database' => $isRemote ? null : $this->database()->getName(),
             'is_remote' => $isRemote,
+            'is_master' => (bool) ($this->is_master ?? false),
             'vertical' => $vertical ?: ($subscription?->vertical ?: 'pharmacy'),
             'plan_id' => $this->plan_id ?? $subscription?->plan_code ?? $plan,
             'plan' => $subscription?->plan_code ?: $plan,
@@ -108,7 +113,14 @@ class TenantResource extends JsonResource
             'contact_name' => $subscription?->contact_name,
             'contact_email' => $subscription?->contact_email,
             'contact_phone' => $subscription?->contact_phone ?? $this->branch_phone,
-            'seller_name' => $subscription?->seller_name,
+            'seller_id' => $this->seller_id ? (int) $this->seller_id : ($subscription?->seller_id ? (int) $subscription->seller_id : null),
+            'seller' => $seller ? [
+                'id' => $seller->id,
+                'code' => $seller->code,
+                'name' => $seller->name,
+                'is_active' => (bool) $seller->is_active,
+            ] : null,
+            'seller_name' => $seller?->name ?? $subscription?->seller_name,
             'notes' => $subscription?->notes,
             'max_users' => (int) ($subscription?->max_users ?? 5),
             'parent_tenant_id' => $this->parent_tenant_id,

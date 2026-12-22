@@ -303,11 +303,26 @@ router.beforeEach(async (to, from, next) => {
     const currentVertical = (brandingStore.settings?.vertical || brandingStore.settings?.business_type || localStorage.getItem('vertical') || localStorage.getItem('business_type') || 'pharmacy').toLowerCase()
     const isRestaurantVertical = currentVertical === 'restaurant'
     const targetPath = to.path.toLowerCase()
-    const currentHost = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : ''
-    const isMasterAllowedDomain = currentHost.includes('farmaciabs.com') || currentHost === 'localhost' || currentHost === '127.0.0.1' || currentHost.endsWith('.test')
+    const isMasterRestrictedRoute =
+      targetPath.startsWith('/master') ||
+      targetPath === '/configuration/tenants' ||
+      to.name === 'configuration-tenants'
 
-    if (!isMasterAllowedDomain && targetPath.startsWith('/master')) {
-      console.log('[ROUTER] Ruta MASTER exclusiva para farmaciabs.com, redirigiendo')
+    // En arranque en frío, esperar la confirmación de /public/bootstrap-config antes de evaluar rutas Maestras
+    if (isMasterRestrictedRoute && !brandingStore.isLoaded) {
+      try {
+        const bootstrapTimeout = new Promise((resolve) => setTimeout(resolve, 5000))
+        await Promise.race([brandingStore.fetchSettings(), bootstrapTimeout])
+      } catch (e) {
+        console.warn('[ROUTER] No se pudo confirmar contexto Maestro en arranque en frío:', e)
+      }
+    }
+
+    // Fail-closed: únicamente autorizar contexto Maestro cuando el backend lo confirmó en bootstrap-config
+    const isMasterContext = Boolean(brandingStore.isLoaded && brandingStore.settings?.is_master)
+
+    if (!isMasterContext && isMasterRestrictedRoute) {
+      console.log('[ROUTER] Ruta MASTER restringida a Tenant Maestro, redirigiendo')
       return safeNext({ path: '/' })
     }
 

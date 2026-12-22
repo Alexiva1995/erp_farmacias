@@ -49,4 +49,27 @@ class SaasPlan extends Model
     {
         return $this->hasMany(SaasSubscription::class, 'saas_plan_id');
     }
+
+    /**
+     * Módulos incluidos en el plan excluyendo módulos retirados del catálogo (ej. wholesale).
+     *
+     * @return array<int, string>
+     */
+    public function sanitizedIncludedModules(): array
+    {
+        $retired = array_map(
+            static fn (string $m): string => strtolower(trim($m)),
+            (array) config('saas.retired_modules', ['wholesale'])
+        );
+
+        $modules = is_array($this->included_modules) ? $this->included_modules : [];
+
+        return array_values(array_filter(
+            array_map(
+                static fn (mixed $m): string => is_string($m) ? strtolower(trim($m)) : '',
+                $modules
+            ),
+            static fn (string $m): bool => $m !== '' && !in_array($m, $retired, true)
+        ));
+    }
 }

@@ -19,6 +19,8 @@ class SaasSubscriptionPaymentResource extends JsonResource
         return [
             'id' => $this->id,
             'saas_subscription_id' => $this->saas_subscription_id,
+            'saas_invoice_id' => $this->saas_invoice_id,
+            'invoice_number' => $this->whenLoaded('invoice', fn () => $this->invoice?->invoice_number),
             'tenant_id' => $this->tenant_id,
             'company_name' => $this->whenLoaded('subscription', fn () => $this->subscription?->company_name),
             'plan_code' => $this->plan_code,
@@ -29,6 +31,8 @@ class SaasSubscriptionPaymentResource extends JsonResource
             'currency' => $this->currency ?: 'USD',
             'payment_method' => $this->payment_method ?: 'transfer',
             'reference_number' => $this->reference_number,
+            'proof_path' => $this->proof_path,
+            'proof_url' => $this->proof_path ? asset('storage/' . ltrim((string) $this->proof_path, '/')) : null,
             'status' => $this->status ?: 'approved',
             'period_starts_at' => $this->period_starts_at?->format('Y-m-d'),
             'period_ends_at' => $this->period_ends_at?->format('Y-m-d'),

@@ -225,8 +225,13 @@ Schedule::call(function () {
     ->name('generate-fiscal-books-current-period')
     ->withoutOverlapping();
 
-// Suspensión automática de licencias SaaS deshabilitada
-// Schedule::command('saas:process-subscriptions')
-//     ->dailyAt('00:15')
-//     ->withoutOverlapping();
+// Ciclo de vida de suscripciones SaaS (respeta SAAS_ENFORCE_SUSPENSIONS=false por defecto)
+Schedule::command('saas:process-subscriptions')
+    ->dailyAt('00:15')
+    ->withoutOverlapping();
+
+// Marcado diario de facturas SaaS vencidas (pending -> overdue)
+Schedule::command('saas:mark-overdue-invoices')
+    ->dailyAt('00:20')
+    ->withoutOverlapping();
 

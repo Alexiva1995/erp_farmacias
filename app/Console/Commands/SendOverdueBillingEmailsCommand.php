@@ -4,50 +4,75 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Enums\SaasBillingCycleEnum;
+use App\Enums\SaasSubscriptionStatusEnum;
 use App\Http\Controllers\Api\Central\SaasSubscriptionController;
 use App\Mail\CobroMensualidadMail;
 use App\Models\SaasSubscription;
+use App\Services\Tenancy\SaasSettingsService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 
 class SendOverdueBillingEmailsCommand extends Command
 {
     /**
      * Nombre y firma del comando Artisan.
      */
-    protected $signature = 'saas:send-overdue-billing-emails';
+    protected $signature = 'saas:send-overdue-billing-emails {--dry-run : Simula el envío sin despachar correos reales}';
 
     /**
      * Descripción del comando.
      */
-    protected $description = 'Envía diariamente el correo de cobro a los tenants cuya suscripción se encuentra vencida.';
+    protected $description = 'Envía diariamente el correo de cobro a los tenants clientes cuya suscripción se encuentra vencida.';
 
-    public function handle(SaasSubscriptionController $controller): int
+    public function handle(SaasSubscriptionController $controller, SaasSettingsService $settingsService): int
     {
-        $overdueSubscriptions = SaasSubscription::with(['tenant.domains', 'plan'])
+        $dryRun = (bool) $this->option('dry-run');
+
+        $query = SaasSubscription::query()
+            ->with(['tenant.domains', 'plan'])
             ->whereNotNull('contact_email')
             ->where('contact_email', '!=', '')
             ->whereNotNull('current_period_ends_at')
             ->where('current_period_ends_at', '<', now()->startOfDay())
-            ->get();
+            ->where('billing_cycle', '!=', SaasBillingCycleEnum::LIFETIME->value)
+            ->where('status', '!=', SaasSubscriptionStatusEnum::CANCELLED->value);
+
+        // Excluir explícitamente al Tenant Maestro (nunca recibe correos de mora)
+        if (Schema::hasTable('tenants') && Schema::hasColumn('tenants', 'is_master')) {
+            $query->whereHas('tenant', static fn ($q) => $q->where('is_master', false));
+        }
+
+        $overdueSubscriptions = $query->get();
 
         if ($overdueSubscriptions->isEmpty()) {
             $this->info('No hay suscripciones vencidas con correo de contacto.');
             return self::SUCCESS;
         }
 
-        $controller->configureDynamicMailer();
+        if (!$dryRun) {
+            $controller->configureDynamicMailer();
+        }
+
+        $defaultCopRate = $settingsService->defaultCopRate();
         $sent = 0;
 
         foreach ($overdueSubscriptions as $subscription) {
             $tenant = $subscription->tenant;
-            if (!$tenant) {
+            if (!$tenant || $tenant->isMaster()) {
+                continue;
+            }
+
+            if ($dryRun) {
+                $this->line("[DRY-RUN] Correo pendiente para tenant {$tenant->id} ({$subscription->contact_email}).");
+                $sent++;
                 continue;
             }
 
             try {
-                $data = $controller->buildBillingData($tenant, $subscription);
+                $data = $controller->buildBillingData($tenant, $subscription, $defaultCopRate);
                 Mail::to($subscription->contact_email)->send(new CobroMensualidadMail($data));
                 $sent++;
             } catch (\Throwable $e) {
@@ -55,7 +80,9 @@ class SendOverdueBillingEmailsCommand extends Command
             }
         }
 
-        $this->info("Correos de cobro vencido enviados: {$sent}.");
+        $this->info($dryRun
+            ? "Simulación completada. Correos elegibles: {$sent}."
+            : "Correos de cobro vencido enviados: {$sent}.");
 
         return self::SUCCESS;
     }

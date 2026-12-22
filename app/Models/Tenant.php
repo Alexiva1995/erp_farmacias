@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Stancl\Tenancy\Contracts\TenantWithDatabase;
 use Stancl\Tenancy\Database\Concerns\HasDatabase;
 use Stancl\Tenancy\Database\Concerns\HasDomains;
@@ -11,10 +15,18 @@ use Stancl\Tenancy\Database\Models\Tenant as BaseTenant;
 
 class Tenant extends BaseTenant implements TenantWithDatabase
 {
-    use HasDatabase, HasDomains;
+    use HasDatabase, HasDomains, SoftDeletes;
 
     protected $keyType = 'string';
     public $incrementing = false;
+
+    protected $casts = [
+        'is_master' => 'boolean',
+        'can_create_branches' => 'boolean',
+        'is_branch_active' => 'boolean',
+        'max_branches' => 'integer',
+        'seller_id' => 'integer',
+    ];
 
     public function getIncrementing(): bool
     {
@@ -38,21 +50,56 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             'can_create_branches',
             'max_branches',
             'is_branch_active',
+            'is_master',
+            'seller_id',
             'vertical',
             'plan_id',
             'created_at',
             'updated_at',
+            'deleted_at',
         ];
     }
 
-    public function parentTenant()
+    /**
+     * Indica si este registro corresponde al Tenant Maestro de control SaaS.
+     */
+    public function isMaster(): bool
+    {
+        return (bool) ($this->is_master ?? false);
+    }
+
+    public function parentTenant(): BelongsTo
     {
         return $this->belongsTo(self::class, 'parent_tenant_id');
     }
 
-    public function branches()
+    public function branches(): HasMany
     {
         return $this->hasMany(self::class, 'parent_tenant_id');
+    }
+
+    /**
+     * Vendedor / ejecutivo comercial asignado actualmente a este tenant.
+     */
+    public function seller(): BelongsTo
+    {
+        return $this->belongsTo(SaasSeller::class, 'seller_id');
+    }
+
+    /**
+     * Suscripción SaaS asociada al tenant.
+     */
+    public function subscription(): HasOne
+    {
+        return $this->hasOne(SaasSubscription::class, 'tenant_id', 'id');
+    }
+
+    /**
+     * Historial auditable de asignaciones y reasignaciones de vendedor.
+     */
+    public function sellerAssignments(): HasMany
+    {
+        return $this->hasMany(SaasSellerAssignment::class, 'tenant_id', 'id');
     }
 
     /**

@@ -3,9 +3,34 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 import { useBrandingStore } from '@/stores/useBrandingStore'
+import SaasExecutiveDashboard from '@/components/saas/SaasExecutiveDashboard.vue'
+import SaasSellersPanel from '@/components/saas/SaasSellersPanel.vue'
+import SaasInvoicesPanel from '@/components/saas/SaasInvoicesPanel.vue'
+import SaasLicenseDrawer from '@/components/saas/SaasLicenseDrawer.vue'
 
 const brandingStore = useBrandingStore()
 const isTenantInstance = computed(() => Boolean(brandingStore.settings.is_tenant))
+const isMasterContext = computed(() => brandingStore.isMaster)
+
+// Estado compartido entre los paneles ejecutivos SaaS
+const saasSellers = ref([])
+const saasRefreshKey = ref(0)
+const isLicenseDrawerOpen = ref(false)
+const licenseDrawerTenantId = ref('')
+
+const openLicenseDrawer = (item) => {
+  const raw = item?.raw ?? item
+  licenseDrawerTenantId.value = String(raw?.id || '')
+  if (licenseDrawerTenantId.value) {
+    isLicenseDrawerOpen.value = true
+  }
+}
+
+const handleSaasDataUpdated = () => {
+  saasRefreshKey.value += 1
+  fetchTenants()
+  fetchMetrics()
+}
 
 // Pestaña activa de la consola SaaS
 const activeTab = ref('tenants')
@@ -1448,8 +1473,17 @@ onMounted(() => {
     <!-- Navegación por Pestañas de la Consola SaaS -->
     <VCard class="rounded-lg border shadow-sm overflow-hidden">
       <VTabs v-model="activeTab" color="primary" class="border-b px-4">
+        <VTab v-if="isMasterContext" value="executive" prepend-icon="tabler-chart-pie">
+          Resumen Ejecutivo
+        </VTab>
         <VTab value="tenants" prepend-icon="tabler-building-store">
           Empresas y Licencias ({{ tenants.length }})
+        </VTab>
+        <VTab v-if="isMasterContext" value="sellers" prepend-icon="tabler-users">
+          Vendedores y Cartera
+        </VTab>
+        <VTab v-if="isMasterContext" value="invoices" prepend-icon="tabler-file-invoice">
+          Facturación y Pagos
         </VTab>
         <VTab value="plans" prepend-icon="tabler-tags">
           Catálogo de Planes ({{ saasPlans.length }})
@@ -1470,6 +1504,32 @@ onMounted(() => {
       </VTabs>
 
       <VWindow v-model="activeTab">
+        <!-- PESTAÑA EJECUTIVA: DASHBOARD SAAS (SOLO MASTER) -->
+        <VWindowItem v-if="isMasterContext" value="executive">
+          <SaasExecutiveDashboard
+            :sellers="saasSellers"
+            :refresh-key="saasRefreshKey"
+          />
+        </VWindowItem>
+
+        <!-- PESTAÑA: VENDEDORES Y CARTERA (SOLO MASTER) -->
+        <VWindowItem v-if="isMasterContext" value="sellers">
+          <SaasSellersPanel
+            :tenants="tenants"
+            @sellers-loaded="(list) => saasSellers = list"
+            @updated="handleSaasDataUpdated"
+          />
+        </VWindowItem>
+
+        <!-- PESTAÑA: FACTURACIÓN E HISTORIAL DE PAGOS (SOLO MASTER) -->
+        <VWindowItem v-if="isMasterContext" value="invoices">
+          <SaasInvoicesPanel
+            :tenants="tenants"
+            :sellers="saasSellers"
+            @updated="handleSaasDataUpdated"
+          />
+        </VWindowItem>
+
         <!-- PESTAÑA 1: EMPRESAS Y LICENCIAS -->
         <VWindowItem value="tenants">
           <VCardText class="pa-4">
@@ -1727,6 +1787,16 @@ onMounted(() => {
                     size="small"
                     :title="(item.subscription_status ?? item.raw?.subscription_status) === 'suspended' ? 'Reactivar licencia' : 'Suspender licencia'"
                     @click="handleToggleSubscriptionStatus(item)"
+                  />
+
+                  <VBtn
+                    v-if="isMasterContext"
+                    icon="tabler-license"
+                    variant="text"
+                    color="primary"
+                    size="small"
+                    title="Ficha de licencia (vigencia, límites, módulos)"
+                    @click="openLicenseDrawer(item)"
                   />
 
                   <VBtn
@@ -3463,6 +3533,14 @@ onMounted(() => {
         </VCardActions>
       </VCard>
     </VDialog>
+    <!-- DRAWER: Ficha de Licencia por Cliente -->
+    <SaasLicenseDrawer
+      v-model="isLicenseDrawerOpen"
+      :tenant-id="licenseDrawerTenantId"
+      :plans="saasPlans"
+      :sellers="saasSellers"
+      @saved="handleSaasDataUpdated"
+    />
   </div>
 </template>
 
