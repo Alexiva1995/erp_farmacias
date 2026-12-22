@@ -19,7 +19,21 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 class ResourceService
 {
     /**
-     * Limpia la caché de laboratorios para la conexión actual y variantes conocidas.
+     * Construye el identificador de aislamiento de caché usando tenant, conexión y base de datos real.
+     */
+    private static function cacheScope(): string
+    {
+        $isTenant = function_exists('tenancy') && tenancy()->initialized && tenant() !== null;
+        $tenantId = $isTenant ? (string) tenant('id') : 'central';
+        $conn = \Illuminate\Support\Facades\DB::getDefaultConnection();
+        $rawDatabase = (string) (config("database.connections.{$conn}.database") ?? $conn);
+        $database = preg_replace('/[^a-zA-Z0-9_.-]/', '_', $rawDatabase) ?: $conn;
+
+        return "{$tenantId}.{$conn}.{$database}";
+    }
+
+    /**
+     * Limpia la caché de laboratorios para la conexión/tenant actual y variantes conocidas.
      */
     public static function clearLaboratoriesCache(): void
     {
@@ -31,6 +45,7 @@ class ResourceService
         if ($conn) {
             Cache::forget("resources.laboratories.{$conn}");
         }
+        Cache::forget('resources.laboratories.' . self::cacheScope());
     }
 
     /**
@@ -48,8 +63,7 @@ class ResourceService
                 ->get(['id', 'name', 'group_id']);
         }
 
-        $conn = \Illuminate\Support\Facades\DB::getDefaultConnection();
-        return Cache::remember("resources.laboratories.{$conn}", now()->addDay(), function () {
+        return Cache::remember('resources.laboratories.' . self::cacheScope(), now()->addDay(), function () {
             return Laboratory::withCount('products')
                 ->orderBy('name')
                 ->get(['id', 'name', 'group_id']);
@@ -61,8 +75,7 @@ class ResourceService
      */
     public function getLaboratoryGroups(): Collection
     {
-        $conn = \Illuminate\Support\Facades\DB::getDefaultConnection();
-        return Cache::remember("resources.laboratory_groups.{$conn}", now()->addDay(), function () {
+        return Cache::remember('resources.laboratory_groups.' . self::cacheScope(), now()->addDay(), function () {
             return GroupsLaboratory::orderBy('name')->get(['id', 'name']);
         });
     }
@@ -72,8 +85,7 @@ class ResourceService
      */
     public function getOrigins(): Collection
     {
-        $conn = \Illuminate\Support\Facades\DB::getDefaultConnection();
-        return Cache::remember("resources.origins.{$conn}", now()->addDay(), function () {
+        return Cache::remember('resources.origins.' . self::cacheScope(), now()->addDay(), function () {
             return Origin::orderBy('name')->get(['id', 'name']);
         });
     }
@@ -83,8 +95,7 @@ class ResourceService
      */
     public function getSuppliers(): Collection
     {
-        $conn = \Illuminate\Support\Facades\DB::getDefaultConnection();
-        return Cache::remember("resources.suppliers.{$conn}", now()->addDay(), function () {
+        return Cache::remember('resources.suppliers.' . self::cacheScope(), now()->addDay(), function () {
             return Supplier::orderBy('name')->get(['id', 'name']);
         });
     }
@@ -129,8 +140,7 @@ class ResourceService
 
     public function getAllProducts(): Collection
     {
-        $conn = \Illuminate\Support\Facades\DB::getDefaultConnection();
-        return Cache::remember("resources.products.{$conn}", now()->addDay(), function () {
+        return Cache::remember('resources.products.' . self::cacheScope(), now()->addDay(), function () {
             return Product::orderBy('name')->get();
         });
     }
@@ -140,9 +150,7 @@ class ResourceService
      */
     public static function exchangeRateCacheKey(string $currencyCode, bool $fallback = false): string
     {
-        $tenantId = function_exists('tenant') && tenant() ? tenant('id') : 'central';
-        $conn = \Illuminate\Support\Facades\DB::getDefaultConnection();
-        $key = "resources.exchange_rate.{$tenantId}.{$conn}.{$currencyCode}";
+        $key = 'resources.exchange_rate.' . self::cacheScope() . ".{$currencyCode}";
 
         return $fallback ? "{$key}.fallback" : $key;
     }
@@ -152,10 +160,7 @@ class ResourceService
      */
     public static function allExchangeRatesCacheKey(): string
     {
-        $tenantId = function_exists('tenant') && tenant() ? tenant('id') : 'central';
-        $conn = \Illuminate\Support\Facades\DB::getDefaultConnection();
-
-        return "resources.all_exchange_rates.{$tenantId}.{$conn}";
+        return 'resources.all_exchange_rates.' . self::cacheScope();
     }
 
     /**

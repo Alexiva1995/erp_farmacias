@@ -35,7 +35,8 @@ class DemoMasterSyncService
     public function syncProductsFromMaster(): array
     {
         $masterConn = $this->supplierMasterSyncService->getMasterConnectionName();
-        if (!Schema::connection($masterConn)->hasTable('products')) {
+        if ($masterConn === null || !Schema::connection($masterConn)->hasTable('products')) {
+            \Illuminate\Support\Facades\Log::warning('DemoMasterSyncService::syncProductsFromMaster: conexión master_catalog no disponible.');
             throw new \RuntimeException('No se encontró la tabla products en el catálogo Master.');
         }
 
@@ -167,7 +168,8 @@ class DemoMasterSyncService
     public function syncSuppliersFromMaster(): array
     {
         $masterConn = $this->supplierMasterSyncService->getMasterConnectionName();
-        if (!Schema::connection($masterConn)->hasTable('suppliers')) {
+        if ($masterConn === null || !Schema::connection($masterConn)->hasTable('suppliers')) {
+            \Illuminate\Support\Facades\Log::warning('DemoMasterSyncService::syncSuppliersFromMaster: conexión master_catalog no disponible.');
             throw new \RuntimeException('No se encontró la tabla suppliers en el catálogo Master.');
         }
 

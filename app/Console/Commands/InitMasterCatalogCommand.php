@@ -126,8 +126,8 @@ class InitMasterCatalogCommand extends Command
         // Intentar detectar credenciales de farmaciabs si el archivo .env hermano es legible
         $autoFarmaciabsUser = null;
         $autoFarmaciabsPass = null;
-        $siblingEnv = '/home/farmaciabs/public_html/erp3/.env';
-        if (is_readable($siblingEnv)) {
+        $siblingEnv = (string) config('catalog.sibling_envs.farmaciabs_erp2', '');
+        if ($siblingEnv !== '' && is_readable($siblingEnv)) {
             $envLines = file($siblingEnv, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
             foreach ($envLines as $line) {
                 if (str_starts_with(trim($line), 'DB_USERNAME=')) {

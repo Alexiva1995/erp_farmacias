@@ -253,11 +253,11 @@ class LaboratorySyncService
         $centralConn = config('tenancy.database.central_connection', 'mysql');
         $runOnConnection($centralConn, 'Central');
 
-        // 3. Ejecutar en bases hermanas del servidor (farmaciabs_erp2 y tovaerp_zorca) si están presentes
-        $siblingConfigs = [
-            'farmaciabs_erp2' => '/home/farmaciabs/public_html/erp3/.env',
-            'tovaerp_zorca'   => '/home/tovaerp/zorcasalud.tovaerp.com/.env',
-        ];
+        // 3. Ejecutar en bases hermanas configuradas opcionalmente vía config('catalog.sibling_envs')
+        $siblingConfigs = array_filter(
+            (array) config('catalog.sibling_envs', []),
+            static fn (mixed $path): bool => is_string($path) && trim($path) !== ''
+        );
 
         $tenantIds = [];
         try {
@@ -298,12 +298,14 @@ class LaboratorySyncService
                 continue;
             }
 
+            $masterSiblingEnv = (string) (config('catalog.master_sibling_env') ?: config('catalog.sibling_envs.tovaerp_zorca', ''));
             $tenantConnKey = 'merge_tenant_' . preg_replace('/[^a-zA-Z0-9_]/', '_', $tenantIdStr);
             if (
-                $this->configureExternalDatabaseConnection(
+                $masterSiblingEnv !== ''
+                && $this->configureExternalDatabaseConnection(
                     $tenantConnKey,
                     $tenantDbName,
-                    '/home/tovaerp/zorcasalud.tovaerp.com/.env',
+                    $masterSiblingEnv,
                     $centralConn
                 )
             ) {

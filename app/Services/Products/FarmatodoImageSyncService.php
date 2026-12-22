@@ -369,19 +369,21 @@ class FarmatodoImageSyncService
     }
 
     /**
-     * Retorna la conexión al catálogo maestro (tovaerp_master) con fallback a la conexión por defecto.
+     * Retorna la conexión al catálogo maestro (tovaerp_master) sin fallback silencioso a la conexión por defecto.
      */
     private function getMasterConnection(): string
     {
         try {
-            if (Schema::connection('master_catalog')->hasTable('products')) {
+            if (config('database.connections.master_catalog') && Schema::connection('master_catalog')->hasTable('products')) {
                 return 'master_catalog';
             }
-        } catch (Throwable) {
-            // Fallback a conexión por defecto
+        } catch (Throwable $e) {
+            Log::warning("FarmatodoImageSyncService: conexión 'master_catalog' no disponible: " . $e->getMessage());
+            throw new \RuntimeException("La conexión 'master_catalog' no está disponible.");
         }
 
-        return config('database.default');
+        Log::warning("FarmatodoImageSyncService: tabla 'products' no disponible en 'master_catalog'.");
+        throw new \RuntimeException("La conexión 'master_catalog' no está inicializada.");
     }
 
     /**

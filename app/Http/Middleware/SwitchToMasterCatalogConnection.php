@@ -72,6 +72,17 @@ class SwitchToMasterCatalogConnection
             return $next($request);
         }
 
+        // Exigir contexto maestro (is_master === true) o dominio central antes de conmutar a master_catalog o propagar cambios
+        return app(EnsureMasterContext::class)->handle($request, function (Request $req) use ($next): Response {
+            return $this->handleMasterCatalogRequest($req, $next);
+        });
+    }
+
+    /**
+     * Ejecuta la solicitud bajo la conexión master_catalog una vez verificado el contexto maestro.
+     */
+    protected function handleMasterCatalogRequest(Request $request, Closure $next): Response
+    {
         // 1. Pre-cargar y fijar el usuario autenticado en memoria usando la conexión original (antes de cambiar a master_catalog)
         $previousConnection = DB::getDefaultConnection();
 
@@ -132,10 +143,10 @@ class SwitchToMasterCatalogConnection
             DB::connection('master_catalog')->getPdo();
             return true;
         } catch (\Throwable) {
-            $siblingEnvs = [
-                '/home/tovaerp/zorcasalud.tovaerp.com/.env',
-                '/home/farmaciabs/public_html/erp3/.env',
-            ];
+            $siblingEnvs = array_values(array_filter(
+                (array) config('catalog.sibling_envs', []),
+                static fn (mixed $path): bool => is_string($path) && trim($path) !== ''
+            ));
 
             foreach ($siblingEnvs as $envPath) {
                 if (!is_readable($envPath)) {
