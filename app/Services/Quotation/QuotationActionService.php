@@ -331,6 +331,10 @@ class QuotationActionService
         // Cargar todos los productos/platillos en la orden usando la moneda exacta guardada en la precotización
         $order->loadMissing('details');
         if ($order->details->isEmpty()) {
+            $resourceService = app(\App\Services\Resources\ResourceService::class);
+            $tasaCop = $orderCurrency === 'COP' ? (float) ($resourceService->getExchangeRate('COP') ?: 1) : 1.0;
+            $tasaBs = $orderCurrency === 'BS' ? (float) ($resourceService->getExchangeRate('BS') ?: 1) : 1.0;
+
             foreach ($quotation->products as $qProduct) {
                 try {
                     if ($qProduct->dish_id) {
@@ -340,9 +344,20 @@ class QuotationActionService
                             'is_direct_add' => true,
                         ]);
                     } elseif ($qProduct->product_id) {
+                        $product = $qProduct->product;
+                        $priceUsd = (float) ($product?->designated_price ?? $product?->sale_price ?? 0);
+                        $priceAtProduct = match ($orderCurrency) {
+                            'COP' => ceil(round($priceUsd * $tasaCop) / 100) * 100,
+                            'BS' => round($priceUsd * $tasaBs, 2),
+                            default => $priceUsd,
+                        };
+
                         $orderActionService->addUpdateOrderItems($order, [
                             'product_id' => $qProduct->product_id,
                             'quantity' => (int) $qProduct->units,
+                            'price_usd_unit' => $priceUsd,
+                            'price_at_product' => $priceAtProduct,
+                            'currency_at_order' => $orderCurrency,
                             'is_direct_add' => true,
                         ]);
                     }
