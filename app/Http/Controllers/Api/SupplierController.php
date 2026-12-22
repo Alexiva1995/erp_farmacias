@@ -526,10 +526,8 @@ class SupplierController extends Controller
                 userName: $user?->name ?? $user?->username
             );
 
-        // Si el proveedor tiene múltiples formatos configurados (secundario o terciario),
-        // conservar los productos existentes al importar para no borrar los del otro formato.
-        $hasMultipleFormats = !empty($fileConnection->secondary_structure) || !empty($fileConnection->tertiary_structure);
-
+        // Pasar explícitamente el formato del listado para reemplazar/archivar únicamente ese formato
+        // sin afectar los productos cargados desde los otros Excel del mismo proveedor.
         ProcessSupplierConnectionJob::dispatchSync(
             $supplier,
             $userId,
@@ -537,7 +535,8 @@ class SupplierController extends Controller
             $validated,
             null,
             null,
-            $hasMultipleFormats
+            false,
+            $formatKey
         );
 
         return response()->json([

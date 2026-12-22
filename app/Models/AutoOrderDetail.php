@@ -24,7 +24,7 @@ class AutoOrderDetail extends Model
 
     public function productSupplier()
     {
-        return $this->belongsTo(ProductSupplier::class, "product_suppliers_id");
+        return $this->belongsTo(ProductSupplier::class, "product_suppliers_id")->withTrashed();
     }
 
     public function product()

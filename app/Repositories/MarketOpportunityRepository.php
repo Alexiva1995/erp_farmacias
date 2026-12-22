@@ -84,6 +84,7 @@ class MarketOpportunityRepository implements MarketOpportunityRepositoryInterfac
          */
         $latestIdsQuery = DB::table('product_suppliers')
             ->select(DB::raw('MAX(id)'))
+            ->whereNull('deleted_at')
             ->where('created_at', '>=', now()->subDays(7))
             ->groupBy('product_id', 'supplier_id');
 

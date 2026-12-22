@@ -95,9 +95,9 @@ class CristmedicalsApiService implements CristmedicalsApiServiceInterface
         foreach ($autoOrder->details as $detail) {
             $supplierItemCode = $detail->productSupplier?->cod_supplier;
 
-            // Si no viene en la relación, buscar por product_suppliers_id
+            // Si no viene en la relación, buscar por product_suppliers_id incluyendo archivados
             if (empty($supplierItemCode) && !empty($detail->product_suppliers_id)) {
-                $psDirect = ProductSupplier::find($detail->product_suppliers_id);
+                $psDirect = ProductSupplier::withTrashed()->find($detail->product_suppliers_id);
                 $codeDirect = $psDirect?->cod_supplier;
                 if (!empty($codeDirect) && $codeDirect !== '0' && $codeDirect !== 0) {
                     $supplierItemCode = $codeDirect;

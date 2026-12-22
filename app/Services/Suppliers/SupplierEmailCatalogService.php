@@ -325,6 +325,7 @@ class SupplierEmailCatalogService
                         'column_map' => $chosenMap,
                         'filename' => $filename,
                         'format_used' => $formatName,
+                        'format_key' => $formatInfo['format_key'] ?? 'primary',
                         'subject' => $item['subject'],
                         'from' => $item['from'],
                         'date' => $item['date'],
@@ -350,10 +351,12 @@ class SupplierEmailCatalogService
                     $emailRate = $this->getExchangeRateForDate($firstEmailDate) ?: $rate;
 
                     $allProducts = [];
+                    $incomingFormats = [];
 
                     foreach ($fileItems as &$fItem) {
                         $singlePath = $fItem['path'];
                         $map = $fItem['column_map'];
+                        $formatKey = $fItem['format_key'] ?? 'primary';
 
                         if (!Storage::disk('local')->exists($singlePath)) {
                             $fItem['products_count'] = 0;
@@ -389,7 +392,12 @@ class SupplierEmailCatalogService
                             $fItem['products_count'] = $rows->count();
 
                             if ($rows->isNotEmpty()) {
-                                $allProducts = array_merge($allProducts, $rows->toArray());
+                                $taggedRows = $rows->map(function (array $row) use ($formatKey) {
+                                    $row['catalog_format'] = $formatKey;
+                                    return $row;
+                                })->toArray();
+                                $allProducts = array_merge($allProducts, $taggedRows);
+                                $incomingFormats[] = $formatKey;
                             }
                         } catch (\Throwable $e) {
                             $fItem['products_count'] = 0;
@@ -410,11 +418,16 @@ class SupplierEmailCatalogService
                         continue;
                     }
 
-                    // Guardar todos los productos combinados en la base de datos (limpieza previa única)
-                    $this->queryService->storeSupplierConnectionData($supplier, [
-                        'products' => $allProducts,
-                        'invoices' => [],
-                    ]);
+                    // Guardar todos los productos combinados reemplazando/archivando únicamente los formatos recibidos
+                    $this->queryService->storeSupplierConnectionData(
+                        $supplier,
+                        [
+                            'products' => $allProducts,
+                            'invoices' => [],
+                        ],
+                        false,
+                        array_values(array_unique($incomingFormats))
+                    );
 
                     $this->queryService->addDiscountsToProducts($supplier);
 
@@ -540,12 +553,12 @@ class SupplierEmailCatalogService
             if (!empty($tertiary) && is_array($tertiary)) {
                 $keywordTertiary = !empty($tertiary['file_keyword']) ? strtoupper(Str::ascii(trim((string) $tertiary['file_keyword']))) : null;
                 if ($keywordTertiary && str_contains($targetText, $keywordTertiary)) {
-                    $results[$i] = ['name' => 'Formato 3 (' . $keywordTertiary . ')', 'structure' => $tertiary];
+                    $results[$i] = ['name' => 'Formato 3 (' . $keywordTertiary . ')', 'format_key' => 'tertiary', 'structure' => $tertiary];
                     $usedFormats['tertiary'] = true;
                     continue;
                 }
                 if (!$keywordTertiary && str_contains($targetText, 'GENIAL')) {
-                    $results[$i] = ['name' => 'Formato 3 (GENIAL)', 'structure' => $tertiary];
+                    $results[$i] = ['name' => 'Formato 3 (GENIAL)', 'format_key' => 'tertiary', 'structure' => $tertiary];
                     $usedFormats['tertiary'] = true;
                     continue;
                 }
@@ -555,7 +568,7 @@ class SupplierEmailCatalogService
             if (!empty($secondary) && is_array($secondary)) {
                 $keywordSecondary = !empty($secondary['file_keyword']) ? strtoupper(Str::ascii(trim((string) $secondary['file_keyword']))) : null;
                 if ($keywordSecondary && str_contains($targetText, $keywordSecondary)) {
-                    $results[$i] = ['name' => 'Formato 2 (' . $keywordSecondary . ')', 'structure' => $secondary];
+                    $results[$i] = ['name' => 'Formato 2 (' . $keywordSecondary . ')', 'format_key' => 'secondary', 'structure' => $secondary];
                     $usedFormats['secondary'] = true;
                     continue;
                 }
@@ -565,7 +578,7 @@ class SupplierEmailCatalogService
             if (!empty($primary) && is_array($primary)) {
                 $keywordPrimary = !empty($primary['file_keyword']) ? strtoupper(Str::ascii(trim((string) $primary['file_keyword']))) : null;
                 if ($keywordPrimary && str_contains($targetText, $keywordPrimary)) {
-                    $results[$i] = ['name' => 'Formato 1 (' . $keywordPrimary . ')', 'structure' => $primary];
+                    $results[$i] = ['name' => 'Formato 1 (' . $keywordPrimary . ')', 'format_key' => 'primary', 'structure' => $primary];
                     $usedFormats['primary'] = true;
                     continue;
                 }
@@ -580,16 +593,16 @@ class SupplierEmailCatalogService
 
             // El archivo sobrante (sin palabra clave específica) toma prioritariamente el Formato 1 (Principal)
             if (!$usedFormats['primary']) {
-                $results[$i] = ['name' => 'Formato 1 (Principal)', 'structure' => $primary];
+                $results[$i] = ['name' => 'Formato 1 (Principal)', 'format_key' => 'primary', 'structure' => $primary];
                 $usedFormats['primary'] = true;
             } elseif (!$usedFormats['secondary'] && !empty($secondary)) {
-                $results[$i] = ['name' => 'Formato 2 (Secundario)', 'structure' => $secondary];
+                $results[$i] = ['name' => 'Formato 2 (Secundario)', 'format_key' => 'secondary', 'structure' => $secondary];
                 $usedFormats['secondary'] = true;
             } elseif (!$usedFormats['tertiary'] && !empty($tertiary)) {
-                $results[$i] = ['name' => 'Formato 3 (Genial)', 'structure' => $tertiary];
+                $results[$i] = ['name' => 'Formato 3 (Genial)', 'format_key' => 'tertiary', 'structure' => $tertiary];
                 $usedFormats['tertiary'] = true;
             } else {
-                $results[$i] = ['name' => 'Formato 1 (Principal)', 'structure' => $primary];
+                $results[$i] = ['name' => 'Formato 1 (Principal)', 'format_key' => 'primary', 'structure' => $primary];
             }
         }
 

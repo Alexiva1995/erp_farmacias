@@ -31,6 +31,7 @@ class ProcessSupplierConnectionJob implements ShouldQueue
         public ?float $exchangeRate = null,
         public ?int $statusId = null,
         public bool $preserveExistingProducts = false,
+        public ?string $catalogFormat = null,
     ) {
     }
 
@@ -135,6 +136,7 @@ class ProcessSupplierConnectionJob implements ShouldQueue
 
         try {
             $results = [];
+            $incomingFormats = [];
 
             if ($hasFiles) {
                 // Solo actualizar la estructura principal por defecto si no existen múltiples formatos configurados
@@ -177,6 +179,7 @@ class ProcessSupplierConnectionJob implements ShouldQueue
                 foreach ($fileItems as $item) {
                     $singlePath = $item['path'] ?? null;
                     $map = (!empty($item['column_map']) && is_array($item['column_map'])) ? $item['column_map'] : $this->columnMap;
+                    $itemFormat = $item['format_type'] ?? $this->catalogFormat ?? 'primary';
 
                     if (empty($singlePath)) {
                         continue;
@@ -216,7 +219,12 @@ class ProcessSupplierConnectionJob implements ShouldQueue
 
                     $products = $import->getRows();
                     if ($products->isNotEmpty()) {
-                        $allProducts = array_merge($allProducts, $products->toArray());
+                        $taggedProducts = $products->map(function (array $row) use ($itemFormat) {
+                            $row['catalog_format'] = $itemFormat;
+                            return $row;
+                        })->toArray();
+                        $allProducts = array_merge($allProducts, $taggedProducts);
+                        $incomingFormats[] = $itemFormat;
                     }
 
                     Storage::disk('local')->delete($singlePath);
@@ -301,7 +309,16 @@ class ProcessSupplierConnectionJob implements ShouldQueue
             $logMessage = "[" . date('Y-m-d H:i:s') . "] 🚨 [JOB] ANTES de llamar storeSupplierConnectionData - Supplier ID: {$this->supplier->id}, Products: " . count($results["products"] ?? []) . "\n";
             $this->writeDebugLog($logMessage);
             
-            $saveResult = $queryService->storeSupplierConnectionData($this->supplier, $results, $this->preserveExistingProducts);
+            $formatsToReplace = !empty($incomingFormats)
+                ? array_values(array_unique($incomingFormats))
+                : [$this->catalogFormat ?? 'primary'];
+
+            $saveResult = $queryService->storeSupplierConnectionData(
+                $this->supplier,
+                $results,
+                $this->preserveExistingProducts,
+                $formatsToReplace
+            );
             
             // Log DESPUÉS de llamar a storeSupplierConnectionData
             Log::info("🚨 [JOB] DESPUÉS de llamar storeSupplierConnectionData", [

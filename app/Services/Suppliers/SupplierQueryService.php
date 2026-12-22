@@ -320,7 +320,7 @@ class SupplierQueryService
         }
     }
 
-    public function storeSupplierConnectionData(Supplier $supplier, array $data, bool $preserveExistingProducts = false)
+    public function storeSupplierConnectionData(Supplier $supplier, array $data, bool $preserveExistingProducts = false, ?array $formatsToReplace = null)
     {
         // Logs DIRECTO a archivo para asegurar que se escriban SIEMPRE
         $logMessage = "[" . date('Y-m-d H:i:s') . "] 🚨 storeSupplierConnectionData INICIADO - Supplier ID: {$supplier->id}, Name: {$supplier->name}, Products: " . count($data["products"] ?? []) . ", Invoices: " . count($data["invoices"] ?? []) . ", PreserveExisting: " . ($preserveExistingProducts ? 'YES' : 'NO') . "\n";
@@ -354,20 +354,46 @@ class SupplierQueryService
                 }
             }
 
-            // Borrado automático de productos previos del proveedor que NO estén en auto-orden
-            // Si el proveedor maneja múltiples formatos y se solicita preservar productos existentes, no se eliminan
+            // Determinar qué formatos de listado serán reemplazados/archivados en esta sincronización
+            $incomingFormats = !empty($formatsToReplace)
+                ? array_values(array_unique(array_filter($formatsToReplace)))
+                : collect($products)
+                    ->pluck('catalog_format')
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
+
+            if (empty($incomingFormats)) {
+                $incomingFormats = ['primary'];
+            }
+
+            // Limpieza selectiva por formato de listado:
+            // 1) Eliminar físicamente los productos previos del mismo formato sin auto-orden.
+            // 2) Archivar (SoftDelete + is_active = false) los que sí están referenciados en auto-orden.
             if (!$preserveExistingProducts) {
-                $logMessage = "[" . date('Y-m-d H:i:s') . "] 🧹 Iniciando limpieza automática de productos para el proveedor: {$supplier->id}\n";
+                $formatsLabel = implode(', ', $incomingFormats);
+                $logMessage = "[" . date('Y-m-d H:i:s') . "] 🧹 Iniciando limpieza selectiva de productos para el proveedor: {$supplier->id} (formatos: {$formatsLabel})\n";
                 $this->writeDebugLog($logMessage);
-                
-                $deletedCount = $supplier->productSuppliers()
+
+                $cleanupBase = ProductSupplier::where('supplier_id', $supplier->id)
+                    ->whereIn('catalog_format', $incomingFormats);
+
+                $deletedCount = (clone $cleanupBase)
                     ->whereDoesntHave('autoOrderDetails')
-                    ->delete();
-                
-                $logMessage = "[" . date('Y-m-d H:i:s') . "] ✅ Limpieza completada. Productos eliminados: {$deletedCount}\n";
+                    ->forceDelete();
+
+                $archivedCount = (clone $cleanupBase)
+                    ->whereHas('autoOrderDetails')
+                    ->update([
+                        'is_active' => false,
+                        'deleted_at' => now(),
+                    ]);
+
+                $logMessage = "[" . date('Y-m-d H:i:s') . "] ✅ Limpieza completada. Eliminados: {$deletedCount}, Archivados (en auto-orden): {$archivedCount}\n";
                 $this->writeDebugLog($logMessage);
             } else {
-                $logMessage = "[" . date('Y-m-d H:i:s') . "] 🛡️ Conservando productos existentes (múltiples formatos configurados).\n";
+                $logMessage = "[" . date('Y-m-d H:i:s') . "] 🛡️ Conservando productos existentes (solicitud explícita).\n";
                 $this->writeDebugLog($logMessage);
             }
 
@@ -464,6 +490,7 @@ class SupplierQueryService
 
             $templateRow = [
                 'supplier_id' => $supplier->id,
+                'catalog_format' => 'primary',
                 'product_id' => null,
                 'cod_supplier' => null,
                 'barcode_match' => null,
@@ -482,6 +509,7 @@ class SupplierQueryService
                 'connection_date' => $todayStr,
                 'created_at' => $nowStr,
                 'updated_at' => $nowStr,
+                'deleted_at' => null,
             ];
 
             if ($hasCreditDaysColumn) {
@@ -520,6 +548,8 @@ class SupplierQueryService
                 }
 
                 $row['supplier_id'] = $supplier->id;
+                $row['catalog_format'] = !empty($row['catalog_format']) ? (string) $row['catalog_format'] : 'primary';
+                $row['deleted_at'] = null;
                 $row['unit_cost'] = $cost1;
                 $row['unit_cost_usd'] = $cost1;
                 $row['unit_cost_with_discount'] = $cost2;
@@ -1004,7 +1034,8 @@ class SupplierQueryService
         $query = DB::table("product_suppliers")
             ->select($selectColumns)
             ->leftJoin("products", "products.id", "=", "product_suppliers.product_id")
-            ->where("product_suppliers.supplier_id", "=", $supplier->id);
+            ->where("product_suppliers.supplier_id", "=", $supplier->id)
+            ->whereNull("product_suppliers.deleted_at");
 
         $search = trim($filters["search"] ?? $filters["q"] ?? "");
         if ($search !== "") {
@@ -1214,11 +1245,12 @@ class SupplierQueryService
             $groupByColumns[] = 'product_suppliers.credit_days';
         }
 
-        // Subconsulta para obtener la fecha de catálogo más reciente por proveedor (máximo 60 días)
+        // Subconsulta para obtener la fecha de catálogo más reciente por proveedor y formato (máximo 60 días)
         $latestSupplierDatesSubquery = DB::table('product_suppliers')
-            ->select('supplier_id', DB::raw('MAX(DATE(created_at)) as max_date'))
+            ->select('supplier_id', 'catalog_format', DB::raw('MAX(DATE(created_at)) as max_date'))
+            ->whereNull('deleted_at')
             ->where('created_at', '>=', now()->subDays(60))
-            ->groupBy('supplier_id');
+            ->groupBy('supplier_id', 'catalog_format');
 
         if ($supplierId) {
             $latestSupplierDatesSubquery->where('supplier_id', $supplierId);
@@ -1229,6 +1261,7 @@ class SupplierQueryService
         $baseQuery = ProductSupplier::query()
             ->joinSub($latestSupplierDatesSubquery, 'latest_supp', function ($join) {
                 $join->on('latest_supp.supplier_id', '=', 'product_suppliers.supplier_id')
+                     ->on('latest_supp.catalog_format', '=', 'product_suppliers.catalog_format')
                      ->whereRaw('DATE(product_suppliers.created_at) = latest_supp.max_date');
             })
             ->where(function ($q) {
@@ -1866,15 +1899,20 @@ class SupplierQueryService
 
     public function deleteProducts(Supplier $supplier)
     {
-        // Solo eliminamos productos que NO tengan detalles de órdenes pendientes/enviadas
-        // Si el producto está en una orden COMPLETADA (finalizada), permitimos el borrado del producto del catálogo
-        $supplier->productSuppliers()
-            ->whereDoesntHave('autoOrderDetails', function ($query) {
-                $query->whereHas('autoOrder', function ($q) {
-                    $q->where('status', '!=', AutoOrderStatus::COMPLETED->value);
-                });
-            })
-            ->delete();
+        // Eliminar físicamente los productos que no tienen órdenes activas/pendientes
+        // y archivar los que aún son referenciados por órdenes no completadas.
+        $baseQuery = ProductSupplier::where('supplier_id', $supplier->id);
+
+        (clone $baseQuery)
+            ->whereDoesntHave('autoOrderDetails')
+            ->forceDelete();
+
+        (clone $baseQuery)
+            ->whereHas('autoOrderDetails')
+            ->update([
+                'is_active' => false,
+                'deleted_at' => now(),
+            ]);
 
         return response()->json(["status" => "ok"]);
     }
@@ -2029,6 +2067,7 @@ class SupplierQueryService
             $uniqueSkusCount = (int) DB::table('product_suppliers as ps')
                 ->join('suppliers as s', 'ps.supplier_id', '=', 's.id')
                 ->leftJoin('products as p', 'ps.product_id', '=', 'p.id')
+                ->whereNull('ps.deleted_at')
                 ->whereNull('s.deleted_at')
                 ->where(function ($q) {
                     $q->where('s.type', '!=', 'externo')->orWhereNull('s.type');

@@ -475,6 +475,7 @@ class SupplierComparatorService
 
         $rows = DB::table('product_suppliers')
             ->join('suppliers', 'suppliers.id', '=', 'product_suppliers.supplier_id')
+            ->whereNull('product_suppliers.deleted_at')
             ->where('product_suppliers.is_active', true)
             ->where('product_suppliers.connection_date', '>=', $minDate)
             ->where('suppliers.is_active', true)
@@ -627,6 +628,7 @@ class SupplierComparatorService
 
         $offers = DB::table('product_suppliers as ps')
             ->join('suppliers as s', 's.id', '=', 'ps.supplier_id')
+            ->whereNull('ps.deleted_at')
             ->where('ps.is_active', true)
             ->where('ps.connection_date', '>=', $minDate)
             ->where('s.is_active', true)

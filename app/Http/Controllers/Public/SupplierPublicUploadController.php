@@ -72,6 +72,7 @@ class SupplierPublicUploadController extends Controller
                 $filesConfig[] = [
                     'path' => $path,
                     'column_map' => $connection->structure,
+                    'format_type' => 'primary',
                 ];
             }
 
@@ -80,13 +81,15 @@ class SupplierPublicUploadController extends Controller
                 $path2 = $request->file('file_2')->store('temp', ['disk' => 'local']);
                 $file2StructureChoice = $request->input('file_2_structure', 'secondary');
 
-                $secondMap = ($file2StructureChoice === 'secondary' && !empty($connection->secondary_structure))
+                $isSecondary = $file2StructureChoice === 'secondary' && !empty($connection->secondary_structure);
+                $secondMap = $isSecondary
                     ? $connection->secondary_structure
                     : $connection->structure;
 
                 $filesConfig[] = [
                     'path' => $path2,
                     'column_map' => $secondMap,
+                    'format_type' => $isSecondary ? 'secondary' : 'primary',
                 ];
             }
 

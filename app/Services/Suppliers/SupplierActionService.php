@@ -358,12 +358,23 @@ class SupplierActionService
 
     public function deleteProductsOlderThan(string $date)
     {
-        return ProductSupplier::where(function ($q) use ($date) {
+        $baseQuery = ProductSupplier::where(function ($q) use ($date) {
                 $q->whereDate('updated_at', '<', $date)
                   ->orWhereDate('created_at', '<', $date);
-            })
+            });
+
+        $deletedCount = (clone $baseQuery)
             ->whereDoesntHave('autoOrderDetails')
-            ->delete();
+            ->forceDelete();
+
+        $archivedCount = (clone $baseQuery)
+            ->whereHas('autoOrderDetails')
+            ->update([
+                'is_active' => false,
+                'deleted_at' => now(),
+            ]);
+
+        return $deletedCount + $archivedCount;
     }
 
     /**
@@ -398,7 +409,12 @@ class SupplierActionService
         ]);
 
         if (!$newStatus) {
-            ProductSupplier::where('supplier_id', $supplier->id)->delete();
+            $baseQuery = ProductSupplier::where('supplier_id', $supplier->id);
+            (clone $baseQuery)->whereDoesntHave('autoOrderDetails')->forceDelete();
+            (clone $baseQuery)->whereHas('autoOrderDetails')->update([
+                'is_active' => false,
+                'deleted_at' => now(),
+            ]);
         }
 
         return $supplier;

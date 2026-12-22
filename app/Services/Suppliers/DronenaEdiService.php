@@ -41,9 +41,9 @@ class DronenaEdiService implements DronenaEdiServiceInterface
                 $code = null;
             }
 
-            // 2. Si no está en la relación, buscar por product_suppliers_id directo
+            // 2. Si no está en la relación, buscar por product_suppliers_id directo incluyendo archivados
             if (empty($code) && !empty($detail->product_suppliers_id)) {
-                $psDirect = \App\Models\ProductSupplier::find($detail->product_suppliers_id);
+                $psDirect = \App\Models\ProductSupplier::withTrashed()->find($detail->product_suppliers_id);
                 $code = $psDirect?->cod_supplier;
                 if ($code === '0' || $code === 0) {
                     $code = null;

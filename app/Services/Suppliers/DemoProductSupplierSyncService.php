@@ -72,6 +72,7 @@ class DemoProductSupplierSyncService
                 $stats = DB::table('product_suppliers as ps')
                     ->join('suppliers as s', 's.id', '=', 'ps.supplier_id')
                     ->whereNull('s.deleted_at')
+                    ->whereNull('ps.deleted_at')
                     ->where('s.is_active', true)
                     ->where('ps.is_active', true)
                     ->whereNotNull('ps.connection_date')
@@ -147,8 +148,10 @@ class DemoProductSupplierSyncService
             $source['tenant']->run(function () use ($source, &$sourceRows) {
                 $sourceRows = DB::table('product_suppliers')
                     ->where('supplier_id', $source['supplier_id'])
+                    ->whereNull('deleted_at')
                     ->where('is_active', true)
                     ->select([
+                        'catalog_format',
                         'barcode_match',
                         'name',
                         'laboratory',
@@ -190,6 +193,7 @@ class DemoProductSupplierSyncService
                 $batch[] = [
                     'product_id' => $matchedProductId,
                     'supplier_id' => $demoSupplier->id,
+                    'catalog_format' => $item->catalog_format ?? 'primary',
                     'barcode_match' => $barcode,
                     'name' => $item->name,
                     'laboratory' => $item->laboratory,
@@ -213,7 +217,12 @@ class DemoProductSupplierSyncService
             }
 
             DB::transaction(function () use ($demoSupplier, $batch) {
-                ProductSupplier::where('supplier_id', $demoSupplier->id)->delete();
+                $baseQuery = ProductSupplier::where('supplier_id', $demoSupplier->id);
+                (clone $baseQuery)->whereDoesntHave('autoOrderDetails')->forceDelete();
+                (clone $baseQuery)->whereHas('autoOrderDetails')->update([
+                    'is_active' => false,
+                    'deleted_at' => now(),
+                ]);
 
                 foreach (array_chunk($batch, 500) as $chunk) {
                     DB::table('product_suppliers')->insert($chunk);

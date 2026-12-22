@@ -937,7 +937,7 @@ class DronenaApiService implements DronenaApiServiceInterface
         }
 
         if (empty($code) && !empty($detail->product_suppliers_id)) {
-            $psDirect = ProductSupplier::find($detail->product_suppliers_id);
+            $psDirect = ProductSupplier::withTrashed()->find($detail->product_suppliers_id);
             $code = $psDirect?->cod_supplier;
             if ($code === '0' || $code === 0) {
                 $code = null;

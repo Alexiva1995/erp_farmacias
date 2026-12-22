@@ -78,7 +78,7 @@ class MarfartaPcCorreoService implements MarfartaPcCorreoServiceInterface
             $supplierItemCode = $detail->productSupplier?->cod_supplier;
             if (empty($supplierItemCode) || $supplierItemCode === '0' || $supplierItemCode === 0) {
                 if (!empty($detail->product_suppliers_id)) {
-                    $psDirect = \App\Models\ProductSupplier::find($detail->product_suppliers_id);
+                    $psDirect = \App\Models\ProductSupplier::withTrashed()->find($detail->product_suppliers_id);
                     $codeDirect = $psDirect?->cod_supplier;
                     if (!empty($codeDirect) && $codeDirect !== '0' && $codeDirect !== 0) {
                         $supplierItemCode = $codeDirect;
@@ -340,7 +340,7 @@ class MarfartaPcCorreoService implements MarfartaPcCorreoServiceInterface
             $supplierItemCode = $detail->productSupplier?->cod_supplier;
             if (empty($supplierItemCode) || $supplierItemCode === '0' || $supplierItemCode === 0) {
                 if (!empty($detail->product_suppliers_id)) {
-                    $psDirect = \App\Models\ProductSupplier::find($detail->product_suppliers_id);
+                    $psDirect = \App\Models\ProductSupplier::withTrashed()->find($detail->product_suppliers_id);
                     $codeDirect = $psDirect?->cod_supplier;
                     if (!empty($codeDirect) && $codeDirect !== '0' && $codeDirect !== 0) {
                         $supplierItemCode = $codeDirect;

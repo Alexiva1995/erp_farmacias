@@ -194,11 +194,12 @@ class AutoReplenishmentCommand extends Command
         $productIds = collect($itemsFiltrados)->map(fn($it) => ($it->product ?? $it)->id)->unique()->values()->toArray();
         $minExpirationDate = now()->addMonths(6)->toDateString();
 
-        // Subconsulta para obtener la fecha de catálogo más reciente por proveedor (máximo 60 días)
+        // Subconsulta para obtener la fecha de catálogo más reciente por proveedor y formato (máximo 60 días)
         $latestSupplierDatesSubquery = DB::table('product_suppliers')
-            ->select('supplier_id', DB::raw('MAX(DATE(created_at)) as max_date'))
+            ->select('supplier_id', 'catalog_format', DB::raw('MAX(DATE(created_at)) as max_date'))
+            ->whereNull('deleted_at')
             ->where('created_at', '>=', now()->subDays(60))
-            ->groupBy('supplier_id');
+            ->groupBy('supplier_id', 'catalog_format');
 
         if ($config->supplier_id) {
             $latestSupplierDatesSubquery->where('supplier_id', $config->supplier_id);
@@ -209,6 +210,7 @@ class AutoReplenishmentCommand extends Command
         $offersQuery = ProductSupplier::with('supplier')
             ->joinSub($latestSupplierDatesSubquery, 'latest_supp', function ($join) {
                 $join->on('latest_supp.supplier_id', '=', 'product_suppliers.supplier_id')
+                     ->on('latest_supp.catalog_format', '=', 'product_suppliers.catalog_format')
                      ->whereRaw('DATE(product_suppliers.created_at) = latest_supp.max_date');
             })
             ->whereHas('supplier', fn($q) => $q->where('is_active', true))
