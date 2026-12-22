@@ -36,6 +36,8 @@ jobs:
 
       # 4. Instalar dependencias de Frontend y Compilar con Vite (sin ejecutar pruebas unitarias)
       - name: Build Frontend Assets (Vite)
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
           pnpm install
           pnpm run build

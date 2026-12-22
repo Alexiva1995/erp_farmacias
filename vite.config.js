@@ -78,7 +78,7 @@ export default defineConfig({
       // ℹ️ Disabled to avoid confusion & accidental usage
       ignore: ['useCookies', 'useStorage'],
       eslintrc: {
-        enabled: true,
+        enabled: process.env.NODE_ENV !== 'production',
         filepath: './.eslintrc-auto-import.json',
       },
     }),
