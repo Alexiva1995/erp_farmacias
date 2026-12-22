@@ -17,6 +17,11 @@ class StandardizeMasterNamesCommand extends Command
                             {--batch=30 : Cantidad de productos por petición a la API de Gemini}
                             {--limit=100 : Máximo de productos a procesar en esta corrida}
                             {--sleep=3 : Segundos de pausa entre lotes para evitar saturar la API}
+                            {--exclude-tenant= : ID, BD o dominio del tenant a excluir (ej: victoriadoreshop.com)}
+                            {--exclude-db= : Base de datos MySQL hermana a excluir por barcode}
+                            {--exclude-db-user= : Usuario MySQL opcional para --exclude-db}
+                            {--exclude-db-pass= : Contraseña MySQL opcional para --exclude-db}
+                            {--exclude-barcodes= : Ruta CSV/TXT con códigos de barras a excluir}
                             {--dry-run : Simula el procesamiento y muestra resultados sin escribir en BD}
                             {--connection= : Conexión opcional (por defecto master_catalog)}
                             {--summary : Solo muestra el resumen actual de la tabla de staging}';
@@ -47,10 +52,25 @@ class StandardizeMasterNamesCommand extends Command
         $dryRun = (bool) $this->option('dry-run');
         $batchId = 'std_' . now()->format('Ymd_His') . '_' . Str::lower(Str::random(6));
 
+        $excludeTenants = $this->option('exclude-tenant') ? explode(',', (string) $this->option('exclude-tenant')) : [];
+        $excludeDbs = $this->option('exclude-db') ? explode(',', (string) $this->option('exclude-db')) : [];
+        $excludeFile = $this->option('exclude-barcodes') ? (string) $this->option('exclude-barcodes') : null;
+
+        $excludeDbUser = $this->option('exclude-db-user') ? (string) $this->option('exclude-db-user') : null;
+        $excludeDbPass = $this->option('exclude-db-pass') !== null ? (string) $this->option('exclude-db-pass') : null;
+
+        $excluded = $service->resolveExcludedBarcodes($excludeTenants, $excludeDbs, $excludeFile, $excludeDbUser, $excludeDbPass);
+        $excludedBarcodes = $excluded['barcodes'];
+
         $this->info("Conexión activa: {$connection}");
         $this->info("Lote: {$batchSize} | Límite: {$limit} | Pausa: {$sleepSeconds}s | Dry-run: " . ($dryRun ? 'SÍ' : 'NO'));
+        if (!empty($excludedBarcodes)) {
+            $this->info('Códigos excluidos protegidos: ' . count($excludedBarcodes) . ' [' . implode(', ', $excluded['sources']) . ']');
+        } elseif (!empty($excludeTenants) || !empty($excludeDbs) || $excludeFile !== null) {
+            $this->warn('Se indicaron exclusiones pero no se encontraron códigos de barras para excluir.');
+        }
 
-        $products = $service->fetchPendingProducts($limit, $connection);
+        $products = $service->fetchPendingProducts($limit, $connection, $excludedBarcodes);
         if ($products->isEmpty()) {
             $this->info('No hay productos pendientes de procesar en staging.');
             $this->renderSummary($service, $connection);

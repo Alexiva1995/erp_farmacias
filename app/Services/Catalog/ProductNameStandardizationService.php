@@ -85,55 +85,237 @@ class ProductNameStandardizationService
     }
 
     /**
-     * Obtener un lote de productos pendientes de procesar en staging.
+     * Resolver la lista de códigos de barras excluidos desde tenants, BDs hermanas o archivo CSV/TXT.
      *
+     * @param array<int, string> $excludeTenants IDs, nombres de BD o dominios (ej: victoriadoreshop.com)
+     * @param array<int, string> $excludeDbs Nombres de bases de datos MySQL hermanas
+     * @return array{barcodes: array<string, true>, sources: array<int, string>}
+     */
+    public function resolveExcludedBarcodes(
+        array $excludeTenants = [],
+        array $excludeDbs = [],
+        ?string $excludeBarcodesFile = null,
+        ?string $excludeDbUser = null,
+        ?string $excludeDbPass = null
+    ): array {
+        $barcodes = [];
+        $sources = [];
+        $centralConn = config('tenancy.database.central_connection', 'mysql');
+
+        // 1. Resolver códigos desde tenants registrados en la BD central
+        $tenantFilters = array_values(array_filter(array_map('trim', $excludeTenants)));
+        if (!empty($tenantFilters) && Schema::connection($centralConn)->hasTable('tenants')) {
+            $tenants = \App\Models\Tenant::on($centralConn)->with('domains')->get();
+
+            foreach ($tenants as $tenant) {
+                $dbName = (string) ($tenant->tenancy_db_name ?? $tenant->getAttribute('tenancy_db_name') ?? '');
+                $domains = $tenant->domains->pluck('domain')->map(static fn ($d): string => strtolower((string) $d))->toArray();
+                $matched = false;
+
+                foreach ($tenantFilters as $filter) {
+                    $needle = strtolower($filter);
+                    if (
+                        strtolower((string) $tenant->id) === $needle
+                        || ($dbName !== '' && strtolower($dbName) === $needle)
+                        || in_array($needle, $domains, true)
+                        || count(array_filter($domains, static fn (string $d): bool => str_contains($d, $needle))) > 0
+                    ) {
+                        $matched = true;
+                        break;
+                    }
+                }
+
+                if (!$matched || $dbName === '') {
+                    continue;
+                }
+
+                $loaded = $this->loadBarcodesFromDatabase($dbName, $centralConn);
+                foreach ($loaded as $bc) {
+                    $barcodes[$bc] = true;
+                }
+                $sources[] = "tenant:{$tenant->id} ({$dbName}: " . count($loaded) . ')';
+            }
+        }
+
+        // 2. Resolver códigos desde bases de datos MySQL externas/hermanas
+        foreach (array_values(array_filter(array_map('trim', $excludeDbs))) as $dbName) {
+            $loaded = $this->loadBarcodesFromDatabase($dbName, $centralConn, $excludeDbUser, $excludeDbPass);
+            foreach ($loaded as $bc) {
+                $barcodes[$bc] = true;
+            }
+            $sources[] = "db:{$dbName} (" . count($loaded) . ')';
+        }
+
+        // 3. Resolver códigos desde archivo CSV o TXT (uno por línea o columna barcode)
+        if ($excludeBarcodesFile !== null && trim($excludeBarcodesFile) !== '') {
+            $path = trim($excludeBarcodesFile);
+            if (!is_readable($path)) {
+                throw new \RuntimeException("No se pudo leer el archivo de exclusión de códigos: {$path}");
+            }
+
+            $loaded = $this->loadBarcodesFromFile($path);
+            foreach ($loaded as $bc) {
+                $barcodes[$bc] = true;
+            }
+            $sources[] = "file:{$path} (" . count($loaded) . ')';
+        }
+
+        return [
+            'barcodes' => $barcodes,
+            'sources' => $sources,
+        ];
+    }
+
+    /**
+     * Asegurar que la columna is_name_locked exista en la tabla products de la conexión indicada.
+     */
+    public function ensureLockColumnExists(?string $connection = null): void
+    {
+        $conn = $connection ?? $this->getMasterConnection();
+
+        if (!Schema::connection($conn)->hasTable('products') || Schema::connection($conn)->hasColumn('products', 'is_name_locked')) {
+            return;
+        }
+
+        Schema::connection($conn)->table('products', function (Blueprint $table) {
+            $table->boolean('is_name_locked')->default(false)->index();
+        });
+    }
+
+    /**
+     * Bloquear o desbloquear productos en la conexión indicada según lista de códigos de barras.
+     *
+     * @param array<int, string> $barcodes
+     * @return array{total_barcodes: int, matched: int, updated: int}
+     */
+    public function lockProductsByBarcodes(
+        array $barcodes,
+        ?string $connection = null,
+        bool $unlock = false
+    ): array {
+        $conn = $connection ?? $this->getMasterConnection();
+        $this->ensureLockColumnExists($conn);
+
+        $cleanBarcodes = array_values(array_unique(array_filter(array_map('trim', $barcodes))));
+        if (empty($cleanBarcodes)) {
+            return ['total_barcodes' => 0, 'matched' => 0, 'updated' => 0];
+        }
+
+        $targetValue = !$unlock;
+        $matched = 0;
+        $updated = 0;
+
+        foreach (array_chunk($cleanBarcodes, 500) as $chunk) {
+            $matched += (int) DB::connection($conn)
+                ->table('products')
+                ->whereIn('barcode', $chunk)
+                ->count();
+
+            $updated += (int) DB::connection($conn)
+                ->table('products')
+                ->whereIn('barcode', $chunk)
+                ->where('is_name_locked', '!=', $targetValue)
+                ->update([
+                    'is_name_locked' => $targetValue,
+                    'updated_at' => now(),
+                ]);
+        }
+
+        return [
+            'total_barcodes' => count($cleanBarcodes),
+            'matched' => $matched,
+            'updated' => $updated,
+        ];
+    }
+
+    /**
+     * Obtener un lote de productos pendientes de procesar en staging (ordenado del más nuevo al más viejo).
+     *
+     * @param array<string, true> $excludedBarcodes Mapa de códigos de barras a omitir
      * @return Collection<int, object>
      */
-    public function fetchPendingProducts(int $limit, ?string $connection = null): Collection
-    {
+    public function fetchPendingProducts(
+        int $limit,
+        ?string $connection = null,
+        array $excludedBarcodes = []
+    ): Collection {
         $conn = $connection ?? $this->getMasterConnection();
         $this->ensureStagingTableExists($conn);
 
         $hasLabs = Schema::connection($conn)->hasTable('laboratories');
+        $hasLockColumn = Schema::connection($conn)->hasColumn('products', 'is_name_locked');
+        $collected = collect();
+        $lastId = null;
+        $scanChunkSize = max($limit, 500);
 
-        $query = DB::connection($conn)
-            ->table('products as p')
-            ->leftJoin('product_name_standardizations as s', 's.product_id', '=', 'p.id')
-            ->whereNull('s.id')
-            ->whereNotNull('p.name')
-            ->whereRaw("TRIM(p.name) != ''")
-            ->where('p.name', '!=', '.')
-            ->orderBy('p.id')
-            ->limit($limit);
+        while ($collected->count() < $limit) {
+            $query = DB::connection($conn)
+                ->table('products as p')
+                ->leftJoin('product_name_standardizations as s', 's.product_id', '=', 'p.id')
+                ->whereNull('s.id')
+                ->whereNotNull('p.name')
+                ->whereRaw("TRIM(p.name) != ''")
+                ->where('p.name', '!=', '.')
+                ->orderByDesc('p.id')
+                ->limit($scanChunkSize);
 
-        if ($hasLabs) {
-            $query->leftJoin('laboratories as l', 'l.id', '=', 'p.laboratory_id')
-                ->select([
+            if ($hasLockColumn) {
+                $query->where('p.is_name_locked', false);
+            }
+
+            if ($lastId !== null) {
+                $query->where('p.id', '<', $lastId);
+            }
+
+            if ($hasLabs) {
+                $query->leftJoin('laboratories as l', 'l.id', '=', 'p.laboratory_id')
+                    ->select([
+                        'p.id',
+                        'p.barcode',
+                        'p.name',
+                        'p.active_ingredient',
+                        'p.laboratory_id',
+                        'l.name as laboratory_name',
+                        'p.presentation',
+                        'p.unit_of_measure',
+                        'p.description',
+                    ]);
+            } else {
+                $query->select([
                     'p.id',
                     'p.barcode',
                     'p.name',
                     'p.active_ingredient',
                     'p.laboratory_id',
-                    'l.name as laboratory_name',
+                    DB::raw('NULL as laboratory_name'),
                     'p.presentation',
                     'p.unit_of_measure',
                     'p.description',
                 ]);
-        } else {
-            $query->select([
-                'p.id',
-                'p.barcode',
-                'p.name',
-                'p.active_ingredient',
-                'p.laboratory_id',
-                DB::raw('NULL as laboratory_name'),
-                'p.presentation',
-                'p.unit_of_measure',
-                'p.description',
-            ]);
+            }
+
+            $batch = $query->get();
+            if ($batch->isEmpty()) {
+                break;
+            }
+
+            foreach ($batch as $row) {
+                $lastId = (int) $row->id;
+                $barcode = $row->barcode !== null ? trim((string) $row->barcode) : '';
+
+                // Saltar productos cuyo código de barras pertenece a un catálogo protegido
+                if ($barcode !== '' && isset($excludedBarcodes[$barcode])) {
+                    continue;
+                }
+
+                $collected->push($row);
+                if ($collected->count() >= $limit) {
+                    break;
+                }
+            }
         }
 
-        return $query->get();
+        return $collected;
     }
 
     /**
@@ -285,10 +467,14 @@ class ProductNameStandardizationService
     /**
      * Aplicar en products y laboratories los registros aprobados en staging.
      *
+     * @param array<string, true> $excludedBarcodes Mapa de códigos de barras protegidos a omitir
      * @return array{applied: int, labs_created: int, labs_assigned: int, skipped: int}
      */
-    public function applyApproved(bool $createMissingLabs = true, ?string $connection = null): array
-    {
+    public function applyApproved(
+        bool $createMissingLabs = true,
+        ?string $connection = null,
+        array $excludedBarcodes = []
+    ): array {
         $conn = $connection ?? $this->getMasterConnection();
         $this->ensureStagingTableExists($conn);
         $this->laboratoryResolver->loadFromConnection($conn);
@@ -297,7 +483,7 @@ class ProductNameStandardizationService
             ->table('product_name_standardizations')
             ->where('status', StandardizationStatusEnum::Approved->value)
             ->whereNull('applied_at')
-            ->orderBy('id')
+            ->orderByDesc('product_id')
             ->get();
 
         $applied = 0;
@@ -305,10 +491,33 @@ class ProductNameStandardizationService
         $labsAssigned = 0;
         $skipped = 0;
 
+        $hasLockColumn = Schema::connection($conn)->hasColumn('products', 'is_name_locked');
+        $lockedIds = [];
+        if ($hasLockColumn) {
+            $lockedIds = DB::connection($conn)
+                ->table('products')
+                ->where('is_name_locked', true)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->flip()
+                ->toArray();
+        }
+
         /** @var array<string, int> $newLabsCache */
         $newLabsCache = [];
 
         foreach ($rows as $row) {
+            if (isset($lockedIds[(int) $row->product_id])) {
+                $skipped++;
+                continue;
+            }
+
+            $barcode = $row->barcode !== null ? trim((string) $row->barcode) : '';
+            if ($barcode !== '' && isset($excludedBarcodes[$barcode])) {
+                $skipped++;
+                continue;
+            }
+
             if (empty($row->proposed_name)) {
                 $skipped++;
                 continue;
@@ -738,5 +947,99 @@ PROMPT;
     {
         $lower = strtolower(trim($confidence));
         return in_array($lower, ['high', 'medium', 'low'], true) ? $lower : 'low';
+    }
+
+    /**
+     * Cargar códigos de barras no vacíos desde otra base de datos MySQL en el servidor.
+     *
+     * @return array<int, string>
+     */
+    private function loadBarcodesFromDatabase(
+        string $dbName,
+        string $centralConn,
+        ?string $customUser = null,
+        ?string $customPass = null
+    ): array {
+        $connName = 'exclude_src_' . preg_replace('/[^a-zA-Z0-9_]/', '_', $dbName);
+        $baseConfig = config("database.connections.{$centralConn}");
+        if (!is_array($baseConfig)) {
+            return [];
+        }
+
+        $customConfig = array_merge($baseConfig, ['database' => $dbName]);
+        if ($customUser !== null && trim($customUser) !== '') {
+            $customConfig['username'] = trim($customUser);
+            $customConfig['password'] = $customPass ?? '';
+        }
+
+        config(["database.connections.{$connName}" => $customConfig]);
+        DB::purge($connName);
+
+        try {
+            if (!Schema::connection($connName)->hasTable('products')) {
+                return [];
+            }
+
+            return DB::connection($connName)
+                ->table('products')
+                ->whereNotNull('barcode')
+                ->whereRaw("TRIM(barcode) != ''")
+                ->distinct()
+                ->pluck('barcode')
+                ->map(static fn ($bc): string => trim((string) $bc))
+                ->filter()
+                ->values()
+                ->toArray();
+        } catch (\Throwable $e) {
+            Log::warning("ProductNameStandardizationService: no se pudo leer códigos excluidos desde BD {$dbName}.", [
+                'message' => $e->getMessage(),
+            ]);
+            return [];
+        } finally {
+            DB::purge($connName);
+        }
+    }
+
+    /**
+     * Cargar códigos de barras desde un archivo CSV o TXT.
+     *
+     * @return array<int, string>
+     */
+    private function loadBarcodesFromFile(string $path): array
+    {
+        $barcodes = [];
+        $handle = fopen($path, 'r');
+        if ($handle === false) {
+            return [];
+        }
+
+        $barcodeColumnIndex = 0;
+        $firstLine = fgetcsv($handle);
+        if (is_array($firstLine)) {
+            $normalizedHeaders = array_map(
+                static fn ($h): string => strtolower(trim((string) $h)),
+                $firstLine
+            );
+            $foundIdx = array_search('barcode', $normalizedHeaders, true);
+            if ($foundIdx !== false) {
+                $barcodeColumnIndex = (int) $foundIdx;
+            } else {
+                $firstVal = trim((string) ($firstLine[0] ?? ''));
+                if ($firstVal !== '') {
+                    $barcodes[] = $firstVal;
+                }
+            }
+        }
+
+        while (($row = fgetcsv($handle)) !== false) {
+            $value = trim((string) ($row[$barcodeColumnIndex] ?? ''));
+            if ($value !== '') {
+                $barcodes[] = $value;
+            }
+        }
+
+        fclose($handle);
+
+        return array_values(array_unique($barcodes));
     }
 }
