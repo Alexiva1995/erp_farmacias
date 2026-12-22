@@ -293,10 +293,8 @@ const totalWithDiscount = computed(() => {
       (d) => d.id === selectedSupplierDiscountId.value,
     );
     if (discount) {
-      const discountPercentage = Number(discount.discount_percentage) || 0;
-      const baseTotal = editableDetailsTotal.value || invoice.value.total_amount || 0;
-      const discountAmount = baseTotal * (discountPercentage / 100);
-      return baseTotal - discountAmount;
+      // editableDetailsTotal ya refleja el descuento comercial aplicado en processedInvoiceDetails
+      return editableDetailsTotal.value || invoice.value.total_amount || 0;
     }
   }
 
