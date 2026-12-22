@@ -171,8 +171,8 @@ class QuotationActionService
             ])
             ->with([
                 'client:id,name,last_name,identification',
-                'creator:id,name,username',
-                'lockedBy:id,name,username',
+                'creator:id,username',
+                'lockedBy:id,username',
             ])
             ->withCount('products')
             ->orderBy('id', 'desc');
@@ -195,8 +195,7 @@ class QuotationActionService
                     ->orWhere('last_name', 'like', "%{$term}%")
                     ->orWhere('identification', 'like', "%{$term}%"))
                     ->orWhereHas('creator', fn ($u) => $u
-                        ->where('name', 'like', "%{$term}%")
-                        ->orWhere('username', 'like', "%{$term}%"));
+                        ->where('username', 'like', "%{$term}%"));
             });
         }
 
