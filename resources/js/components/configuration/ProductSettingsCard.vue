@@ -96,7 +96,7 @@ const features = [
   },
   {
     key: 'enableBulkToggleActive',
-    title: 'Activar / Inactivar Lote',
+    title: 'Activar / Inactivar Masivo',
     description: 'Botón para alternar el estado activo de productos seleccionados.',
     tooltip: 'Permite deshabilitar o habilitar múltiples productos simultáneamente.',
     icon: 'tabler-power',

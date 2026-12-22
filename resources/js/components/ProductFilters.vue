@@ -479,7 +479,7 @@ onBeforeUnmount(() => {
         v-if="props.mode === 'products'"
         icon
         variant="tonal"
-        color="secondary"
+        color="grey-700"
         size="38"
         rounded="circle"
         class="d-none d-md-inline-flex"

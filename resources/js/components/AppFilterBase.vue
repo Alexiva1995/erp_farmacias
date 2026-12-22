@@ -133,21 +133,6 @@ const handleClear = () => {
           <!-- Slot para acciones previas a filtros (ej. Inhabilitar/Habilitar masivo) -->
           <slot name="prepend-actions" />
 
-          <!-- Toggle panel avanzado -->
-          <VBtn
-            v-if="showAdvanced"
-            icon
-            variant="tonal"
-            :color="isPanelVisible ? 'primary' : 'secondary'"
-            size="38"
-            rounded="circle"
-            @click="togglePanel"
-          >
-            <VIcon :icon="isPanelVisible ? 'tabler-filter-off' : 'tabler-filter'" />
-            <VTooltip activator="parent" location="top">Filtros Avanzados</VTooltip>
-            <VBadge v-if="hasBadge" color="error" dot offset-x="3" offset-y="-3" />
-          </VBtn>
-
           <!-- Ordenar Por -->
           <VMenu v-if="showSort && sortOptions.length > 0">
             <template #activator="{ props: menuProps }">
@@ -178,6 +163,21 @@ const handleClear = () => {
               </VListItem>
             </VList>
           </VMenu>
+
+          <!-- Toggle panel avanzado -->
+          <VBtn
+            v-if="showAdvanced"
+            icon
+            variant="tonal"
+            :color="isPanelVisible ? 'primary' : 'secondary'"
+            size="38"
+            rounded="circle"
+            @click="togglePanel"
+          >
+            <VIcon :icon="isPanelVisible ? 'tabler-filter-off' : 'tabler-filter'" />
+            <VTooltip activator="parent" location="top">Filtros Avanzados</VTooltip>
+            <VBadge v-if="hasBadge" color="error" dot offset-x="3" offset-y="-3" />
+          </VBtn>
 
           <!-- Exportar -->
           <VMenu v-if="showExport">
