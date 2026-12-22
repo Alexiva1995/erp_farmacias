@@ -42,6 +42,10 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  enableManualChangeEntry: {
+    type: Boolean,
+    default: false
+  },
   tpvOptionalClientContact: {
     type: Boolean,
     default: false
@@ -67,6 +71,7 @@ const emit = defineEmits([
   'update:quotationStyle',
   'update:roundUsdUp',
   'update:enableCustomChangeCurrency',
+  'update:enableManualChangeEntry',
   'update:tpvOptionalClientContact'
 ])
 
@@ -118,6 +123,11 @@ const isRoundUsdUp = computed({
 const isCustomChangeCurrency = computed({
   get: () => props.enableCustomChangeCurrency,
   set: (val) => emit('update:enableCustomChangeCurrency', val)
+})
+
+const isManualChangeEntry = computed({
+  get: () => props.enableManualChangeEntry,
+  set: (val) => emit('update:enableManualChangeEntry', val)
 })
 
 const isOptionalClientContact = computed({
@@ -491,6 +501,51 @@ const quotationStyleOptions = [
               </div>
               <p class="text-caption text-medium-emphasis mb-0">
                 Permite al cajero seleccionar la moneda del vuelto (COP, BS efectivo, USD o Mixto) e indicar los dólares entregados.
+              </p>
+            </div>
+          </VCard>
+        </VCol>
+
+        <!-- Vuelto Manual / Combinado por Falta de Sencillo -->
+        <VCol cols="12" sm="6" md="4">
+          <VCard
+            variant="outlined"
+            class="rounded-lg h-100 pa-4 d-flex flex-column justify-space-between"
+            :class="isManualChangeEntry ? 'border-primary bg-var-theme-background' : 'opacity-90'"
+          >
+            <div>
+              <div class="d-flex align-center justify-space-between mb-3">
+                <div class="d-flex align-center gap-2">
+                  <VAvatar
+                    :color="isManualChangeEntry ? 'primary' : 'secondary'"
+                    variant="tonal"
+                    size="36"
+                    class="rounded-lg"
+                  >
+                    <VIcon icon="tabler-coin-off" size="20" />
+                  </VAvatar>
+                  <div>
+                    <span class="text-subtitle-2 font-weight-bold d-block">Vuelto Manual (Sencillo)</span>
+                    <VChip
+                      :color="isManualChangeEntry ? 'success' : 'secondary'"
+                      size="x-small"
+                      variant="tonal"
+                      class="font-weight-bold"
+                    >
+                      {{ isManualChangeEntry ? 'Combinado Editable' : 'Automático' }}
+                    </VChip>
+                  </div>
+                </div>
+                <VSwitch
+                  v-model="isManualChangeEntry"
+                  color="primary"
+                  density="comfortable"
+                  hide-details="auto"
+                  :disabled="!canEdit || isSaving"
+                />
+              </div>
+              <p class="text-caption text-medium-emphasis mb-0">
+                Permite indicar exactamente cuánto vuelto se entrega en USD, COP y/o BS en TPV y créditos sin descontar pesos no entregados.
               </p>
             </div>
           </VCard>

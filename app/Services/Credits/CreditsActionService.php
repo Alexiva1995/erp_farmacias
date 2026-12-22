@@ -126,9 +126,21 @@ class CreditsActionService
                 ]);
             }
 
-            $copChangeGiven = ($changeAmountUSD > 0 && $moneyReturns > 0)
-                ? round($changeAmountUSD * $copChangeRate, 2)
-                : ($moneyReturns > 0 ? $moneyReturns : 0.0);
+            $isManualChange = filter_var($request->input('manual_change_entry', false), FILTER_VALIDATE_BOOLEAN);
+            $deliveredUsd = (float) ($request->input('change_delivered_usd', 0));
+            $deliveredCop = (float) ($request->input('change_delivered_cop', 0));
+            $deliveredBs = (float) ($request->input('change_delivered_bs', 0));
+            $surplusUsd = (float) ($request->input('change_rounding_surplus_usd', 0));
+
+            if ($isManualChange) {
+                $changeAmountUSD = $deliveredUsd;
+                $copChangeGiven = $deliveredCop;
+                $moneyReturns = $deliveredCop > 0 ? $deliveredCop : ($deliveredBs > 0 ? $deliveredBs : $deliveredUsd);
+            } else {
+                $copChangeGiven = ($changeAmountUSD > 0 && $moneyReturns > 0)
+                    ? round($changeAmountUSD * $copChangeRate, 2)
+                    : ($moneyReturns > 0 ? $moneyReturns : 0.0);
+            }
 
             $creditPayment = CreditPayment::create([
                 'client_id' => $request->clientId,
@@ -138,6 +150,8 @@ class CreditsActionService
                 'money_returns' => $moneyReturns,
                 'change_amount_usd' => $changeAmountUSD,
                 'change_amount_cop' => $copChangeGiven,
+                'change_delivered_bs' => $isManualChange ? $deliveredBs : 0,
+                'change_rounding_surplus_usd' => $isManualChange ? $surplusUsd : 0,
                 'payment_date' => Carbon::now(),
                 'status' => 'approved',
                 'exchange_rate_applied' => $bsToUsdRate,
@@ -236,7 +250,19 @@ class CreditsActionService
                 }
             }
 
-            if ($changeAmountUSD > 0 && $moneyReturns > 0) {
+            if ($isManualChange) {
+                // Descuento exacto por cada moneda efectivamente entregada en el vuelto
+                if ($deliveredUsd > 0) {
+                    $currentCash->usd_cash_payment_credit -= $deliveredUsd;
+                }
+                if ($deliveredCop > 0) {
+                    $currentCash->cop_conversion_payment_credit += $deliveredCop;
+                    $currentCash->cop_cash_payment_credit -= $deliveredCop;
+                }
+                if ($deliveredBs > 0) {
+                    $currentCash->bs_cash_payment_credit -= $deliveredBs;
+                }
+            } elseif ($changeAmountUSD > 0 && $moneyReturns > 0) {
                 $currentCash->cop_conversion_payment_credit += $copChangeGiven;
                 $currentCash->cop_cash_payment_credit -= $copChangeGiven;
             } elseif ($moneyReturns > 0) {
@@ -351,9 +377,22 @@ class CreditsActionService
 
                     $changeUsd = (float) ($payment->change_amount_usd ?? 0);
                     $changeCop = (float) ($payment->change_amount_cop ?? 0);
+                    $changeBs = (float) ($payment->change_delivered_bs ?? 0);
+                    $surplusUsd = (float) ($payment->change_rounding_surplus_usd ?? 0);
                     $moneyReturns = (float) ($payment->money_returns ?? 0);
 
-                    if ($changeUsd > 0 && $changeCop > 0) {
+                    if ($changeBs > 0 || $surplusUsd > 0) {
+                        if ($changeUsd > 0) {
+                            $cash->usd_cash_payment_credit += $changeUsd;
+                        }
+                        if ($changeCop > 0) {
+                            $cash->cop_conversion_payment_credit = max(0, $cash->cop_conversion_payment_credit - $changeCop);
+                            $cash->cop_cash_payment_credit += $changeCop;
+                        }
+                        if ($changeBs > 0) {
+                            $cash->bs_cash_payment_credit += $changeBs;
+                        }
+                    } elseif ($changeUsd > 0 && $changeCop > 0) {
                         $cash->cop_conversion_payment_credit = max(0, $cash->cop_conversion_payment_credit - $changeCop);
                         $cash->cop_cash_payment_credit += $changeCop;
                     } elseif ($moneyReturns > 0) {

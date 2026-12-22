@@ -29,6 +29,11 @@ export function useTpvCheckoutManager({
   effectiveChangeDeliveredUsd,
   effectiveChangeDeliveredBs,
   effectiveChangeDeliveredCop,
+  manualChangeUsd,
+  manualChangeCop,
+  manualChangeBs,
+  manualChangeSurplusUsd,
+  manualChangeExceedsTotal,
 }) {
   const issubmitting = ref(false)
   const receiptOrderData = ref(null)
@@ -341,10 +346,29 @@ export function useTpvCheckoutManager({
       }
 
       if (props.isCreditPayment) {
+        const isManualChange = !!brandingStore?.settings?.enable_manual_change_entry
+        if (isManualChange && manualChangeExceedsTotal?.value) {
+          toast.error('El vuelto entregado supera el vuelto sugerido.')
+          issubmitting.value = false
+          return
+        }
         const isCustomChange = !!brandingStore?.settings?.enable_custom_change_currency
-        const changeCop = isCustomChange ? (effectiveChangeDeliveredCop?.value || 0) : (changeAmountInCop?.value || 0)
-        const changeUsd = isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : (changeAmountInUsd?.value || 0)
-        emit('purchase-completed', validPayments, changeCop, changeUsd)
+        const changeCop = isManualChange
+          ? (Number(manualChangeCop?.value) || 0)
+          : (isCustomChange ? (effectiveChangeDeliveredCop?.value || 0) : (changeAmountInCop?.value || 0))
+        const changeUsd = isManualChange
+          ? (Number(manualChangeUsd?.value) || 0)
+          : (isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : (changeAmountInUsd?.value || 0))
+        const changeMeta = isManualChange
+          ? {
+              manual_change_entry: true,
+              change_delivered_usd: Number(manualChangeUsd?.value) || 0,
+              change_delivered_cop: Number(manualChangeCop?.value) || 0,
+              change_delivered_bs: Number(manualChangeBs?.value) || 0,
+              change_rounding_surplus_usd: Number(manualChangeSurplusUsd?.value) || 0,
+            }
+          : null
+        emit('purchase-completed', validPayments, changeCop, changeUsd, changeMeta)
         issubmitting.value = false
         return
       }
@@ -393,6 +417,12 @@ export function useTpvCheckoutManager({
       }
 
       const isCustomChange = !!brandingStore?.settings?.enable_custom_change_currency
+      const isManualChange = !!brandingStore?.settings?.enable_manual_change_entry
+      if (isManualChange && manualChangeExceedsTotal?.value) {
+        toast.error('El vuelto entregado supera el vuelto sugerido.')
+        issubmitting.value = false
+        return
+      }
       const mappedItems = (props.orderProducts || []).map((item) => {
         const isCop = props.selectedCurrency === 'COP'
         const isBs = props.selectedCurrency === 'BS'
@@ -433,13 +463,15 @@ export function useTpvCheckoutManager({
         items: mappedItems,
         total_amount: roundedTotalAmountToPay.value,
         changeAmount: changeAmount.value,
-        changeAmountInCop: changeAmountInCop?.value || 0,
-        changeAmountUSD: changeAmountInUsd?.value || 0,
-        change_currency_mode: isCustomChange ? (changeCurrencyMode?.value || 'COP') : 'COP',
-        change_mixed_currency: isCustomChange ? (mixedChangeTargetCurrency?.value || 'COP') : 'COP',
-        change_delivered_usd: isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : (changeAmountInUsd?.value || 0),
-        change_delivered_bs: isCustomChange ? (effectiveChangeDeliveredBs?.value || 0) : 0,
-        change_delivered_cop: isCustomChange ? (effectiveChangeDeliveredCop?.value || 0) : (changeAmountInCop?.value || 0),
+        changeAmountInCop: isManualChange ? (Number(manualChangeCop?.value) || 0) : (changeAmountInCop?.value || 0),
+        changeAmountUSD: isManualChange ? (Number(manualChangeUsd?.value) || 0) : (changeAmountInUsd?.value || 0),
+        manual_change_entry: isManualChange,
+        change_currency_mode: isManualChange ? undefined : (isCustomChange ? (changeCurrencyMode?.value || 'COP') : 'COP'),
+        change_mixed_currency: isManualChange ? undefined : (isCustomChange ? (mixedChangeTargetCurrency?.value || 'COP') : 'COP'),
+        change_delivered_usd: isManualChange ? (Number(manualChangeUsd?.value) || 0) : (isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : (changeAmountInUsd?.value || 0)),
+        change_delivered_bs: isManualChange ? (Number(manualChangeBs?.value) || 0) : (isCustomChange ? (effectiveChangeDeliveredBs?.value || 0) : 0),
+        change_delivered_cop: isManualChange ? (Number(manualChangeCop?.value) || 0) : (isCustomChange ? (effectiveChangeDeliveredCop?.value || 0) : (changeAmountInCop?.value || 0)),
+        change_rounding_surplus_usd: isManualChange ? (Number(manualChangeSurplusUsd?.value) || 0) : 0,
         currency: props.selectedCurrency,
         applies_spe_tax: appliesSpecialTax.value,
         spe_tax_amount: specialTaxAmount.value,

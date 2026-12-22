@@ -1508,19 +1508,47 @@ class OrderActionService
             }
 
 
-            if ($request->filled('change_currency_mode')) {
+            $isManualChange = filter_var($request->input('manual_change_entry', false), FILTER_VALIDATE_BOOLEAN);
+            if ($isManualChange) {
+                // Registro manual y combinado de vuelto real entregado por falta de sencillo
+                $deliveredUsd = (float) ($request->input('change_delivered_usd', 0));
+                $deliveredCop = (float) ($request->input('change_delivered_cop', 0));
+                $deliveredBs = (float) ($request->input('change_delivered_bs', 0));
+                $surplusUsd = (float) ($request->input('change_rounding_surplus_usd', 0));
+
+                $orderId->change_delivered_usd = $deliveredUsd;
+                $orderId->change_delivered_cop = $deliveredCop;
+                $orderId->change_delivered_bs = $deliveredBs;
+                $orderId->change_rounding_surplus_usd = $surplusUsd;
+                $orderId->usd_conversion = $deliveredUsd;
+                $orderId->money_returns = $deliveredCop > 0 ? $deliveredCop : ($deliveredBs > 0 ? $deliveredBs : $deliveredUsd);
+            } elseif ($request->filled('change_currency_mode')) {
                 // Modo de vuelto multimoneda configurado por el cajero
                 $mode = strtoupper((string) $request->input('change_currency_mode'));
                 $mixedCurrency = strtoupper((string) $request->input('change_mixed_currency', 'COP'));
                 if ($mode === 'BS') {
-                    $orderId->money_returns = (float) ($request->input('change_delivered_bs', 0));
+                    $deliveredBs = (float) ($request->input('change_delivered_bs', 0));
+                    $orderId->money_returns = $deliveredBs;
                     $orderId->usd_conversion = 0.0;
+                    $orderId->change_delivered_bs = $deliveredBs;
+                    $orderId->change_delivered_usd = 0.0;
+                    $orderId->change_delivered_cop = 0.0;
                 } elseif ($mode === 'MIXED' && $mixedCurrency === 'BS') {
-                    $orderId->money_returns = (float) ($request->input('change_delivered_bs', 0));
-                    $orderId->usd_conversion = (float) ($request->input('change_delivered_usd', 0));
+                    $deliveredBs = (float) ($request->input('change_delivered_bs', 0));
+                    $deliveredUsd = (float) ($request->input('change_delivered_usd', 0));
+                    $orderId->money_returns = $deliveredBs;
+                    $orderId->usd_conversion = $deliveredUsd;
+                    $orderId->change_delivered_bs = $deliveredBs;
+                    $orderId->change_delivered_usd = $deliveredUsd;
+                    $orderId->change_delivered_cop = 0.0;
                 } else {
-                    $orderId->money_returns = (float) ($request->input('change_delivered_cop', 0));
-                    $orderId->usd_conversion = (float) ($request->input('change_delivered_usd', 0));
+                    $deliveredCop = (float) ($request->input('change_delivered_cop', 0));
+                    $deliveredUsd = (float) ($request->input('change_delivered_usd', 0));
+                    $orderId->money_returns = $deliveredCop;
+                    $orderId->usd_conversion = $deliveredUsd;
+                    $orderId->change_delivered_cop = $deliveredCop;
+                    $orderId->change_delivered_usd = $deliveredUsd;
+                    $orderId->change_delivered_bs = 0.0;
                 }
             } else {
                 if ($request->has('changeAmountInCop') && (float)$request->changeAmountInCop > 0) {
@@ -2238,11 +2266,29 @@ class OrderActionService
             }
 
 
-            // Descontar el vuelto entregado en efectivo para registrar únicamente el neto ingresado en caja en otras monedas
+            // Descontar el vuelto entregado en efectivo según las monedas efectivamente entregadas
             $moneyReturns = (float) ($orderId->money_returns ?? 0);
             $changeAmountUSD = (float) ($request->changeAmountUSD ?? 0);
+            $hasExplicitChange = $isManualChange || $request->filled('change_currency_mode');
 
-            if ($moneyReturns > 0 || $changeAmountUSD > 0) {
+            if ($hasExplicitChange) {
+                // Descuento exacto por cada moneda entregada sin restar de COP si no se entregó COP
+                $deliveredUsd = (float) ($orderId->change_delivered_usd ?? 0);
+                $deliveredCop = (float) ($orderId->change_delivered_cop ?? 0);
+                $deliveredBs = (float) ($orderId->change_delivered_bs ?? 0);
+
+                if ($deliveredUsd > 0) {
+                    $current_cash->usd_cash -= $deliveredUsd;
+                }
+                if ($deliveredBs > 0) {
+                    $current_cash->bs_cash -= $deliveredBs;
+                }
+                if ($deliveredCop > 0 && $orderCurrency !== 'COP') {
+                    // Solo en ventas no-COP se descuenta de cop_cash porque las ventas en COP ya acumulan el neto
+                    $current_cash->cop_cash -= $deliveredCop;
+                    $current_cash->cop_conversion += $deliveredCop;
+                }
+            } elseif ($moneyReturns > 0 || $changeAmountUSD > 0) {
                 if ($orderCurrency === 'COP') {
                     // Para ventas en COP ya se acumuló el valor neto directo de la compra en cop_cash
                 } elseif ($orderCurrency === 'BS') {
@@ -2503,6 +2549,10 @@ class OrderActionService
 
                 // Descontar montos de los métodos de pago en el cierre de caja abierto
                 $paymentMethods = is_array($order->payment_methods) ? $order->payment_methods : (json_decode($order->payment_methods ?? '[]', true) ?: []);
+                $hasExplicitOrderChange = ((float) ($order->change_delivered_usd ?? 0) > 0)
+                    || ((float) ($order->change_delivered_cop ?? 0) > 0)
+                    || ((float) ($order->change_delivered_bs ?? 0) > 0);
+                $orderCurrForCancel = strtoupper($order->currency ?? '');
                 foreach ($paymentMethods as $payment) {
                     $amount = (float) ($payment['amount'] ?? 0);
                     $method = $payment['method'] ?? '';
@@ -2510,10 +2560,9 @@ class OrderActionService
                         case 'cash':
                             $payCurr = strtoupper($payment['currency'] ?? $order->currency ?? 'USD');
                             if ($payCurr === 'COP') {
-                                $orderCurr = strtoupper($order->currency ?? '');
-                                $copPortion = ($orderCurr === 'COP' && (count($order->payment_methods ?? []) === 1 || $amount >= (float) $order->total_amount))
+                                $copPortion = ($orderCurrForCancel === 'COP' && (count($order->payment_methods ?? []) === 1 || $amount >= (float) $order->total_amount))
                                     ? (float) $order->total_amount
-                                    : ($orderCurr === 'COP' ? min($amount, (float) $order->total_amount) : $amount);
+                                    : ($orderCurrForCancel === 'COP' ? min($amount, (float) $order->total_amount) : $amount);
                                 $cashClosing->cop_cash -= $copPortion;
                             } elseif ($payCurr === 'BS') {
                                 $cashClosing->bs_cash -= $amount;
@@ -2522,7 +2571,9 @@ class OrderActionService
                             }
                             break;
                         case 'cash_usd':
-                            if (isset($order->usd_conversion) && $order->usd_conversion > 0.0) {
+                            if ($hasExplicitOrderChange) {
+                                $cashClosing->usd_cash -= $amount;
+                            } elseif (isset($order->usd_conversion) && $order->usd_conversion > 0.0) {
                                 $montoDesc = $amount - $order->usd_conversion;
                                 $cashClosing->usd_cash -= $montoDesc;
                                 $cashClosing->usd_conversion -= $order->usd_conversion ?? null;
@@ -2559,7 +2610,7 @@ class OrderActionService
                             if ($orderCurr === 'COP') {
                                 $copPortion = (count($order->payment_methods ?? []) === 1 || $amount >= (float)$order->total_amount) ? (float)$order->total_amount : min($amount, (float)$order->total_amount);
                                 $cashClosing->cop_cash -= $copPortion;
-                            } elseif (isset($order->money_returns) && $order->money_returns > 0.0) {
+                            } elseif (!$hasExplicitOrderChange && isset($order->money_returns) && $order->money_returns > 0.0) {
                                 // Si se dio vuelto en pesos, el monto neto cobrado en COP es el pago - vuelto
                                 $montoDescCOP = $amount - $order->money_returns;
                                 $cashClosing->cop_cash -= $montoDescCOP;
@@ -2574,6 +2625,24 @@ class OrderActionService
                         case 'balance':
                             $cashClosing->usd_balance -= $amount;
                             break;
+                    }
+                }
+
+                // Revertir el vuelto exacto entregado por cada moneda cuando fue registrado explícitamente
+                if ($hasExplicitOrderChange) {
+                    $deliveredUsd = (float) ($order->change_delivered_usd ?? 0);
+                    $deliveredCop = (float) ($order->change_delivered_cop ?? 0);
+                    $deliveredBs = (float) ($order->change_delivered_bs ?? 0);
+
+                    if ($deliveredUsd > 0) {
+                        $cashClosing->usd_cash += $deliveredUsd;
+                    }
+                    if ($deliveredBs > 0) {
+                        $cashClosing->bs_cash += $deliveredBs;
+                    }
+                    if ($deliveredCop > 0 && $orderCurrForCancel !== 'COP') {
+                        $cashClosing->cop_cash += $deliveredCop;
+                        $cashClosing->cop_conversion = max(0, (float) $cashClosing->cop_conversion - $deliveredCop);
                     }
                 }
             } else {

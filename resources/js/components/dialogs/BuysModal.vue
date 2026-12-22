@@ -126,6 +126,16 @@ const {
   setChangeCurrencyMode,
   setMixedChangeTargetCurrency,
   setCustomChangeUsdDelivered,
+  manualChangeUsd,
+  manualChangeCop,
+  manualChangeBs,
+  manualChangeTotalInUsd,
+  manualChangeSurplusUsd,
+  manualChangeExceedsTotal,
+  setManualChangeUsd,
+  setManualChangeCop,
+  setManualChangeBs,
+  fillManualChangeRemaining,
 } = useTpvCheckoutCalculations(props, payments, brandingStore);
 
 // 2. Módulo UI
@@ -185,6 +195,11 @@ const {
   effectiveChangeDeliveredUsd,
   effectiveChangeDeliveredBs,
   effectiveChangeDeliveredCop,
+  manualChangeUsd,
+  manualChangeCop,
+  manualChangeBs,
+  manualChangeSurplusUsd,
+  manualChangeExceedsTotal,
 });
 
 const closeModal = () => {
@@ -338,6 +353,13 @@ const activeDiscountDisplay = computed(() => {
                 :change-amount-in-usd="changeAmountInUsd"
                 :change-amount-in-bs="changeAmountInBs"
                 :enable-custom-change-currency="brandingStore?.settings?.enable_custom_change_currency"
+                :enable-manual-change-entry="brandingStore?.settings?.enable_manual_change_entry"
+                :manual-change-usd="manualChangeUsd"
+                :manual-change-cop="manualChangeCop"
+                :manual-change-bs="manualChangeBs"
+                :manual-change-total-in-usd="manualChangeTotalInUsd"
+                :manual-change-surplus-usd="manualChangeSurplusUsd"
+                :manual-change-exceeds-total="manualChangeExceedsTotal"
                 :change-currency-mode="changeCurrencyMode"
                 :mixed-change-target-currency="mixedChangeTargetCurrency"
                 :custom-change-usd-delivered="customChangeUsdDelivered"
@@ -364,6 +386,10 @@ const activeDiscountDisplay = computed(() => {
                 @update:change-currency-mode="setChangeCurrencyMode"
                 @update:mixed-change-target-currency="setMixedChangeTargetCurrency"
                 @update:custom-change-usd-delivered="setCustomChangeUsdDelivered"
+                @update:manual-change-usd="setManualChangeUsd"
+                @update:manual-change-cop="setManualChangeCop"
+                @update:manual-change-bs="setManualChangeBs"
+                @fill-manual-change-remaining="fillManualChangeRemaining"
               />
             </div>
           </VCol>

@@ -119,6 +119,8 @@ class CompleteOrderRequest extends FormRequest
             'change_delivered_usd' => ['nullable', 'numeric', 'min:0'],
             'change_delivered_bs' => ['nullable', 'numeric', 'min:0'],
             'change_delivered_cop' => ['nullable', 'numeric', 'min:0'],
+            'change_rounding_surplus_usd' => ['nullable', 'numeric', 'min:0'],
+            'manual_change_entry' => ['nullable', 'boolean'],
             'taxable_base' => ['nullable', 'numeric', 'min:0'],
             'spe_surcharge_rate' => ['nullable', 'numeric', 'min:0'],
             'spe_surcharge_amount' => ['nullable', 'numeric', 'min:0'],

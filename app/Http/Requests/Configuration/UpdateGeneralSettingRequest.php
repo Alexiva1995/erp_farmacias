@@ -220,6 +220,7 @@ class UpdateGeneralSettingRequest extends FormRequest
             'profitability_calculation_type' => 'nullable|string|in:simple,compound',
             'round_usd_up' => 'nullable|boolean',
             'enable_custom_change_currency' => 'nullable|boolean',
+            'enable_manual_change_entry' => 'nullable|boolean',
             'tpv_optional_client_contact' => 'nullable|boolean',
             'expense_mode' => 'nullable|string|in:simple,real',
             'expense_auto_approve' => 'nullable|boolean',

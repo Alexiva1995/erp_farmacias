@@ -130,6 +130,16 @@ const {
   effectiveChangeDeliveredCop,
   setChangeCurrencyMode,
   setCustomChangeUsdDelivered,
+  manualChangeUsd,
+  manualChangeCop,
+  manualChangeBs,
+  manualChangeTotalInUsd,
+  manualChangeSurplusUsd,
+  manualChangeExceedsTotal,
+  setManualChangeUsd,
+  setManualChangeCop,
+  setManualChangeBs,
+  fillManualChangeRemaining,
 } = useTpvCheckoutCalculations(checkoutProps, payments, brandingStore);
 
 // 2. Módulo UI compartido con TPV (excluye crédito/cashea/saldo)
@@ -185,6 +195,11 @@ const {
   changeCurrencyMode,
   effectiveChangeDeliveredUsd,
   effectiveChangeDeliveredCop,
+  manualChangeUsd,
+  manualChangeCop,
+  manualChangeBs,
+  manualChangeSurplusUsd,
+  manualChangeExceedsTotal,
 });
 
 const closeModal = () => {
@@ -309,6 +324,13 @@ const handlePaymentEnter = (event, payment) => {
                 :change-amount-in-cop="changeAmountInCop"
                 :change-amount-in-usd="changeAmountInUsd"
                 :enable-custom-change-currency="brandingStore?.settings?.enable_custom_change_currency"
+                :enable-manual-change-entry="brandingStore?.settings?.enable_manual_change_entry"
+                :manual-change-usd="manualChangeUsd"
+                :manual-change-cop="manualChangeCop"
+                :manual-change-bs="manualChangeBs"
+                :manual-change-total-in-usd="manualChangeTotalInUsd"
+                :manual-change-surplus-usd="manualChangeSurplusUsd"
+                :manual-change-exceeds-total="manualChangeExceedsTotal"
                 :change-currency-mode="changeCurrencyMode"
                 :custom-change-usd-delivered="customChangeUsdDelivered"
                 :effective-change-delivered-usd="effectiveChangeDeliveredUsd"
@@ -333,6 +355,10 @@ const handlePaymentEnter = (event, payment) => {
                 @remove-payment="removePaymentFromSummary"
                 @update:change-currency-mode="setChangeCurrencyMode"
                 @update:custom-change-usd-delivered="setCustomChangeUsdDelivered"
+                @update:manual-change-usd="setManualChangeUsd"
+                @update:manual-change-cop="setManualChangeCop"
+                @update:manual-change-bs="setManualChangeBs"
+                @fill-manual-change-remaining="fillManualChangeRemaining"
               />
             </div>
           </VCol>

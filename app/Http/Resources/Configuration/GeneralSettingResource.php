@@ -258,6 +258,7 @@ class GeneralSettingResource extends JsonResource
             'profitability_calculation_type' => $this->profitability_calculation_type ?? 'simple',
             'round_usd_up' => (bool) ($this->round_usd_up ?? false),
             'enable_custom_change_currency' => (bool) ($this->enable_custom_change_currency ?? false),
+            'enable_manual_change_entry' => (bool) ($this->enable_manual_change_entry ?? false),
             'tpv_optional_client_contact' => (bool) ($this->tpv_optional_client_contact ?? false),
             'expense_mode' => $this->expense_mode ?? 'real',
             'expense_auto_approve' => (bool) ($this->expense_auto_approve ?? false),

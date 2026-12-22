@@ -24,6 +24,11 @@ class CompleteCreditRequest extends FormRequest
             'payments.*.reference' => ['nullable', 'string'],
             'changeAmount' => ['nullable', 'numeric', 'min:0'],
             'changeAmountUSD' => ['nullable', 'numeric', 'min:0'],
+            'change_delivered_usd' => ['nullable', 'numeric', 'min:0'],
+            'change_delivered_cop' => ['nullable', 'numeric', 'min:0'],
+            'change_delivered_bs' => ['nullable', 'numeric', 'min:0'],
+            'change_rounding_surplus_usd' => ['nullable', 'numeric', 'min:0'],
+            'manual_change_entry' => ['nullable', 'boolean'],
         ];
     }
 }

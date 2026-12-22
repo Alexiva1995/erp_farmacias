@@ -292,7 +292,8 @@ const closeViewOrderCreditsModal = () => {
 const handleCreditsCompletion = async (
   paymentsData,
   changeAmount,
-  changeAmountUSD
+  changeAmountUSD,
+  changeMeta = null
 ) => {
   try {
     const clientId = creditsData.value?.client?.id;
@@ -307,6 +308,7 @@ const handleCreditsCompletion = async (
       payments: paymentsData,
       changeAmount: changeAmount,
       changeAmountUSD: changeAmountUSD,
+      ...(changeMeta || {}),
     };
     const response = await axios.post(`/tpv/credits/complete`, payload);
     if (response.status === 200 || response.status === 201) {

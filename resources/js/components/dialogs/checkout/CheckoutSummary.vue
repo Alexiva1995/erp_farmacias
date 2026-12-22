@@ -50,6 +50,13 @@ const props = defineProps({
   changeAmountInUsd: { type: Number, default: 0 },
   changeAmountInBs: { type: Number, default: 0 },
   enableCustomChangeCurrency: { type: Boolean, default: false },
+  enableManualChangeEntry: { type: Boolean, default: false },
+  manualChangeUsd: { type: [Number, String], default: 0 },
+  manualChangeCop: { type: [Number, String], default: 0 },
+  manualChangeBs: { type: [Number, String], default: 0 },
+  manualChangeTotalInUsd: { type: Number, default: 0 },
+  manualChangeSurplusUsd: { type: Number, default: 0 },
+  manualChangeExceedsTotal: { type: Boolean, default: false },
   changeCurrencyMode: { type: String, default: 'COP' },
   mixedChangeTargetCurrency: { type: String, default: 'COP' },
   customChangeUsdDelivered: { type: [Number, String], default: 0 },
@@ -93,6 +100,10 @@ const emit = defineEmits([
   "update:change-currency-mode",
   "update:mixed-change-target-currency",
   "update:custom-change-usd-delivered",
+  "update:manual-change-usd",
+  "update:manual-change-cop",
+  "update:manual-change-bs",
+  "fill-manual-change-remaining",
 ]);
 </script>
 
@@ -431,8 +442,115 @@ const emit = defineEmits([
               </span>
             </div>
 
+            <!-- MODO MANUAL COMBINADO (cuando enableManualChangeEntry está activado) -->
+            <template v-if="enableManualChangeEntry">
+              <div class="change-card__secondary mb-2">
+                <span>Vuelto sugerido:</span>
+                <strong>{{ formatCurrency(changeAmountInUsd, 'USD') }}</strong>
+              </div>
+
+              <div class="d-flex flex-column gap-2">
+                <!-- USD -->
+                <div class="bg-surface pa-2 rounded-lg border">
+                  <div class="d-flex align-center justify-space-between mb-1">
+                    <span class="text-caption font-weight-bold text-high-emphasis">Vuelto en USD</span>
+                    <VBtn
+                      size="x-small"
+                      variant="text"
+                      color="primary"
+                      class="text-none px-1"
+                      @click="emit('fill-manual-change-remaining', 'USD')"
+                    >
+                      Resto
+                    </VBtn>
+                  </div>
+                  <VTextField
+                    :model-value="manualChangeUsd"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    density="compact"
+                    variant="outlined"
+                    hide-details
+                    prefix="$"
+                    suffix="USD"
+                    @update:model-value="val => emit('update:manual-change-usd', val)"
+                  />
+                </div>
+
+                <!-- COP -->
+                <div class="bg-surface pa-2 rounded-lg border">
+                  <div class="d-flex align-center justify-space-between mb-1">
+                    <span class="text-caption font-weight-bold text-high-emphasis">Vuelto en COP</span>
+                    <VBtn
+                      size="x-small"
+                      variant="text"
+                      color="primary"
+                      class="text-none px-1"
+                      @click="emit('fill-manual-change-remaining', 'COP')"
+                    >
+                      Resto
+                    </VBtn>
+                  </div>
+                  <VTextField
+                    :model-value="manualChangeCop"
+                    type="number"
+                    min="0"
+                    step="100"
+                    density="compact"
+                    variant="outlined"
+                    hide-details
+                    suffix="COP"
+                    @update:model-value="val => emit('update:manual-change-cop', val)"
+                  />
+                </div>
+
+                <!-- BS -->
+                <div class="bg-surface pa-2 rounded-lg border">
+                  <div class="d-flex align-center justify-space-between mb-1">
+                    <span class="text-caption font-weight-bold text-high-emphasis">Vuelto en BS</span>
+                    <VBtn
+                      size="x-small"
+                      variant="text"
+                      color="primary"
+                      class="text-none px-1"
+                      @click="emit('fill-manual-change-remaining', 'BS')"
+                    >
+                      Resto
+                    </VBtn>
+                  </div>
+                  <VTextField
+                    :model-value="manualChangeBs"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    density="compact"
+                    variant="outlined"
+                    hide-details
+                    suffix="BS"
+                    @update:model-value="val => emit('update:manual-change-bs', val)"
+                  />
+                </div>
+              </div>
+
+              <div class="d-flex flex-column gap-1 pt-2 mt-2 border-t border-success border-opacity-25">
+                <div class="d-flex justify-space-between align-center">
+                  <span class="text-caption font-weight-bold text-high-emphasis">Total entregado (equiv. USD):</span>
+                  <span class="text-subtitle-2 font-weight-bold" :class="manualChangeExceedsTotal ? 'text-error' : 'text-success'">
+                    {{ formatCurrency(manualChangeTotalInUsd, 'USD') }}
+                  </span>
+                </div>
+                <div v-if="manualChangeExceedsTotal" class="text-caption text-error font-weight-bold">
+                  El vuelto ingresado supera el vuelto sugerido.
+                </div>
+                <div v-else-if="manualChangeSurplusUsd > 0" class="text-caption text-medium-emphasis">
+                  Diferencia por sencillo (queda en caja): <strong>{{ formatCurrency(manualChangeSurplusUsd, 'USD') }}</strong>
+                </div>
+              </div>
+            </template>
+
             <!-- MODO ESTÁNDAR (cuando enableCustomChangeCurrency está desactivado) -->
-            <template v-if="!enableCustomChangeCurrency">
+            <template v-else-if="!enableCustomChangeCurrency">
               <div class="change-card__amount">
                 {{ formatCurrency(changeAmountInCop, 'COP') }}
               </div>
@@ -601,7 +719,7 @@ const emit = defineEmits([
               class="rounded-lg font-weight-bold py-3 checkout-btn text-none elevation-2 cta-continue-btn"
               :color="(!allowPartialPayment ? remainingAmount <= 0.01 : hasAnyValidPayment) && !hasMissingReferences() ? 'success' : 'primary'"
               :style="(!allowPartialPayment ? remainingAmount <= 0.01 : hasAnyValidPayment) && !hasMissingReferences() ? 'background: linear-gradient(135deg, #28C76F, #129e51); color: white;' : ''"
-              :disabled="issubmitting || isExternalLoading || hasMissingReferences() || (allowPartialPayment ? !hasAnyValidPayment : remainingAmount > 0.01)"
+              :disabled="issubmitting || isExternalLoading || hasMissingReferences() || (enableManualChangeEntry && manualChangeExceedsTotal) || (allowPartialPayment ? !hasAnyValidPayment : remainingAmount > 0.01)"
               @click="emit('complete-purchase')"
             >
               <VIcon icon="tabler-circle-check" class="me-2" size="20" />

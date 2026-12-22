@@ -465,6 +465,61 @@ export function useTpvCheckoutCalculations(props, payments, brandingStore) {
     return roundUpToNearestHundred(copAmount)
   })
 
+  // Modo manual combinado (permite indicar exactamente lo entregado en USD, COP y BS por falta de sencillo)
+  const manualChangeUsd = ref(0)
+  const manualChangeCop = ref(0)
+  const manualChangeBs = ref(0)
+
+  const setManualChangeUsd = (val) => {
+    manualChangeUsd.value = Math.max(0, roundToTwoDecimalPlaces(parseFloat(val) || 0))
+  }
+
+  const setManualChangeCop = (val) => {
+    manualChangeCop.value = Math.max(0, Math.round(parseFloat(val) || 0))
+  }
+
+  const setManualChangeBs = (val) => {
+    manualChangeBs.value = Math.max(0, roundToTwoDecimalPlaces(parseFloat(val) || 0))
+  }
+
+  const manualChangeTotalInUsd = computed(() => {
+    const usd = Number(manualChangeUsd.value) || 0
+    const cop = Number(manualChangeCop.value) || 0
+    const bs = Number(manualChangeBs.value) || 0
+    const copRate = getCopChangeRate()
+    const bsRate = getEffectiveRate('USD', 'BS')
+    const copInUsd = (cop > 0 && copRate > 0) ? (cop / copRate) : 0
+    const bsInUsd = (bs > 0 && bsRate > 0) ? (bs / bsRate) : 0
+    return roundToTwoDecimalPlaces(usd + copInUsd + bsInUsd)
+  })
+
+  const manualChangeSurplusUsd = computed(() => {
+    return Math.max(0, roundToTwoDecimalPlaces(changeAmountInUsd.value - manualChangeTotalInUsd.value))
+  })
+
+  const manualChangeExceedsTotal = computed(() => {
+    return manualChangeTotalInUsd.value > (changeAmountInUsd.value + 0.01)
+  })
+
+  // Completa el vuelto sugerido restante en la moneda indicada
+  const fillManualChangeRemaining = (currency) => {
+    const currentRemainingUsd = Math.max(0, roundToTwoDecimalPlaces(changeAmountInUsd.value - manualChangeTotalInUsd.value))
+    if (currency === 'USD') {
+      manualChangeUsd.value = roundToTwoDecimalPlaces((Number(manualChangeUsd.value) || 0) + currentRemainingUsd)
+    } else if (currency === 'COP') {
+      const copRate = getCopChangeRate()
+      if (copRate > 0) {
+        const addedCop = Math.floor((currentRemainingUsd * copRate) / 100) * 100
+        manualChangeCop.value = Math.max(0, (Number(manualChangeCop.value) || 0) + addedCop)
+      }
+    } else if (currency === 'BS') {
+      const bsRate = getEffectiveRate('USD', 'BS')
+      if (bsRate > 0) {
+        manualChangeBs.value = roundToTwoDecimalPlaces((Number(manualChangeBs.value) || 0) + (currentRemainingUsd * bsRate))
+      }
+    }
+  }
+
   watch(
     () => changeAmountInUsd.value,
     (newVal) => {
@@ -472,6 +527,11 @@ export function useTpvCheckoutCalculations(props, payments, brandingStore) {
         customChangeUsdDelivered.value = newVal
       } else if (changeCurrencyMode.value === 'MIXED') {
         customChangeUsdDelivered.value = Math.floor(newVal)
+      }
+      if (newVal <= 0) {
+        manualChangeUsd.value = 0
+        manualChangeCop.value = 0
+        manualChangeBs.value = 0
       }
     }
   )
@@ -506,5 +566,15 @@ export function useTpvCheckoutCalculations(props, payments, brandingStore) {
     setChangeCurrencyMode,
     setMixedChangeTargetCurrency,
     setCustomChangeUsdDelivered,
+    manualChangeUsd,
+    manualChangeCop,
+    manualChangeBs,
+    manualChangeTotalInUsd,
+    manualChangeSurplusUsd,
+    manualChangeExceedsTotal,
+    setManualChangeUsd,
+    setManualChangeCop,
+    setManualChangeBs,
+    fillManualChangeRemaining,
   }
 }

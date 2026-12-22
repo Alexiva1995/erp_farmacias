@@ -41,7 +41,6 @@ const businessName = computed(
 const logoSrc = computed(() => brandingStore.settings?.app_logo || BASE64_LOGO_DATA);
 
 const previousBalance = computed(() => parseFloat(props.creditsData?.total_pending_amount || 0));
-const showChangeAmount = computed(() => props.changeAmount > 0);
 </script>
 
 <template>
@@ -106,16 +105,6 @@ const showChangeAmount = computed(() => props.changeAmount > 0);
               {{ formatCurrency(payment.amount || 0, payment.currency) }}
             </span>
           </div>
-        </div>
-
-        <div
-          v-if="showChangeAmount"
-          class="d-flex justify-space-between align-center mt-2"
-        >
-          <span class="font-weight-bold text-black">VUELTO ENTREGADO:</span>
-          <span class="text-end font-weight-black text-black">
-            {{ formatCurrency(changeAmount, "COP") }}
-          </span>
         </div>
 
         <hr class="my-2" />
