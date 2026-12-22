@@ -109,13 +109,13 @@ class CentralRoutesSecurityTest extends TestCase
 
         Sanctum::actingAs($admin);
 
-        // Dominio fuera de central_domains sin tenant inicializado (bloqueado por master_context)
-        $response = $this->withServerVariables(['HTTP_HOST' => 'externo.no-autorizado.com'])
-            ->getJson('/api/central/saas/metrics');
+        // Dominio fuera de central_domains sin tenant inicializado (bloqueado con 404 por tenancy o 403 por master_context)
+        $domainResponse = $this->getJson('http://externo.no-autorizado.com/api/central/saas/metrics');
+        $this->assertContains($domainResponse->status(), [403, 404]);
 
-        // InitializeTenancyIfTenantDomain puede abortar 404 si no existe el subdominio,
-        // o EnsureMasterContext retornar 403; en ambos casos nunca debe conceder acceso (200).
-        $this->assertContains($response->status(), [403, 404]);
+        // IP pública no registrada en central_domains (pasa tenancy sin abortar 404 y EnsureMasterContext bloquea con 403)
+        $ipResponse = $this->getJson('http://203.0.113.10/api/central/saas/metrics');
+        $ipResponse->assertForbidden();
     }
 
     public function test_admin_in_central_domain_can_access_central_routes(): void

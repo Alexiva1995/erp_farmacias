@@ -67,7 +67,12 @@ class InitializeTenancyIfTenantDomain
             }
 
             // 3. Auto-conciliar solo si la BD física del tenant ya existe en MySQL (creada desde otra instancia central)
-            if (!$tenant && $subdomain !== 'www' && !empty($subdomain)) {
+            if (
+                !$tenant
+                && $subdomain !== 'www'
+                && !empty($subdomain)
+                && in_array(\Illuminate\Support\Facades\DB::getDriverName(), ['mysql', 'mariadb'], true)
+            ) {
                 $prefix = (string) config('tenancy.database.prefix', 'tovaerp_tenant_');
                 $suffix = (string) config('tenancy.database.suffix', '');
                 $candidates = array_values(array_unique(array_filter([

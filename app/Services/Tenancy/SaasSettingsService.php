@@ -18,34 +18,42 @@ class SaasSettingsService
      */
     public function getAll(): array
     {
-        return Cache::remember(self::CACHE_KEY, self::CACHE_TTL_SECONDS, function (): array {
-            $defaults = $this->getConfigDefaults();
+        $defaults = $this->getConfigDefaults();
 
+        $cached = Cache::remember(self::CACHE_KEY, self::CACHE_TTL_SECONDS, function (): array {
             $record = $this->fetchCentralRecord();
-            if (!$record) {
-                return $defaults;
-            }
 
             return [
-                'enforce_suspensions' => (bool) ($record->enforce_suspensions ?? $defaults['enforce_suspensions']),
-                'default_grace_days' => max(0, (int) ($record->default_grace_days ?? $defaults['default_grace_days'])),
-                'past_due_days_before_suspension' => max(0, (int) ($record->past_due_days_before_suspension ?? $defaults['past_due_days_before_suspension'])),
-                'billing' => [
-                    'default_cop_rate' => (float) ($record->default_cop_rate !== null && $record->default_cop_rate > 0
-                        ? $record->default_cop_rate
-                        : $defaults['billing']['default_cop_rate']),
-                    'admin_notify_email' => $this->stringOrFallback($record->admin_notify_email, $defaults['billing']['admin_notify_email']),
-                    'binance_email' => $this->stringOrFallback($record->binance_email, $defaults['billing']['binance_email']),
-                    'bs_banco' => $this->stringOrFallback($record->bs_banco, $defaults['billing']['bs_banco']),
-                    'bs_cuenta' => $this->stringOrFallback($record->bs_cuenta, $defaults['billing']['bs_cuenta']),
-                    'bs_titular' => $this->stringOrFallback($record->bs_titular, $defaults['billing']['bs_titular']),
-                    'bs_cedula' => $this->stringOrFallback($record->bs_cedula, $defaults['billing']['bs_cedula']),
-                    'cop_cuenta' => $this->stringOrFallback($record->cop_cuenta, $defaults['billing']['cop_cuenta']),
-                    'cop_titular' => $this->stringOrFallback($record->cop_titular, $defaults['billing']['cop_titular']),
-                    'cop_cc' => $this->stringOrFallback($record->cop_cc, $defaults['billing']['cop_cc']),
-                ],
+                'found' => $record !== null,
+                'record' => $record ? $record->toArray() : null,
             ];
         });
+
+        if (empty($cached['found']) || !is_array($cached['record'] ?? null)) {
+            return $defaults;
+        }
+
+        $row = $cached['record'];
+
+        return [
+            'enforce_suspensions' => (bool) ($row['enforce_suspensions'] ?? $defaults['enforce_suspensions']),
+            'default_grace_days' => max(0, (int) ($row['default_grace_days'] ?? $defaults['default_grace_days'])),
+            'past_due_days_before_suspension' => max(0, (int) ($row['past_due_days_before_suspension'] ?? $defaults['past_due_days_before_suspension'])),
+            'billing' => [
+                'default_cop_rate' => (float) (($row['default_cop_rate'] ?? null) !== null && (float) $row['default_cop_rate'] > 0
+                    ? $row['default_cop_rate']
+                    : $defaults['billing']['default_cop_rate']),
+                'admin_notify_email' => $this->stringOrFallback($row['admin_notify_email'] ?? null, $defaults['billing']['admin_notify_email']),
+                'binance_email' => $this->stringOrFallback($row['binance_email'] ?? null, $defaults['billing']['binance_email']),
+                'bs_banco' => $this->stringOrFallback($row['bs_banco'] ?? null, $defaults['billing']['bs_banco']),
+                'bs_cuenta' => $this->stringOrFallback($row['bs_cuenta'] ?? null, $defaults['billing']['bs_cuenta']),
+                'bs_titular' => $this->stringOrFallback($row['bs_titular'] ?? null, $defaults['billing']['bs_titular']),
+                'bs_cedula' => $this->stringOrFallback($row['bs_cedula'] ?? null, $defaults['billing']['bs_cedula']),
+                'cop_cuenta' => $this->stringOrFallback($row['cop_cuenta'] ?? null, $defaults['billing']['cop_cuenta']),
+                'cop_titular' => $this->stringOrFallback($row['cop_titular'] ?? null, $defaults['billing']['cop_titular']),
+                'cop_cc' => $this->stringOrFallback($row['cop_cc'] ?? null, $defaults['billing']['cop_cc']),
+            ],
+        ];
     }
 
     /**
