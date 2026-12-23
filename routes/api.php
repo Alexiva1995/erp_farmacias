@@ -248,6 +248,13 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
     Route::prefix('configuration/data-import/ensalud')->group(function () {
         Route::post('/preview', [\App\Http\Controllers\Api\PskloudImportController::class, 'preview']);
         Route::post('/execute', [\App\Http\Controllers\Api\PskloudImportController::class, 'execute']);
+
+        // Importación dedicada de cierres de caja históricos desde JSON
+        Route::prefix('cash-closings')->group(function () {
+            Route::get('/sellers', [\App\Http\Controllers\Api\CashClosingsJsonImportController::class, 'sellers']);
+            Route::post('/preview', [\App\Http\Controllers\Api\CashClosingsJsonImportController::class, 'preview']);
+            Route::post('/execute', [\App\Http\Controllers\Api\CashClosingsJsonImportController::class, 'execute']);
+        });
     });
 
 
