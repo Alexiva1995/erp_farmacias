@@ -146,9 +146,9 @@ class TenantManagementService
         }
 
         if ($tenant) {
-            $tenant->forceDelete();
+            Tenant::withoutEvents(static fn () => $tenant->forceDelete());
         } else {
-            Tenant::withTrashed()->where('id', $id)->forceDelete();
+            Tenant::withoutEvents(static fn () => Tenant::withTrashed()->where('id', $id)->forceDelete());
         }
 
         return [
