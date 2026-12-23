@@ -95,8 +95,9 @@ class InvoicesJsonImportService
             ];
         }
 
-        $inventoryProduct = Product::query()
-            ->select(['id', 'name', 'barcode', 'active_ingredient', 'stock', 'unit_cost', 'sale_price', 'iva'])
+        $inventoryProduct = Product::withoutGlobalScopes()
+            ->withTrashed()
+            ->select(['id', 'name', 'barcode', 'active_ingredient', 'stock', 'unit_cost', 'sale_price', 'iva', 'deleted_at', 'is_pending_approval'])
             ->where('barcode', $cleanBarcode)
             ->first();
 
@@ -348,12 +349,13 @@ class InvoicesJsonImportService
                 ->all();
 
             $createdProductsByBarcode = [];
-            $existingProductsByBarcode = Product::query()
-                ->select(['id', 'barcode'])
+            $existingProductsByBarcode = Product::withoutGlobalScopes()
+                ->withTrashed()
+                ->select(['id', 'barcode', 'deleted_at', 'is_pending_approval'])
                 ->whereNotNull('barcode')
                 ->where('barcode', '!=', '')
-                ->pluck('id', 'barcode')
-                ->all();
+                ->get()
+                ->keyBy(static fn (Product $p): string => trim((string) $p->barcode));
 
             $hasIsExpense = Schema::hasColumn('invoices', 'is_expense');
             $hasIslr = Schema::hasColumn('invoices', 'has_islr_retention');
@@ -401,8 +403,18 @@ class InvoicesJsonImportService
                         if (isset($createdProductsByBarcode[$barcode])) {
                             $productId = $createdProductsByBarcode[$barcode];
                             $stats['products_linked']++;
-                        } elseif (isset($existingProductsByBarcode[$barcode])) {
-                            $productId = (int) $existingProductsByBarcode[$barcode];
+                        } elseif ($existingProductsByBarcode->has($barcode)) {
+                            /** @var Product $existingProduct */
+                            $existingProduct = $existingProductsByBarcode->get($barcode);
+                            if (!$dryRun) {
+                                if ($existingProduct->trashed()) {
+                                    $existingProduct->restore();
+                                }
+                                if ($existingProduct->is_pending_approval) {
+                                    $existingProduct->update(['is_pending_approval' => false]);
+                                }
+                            }
+                            $productId = (int) $existingProduct->id;
                             $stats['products_linked']++;
                         } else {
                             $unitCostUsd = $exchangeRate > 0 ? round(((float) $itemRow['unit_cost_bs']) / $exchangeRate, 4) : 0.0;
@@ -420,7 +432,7 @@ class InvoicesJsonImportService
                                 );
                                 $productId = $newProduct->id;
                                 $createdProductsByBarcode[$barcode] = $productId;
-                                $existingProductsByBarcode[$barcode] = $productId;
+                                $existingProductsByBarcode->put($barcode, $newProduct);
                             }
                             $stats['products_created']++;
                         }
