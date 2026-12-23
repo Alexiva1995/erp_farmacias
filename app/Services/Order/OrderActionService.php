@@ -449,13 +449,17 @@ class OrderActionService
             }
 
             $requestedQuantity = $validatedData['quantity'];
-            $unitPriceAtOrder = $validatedData['price_at_product'];
+            $price_usd = array_key_exists('price_usd_unit', $validatedData) && $validatedData['price_usd_unit'] !== null
+                ? (float) $validatedData['price_usd_unit']
+                : (float) ($product->designated_price ?? $product->sale_price ?? 0);
+            $unitPriceAtOrder = array_key_exists('price_at_product', $validatedData) && $validatedData['price_at_product'] !== null
+                ? (float) $validatedData['price_at_product']
+                : $price_usd;
 
             if ($order->currency === 'COP') {
                 $unitPriceAtOrder = $unitPriceAtOrder; // Ya no redondeamos por unidad
             }
 
-            $price_usd = $validatedData['price_usd_unit'];
             $packId = $validatedData['pack_id'] ?? null;
 
             // HANDLE PACKS: Use standard logic (single line, no splitting)

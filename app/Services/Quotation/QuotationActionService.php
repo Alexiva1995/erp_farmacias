@@ -121,7 +121,7 @@ class QuotationActionService
             DB::commit();
             $quotation->load(['client', 'creator', 'lockedBy', 'products.product', 'products.dish']);
             return $quotation;
-        } catch (InsufficientStockException $e) {
+        } catch (InsufficientStockException|\Symfony\Component\HttpKernel\Exception\HttpException $e) {
             DB::rollBack();
             throw $e;
         } catch (\Throwable $e) {

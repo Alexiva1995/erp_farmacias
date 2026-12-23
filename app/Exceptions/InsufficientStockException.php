@@ -13,9 +13,8 @@ class InsufficientStockException extends Exception
 
     public function __construct(
         string $productName,
-        int
-        $availableStock,
-        int $requestedQuantity,
+        int|float $availableStock,
+        int|float $requestedQuantity,
         string $message = "",
         int $code = 0,
         ?Throwable $previous = null
@@ -31,12 +30,12 @@ class InsufficientStockException extends Exception
     }
 
 
-    public function getAvailableStock(): int
+    public function getAvailableStock(): int|float
     {
         return $this->availableStock;
     }
 
-    public function getRequestedQuantity(): int
+    public function getRequestedQuantity(): int|float
     {
         return $this->requestedQuantity;
     }

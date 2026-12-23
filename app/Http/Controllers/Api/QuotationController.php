@@ -66,6 +66,8 @@ class QuotationController extends Controller
             ], 201);
         } catch (InsufficientStockException $e) {
             return $e->render($request);
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->getStatusCode());
         } catch (\Exception $e) {
             Log::error('Error al procesar solicitud de creación de cotización en el controlador: ' . $e->getMessage(), [
                 'request_data' => $request->validated(),
@@ -332,7 +334,7 @@ class QuotationController extends Controller
     public function list(Request $request)
     {
         $query = Quotation::query()
-            ->with(['client:id,name,last_name,identification', 'creator:id,name,username', 'lockedBy:id,name,username'])
+            ->with(['client:id,name,last_name,identification', 'creator:id,username', 'lockedBy:id,username'])
             ->withCount('products');
 
         $sortBy = $request->input('sortBy');
