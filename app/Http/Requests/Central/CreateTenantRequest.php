@@ -44,7 +44,7 @@ class CreateTenantRequest extends FormRequest
                 'min:3',
                 'max:50',
                 'regex:/^[a-z0-9_-]+$/',
-                Rule::unique("{$centralConn}.tenants", 'id'),
+                Rule::unique("{$centralConn}.tenants", 'id')->whereNull('deleted_at'),
             ],
             'company_name' => ['required', 'string', 'max:150'],
             'admin_name' => ['nullable', 'string', 'max:100'],
