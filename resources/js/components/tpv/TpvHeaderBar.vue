@@ -30,7 +30,7 @@ defineEmits([
 
 <template>
   <div>
-    <!-- Barra rápida de precotizaciones del día (disponible en modo precotización, híbrido o cuando están habilitadas) -->
+    <!-- Barra rápida de precotizaciones recientes (disponible en modo precotización, híbrido o cuando están habilitadas) -->
     <div
       v-if="!isLoadingInitialOrder && showQuotationsBar"
       class="d-flex flex-wrap justify-space-between align-center gap-2 mb-3 pa-2 px-3 rounded-lg border"
@@ -43,7 +43,7 @@ defineEmits([
           prepend-icon="tabler-file-invoice"
           @click="$emit('openQuotationsModal')"
         >
-          Precotizaciones hoy
+          Precotizaciones (48h)
           <VChip
             v-if="openQuotationsCount > 0"
             size="x-small"

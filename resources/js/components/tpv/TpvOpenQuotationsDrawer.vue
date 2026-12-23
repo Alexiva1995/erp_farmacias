@@ -52,8 +52,8 @@ const fetchQuotations = async (silent = false) => {
       emit('counts-updated', response.data.counts)
     }
   } catch (error) {
-    console.error('Error al cargar precotizaciones del día:', error)
-    if (!silent) toast.error('No se pudieron cargar las precotizaciones del día.')
+    console.error('Error al cargar precotizaciones:', error)
+    if (!silent) toast.error('No se pudieron cargar las precotizaciones.')
   } finally {
     if (!silent) loading.value = false
   }
@@ -63,7 +63,12 @@ const formatTime = (dateStr) => {
   if (!dateStr) return ''
   const parsed = new Date(dateStr.replace(' ', 'T'))
   if (Number.isNaN(parsed.getTime())) return ''
-  return parsed.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
+  return parsed.toLocaleString('es-VE', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 const clientDisplayName = (quotation) => {
@@ -221,7 +226,7 @@ defineExpose({ fetchQuotations })
             </VAvatar>
             <div>
               <VCardTitle class="text-h6 font-weight-bold mb-0">
-                Precotizaciones de Hoy
+                Precotizaciones (últimas 48h)
               </VCardTitle>
               <VCardSubtitle class="text-caption">
                 Selecciona una precotización abierta para abrirla en caja en su moneda original (USD, BS o COP).
@@ -307,7 +312,7 @@ defineExpose({ fetchQuotations })
             No hay precotizaciones en esta pestaña
           </div>
           <div class="text-caption mb-3">
-            Las precotizaciones creadas hoy aparecerán aquí automáticamente.
+            Las precotizaciones creadas en las últimas 48 horas aparecerán aquí automáticamente.
           </div>
           <VBtn
             v-if="activeTab === 'open'"
@@ -325,7 +330,7 @@ defineExpose({ fetchQuotations })
           <thead>
             <tr>
               <th>#</th>
-              <th>Hora</th>
+              <th>Fecha / Hora</th>
               <th>Cliente</th>
               <th>Moneda</th>
               <th>Ítems</th>

@@ -210,4 +210,45 @@ class QuotationTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $quotationId);
     }
+
+    public function test_today_quotations_includes_last_48_hours_only()
+    {
+        $user = User::create([
+            'name' => 'Test User 48h',
+            'username' => 'testuser48h',
+            'email' => 'test48h@example.com',
+            'password_hash' => bcrypt('password'),
+        ]);
+        $client = Client::create(['name' => 'Cliente 48h', 'identification' => 'V55555555']);
+
+        $recent = \App\Models\Quotation::create([
+            'currency' => 'USD',
+            'vat' => 0,
+            'total' => 25.00,
+            'status' => 'open',
+            'created_by' => $user->id,
+            'client_id' => $client->id,
+        ]);
+        \App\Models\Quotation::where('id', $recent->id)->update([
+            'created_at' => now()->subHours(36),
+        ]);
+
+        $expired = \App\Models\Quotation::create([
+            'currency' => 'USD',
+            'vat' => 0,
+            'total' => 40.00,
+            'status' => 'open',
+            'created_by' => $user->id,
+            'client_id' => $client->id,
+        ]);
+        \App\Models\Quotation::where('id', $expired->id)->update([
+            'created_at' => now()->subHours(49),
+        ]);
+
+        $response = $this->actingAs($user)->getJson('/api/tpv/quotations/today?status=open');
+        $response->assertStatus(200)
+            ->assertJsonPath('counts.open', 1)
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $recent->id);
+    }
 }

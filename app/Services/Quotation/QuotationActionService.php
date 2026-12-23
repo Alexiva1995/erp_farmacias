@@ -203,15 +203,14 @@ class QuotationActionService
     }
 
     /**
-     * Lista paginada de precotizaciones del día para la bandeja rápida del TPV.
+     * Lista paginada de precotizaciones de las últimas 48 horas para la bandeja rápida del TPV.
      */
     public function getTodayQuotations(?string $status = null, ?string $search = null, int $perPage = 20): array
     {
-        $todayStart = Carbon::today()->startOfDay();
-        $todayEnd = Carbon::today()->endOfDay();
+        $since = Carbon::now()->subHours(48);
 
         $baseQuery = Quotation::query()
-            ->whereBetween('created_at', [$todayStart, $todayEnd])
+            ->where('created_at', '>=', $since)
             ->where('status', '!=', QuotationStatus::DRAFT->value);
 
         // Contadores rápidos por estado para los badges del TPV

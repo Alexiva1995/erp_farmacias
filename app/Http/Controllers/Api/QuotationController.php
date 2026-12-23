@@ -190,7 +190,7 @@ class QuotationController extends Controller
     }
 
     /**
-     * Bandeja de precotizaciones del día actual con contadores por estado.
+     * Bandeja de precotizaciones de las últimas 48 horas con contadores por estado.
      */
     public function today(Request $request)
     {
