@@ -1,6 +1,6 @@
 <script setup>
 import { formatCurrency } from "@/utils/currencyFormatter";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useDisplay } from "vuetify";
 import Swal from "sweetalert2";
 
@@ -28,6 +28,34 @@ const declaredBsMobile = ref("");
 const declaredBsCard = ref("");
 
 const isBlind = computed(() => !!props.cashClosureData?.blind_cash_closure);
+
+// Precargar únicamente métodos electrónicos (transferencias, pago móvil y tarjetas) al abrir el cierre ciego;
+// los efectivos (COP y USD) permanecen en blanco para conteo manual del cajero.
+const preloadElectronicAmounts = () => {
+  if (!isBlind.value || !props.cashClosureData) return;
+
+  const data = props.cashClosureData;
+  const copTransfer = parseFloat(data.cop_transfer || 0);
+  const bsMobileTransfer = parseFloat(data.bs_transfer || 0) + parseFloat(data.bs_mobile || 0);
+  const bsCard = parseFloat(data.bs_card_debito || 0) + parseFloat(data.bs_card_credit || 0);
+
+  declaredCop.value = "";
+  declaredUsd.value = "";
+  declaredCredit.value = "";
+  declaredCopTransfer.value = copTransfer > 0 ? copTransfer.toFixed(2) : "";
+  declaredBsMobile.value = bsMobileTransfer > 0 ? bsMobileTransfer.toFixed(2) : "";
+  declaredBsCard.value = bsCard > 0 ? bsCard.toFixed(2) : "";
+};
+
+watch(
+  () => props.isDialogVisible,
+  (visible) => {
+    if (visible) {
+      preloadElectronicAmounts();
+    }
+  },
+  { immediate: true }
+);
 
 // Variables computadas que determinan si el método de pago tuvo movimiento real en el sistema
 const hasCopCash = computed(() => {
