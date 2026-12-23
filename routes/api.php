@@ -244,6 +244,12 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
         Route::post('/execute', [\App\Http\Controllers\Api\PskloudImportController::class, 'execute']);
     });
 
+    // Rutas de Importación Ensalud (paquete optimizado .zip con lotes y normalización)
+    Route::prefix('configuration/data-import/ensalud')->group(function () {
+        Route::post('/preview', [\App\Http\Controllers\Api\PskloudImportController::class, 'preview']);
+        Route::post('/execute', [\App\Http\Controllers\Api\PskloudImportController::class, 'execute']);
+    });
+
 
     // Rutas de Finanzas (Estado de Resultados) - Protegidas por autenticación
     Route::prefix("finances")->group(function () {
@@ -1537,19 +1543,37 @@ Route::prefix('central/saas')->middleware(['auth:sanctum', 'master_context', 'th
 Route::prefix('central/saas/sellers')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'index'])
         ->middleware('can:viewAny,App\Models\SaasSeller');
+    Route::get('/me', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'me'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/available-users', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'availableUsers'])
+        ->middleware('can:manageAccess,App\Models\SaasSeller');
+    Route::get('/compensation-rules', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'getGlobalCompensationRules'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::put('/compensation-rules', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'updateGlobalCompensationRules'])
+        ->middleware('can:manageCompensation,App\Models\SaasSeller');
     Route::get('/assignments', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'assignmentHistory'])
         ->middleware('can:viewAny,App\Models\SaasSeller');
     Route::post('/assign-tenant', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'assignTenant'])
         ->middleware('can:assignTenant,App\Models\SaasSeller');
     Route::get('/{id}', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'show'])
-        ->middleware('can:view,App\Models\SaasSeller');
+        ->whereNumber('id')
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
     Route::get('/{id}/portfolio', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'portfolio'])
-        ->middleware('can:viewAny,App\Models\SaasSeller');
+        ->whereNumber('id')
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/{id}/compensation', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'compensationSummary'])
+        ->whereNumber('id')
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::post('/{id}/reset-access-password', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'resetAccessPassword'])
+        ->whereNumber('id')
+        ->middleware('can:manageAccess,App\Models\SaasSeller');
     Route::post('/', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'store'])
         ->middleware('can:create,App\Models\SaasSeller');
     Route::put('/{id}', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'update'])
+        ->whereNumber('id')
         ->middleware('can:update,App\Models\SaasSeller');
     Route::delete('/{id}', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'destroy'])
+        ->whereNumber('id')
         ->middleware('can:delete,App\Models\SaasSeller');
 });
 

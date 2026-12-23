@@ -28,7 +28,8 @@ class PskloudImportService
     private array $rateDates = [];
 
     public function __construct(
-        protected MasterCatalogClientService $masterClient
+        protected MasterCatalogClientService $masterClient,
+        protected ProductNameStandardizationService $nameStandardizer
     ) {}
 
     /**
@@ -145,15 +146,33 @@ class PskloudImportService
      */
     public function readManifest(string $sourcePath): ?array
     {
+        return $this->readJsonFileFromPackage($sourcePath, 'manifest.json');
+    }
+
+    /**
+     * Lee el audit_report.json del paquete si existe (basura filtrada en la preparación).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function readAuditReport(string $sourcePath): ?array
+    {
+        return $this->readJsonFileFromPackage($sourcePath, 'audit_report.json');
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function readJsonFileFromPackage(string $sourcePath, string $fileName): ?array
+    {
         if (is_dir($sourcePath)) {
-            $mf = rtrim($sourcePath, '/\\') . DIRECTORY_SEPARATOR . 'manifest.json';
-            return is_file($mf) ? json_decode((string) file_get_contents($mf), true) : null;
+            $filePath = rtrim($sourcePath, '/\\') . DIRECTORY_SEPARATOR . $fileName;
+            return is_file($filePath) ? json_decode((string) file_get_contents($filePath), true) : null;
         }
 
         if (is_file($sourcePath) && str_ends_with(strtolower($sourcePath), '.zip')) {
             $zip = new ZipArchive();
             if ($zip->open($sourcePath) === true) {
-                $content = $zip->getFromName('manifest.json');
+                $content = $zip->getFromName($fileName);
                 $zip->close();
                 return $content !== false ? json_decode($content, true) : null;
             }
@@ -642,7 +661,13 @@ class PskloudImportService
         foreach ($rows as $row) {
             $code = trim((string) ($row['code'] ?? ''));
             $barcode = trim((string) ($row['barcode'] ?? $code));
-            $name = trim((string) ($row['name'] ?? ''));
+            $rawName = trim((string) ($row['name'] ?? ''));
+            $rawLab = isset($row['laboratory']) && is_string($row['laboratory']) ? trim($row['laboratory']) : null;
+            // Aplicar normalización canónica determinista sobre el nombre del paquete
+            $name = $this->nameStandardizer->normalizeDeterministic($rawName, $rawLab);
+            if ($name === '') {
+                $name = $rawName;
+            }
 
             $costUsd = max(0.0, round((float) ($row['cost_usd'] ?? 0), 4));
             $priceUsd = max(0.0, round((float) ($row['price_usd'] ?? 0), 4));
@@ -727,6 +752,17 @@ class PskloudImportService
                 }
             }
 
+            // Completar metadatos locales desde el paquete si el Catálogo Maestro no los aportó
+            if (empty($masterMeta['active_ingredient']) && !empty($row['active_ingredient'])) {
+                $normalizedIng = $this->nameStandardizer->normalizeActiveIngredient((string) $row['active_ingredient']);
+                if ($normalizedIng !== null) {
+                    $masterMeta['active_ingredient'] = $normalizedIng;
+                }
+            }
+            if (empty($masterMeta['unit_of_measure']) && !empty($row['unit_of_measure'])) {
+                $masterMeta['unit_of_measure'] = mb_substr(trim((string) $row['unit_of_measure']), 0, 50);
+            }
+
             if ($productId !== null) {
                 if (!$dryRun) {
                     $updatePayload = array_merge($masterMeta, [
@@ -741,19 +777,11 @@ class PskloudImportService
                     ]);
                     $updatePayload = array_intersect_key($updatePayload, $productColumns);
                     DB::table('products')->where('id', $productId)->update($updatePayload);
-                    // Crear lote inicial si el producto aún no tiene ningún lote registrado
+                    // Crear lotes iniciales si el producto aún no tiene ningún lote registrado
                     if ($stock > 0 && !isset($productsWithLots[$productId])) {
-                        $lotsToInsert[] = [
-                            'product_id' => $productId,
-                            'lot_number' => 'PSK-INICIAL',
-                            'expiration_date' => null,
-                            'quantity' => $stock,
-                            'status' => \App\Enums\ProductLotStatusEnum::AVAILABLE->value,
-                            'unit_cost' => $costUsd,
-                            'amount_usd' => round($costUsd * $stock, 2),
-                            'created_at' => $now,
-                            'updated_at' => $now,
-                        ];
+                        foreach ($this->buildProductLotRows($productId, $row, $stock, $costUsd, $now) as $lotRow) {
+                            $lotsToInsert[] = $lotRow;
+                        }
                         $productsWithLots[$productId] = true;
                     }
                 }
@@ -791,22 +819,17 @@ class PskloudImportService
                     $existingIds[$productId] = true;
 
                     if ($stock > 0) {
-                        $lotsToInsert[] = [
-                            'product_id' => $productId,
-                            'lot_number' => 'PSK-INICIAL',
-                            'expiration_date' => null,
-                            'quantity' => $stock,
-                            'status' => \App\Enums\ProductLotStatusEnum::AVAILABLE->value,
-                            'unit_cost' => $costUsd,
-                            'amount_usd' => round($costUsd * $stock, 2),
-                            'created_at' => $now,
-                            'updated_at' => $now,
-                        ];
+                        foreach ($this->buildProductLotRows($productId, $row, $stock, $costUsd, $now) as $lotRow) {
+                            $lotsToInsert[] = $lotRow;
+                        }
                     }
                 } else {
                     $productId = $masterId ?? 0;
                     if ($stock > 0) {
-                        $stats['lots_created']++;
+                        $lotsCount = (isset($row['lots']) && is_array($row['lots']) && !empty($row['lots']))
+                            ? count($row['lots'])
+                            : 1;
+                        $stats['lots_created'] += $lotsCount;
                     }
                 }
                 $existingByBarcode[$barcode] = $productId;
@@ -1182,6 +1205,63 @@ class PskloudImportService
             return 0.0;
         }
         return round($value, 2);
+    }
+
+    /**
+     * Construye las filas de product_lots desde los lotes explícitos del paquete o el lote inicial por defecto.
+     *
+     * @param array<string, mixed> $row
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildProductLotRows(int $productId, array $row, float $stock, float $costUsd, Carbon $now): array
+    {
+        $explicitLots = $row['lots'] ?? null;
+        if (is_array($explicitLots) && !empty($explicitLots)) {
+            $rows = [];
+            foreach ($explicitLots as $lot) {
+                if (!is_array($lot)) {
+                    continue;
+                }
+                $qty = max(0.0, round((float) ($lot['quantity'] ?? 0), 4));
+                if ($qty <= 0) {
+                    continue;
+                }
+                $lotNum = trim((string) ($lot['lot_number'] ?? ''));
+                if ($lotNum === '' || $lotNum === '-' || $lotNum === '.') {
+                    $lotNum = 'SIN-LOTE';
+                }
+                $expDate = trim((string) ($lot['expiration_date'] ?? ''));
+                $expDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', $expDate) ? $expDate : null;
+                $lotCost = max(0.0, round((float) ($lot['unit_cost'] ?? $costUsd), 4));
+
+                $rows[] = [
+                    'product_id' => $productId,
+                    'lot_number' => mb_substr($lotNum, 0, 100),
+                    'expiration_date' => $expDate,
+                    'quantity' => $qty,
+                    'status' => \App\Enums\ProductLotStatusEnum::AVAILABLE->value,
+                    'unit_cost' => $lotCost,
+                    'amount_usd' => round($lotCost * $qty, 2),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+            if (!empty($rows)) {
+                return $rows;
+            }
+        }
+
+        return [[
+            'product_id' => $productId,
+            'lot_number' => 'PSK-INICIAL',
+            'expiration_date' => null,
+            'quantity' => $stock,
+            'status' => \App\Enums\ProductLotStatusEnum::AVAILABLE->value,
+            'unit_cost' => $costUsd,
+            'amount_usd' => round($costUsd * $stock, 2),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]];
     }
 
     /**

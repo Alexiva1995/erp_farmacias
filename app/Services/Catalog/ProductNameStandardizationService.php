@@ -34,6 +34,135 @@ class ProductNameStandardizationService
     }
 
     /**
+     * Normalizar de forma determinista el nombre de un producto al estándar canónico del ERP
+     * (mayúsculas limpias, unidades pegadas al número, glosario cerrado de formas farmacéuticas,
+     * separador "X " y exclusión del laboratorio dentro del nombre).
+     */
+    public function normalizeDeterministic(string $name, ?string $laboratory = null): string
+    {
+        $text = preg_replace('/\s+/u', ' ', trim($name)) ?? trim($name);
+        if ($text === '') {
+            return '';
+        }
+
+        $text = mb_strtoupper($text, 'UTF-8');
+
+        // Normalizar comas decimales en concentraciones (ej. 0,9% -> 0.9%, 4,5 G -> 4.5 G)
+        $text = preg_replace('/(\d),(\d)/u', '$1.$2', $text) ?? $text;
+
+        // Limpiar espacios internos en paréntesis: "( BREXIN )" -> "(BREXIN)"
+        $text = preg_replace('/\(\s+/u', '(', $text) ?? $text;
+        $text = preg_replace('/\s+\)/u', ')', $text) ?? $text;
+
+        // Corregir errores tipográficos frecuentes de catálogos legados
+        $typoReplacements = [
+            '/\bACETAMINOFEM\b/u' => 'ACETAMINOFEN',
+            '/\bMLO\b/u' => 'ML',
+            '/\bMINERALUSO\b/u' => 'MINERAL USO',
+            '/\bVTAMINA\b/u' => 'VITAMINA',
+        ];
+        foreach ($typoReplacements as $pattern => $replacement) {
+            $text = preg_replace($pattern, $replacement, $text) ?? $text;
+        }
+
+        // Remover el nombre del laboratorio al final o como token aislado si está presente en el nombre
+        if ($laboratory !== null && trim($laboratory) !== '') {
+            $labClean = mb_strtoupper(preg_replace('/\s+/u', ' ', trim($laboratory)) ?? '', 'UTF-8');
+            $labShort = preg_replace('/\b(LABORATORIOS?|LAB\.?|PRODUCTOS|C\.?A\.?|S\.?A\.?|S\.?R\.?L\.?|MEDICAL GROUP)\b/u', '', $labClean) ?? $labClean;
+            $labCandidates = array_unique(array_filter([
+                trim($labClean),
+                trim(preg_replace('/\s+/u', ' ', $labShort) ?? ''),
+            ], static fn (string $c): bool => mb_strlen($c, 'UTF-8') >= 3));
+
+            foreach ($labCandidates as $candidate) {
+                $quoted = preg_quote($candidate, '/');
+                $withoutLab = preg_replace('/(?:\s*[-–\/]\s*|\s+)' . $quoted . '\b/u', '', $text) ?? $text;
+                if (trim($withoutLab) !== '') {
+                    $text = trim($withoutLab);
+                }
+            }
+        }
+
+        // Unificar concentraciones compuestas con barra: "180 MG / 5 ML" -> "180MG/5ML", "100 MG / ML" -> "100MG/ML"
+        $text = preg_replace('/(\d+(?:\.\d+)?)\s*(MG|MCG|UG|G|GR|ML|CC|UI|MEQ|%)\s*\/\s*(\d+(?:\.\d+)?)\s*(ML|CC|G|GR|L|AMP|TAB|CAP)\b/u', '$1$2/$3$4', $text) ?? $text;
+        $text = preg_replace('/(\d+(?:\.\d+)?)\s*(MG|MCG|UG|G|GR|UI|MEQ)\s*\/\s*(ML|CC|G|L)\b/u', '$1$2/$3', $text) ?? $text;
+
+        // Pegar unidades y porcentajes al número: "500 MG" -> "500MG", "5 %" -> "5%", "20 GR" -> "20G"
+        $text = preg_replace('/(\d+(?:\.\d+)?)\s*%/u', '$1%', $text) ?? $text;
+        $text = preg_replace('/(\d+(?:\.\d+)?)\s*(MG|MCG|UG|ML|CC|UI|MEQ|KG|CM|MM)\b/u', '$1$2', $text) ?? $text;
+        $text = preg_replace('/(\d+(?:\.\d+)?)\s*(?:GRS?|GRAMOS?)\b/u', '$1G', $text) ?? $text;
+        $text = preg_replace('/(\d+(?:\.\d+)?)\s*G\b/u', '$1G', $text) ?? $text;
+        $text = preg_replace('/(\d+(?:\.\d+)?)\s*GR\b/u', '$1G', $text) ?? $text;
+
+        // Separar cantidad pegada antes de aplicar glosario de formas: "X10TABLETAS" -> "X 10 TABLETAS"
+        $text = preg_replace('/\bX\s*(\d+(?:\.\d+)?)([A-ZÁÉÍÓÚÑ]+)/u', 'X $1 $2', $text) ?? $text;
+        $text = preg_replace('/\bX\s*(\d+(?:\.\d+)?)\b/u', 'X $1', $text) ?? $text;
+
+        // Aplicar glosario cerrado de formas farmacéuticas (ALLOWED_FORMS)
+        $formReplacements = [
+            '/\bCOMPRIMIDOS?\s+RECUBIERTOS?\b/u' => 'COMP',
+            '/\bCOMPRIMIDOS?\s+MASTICABLES?\b/u' => 'COMP',
+            '/\bCOMPRIMIDOS?\s+EFERVESCENTES?\b/u' => 'COMP',
+            '/\bCOMPRIMIDOS?\b/u' => 'COMP',
+            '/\bTABLETAS?\s+RECUBIERTAS?\b/u' => 'TAB',
+            '/\bTABLETAS?\s+MASTICABLES?\b/u' => 'TAB',
+            '/\bTABLETAS?\s+EFERVESCENTES?\b/u' => 'TAB',
+            '/\bTABLETAS?\b/u' => 'TAB',
+            '/\bC[AÁ]PSULAS?\s+BLANDAS?\b/u' => 'CAP',
+            '/\bC[AÁ]PSULAS?\b/u' => 'CAP',
+            '/\bAMPOLLAS?\b/u' => 'AMP',
+            '/\bJARABES?\b/u' => 'JBE',
+            '/\bSUSPENSI[OÓ]N(?:ES)?\b/u' => 'SUSP',
+            '/\bSOLUCI[OÓ]N(?:ES)?\b/u' => 'SOL',
+            '/\bCREMAS?\b/u' => 'CREM',
+            '/\bUNG[UÜ]ENTOS?\b/u' => 'UNG',
+            '/\bGOTAS?\b/u' => 'GOT',
+            '/\bSUPOSITORIOS?\b/u' => 'SUP',
+            '/\bSOBRES?\b/u' => 'SOB',
+            '/\bFRASCOS?\b/u' => 'FCO',
+            '/\b[OÓ]VULOS?\b/u' => 'OVU',
+            '/\bINYECTABLES?\b/u' => 'INJ',
+            '/\bLOCI[OÓ]N(?:ES)?\b/u' => 'LOC',
+            '/\b(?:SHAMPOO|CHAMP[UÚ])\b/u' => 'SHAMP',
+            '/\bJAB[OÓ]N(?:ES)?\b/u' => 'JAB',
+            '/\bPOLVOS?\b/u' => 'POLV',
+            '/\bPOMADAS?\b/u' => 'POM',
+            '/\bEMULSI[OÓ]N(?:ES)?\b/u' => 'EMUL',
+            '/\bELIXIR(?:ES)?\b/u' => 'ELIX',
+            '/\bGRAGEAS?\b/u' => 'GRAG',
+            '/\bBL[IÍ]STER(?:ES)?\b/u' => 'BLIS',
+            '/\bUNIDADES\b/u' => 'UNI',
+        ];
+        foreach ($formReplacements as $pattern => $replacement) {
+            $text = preg_replace($pattern, $replacement, $text) ?? $text;
+        }
+
+        // Normalizar separador de cantidad: "X10TAB" -> "X 10 TAB", "X10" -> "X 10", "X 10" -> "X 10"
+        $text = preg_replace('/\bX\s*(\d+(?:\.\d+)?)(TAB|COMP|CAP|AMP|SOB|UNI|ML|G|CC)?\b/u', 'X $1 $2', $text) ?? $text;
+        $text = preg_replace('/\bX\s+(\d+(?:\.\d+)?)\s+(ML|G|CC)\b/u', 'X $1$2', $text) ?? $text;
+
+        // Colapsar espacios y limpiar puntuación residual en bordes
+        $text = preg_replace('/\s+/u', ' ', trim($text)) ?? trim($text);
+        $text = trim($text, " -–/|.,;:");
+
+        return mb_substr($text, 0, 255);
+    }
+
+    /**
+     * Normalizar principio activo en mayúsculas y sin tildes.
+     */
+    public function normalizeActiveIngredient(?string $value): ?string
+    {
+        $clean = $this->cleanActiveIngredient($value);
+        if ($clean === null) {
+            return null;
+        }
+
+        $clean = preg_replace('/\bACETAMINOFEM\b/u', 'ACETAMINOFEN', $clean) ?? $clean;
+        return mb_substr($clean, 0, 255);
+    }
+
+    /**
      * Obtener el nombre de la conexión al catálogo maestro sin fallback silencioso a central.
      */
     public function getMasterConnection(): string

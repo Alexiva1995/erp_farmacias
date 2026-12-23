@@ -118,6 +118,10 @@ export default [
             title: 'PSKloud',
             to: 'configuration-import-pskloud',
           },
+          {
+            title: 'Ensalud',
+            to: 'configuration-import-ensalud',
+          },
         ],
       },
       {

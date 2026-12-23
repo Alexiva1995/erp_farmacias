@@ -21,6 +21,7 @@ class PskloudImportResource extends JsonResource
             'message' => $this->resource['message'] ?? null,
             'dry_run' => (bool) ($this->resource['dry_run'] ?? false),
             'manifest' => $this->resource['manifest'] ?? null,
+            'audit_report' => $this->resource['audit_report'] ?? null,
             'stats' => $this->resource['stats'] ?? null,
         ];
     }

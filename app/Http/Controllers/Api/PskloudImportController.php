@@ -41,8 +41,9 @@ class PskloudImportController extends Controller
             }
 
             return (new PskloudImportResource([
-                'message' => 'Paquete PSKloud analizado correctamente.',
+                'message' => 'Paquete analizado correctamente.',
                 'manifest' => $manifest,
+                'audit_report' => $this->service->readAuditReport($fullPath),
             ]))->response();
         } finally {
             @unlink($fullPath);
