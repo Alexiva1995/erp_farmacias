@@ -456,7 +456,7 @@ class DronenaApiService implements DronenaApiServiceInterface
         $clientCode = $this->resolveClientCode($connection);
         $formattedDate = $this->formatDronenaDate($date);
 
-        $raw = $this->requestJson($connection, 'GET', "/REST/Cloud/Venta/{$sede}/{$formattedDate}/Factura/Cliente/{$clientCode}");
+        $raw = $this->requestJson($connection, 'GET', "/REST/Cloud/Venta/{$sede}/{$formattedDate}/Facturas/Cliente/{$clientCode}");
         $items = $this->extractList($raw, ['Facturas.Factura', 'Factura', 'Facturas']);
 
         return array_map(fn (array $item): array => [
@@ -1209,7 +1209,12 @@ class DronenaApiService implements DronenaApiServiceInterface
         }
 
         $body = trim($response->body());
+        if ($body !== '') {
+            return substr($body, 0, 300);
+        }
 
-        return $body !== '' ? substr($body, 0, 300) : 'Sin detalle de error del servidor';
+        $reason = trim($response->reason());
+
+        return $reason !== '' ? $reason : 'Sin detalle de error del servidor';
     }
 }
