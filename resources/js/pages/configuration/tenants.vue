@@ -11,6 +11,7 @@ import SaasLicenseDrawer from '@/components/saas/SaasLicenseDrawer.vue'
 const brandingStore = useBrandingStore()
 const isTenantInstance = computed(() => Boolean(brandingStore.settings.is_tenant))
 const isMasterContext = computed(() => brandingStore.isMaster)
+const isRestrictedTenant = computed(() => isTenantInstance.value && !isMasterContext.value)
 
 // Estado compartido entre los paneles ejecutivos SaaS
 const saasSellers = ref([])
@@ -1309,14 +1310,14 @@ const refreshAllSaasData = async () => {
 
 onMounted(() => {
   fetchVerticalPresets()
-  if (!isTenantInstance.value) {
+  if (!isRestrictedTenant.value) {
     refreshAllSaasData()
   }
 })
 </script>
 
 <template>
-  <div v-if="isTenantInstance">
+  <div v-if="isRestrictedTenant">
     <VAlert
       type="warning"
       variant="tonal"
