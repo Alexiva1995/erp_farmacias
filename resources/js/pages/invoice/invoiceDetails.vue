@@ -1431,8 +1431,18 @@ const toggleScannerMode = () => {
   }
 };
 
+// Ventana temporal de 24 horas para permitir finalizar facturas pendientes con discrepancia de montos
+const TEMP_ALLOW_MISMATCH_FINALIZE_UNTIL = new Date(
+  "2026-12-24T15:30:00-04:00",
+).getTime();
+
+const isTempMismatchFinalizeAllowed = () =>
+  Date.now() < TEMP_ALLOW_MISMATCH_FINALIZE_UNTIL;
+
 const handleFinalizeInvoice = async () => {
-  if (isTotalMismatch.value) {
+  const allowMismatch = isTempMismatchFinalizeAllowed();
+
+  if (!allowMismatch && isTotalMismatch.value) {
     toast.error(
       `El total de productos (${formatCurrency(
         editableDetailsTotal.value,
@@ -1446,7 +1456,7 @@ const handleFinalizeInvoice = async () => {
     return;
   }
 
-  if (isTaxAmountMismatch.value) {
+  if (!allowMismatch && isTaxAmountMismatch.value) {
     toast.error(
       `El monto de IVA de los productos (${formatCurrency(
         editableDetailsTaxAmount.value,
