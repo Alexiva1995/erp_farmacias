@@ -43,7 +43,7 @@ defineEmits([
           prepend-icon="tabler-file-invoice"
           @click="$emit('openQuotationsModal')"
         >
-          Precotizaciones (48h)
+          Precotizaciones (24h)
           <VChip
             v-if="openQuotationsCount > 0"
             size="x-small"

@@ -226,7 +226,7 @@ defineExpose({ fetchQuotations })
             </VAvatar>
             <div>
               <VCardTitle class="text-h6 font-weight-bold mb-0">
-                Precotizaciones (últimas 48h)
+                Precotizaciones (últimas 24h)
               </VCardTitle>
               <VCardSubtitle class="text-caption">
                 Selecciona una precotización abierta para abrirla en caja en su moneda original (USD, BS o COP).
@@ -312,7 +312,7 @@ defineExpose({ fetchQuotations })
             No hay precotizaciones en esta pestaña
           </div>
           <div class="text-caption mb-3">
-            Las precotizaciones creadas en las últimas 48 horas aparecerán aquí automáticamente.
+            Las precotizaciones creadas en las últimas 24 horas aparecerán aquí automáticamente.
           </div>
           <VBtn
             v-if="activeTab === 'open'"

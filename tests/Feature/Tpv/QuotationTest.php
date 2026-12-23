@@ -211,15 +211,15 @@ class QuotationTest extends TestCase
             ->assertJsonPath('data.0.id', $quotationId);
     }
 
-    public function test_today_quotations_includes_last_48_hours_only()
+    public function test_today_quotations_includes_last_24_hours_only()
     {
         $user = User::create([
-            'name' => 'Test User 48h',
-            'username' => 'testuser48h',
-            'email' => 'test48h@example.com',
+            'name' => 'Test User 24h',
+            'username' => 'testuser24h',
+            'email' => 'test24h@example.com',
             'password_hash' => bcrypt('password'),
         ]);
-        $client = Client::create(['name' => 'Cliente 48h', 'identification' => 'V55555555']);
+        $client = Client::create(['name' => 'Cliente 24h', 'identification' => 'V55555555']);
 
         $recent = \App\Models\Quotation::create([
             'currency' => 'USD',
@@ -230,7 +230,7 @@ class QuotationTest extends TestCase
             'client_id' => $client->id,
         ]);
         \App\Models\Quotation::where('id', $recent->id)->update([
-            'created_at' => now()->subHours(36),
+            'created_at' => now()->subHours(12),
         ]);
 
         $expired = \App\Models\Quotation::create([
@@ -242,7 +242,7 @@ class QuotationTest extends TestCase
             'client_id' => $client->id,
         ]);
         \App\Models\Quotation::where('id', $expired->id)->update([
-            'created_at' => now()->subHours(49),
+            'created_at' => now()->subHours(25),
         ]);
 
         $response = $this->actingAs($user)->getJson('/api/tpv/quotations/today?status=open');

@@ -203,11 +203,11 @@ class QuotationActionService
     }
 
     /**
-     * Lista paginada de precotizaciones de las últimas 48 horas para la bandeja rápida del TPV.
+     * Lista paginada de precotizaciones de las últimas 24 horas para la bandeja rápida del TPV.
      */
     public function getTodayQuotations(?string $status = null, ?string $search = null, int $perPage = 20): array
     {
-        $since = Carbon::now()->subHours(48);
+        $since = Carbon::now()->subHours(24);
 
         $baseQuery = Quotation::query()
             ->where('created_at', '>=', $since)
