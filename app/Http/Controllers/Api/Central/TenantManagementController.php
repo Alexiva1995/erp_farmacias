@@ -27,7 +27,7 @@ class TenantManagementController extends Controller
     /**
      * Listado de tenants registrados y bases de datos físicas en MySQL (incluyendo huérfanas).
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         try {
             // Auto-reparar registros y usuarios si aplica antes del listado
@@ -46,7 +46,8 @@ class TenantManagementController extends Controller
                 }
             }
 
-            $allTenants = $this->managementService->listAllTenantsAndOrphans();
+            $filters = $request->only(['seller_id', 'plan', 'status', 'vertical', 'search']);
+            $allTenants = $this->managementService->listAllTenantsAndOrphans($filters);
 
             return response()->json([
                 'data' => $allTenants,

@@ -35,6 +35,8 @@ class CreateTenantRequest extends FormRequest
 
         $allowedVerticals = array_unique(array_merge(BusinessVerticalEnum::values(), $customKeys));
 
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+
         return [
             'tenant_id' => [
                 'required',
@@ -42,10 +44,11 @@ class CreateTenantRequest extends FormRequest
                 'min:3',
                 'max:50',
                 'regex:/^[a-z0-9_-]+$/',
+                Rule::unique("{$centralConn}.tenants", 'id'),
             ],
-            'company_name' => ['required', 'string', 'max:255'],
+            'company_name' => ['required', 'string', 'max:150'],
             'admin_name' => ['nullable', 'string', 'max:100'],
-            'admin_email' => ['required', 'email', 'max:255'],
+            'admin_email' => ['required', 'email', 'max:150'],
             'password' => ['required', 'string', 'min:6', 'max:100'],
             'domain' => ['nullable', 'string', 'max:100'],
             'vertical' => [
@@ -54,11 +57,12 @@ class CreateTenantRequest extends FormRequest
                 Rule::in($allowedVerticals),
             ],
             'plan' => ['nullable', 'string', 'max:50'],
-            'billing_cycle' => ['nullable', 'string', 'in:monthly,quarterly,annual,lifetime'],
-            'status' => ['nullable', 'string', 'in:trial,active,past_due,suspended,cancelled'],
+            'billing_cycle' => ['nullable', 'string', 'in:monthly,quarterly,semiannual,annual,lifetime'],
+            'status' => ['nullable', 'string', 'in:trial,active,grace,past_due,suspended,cancelled'],
             'monthly_price' => ['nullable', 'numeric', 'min:0'],
             'billing_date' => ['nullable', 'date'],
             'contact_phone' => ['nullable', 'string', 'max:50'],
+            'seller_id' => ['nullable', 'integer', Rule::exists("{$centralConn}.saas_sellers", 'id')->whereNull('deleted_at')],
             'seller_name' => ['nullable', 'string', 'max:100'],
             'max_users' => ['nullable', 'integer', 'min:1', 'max:10000'],
             'max_branches' => ['nullable', 'integer', 'min:1', 'max:500'],
@@ -81,6 +85,7 @@ class CreateTenantRequest extends FormRequest
             'admin_email' => 'correo electrónico',
             'password' => 'contraseña',
             'vertical' => 'vertical de negocio',
+            'seller_id' => 'vendedor o asesor',
         ];
     }
 }

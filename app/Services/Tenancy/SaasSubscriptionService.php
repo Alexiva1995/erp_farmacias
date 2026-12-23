@@ -14,6 +14,7 @@ use App\Mail\PaymentProcessedMail;
 use App\Models\GeneralSetting;
 use App\Models\SaasPlan;
 use App\Models\SaasSeller;
+use App\Models\SaasSellerAssignment;
 use App\Models\SaasSubscription;
 use App\Models\SaasSubscriptionPayment;
 use App\Models\Tenant;
@@ -134,6 +135,21 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
         $maxUsers = (int) ($overrides['max_users'] ?? $existing?->max_users ?? $planModel?->max_users ?? 5);
         $maxBranches = (int) ($overrides['max_branches'] ?? $tenant->max_branches ?? $existing?->max_branches ?? $planModel?->max_branches ?? 1);
 
+        $resolvedSellerId = array_key_exists('seller_id', $overrides)
+            ? (!empty($overrides['seller_id']) ? (int) $overrides['seller_id'] : null)
+            : ($tenant->seller_id !== null ? (int) $tenant->seller_id : $existing?->seller_id);
+
+        if ($resolvedSellerId !== null) {
+            $resolvedSellerName = SaasSeller::where('id', $resolvedSellerId)->value('name')
+                ?? (!empty($overrides['seller_name']) ? (string) $overrides['seller_name'] : $existing?->seller_name);
+        } elseif (array_key_exists('seller_id', $overrides)) {
+            $resolvedSellerName = !empty($overrides['seller_name']) ? (string) $overrides['seller_name'] : null;
+        } else {
+            $resolvedSellerName = array_key_exists('seller_name', $overrides)
+                ? ($overrides['seller_name'] ?: null)
+                : $existing?->seller_name;
+        }
+
         $attributes = [
             'company_name' => (string) ($overrides['company_name'] ?? $tenant->company_name ?? $tenant->id),
             'contact_name' => $overrides['contact_name'] ?? $overrides['admin_name'] ?? $existing?->contact_name,
@@ -157,10 +173,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             'module_overrides' => array_key_exists('module_overrides', $overrides)
                 ? $overrides['module_overrides']
                 : $existing?->module_overrides,
-            'seller_id' => array_key_exists('seller_id', $overrides)
-                ? ($overrides['seller_id'] !== null ? (int) $overrides['seller_id'] : null)
-                : ($tenant->seller_id ?? $existing?->seller_id),
-            'seller_name' => $overrides['seller_name'] ?? $existing?->seller_name,
+            'seller_id' => $resolvedSellerId,
+            'seller_name' => $resolvedSellerName,
             'notes' => $overrides['notes'] ?? $existing?->notes,
         ];
 
@@ -174,7 +188,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
     /**
      * @inheritDoc
      */
-    public function getDashboardMetrics(): array
+    public function getDashboardMetrics(array $filters = []): array
     {
         if (!$this->hasSaasTables()) {
             return [
@@ -214,6 +228,22 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
         if (!empty($masterTenantIds)) {
             $subscriptions = $subscriptions->reject(
                 fn (SaasSubscription $sub) => $sub->tenant_id !== null && in_array($sub->tenant_id, $masterTenantIds, true)
+            )->values();
+        }
+
+        $sellerFilter = $filters['seller_id'] ?? null;
+        $filterUnassigned = $sellerFilter === 'unassigned' || $sellerFilter === 'null';
+        $sellerFilterId = (!$filterUnassigned && is_numeric($sellerFilter) && (int) $sellerFilter > 0)
+            ? (int) $sellerFilter
+            : null;
+
+        if ($filterUnassigned) {
+            $subscriptions = $subscriptions->filter(
+                fn (SaasSubscription $sub) => ($sub->seller_id ?? $sub->tenant?->seller_id) === null
+            )->values();
+        } elseif ($sellerFilterId !== null) {
+            $subscriptions = $subscriptions->filter(
+                fn (SaasSubscription $sub) => (int) ($sub->seller_id ?? $sub->tenant?->seller_id ?? 0) === $sellerFilterId
             )->values();
         }
 
@@ -269,14 +299,38 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
         }
 
         $startOfMonth = Carbon::now()->startOfMonth();
-        $collectedThisMonth = (float) SaasSubscriptionPayment::query()
+        $collectedQuery = SaasSubscriptionPayment::query()
             ->where('status', 'approved')
-            ->where('paid_at', '>=', $startOfMonth)
-            ->sum('amount_usd');
+            ->where('paid_at', '>=', $startOfMonth);
 
-        $pendingApprovalsCount = (int) SaasSubscriptionPayment::query()
-            ->where('status', 'pending')
-            ->count();
+        $pendingQuery = SaasSubscriptionPayment::query()
+            ->where('status', 'pending');
+
+        if ($filterUnassigned) {
+            $applyUnassigned = static function ($query): void {
+                $query->where(function ($q) {
+                    $q->whereHas('invoice', fn ($iq) => $iq->whereNull('seller_id'))
+                        ->orWhere(function ($sq) {
+                            $sq->whereNull('saas_invoice_id')
+                                ->whereHas('subscription', fn ($subQ) => $subQ->whereNull('seller_id'));
+                        });
+                });
+            };
+            $applyUnassigned($collectedQuery);
+            $applyUnassigned($pendingQuery);
+        } elseif ($sellerFilterId !== null) {
+            $applySeller = static function ($query) use ($sellerFilterId): void {
+                $query->where(function ($q) use ($sellerFilterId) {
+                    $q->whereHas('invoice', fn ($iq) => $iq->where('seller_id', $sellerFilterId))
+                        ->orWhereHas('subscription', fn ($sq) => $sq->where('seller_id', $sellerFilterId));
+                });
+            };
+            $applySeller($collectedQuery);
+            $applySeller($pendingQuery);
+        }
+
+        $collectedThisMonth = (float) $collectedQuery->sum('amount_usd');
+        $pendingApprovalsCount = (int) $pendingQuery->count();
 
         return [
             'mrr_usd' => round($mrrUsd, 2),
@@ -676,6 +730,9 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             }
 
             $isMaster = $tenant ? $tenant->isMaster() : $subscription->isMasterTenant();
+            $previousSellerId = $tenant?->seller_id !== null
+                ? (int) $tenant->seller_id
+                : ($subscription->seller_id !== null ? (int) $subscription->seller_id : null);
             $update = [];
 
             if (array_key_exists('plan_code', $data)) {
@@ -761,8 +818,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 if ($sellerId !== null) {
                     $sellerName = SaasSeller::where('id', $sellerId)->value('name');
                     $update['seller_name'] = $data['seller_name'] ?? $sellerName ?? $subscription->seller_name;
-                } elseif (array_key_exists('seller_name', $data)) {
-                    $update['seller_name'] = $data['seller_name'];
+                } else {
+                    $update['seller_name'] = !empty($data['seller_name']) ? (string) $data['seller_name'] : null;
                 }
             } elseif (array_key_exists('seller_name', $data)) {
                 $update['seller_name'] = $data['seller_name'];
@@ -795,6 +852,26 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 if ($tenantChanged) {
                     $tenant->save();
                 }
+            }
+
+            if (
+                !$isMaster
+                && array_key_exists('seller_id', $update)
+                && $previousSellerId !== $update['seller_id']
+                && Schema::connection($this->centralConnection())->hasTable('saas_seller_assignments')
+            ) {
+                $actor = auth()->user();
+                SaasSellerAssignment::create([
+                    'tenant_id' => (string) $subscription->tenant_id,
+                    'previous_seller_id' => $previousSellerId,
+                    'new_seller_id' => $update['seller_id'],
+                    'reason' => !empty($data['seller_assignment_reason'])
+                        ? (string) $data['seller_assignment_reason']
+                        : 'Actualización desde Ficha de Licencia',
+                    'assigned_by' => $actor?->id ? (int) $actor->id : null,
+                    'assigned_by_name' => $actor?->username ?? $actor?->name ?? $actor?->email ?? 'Sistema',
+                    'assigned_at' => now(),
+                ]);
             }
 
             $this->flushTenantSubscriptionCache($tenantId);

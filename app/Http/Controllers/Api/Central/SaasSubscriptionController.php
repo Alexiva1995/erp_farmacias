@@ -31,10 +31,14 @@ class SaasSubscriptionController extends Controller
     /**
      * Obtener métricas financieras y operativas de suscripciones (MRR, ARR, vencimientos).
      */
-    public function metrics(): JsonResponse
+    public function metrics(Request $request): JsonResponse
     {
+        $filters = [
+            'seller_id' => $request->input('seller_id'),
+        ];
+
         return response()->json([
-            'data' => $this->subscriptionService->getDashboardMetrics(),
+            'data' => $this->subscriptionService->getDashboardMetrics($filters),
         ]);
     }
 
@@ -96,6 +100,7 @@ class SaasSubscriptionController extends Controller
     {
         $filters = [
             'tenant_id' => $request->input('tenant_id'),
+            'seller_id' => $request->input('seller_id'),
             'status' => $request->input('status'),
             'search' => $request->input('search'),
         ];

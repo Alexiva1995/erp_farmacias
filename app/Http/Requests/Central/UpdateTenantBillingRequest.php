@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Central;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateTenantBillingRequest extends FormRequest
 {
@@ -23,10 +24,12 @@ class UpdateTenantBillingRequest extends FormRequest
      */
     public function rules(): array
     {
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+
         return [
             'plan' => ['required', 'string', 'max:50'],
-            'billing_cycle' => ['nullable', 'string', 'in:monthly,quarterly,annual,lifetime'],
-            'status' => ['nullable', 'string', 'in:trial,active,past_due,suspended,cancelled'],
+            'billing_cycle' => ['nullable', 'string', 'in:monthly,quarterly,semiannual,annual,lifetime'],
+            'status' => ['nullable', 'string', 'in:trial,active,grace,past_due,suspended,cancelled'],
             'monthly_price' => ['required', 'numeric', 'min:0'],
             'billing_date' => ['nullable', 'date'],
             'grace_period_ends_at' => ['nullable', 'date'],
@@ -37,6 +40,7 @@ class UpdateTenantBillingRequest extends FormRequest
             'contact_name' => ['nullable', 'string', 'max:150'],
             'contact_email' => ['nullable', 'email', 'max:150'],
             'contact_phone' => ['nullable', 'string', 'max:50'],
+            'seller_id' => ['nullable', 'integer', Rule::exists("{$centralConn}.saas_sellers", 'id')->whereNull('deleted_at')],
             'seller_name' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
         ];

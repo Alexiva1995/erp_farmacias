@@ -155,7 +155,11 @@ const loadDashboard = async () => {
   loadError.value = ''
   try {
     const [subRes, invRes] = await Promise.all([
-      axios.get('/central/saas/metrics'),
+      axios.get('/central/saas/metrics', {
+        params: {
+          seller_id: filters.seller_id || undefined,
+        },
+      }),
       axios.get('/central/saas/invoices/metrics', {
         params: {
           from: filters.from || undefined,

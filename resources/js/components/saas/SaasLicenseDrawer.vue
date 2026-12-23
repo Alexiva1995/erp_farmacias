@@ -103,9 +103,8 @@ const planOptions = computed(() => {
     }))
   }
   return [
-    { title: 'Básico (basic)', value: 'basic' },
-    { title: 'Profesional (pro)', value: 'pro' },
-    { title: 'Enterprise (enterprise)', value: 'enterprise' },
+    { title: 'Esencial (basic)', value: 'basic' },
+    { title: 'Pro (pro)', value: 'pro' },
   ]
 })
 

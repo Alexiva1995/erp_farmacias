@@ -24,9 +24,10 @@ class TenantManagementService
     /**
      * Listar todos los tenants registrados y detectar bases de datos huérfanas en MySQL.
      *
+     * @param array<string, mixed> $filters
      * @return array<int, array<string, mixed>>
      */
-    public function listAllTenantsAndOrphans(): array
+    public function listAllTenantsAndOrphans(array $filters = []): array
     {
         $result = [];
         $registeredDbNames = [];
@@ -93,7 +94,61 @@ class TenantManagementService
             Log::warning('No se pudieron escanear bases de datos de MySQL para tenants: ' . $e->getMessage());
         }
 
-        return $result;
+        if (empty($filters)) {
+            return $result;
+        }
+
+        return array_values(array_filter($result, static function (array $item) use ($filters): bool {
+            $isOrphan = (bool) ($item['is_orphan'] ?? false);
+
+            if (!empty($filters['status']) && $filters['status'] !== 'all') {
+                if ($filters['status'] === 'orphan') {
+                    if (!$isOrphan) {
+                        return false;
+                    }
+                } elseif ($isOrphan || (string) ($item['subscription_status'] ?? '') !== (string) $filters['status']) {
+                    return false;
+                }
+            }
+
+            if (!empty($filters['vertical']) && $filters['vertical'] !== 'all') {
+                if ((string) ($item['vertical'] ?? '') !== (string) $filters['vertical']) {
+                    return false;
+                }
+            }
+
+            if (!empty($filters['plan']) && $filters['plan'] !== 'all') {
+                if ($isOrphan || strtolower((string) ($item['plan'] ?? '')) !== strtolower((string) $filters['plan'])) {
+                    return false;
+                }
+            }
+
+            if (!empty($filters['seller_id']) && $filters['seller_id'] !== 'all') {
+                $rawSeller = $filters['seller_id'];
+                if ($rawSeller === 'unassigned' || $rawSeller === 'null') {
+                    if ($isOrphan || !empty($item['seller_id'])) {
+                        return false;
+                    }
+                } elseif ($isOrphan || (int) ($item['seller_id'] ?? 0) !== (int) $rawSeller) {
+                    return false;
+                }
+            }
+
+            if (!empty($filters['search'])) {
+                $needle = mb_strtolower(trim((string) $filters['search']));
+                $haystack = mb_strtolower(implode(' ', [
+                    (string) ($item['company_name'] ?? ''),
+                    (string) ($item['id'] ?? ''),
+                    (string) ($item['license_key'] ?? ''),
+                    (string) ($item['seller_name'] ?? ''),
+                ]));
+                if (!str_contains($haystack, $needle)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }));
     }
 
     /**
@@ -294,6 +349,7 @@ class TenantManagementService
                 'vertical' => (string) ($data['vertical'] ?? 'pharmacy'),
                 'is_remote' => true,
                 'is_master' => false,
+                'seller_id' => !empty($data['seller_id']) ? (int) $data['seller_id'] : null,
                 'plan' => (string) $data['plan'],
                 'monthly_price' => (float) $data['monthly_price'],
                 'billing_date' => (string) $data['billing_date'],
@@ -333,6 +389,9 @@ class TenantManagementService
         }
         if (isset($data['can_create_branches'])) {
             $tenant->can_create_branches = (bool) $data['can_create_branches'];
+        }
+        if (array_key_exists('seller_id', $data)) {
+            $tenant->seller_id = !empty($data['seller_id']) ? (int) $data['seller_id'] : null;
         }
         if (isset($data['status'])) {
             $statusEnum = \App\Enums\SaasSubscriptionStatusEnum::tryFrom((string) $data['status']);

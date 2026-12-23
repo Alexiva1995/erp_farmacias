@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Central;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreExternalTenantRequest extends FormRequest
 {
@@ -38,6 +39,7 @@ class StoreExternalTenantRequest extends FormRequest
             'contact_name' => ['nullable', 'string', 'max:150'],
             'contact_email' => ['nullable', 'email', 'max:150'],
             'contact_phone' => ['nullable', 'string', 'max:50'],
+            'seller_id' => ['nullable', 'integer', Rule::exists("{$centralConn}.saas_sellers", 'id')->whereNull('deleted_at')],
             'seller_name' => ['nullable', 'string', 'max:100'],
             'max_users' => ['nullable', 'integer', 'min:1', 'max:10000'],
             'max_branches' => ['nullable', 'integer', 'min:1', 'max:500'],

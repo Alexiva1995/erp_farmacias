@@ -19,6 +19,22 @@ const saasRefreshKey = ref(0)
 const isLicenseDrawerOpen = ref(false)
 const licenseDrawerTenantId = ref('')
 
+const sellerSelectOptions = computed(() =>
+  saasSellers.value.map(s => ({
+    title: `${s.name} (${s.code})${s.is_active ? '' : ' [Inactivo]'}`,
+    value: s.id,
+  })),
+)
+
+const fetchSellers = async () => {
+  try {
+    const { data } = await axios.get('/central/saas/sellers', { params: { per_page: 100 } })
+    saasSellers.value = Array.isArray(data?.data) ? data.data : []
+  } catch {
+    saasSellers.value = []
+  }
+}
+
 const openLicenseDrawer = (item) => {
   const raw = item?.raw ?? item
   licenseDrawerTenantId.value = String(raw?.id || '')
@@ -31,6 +47,7 @@ const handleSaasDataUpdated = () => {
   saasRefreshKey.value += 1
   fetchTenants()
   fetchMetrics()
+  fetchSellers()
 }
 
 // Pestaña activa de la consola SaaS
@@ -45,6 +62,8 @@ const isDialogOpen = ref(false)
 const searchQuery = ref('')
 const statusFilter = ref('all')
 const verticalFilter = ref('all')
+const sellerFilter = ref('all')
+const planFilter = ref('all')
 const tenants = ref([])
 const showPassword = ref(false)
 
@@ -88,6 +107,7 @@ const payments = ref([])
 const isLoadingPayments = ref(false)
 const paymentSearch = ref('')
 const paymentStatusFilter = ref('')
+const paymentSellerFilter = ref('')
 const isPaymentDialogOpen = ref(false)
 const isSavingPayment = ref(false)
 const paymentForm = reactive({
@@ -214,7 +234,7 @@ const form = reactive({
   plan: 'basic',
   monthly_price: 30,
   billing_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
-  seller_name: '',
+  seller_id: null,
 })
 
 // Helpers para resolución robusta de dominio y enlace
@@ -324,6 +344,10 @@ const errors = reactive({
   admin_email: '',
   password: '',
   vertical: '',
+  plan: '',
+  monthly_price: '',
+  billing_date: '',
+  seller_id: '',
 })
 
 const handleCompanyNameInput = () => {
@@ -377,9 +401,8 @@ const planOptions = computed(() => {
     }))
   }
   return [
-    { title: 'Plan Básico ($30 USD)', value: 'basic', defaultPrice: 30, maxBranches: 1, maxUsers: 5 },
-    { title: 'Plan PRO ($50 USD)', value: 'pro', defaultPrice: 50, maxBranches: 5, maxUsers: 20 },
-    { title: 'Plan Enterprise ($499 USD)', value: 'enterprise', defaultPrice: 499, maxBranches: 50, maxUsers: 999 },
+    { title: 'Plan Esencial ($30 USD)', value: 'basic', defaultPrice: 30, maxBranches: 1, maxUsers: 5 },
+    { title: 'Plan Pro ($50 USD)', value: 'pro', defaultPrice: 50, maxBranches: 5, maxUsers: 20 },
   ]
 })
 
@@ -412,6 +435,8 @@ const filteredTenants = computed(() => {
     const isOrphan = Boolean(item.is_orphan ?? item.raw?.is_orphan)
     const status = item.subscription_status ?? item.raw?.subscription_status ?? 'active'
     const vert = item.vertical ?? item.raw?.vertical ?? 'pharmacy'
+    const plan = String(item.plan ?? item.raw?.plan ?? 'basic').toLowerCase()
+    const itemSellerId = item.seller_id ?? item.raw?.seller_id ?? null
 
     if (statusFilter.value === 'orphan' && !isOrphan) return false
     if (statusFilter.value !== 'all' && statusFilter.value !== 'orphan') {
@@ -420,6 +445,16 @@ const filteredTenants = computed(() => {
 
     if (verticalFilter.value !== 'all' && vert !== verticalFilter.value) {
       return false
+    }
+
+    if (planFilter.value !== 'all') {
+      if (isOrphan || plan !== String(planFilter.value).toLowerCase()) return false
+    }
+
+    if (sellerFilter.value === 'unassigned') {
+      if (isOrphan || itemSellerId) return false
+    } else if (sellerFilter.value !== 'all') {
+      if (isOrphan || Number(itemSellerId) !== Number(sellerFilter.value)) return false
     }
 
     return true
@@ -446,7 +481,7 @@ const externalForm = reactive({
   contact_name: '',
   contact_email: '',
   contact_phone: '',
-  seller_name: '',
+  seller_id: null,
   notes: '',
 })
 const externalErrors = reactive({
@@ -456,6 +491,7 @@ const externalErrors = reactive({
   plan: '',
   monthly_price: '',
   billing_date: '',
+  seller_id: '',
 })
 
 const openExternalDialog = () => {
@@ -471,7 +507,7 @@ const openExternalDialog = () => {
   externalForm.contact_name = ''
   externalForm.contact_email = ''
   externalForm.contact_phone = ''
-  externalForm.seller_name = ''
+  externalForm.seller_id = null
   externalForm.notes = ''
   Object.keys(externalErrors).forEach(k => { externalErrors[k] = '' })
   isExternalDialogOpen.value = true
@@ -532,7 +568,7 @@ const billingForm = reactive({
   contact_name: '',
   contact_email: '',
   contact_phone: '',
-  seller_name: '',
+  seller_id: null,
   notes: '',
 })
 
@@ -552,7 +588,7 @@ const openBillingDialog = (item) => {
   billingForm.contact_name = raw.contact_name || ''
   billingForm.contact_email = raw.contact_email || ''
   billingForm.contact_phone = raw.contact_phone || ''
-  billingForm.seller_name = raw.seller_name || ''
+  billingForm.seller_id = raw.seller_id ?? null
   billingForm.notes = raw.notes || ''
   isBillingDialogOpen.value = true
 }
@@ -583,7 +619,7 @@ const submitBillingUpdate = async () => {
       contact_name: billingForm.contact_name || null,
       contact_email: billingForm.contact_email || null,
       contact_phone: billingForm.contact_phone || null,
-      seller_name: billingForm.seller_name || null,
+      seller_id: billingForm.seller_id || null,
       notes: billingForm.notes || null,
     })
     toast.success('Plan, límites y cobro actualizados')
@@ -723,6 +759,7 @@ const fetchPayments = async () => {
       params: {
         search: paymentSearch.value || undefined,
         status: paymentStatusFilter.value || undefined,
+        seller_id: paymentSellerFilter.value || undefined,
         per_page: 50,
       },
     })
@@ -1049,7 +1086,7 @@ const resetForm = () => {
   form.plan = 'basic'
   form.monthly_price = 30
   form.billing_date = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
-  form.seller_name = ''
+  form.seller_id = null
   showPassword.value = false
 
   Object.keys(errors).forEach((key) => {
@@ -1099,7 +1136,7 @@ const handleCreateTenant = async () => {
       plan: form.plan,
       monthly_price: form.monthly_price,
       billing_date: form.billing_date,
-      seller_name: form.seller_name,
+      seller_id: form.seller_id || null,
     })
 
     showAlert('success', response.data.message || 'Empresa creada, aprovisionada y licenciada exitosamente')
@@ -1109,10 +1146,12 @@ const handleCreateTenant = async () => {
     if (error.response?.status === 422 && error.response?.data?.errors) {
       const serverErrors = error.response.data.errors
       Object.keys(serverErrors).forEach((field) => {
-        if (errors[field] !== undefined) {
-          errors[field] = serverErrors[field][0]
+        if (field in errors) {
+          errors[field] = Array.isArray(serverErrors[field]) ? serverErrors[field][0] : serverErrors[field]
         }
       })
+      const firstErr = Object.values(serverErrors).flat()[0]
+      showAlert('error', firstErr || error.response?.data?.message || 'Revisa los campos del formulario')
     } else {
       showAlert('error', error.response?.data?.message || 'Ocurrió un error al aprovisionar la empresa')
     }
@@ -1305,6 +1344,7 @@ const refreshAllSaasData = async () => {
     fetchMetrics(),
     fetchPlans(),
     fetchPayments(),
+    fetchSellers(),
   ])
 }
 
@@ -1535,7 +1575,7 @@ onMounted(() => {
         <VWindowItem value="tenants">
           <VCardText class="pa-4">
             <VRow align="center">
-              <VCol cols="12" sm="4">
+              <VCol cols="12" sm="6" md="3">
                 <VTextField
                   v-model="searchQuery"
                   density="compact"
@@ -1546,14 +1586,15 @@ onMounted(() => {
                   clearable
                 />
               </VCol>
-              <VCol cols="12" sm="3">
+              <VCol cols="12" sm="6" md="2">
                 <VSelect
                   v-model="statusFilter"
                   :items="[
                     { title: 'Todos los Estados', value: 'all' },
                     { title: 'Activas', value: 'active' },
                     { title: 'Periodo de Prueba', value: 'trial' },
-                    { title: 'En Gracia (Pago Pendiente)', value: 'past_due' },
+                    { title: 'En Gracia', value: 'grace' },
+                    { title: 'Pago Pendiente', value: 'past_due' },
                     { title: 'Suspendidas', value: 'suspended' },
                     { title: 'BD Huérfanas', value: 'orphan' },
                   ]"
@@ -1562,7 +1603,33 @@ onMounted(() => {
                   hide-details
                 />
               </VCol>
-              <VCol cols="12" sm="3">
+              <VCol cols="12" sm="6" md="2">
+                <VSelect
+                  v-model="planFilter"
+                  :items="[{ title: 'Todos los Planes', value: 'all' }, ...planOptions]"
+                  item-title="title"
+                  item-value="value"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                />
+              </VCol>
+              <VCol cols="12" sm="6" md="2">
+                <VSelect
+                  v-model="sellerFilter"
+                  :items="[
+                    { title: 'Todos los Vendedores', value: 'all' },
+                    { title: 'Sin asignar', value: 'unassigned' },
+                    ...sellerSelectOptions,
+                  ]"
+                  item-title="title"
+                  item-value="value"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                />
+              </VCol>
+              <VCol cols="12" sm="6" md="2">
                 <VSelect
                   v-model="verticalFilter"
                   :items="[{ title: 'Todas las Verticales', value: 'all' }, ...verticalOptions]"
@@ -1573,7 +1640,7 @@ onMounted(() => {
                   hide-details
                 />
               </VCol>
-              <VCol cols="12" sm="2" class="d-flex justify-end align-center ga-2">
+              <VCol cols="12" sm="6" md="1" class="d-flex justify-end align-center ga-2">
                 <VBtn
                   variant="tonal"
                   color="primary"
@@ -1950,7 +2017,7 @@ onMounted(() => {
         <VWindowItem value="payments">
           <VCardText class="pa-4">
             <VRow align="center">
-              <VCol cols="12" sm="5">
+              <VCol cols="12" sm="4">
                 <VTextField
                   v-model="paymentSearch"
                   density="compact"
@@ -1962,7 +2029,7 @@ onMounted(() => {
                   @keyup.enter="fetchPayments"
                 />
               </VCol>
-              <VCol cols="12" sm="4">
+              <VCol cols="12" sm="3">
                 <VSelect
                   v-model="paymentStatusFilter"
                   :items="[
@@ -1977,7 +2044,23 @@ onMounted(() => {
                   @update:model-value="fetchPayments"
                 />
               </VCol>
-              <VCol cols="12" sm="3" class="d-flex justify-end ga-2">
+              <VCol cols="12" sm="3">
+                <VSelect
+                  v-model="paymentSellerFilter"
+                  :items="[
+                    { title: 'Todos los Vendedores', value: '' },
+                    { title: 'Sin asignar', value: 'unassigned' },
+                    ...sellerSelectOptions,
+                  ]"
+                  item-title="title"
+                  item-value="value"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  @update:model-value="fetchPayments"
+                />
+              </VCol>
+              <VCol cols="12" sm="2" class="d-flex justify-end ga-2">
                 <VBtn
                   color="primary"
                   prepend-icon="tabler-cash-banknote"
@@ -2850,6 +2933,7 @@ onMounted(() => {
                       label="Plan Contratado *"
                       variant="outlined"
                       density="comfortable"
+                      :error-messages="errors.plan"
                       hide-details="auto"
                       @update:model-value="onCreatePlanChange"
                     />
@@ -2864,6 +2948,7 @@ onMounted(() => {
                       label="Tarifa Acordada (USD)"
                       variant="outlined"
                       density="comfortable"
+                      :error-messages="errors.monthly_price"
                       hide-details="auto"
                     />
                   </VCol>
@@ -2875,6 +2960,7 @@ onMounted(() => {
                       label="Próximo Corte"
                       variant="outlined"
                       density="comfortable"
+                      :error-messages="errors.billing_date"
                       hide-details="auto"
                     />
                   </VCol>
@@ -2907,13 +2993,17 @@ onMounted(() => {
                   </VCol>
 
                   <VCol cols="12" sm="4" class="mb-3">
-                    <VTextField
-                      v-model="form.seller_name"
-                      label="Vendedor / Asesor"
-                      placeholder="Ej: Carlos Pérez"
+                    <VSelect
+                      v-model="form.seller_id"
+                      :items="sellerSelectOptions"
+                      label="Vendedor / Asesor (opcional)"
+                      placeholder="Sin asignar (venta directa)"
                       prepend-inner-icon="tabler-user-check"
                       variant="outlined"
                       density="comfortable"
+                      clearable
+                      :error-messages="errors.seller_id"
+                      :disabled="isSubmitting"
                       hide-details="auto"
                     />
                   </VCol>
@@ -3253,11 +3343,15 @@ onMounted(() => {
               />
             </VCol>
             <VCol cols="12" sm="6">
-              <VTextField
-                v-model="externalForm.seller_name"
-                label="Vendedor Asignado"
+              <VSelect
+                v-model="externalForm.seller_id"
+                :items="sellerSelectOptions"
+                label="Vendedor Asignado (opcional)"
+                placeholder="Sin asignar"
                 variant="outlined"
                 density="compact"
+                clearable
+                :error-messages="externalErrors.seller_id"
               />
             </VCol>
           </VRow>
@@ -3378,11 +3472,14 @@ onMounted(() => {
               />
             </VCol>
             <VCol cols="12" sm="4">
-              <VTextField
-                v-model="billingForm.seller_name"
-                label="Vendedor Asignado"
+              <VSelect
+                v-model="billingForm.seller_id"
+                :items="sellerSelectOptions"
+                label="Vendedor Asignado (opcional)"
+                placeholder="Sin asignar"
                 variant="outlined"
                 density="compact"
+                clearable
               />
             </VCol>
             <VCol cols="12">

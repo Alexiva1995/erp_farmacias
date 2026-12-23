@@ -45,9 +45,10 @@ interface SaasSubscriptionServiceInterface
     /**
      * Obtener métricas financieras y operativas de la consola SaaS (MRR, ARR, vencimientos).
      *
+     * @param array<string, mixed> $filters
      * @return array<string, mixed>
      */
-    public function getDashboardMetrics(): array;
+    public function getDashboardMetrics(array $filters = []): array;
 
     /**
      * Registrar un pago de licencia y renovar automáticamente el periodo si está aprobado.

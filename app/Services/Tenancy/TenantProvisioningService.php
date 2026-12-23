@@ -61,6 +61,7 @@ class TenantProvisioningService
             'billing_date' => $billingDate,
             'can_create_branches' => (bool) ($data['can_create_branches'] ?? ($planCode !== 'basic')),
             'max_branches' => (int) ($data['max_branches'] ?? ($planCode === 'pro' ? 5 : ($planCode === 'enterprise' ? 50 : 1))),
+            'seller_id' => !empty($data['seller_id']) ? (int) $data['seller_id'] : null,
             'is_master' => false,
         ]);
 
