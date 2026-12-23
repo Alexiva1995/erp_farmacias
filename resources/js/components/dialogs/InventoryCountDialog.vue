@@ -27,6 +27,7 @@ const isConsumptionMode = computed(
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
   product: { type: Object, required: true },
+  locations: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(["update:modelValue", "save"]);
@@ -959,13 +960,17 @@ const handleSave = async () => {
                       />
                     </VCol>
                     <VCol cols="12" sm="6">
-                      <VTextField
+                      <VAutocomplete
                         v-model="newLot.location"
+                        :items="props.locations"
+                        item-title="name"
+                        item-value="name"
                         label="Ubicación (opcional)"
-                        placeholder="Ej: A-01"
+                        placeholder="Seleccionar ubicación"
                         variant="outlined"
                         bg-color="white"
                         density="compact"
+                        clearable
                         hide-details
                         :disabled="barcodeRequiredGlobal && !allowWithoutBarcode && (!barcodeInput.trim() || !!barcodeError)"
                       />

@@ -426,6 +426,7 @@ const handleLotsDistributed = async ({ updatedLots, newLots }) => {
     <InventoryCountDialog
       v-model="isCountDialogVisible"
       :product="currentProduct"
+      :locations="locations"
       @save="handleSaveCount"
     />
 
