@@ -118,6 +118,20 @@ const summaryCards = computed(() => [
 ])
 
 const canAnalyze = computed(() => Boolean(selectedFile.value) && !isAnalyzing.value && !isImporting.value)
+const blockingReasons = computed(() => {
+  const reasons = []
+  if (invoices.value.length > 0 && activeInvoices.value.length === 0) {
+    reasons.push('Todas las facturas del archivo ya existen en la base de datos.')
+  }
+  if (reviewCounters.value.missingSupplier > 0) {
+    reasons.push(`Falta seleccionar proveedor en ${reviewCounters.value.missingSupplier} factura(s).`)
+  }
+  if (reviewCounters.value.pendingResolve > 0) {
+    reasons.push(`Falta enlazar o asignar código de barras en ${reviewCounters.value.pendingResolve} renglón(es).`)
+  }
+  return reasons
+})
+
 const canExecute = computed(() => (
   activeInvoices.value.length > 0
   && reviewCounters.value.missingSupplier === 0
@@ -765,6 +779,16 @@ watch(dialogOpen, open => {
                 {{ options.dry_run ? 'Simular importación' : 'Importar facturas en Bs' }}
               </VBtn>
             </VCardText>
+
+            <VAlert
+              v-if="blockingReasons.length"
+              type="warning"
+              variant="tonal"
+              density="compact"
+              class="mx-4 mb-4"
+            >
+              Para habilitar el botón: {{ blockingReasons.join(' ') }}
+            </VAlert>
           </VCard>
         </template>
 
