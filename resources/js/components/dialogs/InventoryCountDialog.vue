@@ -176,35 +176,61 @@ const handleVariantEnter = (index) => {
 };
 
 const countedLots = ref([]);
+const newLots = ref([]);
+
+const addNewLot = () => {
+  newLots.value.push({
+    tempId: `${Date.now()}-${Math.random()}`,
+    lot_number: "",
+    expiration_date: "",
+    location: props.product?.location || "",
+    counted_quantity: "",
+  });
+};
+
+const removeNewLot = (index) => {
+  newLots.value.splice(index, 1);
+};
+
+const areNewLotsValid = computed(() => {
+  return newLots.value.every(
+    (lot) =>
+      String(lot.lot_number || "").trim() !== "" &&
+      String(lot.expiration_date || "").trim() !== "" &&
+      lot.counted_quantity !== "" &&
+      !isNaN(Number(lot.counted_quantity)) &&
+      Number(lot.counted_quantity) >= 0
+  );
+});
 
 const lotsTotalCounted = computed(() => {
   if (!isPharmacyLotsMode.value) return 0;
-  return countedLots.value.reduce((sum, item) => {
+  const existingSum = countedLots.value.reduce((sum, item) => {
     const val = Number(item.counted_quantity);
     return sum + (isNaN(val) || item.counted_quantity === "" ? 0 : val);
   }, 0);
+  const newSum = newLots.value.reduce((sum, item) => {
+    const val = Number(item.counted_quantity);
+    return sum + (isNaN(val) || item.counted_quantity === "" ? 0 : val);
+  }, 0);
+  return existingSum + newSum;
 });
 
 const hasAnyLotCounted = computed(() => {
   if (!isPharmacyLotsMode.value) return false;
-  return countedLots.value.some(
+  const hasExisting = countedLots.value.some(
     (item) => item.counted_quantity !== "" && !isNaN(Number(item.counted_quantity))
   );
+  const hasNew = newLots.value.some(
+    (item) => item.counted_quantity !== "" && !isNaN(Number(item.counted_quantity))
+  );
+  return hasExisting || hasNew;
 });
 
 watch(
-  countedLots,
+  [countedLots, newLots],
   () => {
-    if (isVariantsMode.value) {
-    const hasVariantsFilled =
-      hasAnyVariantCounted.value &&
-      countedQuantity.value !== "" &&
-      Number(countedQuantity.value) >= 0;
-    if (allowManual) return hasVariantsFilled;
-    return barcodeInput.value.trim() !== "" && hasVariantsFilled && !barcodeError.value;
-  }
-
-  if (isPharmacyLotsMode.value) {
+    if (isPharmacyLotsMode.value) {
       if (hasAnyLotCounted.value) {
         countedQuantity.value = lotsTotalCounted.value;
       } else {
@@ -248,6 +274,7 @@ const canSave = computed(() => {
   if (isPharmacyLotsMode.value) {
     const hasLotsFilled =
       hasAnyLotCounted.value &&
+      areNewLotsValid.value &&
       countedQuantity.value !== "" &&
       Number(countedQuantity.value) >= 0;
     if (allowManual) return hasLotsFilled;
@@ -274,6 +301,7 @@ const resetForm = () => {
   packagesCount.value = "";
   openedQuantity.value = "";
   countedLots.value = [];
+  newLots.value = [];
   countedVariants.value = [];
   barcodeError.value = "";
   isScannerVisible.value = false;
@@ -471,7 +499,7 @@ const handleSave = async () => {
             </div>
           </div>
           ${isDualCountMode.value ? `<p class="text-caption text-muted mb-0">${Number(packagesCount.value) || 0} paquete(s) + ${Number(openedQuantity.value) || 0} ${productUnit.value} abierto(s) (${dualTotalQuantity.value} ${productUnit.value} en total = ${quantity} und)</p>` : ''}
-          ${isPharmacyLotsMode.value ? `<div class="mt-2 text-super-xs text-start text-muted border-t pt-1">${countedLots.value.filter(l => l.counted_quantity !== '').map(l => `<div>• Lote ${l.lot_number} (${l.location || 'Sin ubic.'}): <strong>${Number(l.counted_quantity) || 0} und</strong></div>`).join('')}</div>` : ''}
+          ${isPharmacyLotsMode.value ? `<div class="mt-2 text-super-xs text-start text-muted border-t pt-1">${countedLots.value.filter(l => l.counted_quantity !== '').map(l => `<div>• Lote ${l.lot_number} (${l.location || 'Sin ubic.'}): <strong>${Number(l.counted_quantity) || 0} und</strong></div>`).join('')}${newLots.value.filter(l => l.counted_quantity !== '').map(l => `<div>• Lote NUEVO ${l.lot_number} (${l.location || 'Sin ubic.'}): <strong>${Number(l.counted_quantity) || 0} und</strong></div>`).join('')}</div>` : ''}
           ${isVariantsMode.value ? `<div class="mt-2 text-super-xs text-start text-muted border-t pt-1">${countedVariants.value.filter(v => v.counted_quantity !== '').map(v => `<div>• ${v.attribute_value}${v.sku ? ' (' + v.sku + ')' : ''}: <strong>${Number(v.counted_quantity) || 0} und</strong></div>`).join('')}</div>` : ''}
         </div>
       `,
@@ -498,6 +526,14 @@ const handleSave = async () => {
       ? countedLots.value.map((l) => ({
           lot_id: l.id,
           lot_number: l.lot_number,
+          quantity: Number(l.counted_quantity) || 0,
+        }))
+      : null,
+    new_lots: isPharmacyLotsMode.value && newLots.value.length > 0
+      ? newLots.value.map((l) => ({
+          lot_number: String(l.lot_number).trim(),
+          expiration_date: l.expiration_date,
+          location: String(l.location || "").trim() || null,
           quantity: Number(l.counted_quantity) || 0,
         }))
       : null,
@@ -872,6 +908,101 @@ const handleSave = async () => {
                     @focus="$event.target.select()"
                   />
                 </div>
+
+                <!-- Nuevos lotes físicos agregados manualmente -->
+                <div
+                  v-for="(newLot, nIndex) in newLots"
+                  :key="newLot.tempId"
+                  class="bg-primary-lighten-5 rounded-xl border pa-3"
+                >
+                  <div class="d-flex align-center justify-space-between mb-2">
+                    <div class="d-flex align-center gap-1">
+                      <VIcon icon="tabler-plus" size="16" color="primary" />
+                      <span class="text-xs font-weight-black text-primary uppercase">
+                        Nuevo Lote Físico #{{ nIndex + 1 }}
+                      </span>
+                    </div>
+                    <VBtn
+                      icon
+                      size="x-small"
+                      variant="text"
+                      color="error"
+                      @click="removeNewLot(nIndex)"
+                    >
+                      <VIcon icon="tabler-trash" size="16" />
+                    </VBtn>
+                  </div>
+
+                  <VRow dense>
+                    <VCol cols="12" sm="6">
+                      <VTextField
+                        v-model="newLot.lot_number"
+                        label="N° Lote"
+                        placeholder="Ej: L2026-01"
+                        variant="outlined"
+                        bg-color="white"
+                        density="compact"
+                        hide-details
+                        :disabled="barcodeRequiredGlobal && !allowWithoutBarcode && (!barcodeInput.trim() || !!barcodeError)"
+                      />
+                    </VCol>
+                    <VCol cols="12" sm="6">
+                      <VTextField
+                        v-model="newLot.expiration_date"
+                        label="Fecha Vencimiento"
+                        type="date"
+                        variant="outlined"
+                        bg-color="white"
+                        density="compact"
+                        hide-details
+                        :disabled="barcodeRequiredGlobal && !allowWithoutBarcode && (!barcodeInput.trim() || !!barcodeError)"
+                      />
+                    </VCol>
+                    <VCol cols="12" sm="6">
+                      <VTextField
+                        v-model="newLot.location"
+                        label="Ubicación (opcional)"
+                        placeholder="Ej: A-01"
+                        variant="outlined"
+                        bg-color="white"
+                        density="compact"
+                        hide-details
+                        :disabled="barcodeRequiredGlobal && !allowWithoutBarcode && (!barcodeInput.trim() || !!barcodeError)"
+                      />
+                    </VCol>
+                    <VCol cols="12" sm="6">
+                      <VTextField
+                        v-model.number="newLot.counted_quantity"
+                        label="Cantidad Física"
+                        type="number"
+                        min="0"
+                        step="1"
+                        placeholder="0"
+                        variant="outlined"
+                        bg-color="white"
+                        density="compact"
+                        hide-details
+                        class="font-weight-bold"
+                        :disabled="barcodeRequiredGlobal && !allowWithoutBarcode && (!barcodeInput.trim() || !!barcodeError)"
+                        @focus="$event.target.select()"
+                      />
+                    </VCol>
+                  </VRow>
+                </div>
+
+                <!-- Botón para agregar nuevo lote físico -->
+                <VBtn
+                  variant="outlined"
+                  color="primary"
+                  size="small"
+                  block
+                  prepend-icon="tabler-plus"
+                  class="text-none font-weight-bold mt-1"
+                  :disabled="barcodeRequiredGlobal && !allowWithoutBarcode && (!barcodeInput.trim() || !!barcodeError)"
+                  @click="addNewLot"
+                >
+                  Agregar nuevo lote físico
+                </VBtn>
 
                 <!-- Total Sumado de Lotes -->
                 <div

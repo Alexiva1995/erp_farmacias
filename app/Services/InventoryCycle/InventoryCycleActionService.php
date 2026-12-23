@@ -185,6 +185,18 @@ class InventoryCycleActionService
                     }
                 }
 
+                // Crear nuevos lotes físicos reportados durante el conteo
+                if (!empty($data['new_lots']) && is_array($data['new_lots'])) {
+                    $this->persistNewLotsForCount(
+                        $product,
+                        $data['new_lots'],
+                        ProductDistribution::class,
+                        'product_count_id',
+                        $productCount->id,
+                        $status === 'approved'
+                    );
+                }
+
                 // Registrar desglose por variaciones (colores/tallas) si aplica
                 if (!empty($data['variants_breakdown']) && is_array($data['variants_breakdown'])) {
                     foreach ($data['variants_breakdown'] as $variantItem) {
@@ -478,20 +490,40 @@ class InventoryCycleActionService
                     : ($product->unit_price ?? 0);
 
                 foreach ($data['new_lots'] as $lotData) {
-                    $newLot = ProductLot::create([
-                        'product_id'      => $product->id,
-                        'lot_number'      => $lotData['lot_number'],
-                        'expiration_date' => $lotData['expiration_date'],
-                        'quantity'        => max(0, $lotData['quantity']),
-                        'unit_cost'       => $newLotUnitCost,
-                        'supplier_id'     => null,
-                    ]);
+                    $lotQty = max(0, (float) ($lotData['quantity'] ?? 0));
+                    $lotNumber = trim((string) $lotData['lot_number']);
+                    $existingLot = ProductLot::where('product_id', $product->id)
+                        ->where('lot_number', $lotNumber)
+                        ->first();
 
-                    ProductDistribution::create([
-                        'product_count_id' => $productCount->id,
-                        'product_lot_id'   => $newLot->id,
-                        'quantity'         => $newLot->quantity,
-                    ]);
+                    if ($existingLot) {
+                        $existingLot->update([
+                            'expiration_date' => $lotData['expiration_date'],
+                            'location'        => $lotData['location'] ?? $existingLot->location,
+                            'quantity'        => $lotQty,
+                        ]);
+                        $newLot = $existingLot;
+                    } else {
+                        $newLot = ProductLot::create([
+                            'product_id'      => $product->id,
+                            'lot_number'      => $lotNumber,
+                            'expiration_date' => $lotData['expiration_date'],
+                            'location'        => $lotData['location'] ?? null,
+                            'quantity'        => $lotQty,
+                            'unit_cost'       => $newLotUnitCost,
+                            'supplier_id'     => null,
+                        ]);
+                    }
+
+                    ProductDistribution::updateOrCreate(
+                        [
+                            'product_count_id' => $productCount->id,
+                            'product_lot_id'   => $newLot->id,
+                        ],
+                        [
+                            'quantity' => $newLot->quantity,
+                        ]
+                    );
                     $distributionsCreated = true;
                 }
             }
@@ -728,6 +760,18 @@ class InventoryCycleActionService
                             }
                         }
                     }
+                }
+
+                // Crear nuevos lotes físicos reportados durante el conteo de factura
+                if (!empty($data['new_lots']) && is_array($data['new_lots'])) {
+                    $this->persistNewLotsForCount(
+                        $product,
+                        $data['new_lots'],
+                        \App\Models\InvoiceCountDistribution::class,
+                        'invoice_count_id',
+                        $invoiceCount->id,
+                        $status === 'approved'
+                    );
                 }
 
                 if ($status === 'approved') {
@@ -1115,6 +1159,18 @@ class InventoryCycleActionService
                             }
                         }
                     }
+                }
+
+                // Crear nuevos lotes físicos reportados durante el conteo de venta
+                if (!empty($data['new_lots']) && is_array($data['new_lots'])) {
+                    $this->persistNewLotsForCount(
+                        $product,
+                        $data['new_lots'],
+                        \App\Models\SaleCountDistribution::class,
+                        'sale_count_id',
+                        $saleCount->id,
+                        $status === 'approved'
+                    );
                 }
 
                 if ($status === 'approved') {
@@ -1553,6 +1609,77 @@ class InventoryCycleActionService
         foreach ($variantLots as $lot) {
             $lot->update(['quantity' => $first ? $targetQuantity : 0]);
             $first = false;
+        }
+    }
+
+    /**
+     * Registra nuevos lotes físicos agregados durante un conteo y su distribución asociada.
+     */
+    private function persistNewLotsForCount(
+        Product $product,
+        array $newLots,
+        string $distributionClass,
+        string $foreignKey,
+        int $countId,
+        bool $isApproved
+    ): void {
+        $existingLotsWithCost = ProductLot::where('product_id', $product->id)
+            ->where('unit_cost', '>', 0)
+            ->get();
+
+        $newLotUnitCost = $existingLotsWithCost->isNotEmpty()
+            ? round($existingLotsWithCost->avg('unit_cost'), 2)
+            : ($product->unit_price ?? 0);
+
+        $previousSkipFlag = ProductLotObserver::$skipMovementCreation;
+        ProductLotObserver::$skipMovementCreation = true;
+        try {
+            foreach ($newLots as $lotData) {
+                $lotNumber = trim((string) ($lotData['lot_number'] ?? ''));
+                $expirationDate = $lotData['expiration_date'] ?? null;
+                if ($lotNumber === '' || empty($expirationDate)) {
+                    continue;
+                }
+
+                $countedQty = max(0, (float) ($lotData['quantity'] ?? 0));
+                $location = isset($lotData['location']) && trim((string) $lotData['location']) !== ''
+                    ? trim((string) $lotData['location'])
+                    : null;
+
+                $lot = ProductLot::where('product_id', $product->id)
+                    ->where('lot_number', $lotNumber)
+                    ->first();
+
+                if (!$lot) {
+                    $lot = ProductLot::create([
+                        'product_id'      => $product->id,
+                        'lot_number'      => $lotNumber,
+                        'expiration_date' => $expirationDate,
+                        'location'        => $location,
+                        'quantity'        => $isApproved ? $countedQty : 0,
+                        'unit_cost'       => $newLotUnitCost,
+                        'supplier_id'     => null,
+                    ]);
+                } elseif ($isApproved) {
+                    $lot->update([
+                        'expiration_date' => $expirationDate,
+                        'location'        => $location ?? $lot->location,
+                        'quantity'        => $countedQty,
+                    ]);
+                }
+
+                $distributionClass::updateOrCreate(
+                    [
+                        $foreignKey      => $countId,
+                        'product_lot_id' => $lot->id,
+                    ],
+                    [
+                        'quantity' => $countedQty,
+                    ]
+                );
+            }
+        } finally {
+            ProductLotObserver::$skipMovementCreation = $previousSkipFlag;
         }
     }
 }

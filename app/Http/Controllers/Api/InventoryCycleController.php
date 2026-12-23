@@ -363,6 +363,7 @@ class InventoryCycleController extends Controller
                 'discrepancy' => $request->input('discrepancy'),
                 'allow_without_barcode' => $allowWithoutBarcode,
                 'lots_breakdown' => $request->input('lots_breakdown'),
+                'new_lots' => $request->input('new_lots', []),
                 'variants_breakdown' => $request->input('variants_breakdown'),
             ];
 
@@ -376,6 +377,14 @@ class InventoryCycleController extends Controller
             if ($result['success']) {
                 if ($isSimple) {
                     $productCount = $result['data'];
+                    if ($productCount->status === 'approved') {
+                        return response()->json([
+                            'success' => true,
+                            'message' => 'Conteo registrado y procesado exitosamente (Verificación Simple).',
+                            'data' => $productCount
+                        ], 201);
+                    }
+
                     $approveData = [
                         'updated_lots' => $request->input('updated_lots', []),
                         'new_lots' => $request->input('new_lots', []),
