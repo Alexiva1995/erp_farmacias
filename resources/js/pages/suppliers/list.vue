@@ -120,18 +120,23 @@ const isEditDialogVisible = ref(false);
 const isCommercialPanelVisible = ref(false);
 
 const checkingApiSupplierId = ref(null);
+const deletingSupplierIds = ref([]);
 
 const router = useRouter();
 
-const fetchStats = async () => {
-  isLoadingStats.value = true;
+const fetchStats = async ({ silent = false } = {}) => {
+  if (!silent) {
+    isLoadingStats.value = true;
+  }
   try {
     const response = await axios.get("/suppliers/stats", masterRequestConfig.value);
     stats.value = response.data;
   } catch (error) {
     console.error("Error al cargar estadísticas:", error);
   } finally {
-    isLoadingStats.value = false;
+    if (!silent) {
+      isLoadingStats.value = false;
+    }
   }
 };
 
@@ -387,6 +392,10 @@ const handleEditExistingFromMaster = async (existingInfo) => {
 };
 
 const handleDeleteSupplier = async (id) => {
+  if (deletingSupplierIds.value.some((itemId) => Number(itemId) === Number(id))) {
+    return;
+  }
+
   const result = await Swal.fire({
     title: "¿Estás seguro?",
     text: "Si eliminas este proveedor y deseas recuperarlo luego, podrás volver a vincularlo desde el buscador del catálogo.",
@@ -397,19 +406,35 @@ const handleDeleteSupplier = async (id) => {
     reverseButtons: true,
   });
 
-  if (result.isConfirmed) {
-    try {
-      await axios.delete(`/suppliers/${id}`, masterRequestConfig.value);
-      toast.success("Proveedor eliminado con éxito.");
-      await Promise.all([fetchSuppliers(), fetchStats()]);
-    } catch (error) {
-      console.error(`Error al borrar el proveedor ${id}:`, error);
-      const serverMsg =
-        error.response?.data?.errors?.supplier?.[0] ||
-        error.response?.data?.message ||
-        "No se pudo eliminar el proveedor.";
-      toast.error(serverMsg);
+  if (!result.isConfirmed) return;
+
+  deletingSupplierIds.value = [...deletingSupplierIds.value, id];
+
+  try {
+    await axios.delete(`/suppliers/${id}`, masterRequestConfig.value);
+    // Remover solo el proveedor eliminado del estado local sin recargar la tabla completa
+    suppliers.value = suppliers.value.filter((supplier) => Number(supplier.id) !== Number(id));
+    totalSupplier.value = Math.max(0, totalSupplier.value - 1);
+    toast.success("Proveedor eliminado con éxito.");
+
+    // Si la página actual quedó sin elementos y existen páginas anteriores, retroceder una página
+    if (suppliers.value.length === 0 && page.value > 1) {
+      page.value -= 1;
     }
+
+    // Refrescar estadísticas en segundo plano sin mostrar loader global
+    fetchStats({ silent: true });
+  } catch (error) {
+    console.error(`Error al borrar el proveedor ${id}:`, error);
+    const serverMsg =
+      error.response?.data?.errors?.supplier?.[0] ||
+      error.response?.data?.message ||
+      "No se pudo eliminar el proveedor.";
+    toast.error(serverMsg);
+  } finally {
+    deletingSupplierIds.value = deletingSupplierIds.value.filter(
+      (itemId) => Number(itemId) !== Number(id),
+    );
   }
 };
 
@@ -710,6 +735,7 @@ defineExpose({ fetchSuppliers, fetchStats });
         :sort-by="sortBy"
         :order-by="orderBy"
         :checking-api-id="checkingApiSupplierId"
+        :deleting-supplier-ids="deletingSupplierIds"
         :is-master="isMasterMode"
         @update:options="updateTableOptions"
         @edit-supplier="handleEditSupplier"

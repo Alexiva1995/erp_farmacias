@@ -15,8 +15,17 @@ const props = defineProps({
   sortBy: { type: String, default: undefined },
   orderBy: { type: String, default: 'asc' },
   checkingApiId: { type: Number, default: null },
+  deletingSupplierIds: { type: Array, default: () => [] },
   isMaster: { type: Boolean, default: false },
 });
+
+const isDeletingSupplier = (id) => {
+  return props.deletingSupplierIds.some((itemId) => Number(itemId) === Number(id));
+};
+
+const getRowProps = ({ item }) => {
+  return isDeletingSupplier(item?.id) ? { class: "supplier-row-deleting" } : {};
+};
 
 const sortByModel = computed(() => {
   if (!props.sortBy) return [];
@@ -173,6 +182,7 @@ const headers = computed(() => {
         :items-length="props.totalSupplier"
         :loading="props.loading"
         :sort-by="sortByModel"
+        :row-props="getRowProps"
         class="text-no-wrap premium-data-table"
         @update:options="(options) => emit('update:options', options)"
       >
@@ -570,7 +580,7 @@ const headers = computed(() => {
                   size="30"
                   class="rounded-circle"
                   :loading="checkingApiId === item.id"
-                  :disabled="checkingApiId === item.id"
+                  :disabled="checkingApiId === item.id || isDeletingSupplier(item.id)"
                   @click="emit('check-supplier-api', item)"
                 />
               </template>
@@ -582,9 +592,11 @@ const headers = computed(() => {
                   v-bind="menuProps"
                   icon="tabler-dots-vertical"
                   variant="tonal"
-                  color="secondary"
+                  :color="isDeletingSupplier(item.id) ? 'error' : 'secondary'"
                   size="30"
                   class="rounded-circle shadow-sm"
+                  :loading="isDeletingSupplier(item.id)"
+                  :disabled="isDeletingSupplier(item.id)"
                 />
               </template>
 
@@ -643,6 +655,7 @@ const headers = computed(() => {
                 <VListItem
                   v-if="canManageSuppliers"
                   base-color="error"
+                  :disabled="isDeletingSupplier(item.id)"
                   @click="emit('delete-supplier', item.id)"
                   prepend-icon="tabler-trash"
                 >
@@ -667,6 +680,7 @@ const headers = computed(() => {
           v-for="item in props.suppliers"
           :key="item.id"
           class="supplier-mobile-card rounded-lg border shadow-sm"
+          :class="{ 'supplier-row-deleting': isDeletingSupplier(item.id) }"
         >
           <VCardText class="pa-4">
             <div class="d-flex justify-space-between align-start mb-3">
@@ -861,6 +875,8 @@ const headers = computed(() => {
                   variant="tonal"
                   color="error"
                   size="32"
+                  :loading="isDeletingSupplier(item.id)"
+                  :disabled="isDeletingSupplier(item.id)"
                   @click="emit('delete-supplier', item.id)"
                 />
               </div>
@@ -943,6 +959,13 @@ const headers = computed(() => {
 
 .supplier-mobile-card:active {
   transform: scale(0.98);
+}
+
+.supplier-row-deleting,
+.premium-data-table :deep(.supplier-row-deleting) {
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
 }
 
 .line-clamp-1 {
