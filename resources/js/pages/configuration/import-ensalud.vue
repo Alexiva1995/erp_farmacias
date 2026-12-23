@@ -5,9 +5,11 @@ import Swal from 'sweetalert2'
 import { toast } from '@/plugins/sweetalert'
 import ImportCashClosingsJsonDialog from '@/components/dialogs/ImportCashClosingsJsonDialog.vue'
 import ImportInvoicesJsonDialog from '@/components/dialogs/ImportInvoicesJsonDialog.vue'
+import ImportZReportsJsonDialog from '@/components/dialogs/ImportZReportsJsonDialog.vue'
 
 const showCashClosingsJsonDialog = ref(false)
 const showInvoicesJsonDialog = ref(false)
+const showZReportsJsonDialog = ref(false)
 
 const packageFile = ref(null)
 const isAnalyzing = ref(false)
@@ -261,6 +263,14 @@ const executeImport = async () => {
               >
                 Importar cierres de caja (JSON)
               </VBtn>
+              <VBtn
+                color="primary"
+                variant="outlined"
+                prepend-icon="tabler-receipt-tax"
+                @click="showZReportsJsonDialog = true"
+              >
+                Importar Reportes Z (JSON)
+              </VBtn>
             </div>
           </template>
         </VCardItem>
@@ -509,4 +519,5 @@ const executeImport = async () => {
 
   <ImportCashClosingsJsonDialog v-model="showCashClosingsJsonDialog" />
   <ImportInvoicesJsonDialog v-model="showInvoicesJsonDialog" />
+  <ImportZReportsJsonDialog v-model="showZReportsJsonDialog" />
 </template>

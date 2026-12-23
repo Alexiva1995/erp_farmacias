@@ -264,6 +264,12 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
             Route::post('/preview', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'preview']);
             Route::post('/execute', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'execute']);
         });
+
+        // Importación de Reportes Z y Libros de Ventas históricos desde JSON
+        Route::prefix('z-reports')->group(function () {
+            Route::post('/preview', [\App\Http\Controllers\Api\ZReportsJsonImportController::class, 'preview']);
+            Route::post('/execute', [\App\Http\Controllers\Api\ZReportsJsonImportController::class, 'execute']);
+        });
     });
 
 
