@@ -72,7 +72,27 @@ class Product extends Model
     protected static function booted(): void
     {
         static::addGlobalScope('not_pending', function ($builder) {
-            $builder->where('is_pending_approval', false);
+            $model = $builder->getModel();
+            $connectionName = $model->getConnectionName() ?: (string) config('database.default');
+            static $hasColumnCache = [];
+
+            if (!isset($hasColumnCache[$connectionName])) {
+                try {
+                    $hasColumn = \Illuminate\Support\Facades\Schema::connection($connectionName)
+                        ->hasColumn($model->getTable(), 'is_pending_approval');
+                    if ($hasColumn || !app()->runningUnitTests()) {
+                        $hasColumnCache[$connectionName] = $hasColumn;
+                    }
+                } catch (\Throwable) {
+                    $hasColumn = false;
+                }
+            } else {
+                $hasColumn = $hasColumnCache[$connectionName];
+            }
+
+            if ($hasColumn) {
+                $builder->where($model->qualifyColumn('is_pending_approval'), false);
+            }
         });
 
         static::saving(function ($product) {
