@@ -7,6 +7,7 @@ namespace App\Services\CashClosure;
 use App\Models\CashClosing;
 use App\Models\DailyCashClosure;
 use App\Models\User;
+use App\Services\Resources\ResourceService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -16,6 +17,9 @@ use InvalidArgumentException;
  */
 class CashClosingsJsonImportService
 {
+    public function __construct(
+        protected ResourceService $resourceService
+    ) {}
     /**
      * Lista los usuarios disponibles como cajeros/vendedores y detecta al usuario por defecto (Richard).
      *
@@ -132,6 +136,7 @@ class CashClosingsJsonImportService
         }
 
         sort($dates);
+        $rates = $this->loadExchangeRates();
 
         return [
             'summary' => [
@@ -143,6 +148,7 @@ class CashClosingsJsonImportService
                 'with_mismatches' => count(array_filter($rows, static fn (array $r): bool => !empty($r['blind_mismatches']))),
                 'balanced' => count(array_filter($rows, static fn (array $r): bool => empty($r['blind_mismatches']))),
                 'duplicates_in_db' => $duplicateCount,
+                'exchange_rates' => $rates,
                 'totals' => $totals,
             ],
             'warnings' => $warnings,
@@ -177,6 +183,7 @@ class CashClosingsJsonImportService
         $stats = [
             'total_in_file' => count($rows),
             'created' => 0,
+            'updated' => 0,
             'skipped_duplicates' => 0,
             'daily_closures_created' => 0,
             'daily_closures_updated' => 0,
@@ -199,13 +206,33 @@ class CashClosingsJsonImportService
         ): void {
             foreach ($rows as $row) {
                 $day = $row['closing_day'];
+                $existsForDay = isset($existingDays[$day]);
 
-                if ($skipDuplicates && isset($existingDays[$day])) {
+                if ($existsForDay && $skipDuplicates) {
                     $stats['skipped_duplicates']++;
                     continue;
                 }
 
                 $closingPayload = $this->buildCashClosingAttributes($row, $sellerId, $rates);
+
+                if ($existsForDay) {
+                    // Actualizar el cierre existente para esa fecha y vendedor (sin duplicar)
+                    if (!$dryRun) {
+                        $existingClosing = CashClosing::query()
+                            ->where('seller_id', $sellerId)
+                            ->whereDate('closing_date', $day)
+                            ->orderByDesc('id')
+                            ->first();
+
+                        if ($existingClosing) {
+                            $existingClosing->update($closingPayload);
+                        }
+                    }
+
+                    $touchedDays[$day] = $row['closing_date'];
+                    $stats['updated']++;
+                    continue;
+                }
 
                 if (!$dryRun) {
                     $closing = CashClosing::create($closingPayload);
@@ -606,19 +633,27 @@ class CashClosingsJsonImportService
     }
 
     /**
-     * Obtiene las tasas activas BS y COP para calcular equivalencias en USD.
+     * Obtiene las tasas activas BS y COP usando ResourceService (soporta COP/COPC y tasa TPV de Bs).
      *
      * @return array{bs: float, cop: float}
      */
     private function loadExchangeRates(): array
     {
-        $rates = DB::table('exchange_rates')->pluck('rate', 'currency_code');
-        $bs = (float) ($rates['BS'] ?? ($rates['BCV'] ?? 0));
-        $cop = (float) ($rates['COP'] ?? 0);
+        $bs = (float) $this->resourceService->getExchangeRate('BS');
+        $cop = (float) $this->resourceService->getExchangeRate('COP');
+
+        // Protección ante tasas COP corruptas o faltantes (nunca dividir COP entre 1.0)
+        if ($cop < 100.0) {
+            $cop = 3300.0;
+        }
+
+        if ($bs <= 0.0) {
+            $bs = 1.0;
+        }
 
         return [
-            'bs' => $bs > 0 ? $bs : 1.0,
-            'cop' => $cop > 0 ? $cop : 1.0,
+            'bs' => round($bs, 4),
+            'cop' => round($cop, 4),
         ];
     }
 

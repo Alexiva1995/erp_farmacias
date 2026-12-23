@@ -83,6 +83,7 @@ const resultRows = computed(() => {
   const labels = {
     total_in_file: 'Registros en el archivo',
     created: 'Cierres de caja creados',
+    updated: 'Cierres de caja actualizados',
     skipped_duplicates: 'Omitidos por duplicado',
     daily_closures_created: 'Cierres diarios creados',
     daily_closures_updated: 'Cierres diarios actualizados',
@@ -192,10 +193,10 @@ const executeImport = async () => {
   if (!options.dry_run) {
     const confirmation = await Swal.fire({
       title: 'Importar cierres de caja (JSON)',
-      text: `Se importarán ${previewSummary.value?.total_closings || 0} cierres de caja al vendedor seleccionado. Los duplicados existentes se ${options.skip_duplicates ? 'omitirán' : 'duplicarán'}. ¿Deseas continuar?`,
+      text: `Se procesarán ${previewSummary.value?.total_closings || 0} cierres de caja para el vendedor seleccionado. Las fechas ya existentes se ${options.skip_duplicates ? 'omitirán' : 'actualizarán y recalcularán'}. ¿Deseas continuar?`,
       icon: 'warning',
       showCancelButton: true,
-      confirmButtonText: 'Sí, importar cierres',
+      confirmButtonText: 'Sí, continuar',
       cancelButtonText: 'Cancelar',
     })
     if (!confirmation.isConfirmed) return
@@ -341,9 +342,19 @@ watch(dialogOpen, open => {
             <div class="text-subtitle-1 font-weight-medium">
               Cajero origen: {{ previewSummary.seller_name || 'No especificado' }}
             </div>
-            <VChip color="info" variant="tonal" size="small">
-              Rango: {{ previewSummary.date_from || '—' }} → {{ previewSummary.date_to || '—' }}
-            </VChip>
+            <div class="d-flex flex-wrap gap-2">
+              <VChip color="info" variant="tonal" size="small">
+                Rango: {{ previewSummary.date_from || '—' }} → {{ previewSummary.date_to || '—' }}
+              </VChip>
+              <VChip
+                v-if="previewSummary.exchange_rates"
+                color="secondary"
+                variant="tonal"
+                size="small"
+              >
+                Tasas: Bs {{ formatNumber(previewSummary.exchange_rates.bs) }} | COP {{ formatNumber(previewSummary.exchange_rates.cop, 0) }}
+              </VChip>
+            </div>
           </div>
 
           <VRow class="mb-4">
@@ -397,7 +408,7 @@ watch(dialogOpen, open => {
                   <VSwitch
                     v-model="options.skip_duplicates"
                     color="success"
-                    label="Omitir fechas ya existentes para este vendedor"
+                    label="Omitir fechas existentes (desactivar para actualizar y recalcular)"
                     hide-details
                     class="mb-2"
                   />
