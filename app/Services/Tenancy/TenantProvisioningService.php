@@ -48,7 +48,17 @@ class TenantProvisioningService
         // 1. Crear el registro del Tenant (gatilla la creación y migración automática de la BD)
         $planCode = !empty($data['plan']) ? (string) $data['plan'] : (!empty($data['plan_id']) ? (string) $data['plan_id'] : 'basic');
         $monthlyPrice = isset($data['monthly_price']) ? (float) $data['monthly_price'] : ($planCode === 'pro' ? 50.0 : ($planCode === 'enterprise' ? 499.0 : 30.0));
-        $billingDate = !empty($data['billing_date']) ? (string) $data['billing_date'] : now()->addMonth()->format('Y-m-d');
+        $rawStart = $data['starts_at'] ?? $data['start_date'] ?? null;
+        $startCarbon = !empty($rawStart) ? \Carbon\Carbon::parse((string) $rawStart)->startOfDay() : \Carbon\Carbon::today();
+        $billingCycleValue = (string) ($data['billing_cycle'] ?? \App\Enums\SaasBillingCycleEnum::MONTHLY->value);
+        $billingCycleEnum = \App\Enums\SaasBillingCycleEnum::tryFrom($billingCycleValue) ?? \App\Enums\SaasBillingCycleEnum::MONTHLY;
+        $billingDate = !empty($data['billing_date'])
+            ? (string) $data['billing_date']
+            : ($billingCycleEnum->isRecurring()
+                ? (clone $startCarbon)->addMonthsNoOverflow(max(1, $billingCycleEnum->monthsCount()))->format('Y-m-d')
+                : null);
+        $data['starts_at'] = $startCarbon->format('Y-m-d');
+        $data['billing_date'] = $billingDate;
 
         /** @var Tenant $tenant */
         $tenant = Tenant::create([
@@ -112,9 +122,9 @@ class TenantProvisioningService
                 );
             }
 
-            // 3.2 Crear o actualizar usuario Administrador principal
-            $adminUsername = !empty($data['admin_name']) ? $data['admin_name'] : 'admin';
-            $adminEmail = !empty($data['admin_email']) ? $data['admin_email'] : 'admin@tovaerp.com';
+            // 3.2 Crear o actualizar usuario Administrador principal con credenciales por defecto si se omiten
+            $adminUsername = !empty($data['admin_name']) ? $data['admin_name'] : 'Administrador';
+            $adminEmail = !empty($data['admin_email']) ? $data['admin_email'] : 'Admin@tovaerp.com';
             $rawPassword = !empty($data['password']) ? $data['password'] : '12345678';
             $hashedPassword = \Illuminate\Support\Facades\Hash::needsRehash($rawPassword)
                 ? \Illuminate\Support\Facades\Hash::make($rawPassword)

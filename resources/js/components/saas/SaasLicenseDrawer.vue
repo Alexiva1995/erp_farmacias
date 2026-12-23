@@ -96,15 +96,21 @@ const moduleOverrides = ref({})
 const isMaster = computed(() => Boolean(subscription.value?.is_master))
 
 const planOptions = computed(() => {
-  if (props.plans.length > 0) {
-    return props.plans.map(p => ({
-      title: `${p.name} (${p.code})`,
-      value: p.code,
-    }))
-  }
+  const byCode = new Map(
+    props.plans.map(p => [String(p.code || '').toLowerCase(), p]),
+  )
+
   return [
-    { title: 'Esencial (basic)', value: 'basic' },
-    { title: 'Pro (pro)', value: 'pro' },
+    {
+      title: 'Esencial (basic)',
+      value: 'basic',
+      price: byCode.get('basic')?.price_usd ?? 30,
+    },
+    {
+      title: 'Pro (pro)',
+      value: 'pro',
+      price: byCode.get('pro')?.price_usd ?? 50,
+    },
   ]
 })
 

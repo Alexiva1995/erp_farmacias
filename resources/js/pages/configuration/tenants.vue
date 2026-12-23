@@ -233,7 +233,7 @@ const form = reactive({
   vertical: 'pharmacy',
   plan: 'basic',
   monthly_price: 30,
-  billing_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+  starts_at: new Date().toISOString().slice(0, 10),
   seller_id: null,
 })
 
@@ -346,6 +346,7 @@ const errors = reactive({
   vertical: '',
   plan: '',
   monthly_price: '',
+  starts_at: '',
   billing_date: '',
   seller_id: '',
 })
@@ -389,20 +390,29 @@ const paymentHeaders = [
   { title: 'Acciones', key: 'actions', sortable: false, align: 'end' },
 ]
 
-// Opciones dinámicas de planes computadas desde saasPlans o fallback
+// Opciones dinámicas de planes comerciales activos (únicamente Esencial y Pro)
 const planOptions = computed(() => {
-  if (saasPlans.value.length > 0) {
-    return saasPlans.value.map(p => ({
-      title: `${p.name} ($${Number(p.price_usd).toFixed(2)} USD)`,
-      value: p.code,
-      defaultPrice: Number(p.price_usd),
-      maxBranches: Number(p.max_branches || 1),
-      maxUsers: Number(p.max_users || 5),
-    }))
-  }
+  const byCode = new Map(
+    saasPlans.value.map(p => [String(p.code || '').toLowerCase(), p]),
+  )
+  const basicPlan = byCode.get('basic')
+  const proPlan = byCode.get('pro')
+
   return [
-    { title: 'Plan Esencial ($30 USD)', value: 'basic', defaultPrice: 30, maxBranches: 1, maxUsers: 5 },
-    { title: 'Plan Pro ($50 USD)', value: 'pro', defaultPrice: 50, maxBranches: 5, maxUsers: 20 },
+    {
+      title: `Esencial ($${Number(basicPlan?.price_usd ?? 30).toFixed(2)} USD)`,
+      value: 'basic',
+      defaultPrice: Number(basicPlan?.price_usd ?? 30),
+      maxBranches: Number(basicPlan?.max_branches || 1),
+      maxUsers: Number(basicPlan?.max_users || 5),
+    },
+    {
+      title: `Pro ($${Number(proPlan?.price_usd ?? 50).toFixed(2)} USD)`,
+      value: 'pro',
+      defaultPrice: Number(proPlan?.price_usd ?? 50),
+      maxBranches: Number(proPlan?.max_branches || 5),
+      maxUsers: Number(proPlan?.max_users || 20),
+    },
   ]
 })
 
@@ -490,6 +500,7 @@ const externalErrors = reactive({
   domain: '',
   plan: '',
   monthly_price: '',
+  starts_at: '',
   billing_date: '',
   seller_id: '',
 })
@@ -1085,7 +1096,7 @@ const resetForm = () => {
   form.vertical = 'pharmacy'
   form.plan = 'basic'
   form.monthly_price = 30
-  form.billing_date = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+  form.starts_at = new Date().toISOString().slice(0, 10)
   form.seller_id = null
   showPassword.value = false
 
@@ -1129,13 +1140,13 @@ const handleCreateTenant = async () => {
       company_name: form.company_name,
       tenant_id: form.tenant_id,
       domain: form.tenant_id,
-      admin_name: form.admin_name,
-      admin_email: form.admin_email,
-      password: form.password,
+      admin_name: 'Administrador',
+      admin_email: 'Admin@tovaerp.com',
+      password: '12345678',
       vertical: form.vertical,
       plan: form.plan,
       monthly_price: form.monthly_price,
-      billing_date: form.billing_date,
+      starts_at: form.starts_at || null,
       seller_id: form.seller_id || null,
     })
 
@@ -2898,193 +2909,142 @@ onMounted(() => {
 
         <VCardText class="pa-4 pa-sm-6 bg-light overflow-y-auto" style="max-height: 75vh;">
           <VForm @submit.prevent="handleCreateTenant">
-            <div class="d-flex flex-column ga-4">
-              <!-- Bloque 1: Vertical y Plan Comercial -->
-              <VCard variant="flat" class="border pa-4 bg-white rounded-lg elevation-1">
-                <div class="d-flex align-center ga-2 mb-3">
-                  <div class="header-indicator primary" />
-                  <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
-                    Vertical y Plan de Suscripción
-                  </span>
-                </div>
+            <VCard variant="flat" class="border pa-4 pa-sm-5 bg-white rounded-lg elevation-1">
+              <!-- Sección: Vertical y Plan de Suscripción -->
+              <div class="d-flex align-center ga-2 mb-3">
+                <div class="header-indicator primary" />
+                <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
+                  Vertical y Plan de Suscripción
+                </span>
+              </div>
 
-                <VRow dense>
-                  <VCol cols="12" class="mb-3">
-                    <VSelect
-                      v-model="form.vertical"
-                      :items="verticalOptions"
-                      item-title="title"
-                      item-value="value"
-                      label="Vertical y Tipo de Negocio *"
-                      variant="outlined"
-                      density="comfortable"
-                      :error-messages="errors.vertical"
-                      :disabled="isSubmitting"
-                      hide-details="auto"
-                    />
-                  </VCol>
+              <VRow dense>
+                <VCol cols="12" class="mb-3">
+                  <VSelect
+                    v-model="form.vertical"
+                    :items="verticalOptions"
+                    item-title="title"
+                    item-value="value"
+                    label="Vertical y Tipo de Negocio *"
+                    variant="outlined"
+                    density="comfortable"
+                    :error-messages="errors.vertical"
+                    :disabled="isSubmitting"
+                    hide-details="auto"
+                  />
+                </VCol>
 
-                  <VCol cols="12" sm="4" class="mb-2">
-                    <VSelect
-                      v-model="form.plan"
-                      :items="planOptions"
-                      item-title="title"
-                      item-value="value"
-                      label="Plan Contratado *"
-                      variant="outlined"
-                      density="comfortable"
-                      :error-messages="errors.plan"
-                      hide-details="auto"
-                      @update:model-value="onCreatePlanChange"
-                    />
-                  </VCol>
+                <VCol cols="12" sm="4" class="mb-2">
+                  <VSelect
+                    v-model="form.plan"
+                    :items="planOptions"
+                    item-title="title"
+                    item-value="value"
+                    label="Plan Contratado *"
+                    variant="outlined"
+                    density="comfortable"
+                    :error-messages="errors.plan"
+                    hide-details="auto"
+                    @update:model-value="onCreatePlanChange"
+                  />
+                </VCol>
 
-                  <VCol cols="12" sm="4" class="mb-2">
-                    <VTextField
-                      v-model.number="form.monthly_price"
-                      type="number"
-                      step="0.01"
-                      prefix="$"
-                      label="Tarifa Acordada (USD)"
-                      variant="outlined"
-                      density="comfortable"
-                      :error-messages="errors.monthly_price"
-                      hide-details="auto"
-                    />
-                  </VCol>
+                <VCol cols="12" sm="4" class="mb-2">
+                  <VTextField
+                    v-model.number="form.monthly_price"
+                    type="number"
+                    step="0.01"
+                    prefix="$"
+                    label="Tarifa Acordada (USD)"
+                    variant="outlined"
+                    density="comfortable"
+                    :error-messages="errors.monthly_price"
+                    hide-details="auto"
+                  />
+                </VCol>
 
-                  <VCol cols="12" sm="4" class="mb-2">
-                    <VTextField
-                      v-model="form.billing_date"
-                      type="date"
-                      label="Próximo Corte"
-                      variant="outlined"
-                      density="comfortable"
-                      :error-messages="errors.billing_date"
-                      hide-details="auto"
-                    />
-                  </VCol>
-                </VRow>
-              </VCard>
+                <VCol cols="12" sm="4" class="mb-2">
+                  <VTextField
+                    v-model="form.starts_at"
+                    type="date"
+                    label="Fecha de Inicio"
+                    variant="outlined"
+                    density="comfortable"
+                    :error-messages="errors.starts_at || errors.billing_date"
+                    hint="El próximo corte se calculará a 1 mes."
+                    persistent-hint
+                  />
+                </VCol>
+              </VRow>
 
-              <!-- Bloque 2: Identificación de la Empresa y Subdominio -->
-              <VCard variant="flat" class="border pa-4 bg-white rounded-lg elevation-1">
-                <div class="d-flex align-center ga-2 mb-4">
-                  <div class="header-indicator primary" />
-                  <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
-                    Datos de la Empresa y Dominio
-                  </span>
-                </div>
+              <VDivider class="my-4" />
 
-                <VRow dense>
-                  <VCol cols="12" sm="8" class="mb-3">
-                    <VTextField
-                      v-model="form.company_name"
-                      label="Nombre de la Empresa / Razón Social *"
-                      placeholder="Ej: Farmacia Central C.A."
-                      prepend-inner-icon="tabler-building"
-                      variant="outlined"
-                      density="comfortable"
-                      :error-messages="errors.company_name"
-                      :disabled="isSubmitting"
-                      hide-details="auto"
-                      @input="handleCompanyNameInput"
-                    />
-                  </VCol>
+              <!-- Sección: Datos de la Empresa y Dominio -->
+              <div class="d-flex align-center ga-2 mb-3">
+                <div class="header-indicator primary" />
+                <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
+                  Datos de la Empresa y Dominio
+                </span>
+              </div>
 
-                  <VCol cols="12" sm="4" class="mb-3">
-                    <VSelect
-                      v-model="form.seller_id"
-                      :items="sellerSelectOptions"
-                      label="Vendedor / Asesor (opcional)"
-                      placeholder="Sin asignar (venta directa)"
-                      prepend-inner-icon="tabler-user-check"
-                      variant="outlined"
-                      density="comfortable"
-                      clearable
-                      :error-messages="errors.seller_id"
-                      :disabled="isSubmitting"
-                      hide-details="auto"
-                    />
-                  </VCol>
+              <VRow dense>
+                <VCol cols="12" sm="8" class="mb-3">
+                  <VTextField
+                    v-model="form.company_name"
+                    label="Nombre de la Empresa / Razón Social *"
+                    placeholder="Ej: Farmacia Central C.A."
+                    prepend-inner-icon="tabler-building"
+                    variant="outlined"
+                    density="comfortable"
+                    :error-messages="errors.company_name"
+                    :disabled="isSubmitting"
+                    hide-details="auto"
+                    @input="handleCompanyNameInput"
+                  />
+                </VCol>
 
-                  <VCol cols="12">
-                    <VTextField
-                      v-model="form.tenant_id"
-                      label="Identificador de Subdominio *"
-                      placeholder="farmacia-central"
-                      suffix=".tovaerp.com"
-                      prepend-inner-icon="tabler-world"
-                      variant="outlined"
-                      density="comfortable"
-                      :error-messages="errors.tenant_id"
-                      :disabled="isSubmitting"
-                      hint="Solo letras minúsculas, números y guiones. Será la URL de acceso del negocio."
-                      persistent-hint
-                    />
-                  </VCol>
-                </VRow>
-              </VCard>
+                <VCol cols="12" sm="4" class="mb-3">
+                  <VSelect
+                    v-model="form.seller_id"
+                    :items="sellerSelectOptions"
+                    label="Vendedor / Asesor (opcional)"
+                    placeholder="Sin asignar (venta directa)"
+                    prepend-inner-icon="tabler-user-check"
+                    variant="outlined"
+                    density="comfortable"
+                    clearable
+                    :error-messages="errors.seller_id"
+                    :disabled="isSubmitting"
+                    hide-details="auto"
+                  />
+                </VCol>
 
-              <!-- Bloque 3: Credenciales del Administrador -->
-              <VCard variant="flat" class="border pa-4 bg-white rounded-lg elevation-1">
-                <div class="d-flex align-center ga-2 mb-4">
-                  <div class="header-indicator secondary" />
-                  <span class="text-xs font-weight-black text-secondary uppercase letter-spacing-1">
-                    Credenciales de Acceso Inicial
-                  </span>
-                </div>
+                <VCol cols="12">
+                  <VTextField
+                    v-model="form.tenant_id"
+                    label="Identificador de Subdominio *"
+                    placeholder="farmacia-central"
+                    suffix=".tovaerp.com"
+                    prepend-inner-icon="tabler-world"
+                    variant="outlined"
+                    density="comfortable"
+                    :error-messages="errors.tenant_id"
+                    :disabled="isSubmitting"
+                    hint="Solo letras minúsculas, números y guiones. Será la URL de acceso del negocio."
+                    persistent-hint
+                  />
+                </VCol>
+              </VRow>
 
-                <VRow dense>
-                  <VCol cols="12" sm="6" class="mb-3">
-                    <VTextField
-                      v-model="form.admin_name"
-                      label="Nombre del Administrador"
-                      placeholder="Ej: Administrador"
-                      prepend-inner-icon="tabler-user-shield"
-                      variant="outlined"
-                      density="comfortable"
-                      :error-messages="errors.admin_name"
-                      :disabled="isSubmitting"
-                      hide-details="auto"
-                    />
-                  </VCol>
+              <VDivider class="my-4" />
 
-                  <VCol cols="12" sm="6" class="mb-3">
-                    <VTextField
-                      v-model="form.admin_email"
-                      label="Correo Electrónico de Acceso *"
-                      placeholder="admin@empresa.com"
-                      type="email"
-                      prepend-inner-icon="tabler-mail"
-                      variant="outlined"
-                      density="comfortable"
-                      :error-messages="errors.admin_email"
-                      :disabled="isSubmitting"
-                      hide-details="auto"
-                    />
-                  </VCol>
-
-                  <VCol cols="12">
-                    <VTextField
-                      v-model="form.password"
-                      label="Contraseña de Acceso *"
-                      placeholder="••••••••"
-                      :type="showPassword ? 'text' : 'password'"
-                      prepend-inner-icon="tabler-lock"
-                      :append-inner-icon="showPassword ? 'tabler-eye-off' : 'tabler-eye'"
-                      variant="outlined"
-                      density="comfortable"
-                      :error-messages="errors.password"
-                      :disabled="isSubmitting"
-                      hint="Mínimo 6 caracteres."
-                      persistent-hint
-                      @click:append-inner="showPassword = !showPassword"
-                    />
-                  </VCol>
-                </VRow>
-              </VCard>
-            </div>
+              <div class="d-flex align-center ga-2 text-caption text-medium-emphasis">
+                <VIcon icon="tabler-shield-lock" size="16" color="secondary" />
+                <span>
+                  Acceso inicial automático: <strong>Admin@tovaerp.com</strong> / <strong>12345678</strong> (rol Administrador).
+                </span>
+              </div>
+            </VCard>
           </VForm>
         </VCardText>
 

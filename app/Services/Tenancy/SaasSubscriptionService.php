@@ -113,11 +113,23 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 : (isset($tenant->monthly_price) ? (float) $tenant->monthly_price : ($existing?->price_agreed_usd ?? $defaultPrice)));
 
         $billingCycle = (string) ($overrides['billing_cycle'] ?? $existing?->billing_cycle ?? $planModel?->billing_cycle ?? SaasBillingCycleEnum::MONTHLY->value);
+        $billingCycleEnum = SaasBillingCycleEnum::tryFrom($billingCycle) ?? SaasBillingCycleEnum::MONTHLY;
+
+        $rawStart = $overrides['starts_at'] ?? $overrides['start_date'] ?? null;
+        $startsAt = !empty($rawStart)
+            ? Carbon::parse((string) $rawStart)->format('Y-m-d')
+            : ($existing?->starts_at
+                ? Carbon::parse($existing->starts_at)->format('Y-m-d')
+                : ($tenant->created_at ? $tenant->created_at->format('Y-m-d') : Carbon::today()->format('Y-m-d')));
 
         $periodEnd = $overrides['billing_date']
             ?? $overrides['current_period_ends_at']
             ?? $tenant->billing_date
-            ?? ($existing?->current_period_ends_at ? $existing->current_period_ends_at->format('Y-m-d') : Carbon::today()->addMonth()->format('Y-m-d'));
+            ?? ($existing?->current_period_ends_at
+                ? $existing->current_period_ends_at->format('Y-m-d')
+                : ($billingCycleEnum->isRecurring()
+                    ? Carbon::parse($startsAt)->addMonthsNoOverflow(max(1, $billingCycleEnum->monthsCount()))->format('Y-m-d')
+                    : null));
 
         $graceDays = (int) ($planModel?->grace_days ?? 5);
         $graceEnd = $overrides['grace_period_ends_at']
@@ -163,7 +175,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             'license_key' => $licenseKey,
             'status' => $status,
             'price_agreed_usd' => $priceAgreed,
-            'starts_at' => $existing?->starts_at ?? ($tenant->created_at ? $tenant->created_at->format('Y-m-d') : Carbon::today()->format('Y-m-d')),
+            'starts_at' => $startsAt,
             'current_period_ends_at' => $periodEnd,
             'grace_period_ends_at' => $graceEnd,
             'suspended_at' => $status === SaasSubscriptionStatusEnum::SUSPENDED->value ? ($existing?->suspended_at ?? now()) : null,
