@@ -4,8 +4,10 @@ import axios from '@axios'
 import Swal from 'sweetalert2'
 import { toast } from '@/plugins/sweetalert'
 import ImportCashClosingsJsonDialog from '@/components/dialogs/ImportCashClosingsJsonDialog.vue'
+import ImportInvoicesJsonDialog from '@/components/dialogs/ImportInvoicesJsonDialog.vue'
 
 const showCashClosingsJsonDialog = ref(false)
+const showInvoicesJsonDialog = ref(false)
 
 const packageFile = ref(null)
 const isAnalyzing = ref(false)
@@ -242,14 +244,24 @@ const executeImport = async () => {
             Sube el archivo <code>ensalud_import_2026.zip</code> limpio para migrar productos normalizados, lotes con vencimiento, clientes, proveedores, cuentas por pagar, cierres y ventas.
           </VCardSubtitle>
           <template #append>
-            <VBtn
-              color="primary"
-              variant="outlined"
-              prepend-icon="tabler-cash-register"
-              @click="showCashClosingsJsonDialog = true"
-            >
-              Importar cierres de caja (JSON)
-            </VBtn>
+            <div class="d-flex flex-wrap gap-2">
+              <VBtn
+                color="primary"
+                variant="outlined"
+                prepend-icon="tabler-file-invoice"
+                @click="showInvoicesJsonDialog = true"
+              >
+                Subir facturas (JSON)
+              </VBtn>
+              <VBtn
+                color="primary"
+                variant="outlined"
+                prepend-icon="tabler-cash-register"
+                @click="showCashClosingsJsonDialog = true"
+              >
+                Importar cierres de caja (JSON)
+              </VBtn>
+            </div>
           </template>
         </VCardItem>
 
@@ -496,4 +508,5 @@ const executeImport = async () => {
   </VRow>
 
   <ImportCashClosingsJsonDialog v-model="showCashClosingsJsonDialog" />
+  <ImportInvoicesJsonDialog v-model="showInvoicesJsonDialog" />
 </template>

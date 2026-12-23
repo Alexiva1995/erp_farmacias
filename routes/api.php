@@ -255,6 +255,15 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
             Route::post('/preview', [\App\Http\Controllers\Api\CashClosingsJsonImportController::class, 'preview']);
             Route::post('/execute', [\App\Http\Controllers\Api\CashClosingsJsonImportController::class, 'execute']);
         });
+
+        // Importación interactiva de facturas de compra en Bs desde JSON
+        Route::prefix('invoices')->group(function () {
+            Route::get('/suppliers', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'suppliers']);
+            Route::get('/search-products', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'searchProducts']);
+            Route::get('/lookup-barcode', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'lookupBarcode']);
+            Route::post('/preview', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'preview']);
+            Route::post('/execute', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'execute']);
+        });
     });
 
 
