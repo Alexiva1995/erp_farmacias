@@ -387,6 +387,7 @@ class InventoryCycleController extends Controller
 
                     $approveData = [
                         'updated_lots' => $request->input('updated_lots', []),
+                        'lots_breakdown' => $request->input('lots_breakdown', []),
                         'new_lots' => $request->input('new_lots', []),
                         'variants_breakdown' => $request->input('variants_breakdown', []),
                     ];

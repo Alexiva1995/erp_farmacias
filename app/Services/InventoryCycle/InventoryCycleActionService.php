@@ -478,6 +478,33 @@ class InventoryCycleActionService
                         ]);
                     }
                 }
+            } elseif (!empty($data['lots_breakdown']) && is_array($data['lots_breakdown'])) {
+                // Aplicar las cantidades contadas de lotes existentes cuando no viene updated_lots (ej. modo simple)
+                foreach ($data['lots_breakdown'] as $lotData) {
+                    if (empty($lotData['lot_id'])) {
+                        continue;
+                    }
+
+                    $lotToUpdate = ProductLot::where('id', $lotData['lot_id'])
+                        ->where('product_id', $product->id)
+                        ->first();
+
+                    if ($lotToUpdate) {
+                        $lotQty = max(0, (float) ($lotData['quantity'] ?? 0));
+                        $lotToUpdate->update(['quantity' => $lotQty]);
+
+                        ProductDistribution::updateOrCreate(
+                            [
+                                'product_count_id' => $productCount->id,
+                                'product_lot_id'   => $lotToUpdate->id,
+                            ],
+                            [
+                                'quantity' => $lotQty,
+                            ]
+                        );
+                        $distributionsCreated = true;
+                    }
+                }
             }
 
             if (!empty($data['new_lots'])) {
