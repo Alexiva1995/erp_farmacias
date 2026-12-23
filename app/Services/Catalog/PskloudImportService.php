@@ -1179,15 +1179,17 @@ class PskloudImportService
     private function splitIdentification(string $raw): array
     {
         $clean = strtoupper(trim($raw));
+        // Tipos permitidos por el ENUM de clients.identification_type: V-, J-, G-, E- (P/pasaporte -> E-)
         foreach (['V', 'J', 'G', 'E', 'P'] as $prefix) {
+            $mappedType = $prefix === 'P' ? Client::IDENTIFICATION_TYPE_EXTRANJERO : $prefix . '-';
             if (str_starts_with($clean, $prefix . '-')) {
-                return [$prefix . '-', substr($clean, 2)];
+                return [$mappedType, substr($clean, 2)];
             }
             if (str_starts_with($clean, $prefix) && strlen($clean) > 1 && ctype_digit($clean[1])) {
-                return [$prefix . '-', substr($clean, 1)];
+                return [$mappedType, substr($clean, 1)];
             }
         }
-        return ['V-', ltrim($clean, '-') ?: '00000000'];
+        return [Client::IDENTIFICATION_TYPE_VENEZOLANO, ltrim($clean, '-') ?: '00000000'];
     }
 
     private function sanitizeDateTime(string $value): string
