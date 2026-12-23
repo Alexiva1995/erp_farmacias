@@ -13,6 +13,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class InventoryCycleQueryService
 {
@@ -243,25 +244,76 @@ class InventoryCycleQueryService
         if (!empty($filters['q'])) {
             $searchTerm = trim($filters['q']);
             $isStrictSearch = $filters['isStrictSearch'] ?? false;
+            $hasBarcodesTable = Schema::hasTable('product_barcodes');
+            $hasVariantsTable = Schema::hasTable('product_variants');
+            $hasVariantsSkuCol = $hasVariantsTable && Schema::hasColumn('product_variants', 'sku');
 
-            $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch) {
+            $query->where(function ($subQuery) use ($searchTerm, $isStrictSearch, $hasBarcodesTable, $hasVariantsTable, $hasVariantsSkuCol) {
 
                 if ($isStrictSearch) {
-                    $escapedTerm = preg_quote($searchTerm, '/');
-                    $pattern = "(^|[^a-zA-Z0-9]){$escapedTerm}([^a-zA-Z0-9]|$)";
-                    $subQuery->whereRaw("name REGEXP ?", [$pattern])
-                        ->orWhereRaw("active_ingredient REGEXP ?", [$pattern])
-                        ->orWhere('barcode', '=', $searchTerm)
-                        ->orWhere('id', '=', $searchTerm);
+                    if (DB::getDriverName() === 'mysql') {
+                        $escapedTerm = preg_quote($searchTerm, '/');
+                        $pattern = "(^|[^a-zA-Z0-9]){$escapedTerm}([^a-zA-Z0-9]|$)";
+                        $subQuery->whereRaw("products.name REGEXP ?", [$pattern])
+                            ->orWhereRaw("products.active_ingredient REGEXP ?", [$pattern]);
+                    } else {
+                        $likeTerm = "%{$searchTerm}%";
+                        $subQuery->where('products.name', 'like', $likeTerm)
+                            ->orWhere('products.active_ingredient', 'like', $likeTerm);
+                    }
+
+                    $subQuery->orWhere('products.barcode', '=', $searchTerm)
+                        ->orWhere('products.id', '=', $searchTerm);
+
+                    // Buscar en códigos de barras alternos y variantes en modo estricto
+                    if ($hasBarcodesTable) {
+                        $subQuery->orWhereHas('barcodes', function ($barcodeQuery) use ($searchTerm) {
+                            $barcodeQuery->where('barcode', '=', $searchTerm);
+                        });
+                    }
+                    if ($hasVariantsTable) {
+                        $subQuery->orWhereHas('variants', function ($variantQuery) use ($searchTerm, $hasVariantsSkuCol) {
+                            $variantQuery->where('barcode', '=', $searchTerm);
+                            if ($hasVariantsSkuCol) {
+                                $variantQuery->orWhere('sku', '=', $searchTerm);
+                            }
+                        });
+                    }
                 } else {
-                    $words = explode(' ', $searchTerm);
+                    $words = array_filter(array_map('trim', explode(' ', $searchTerm)), fn ($word) => $word !== '');
                     foreach ($words as $word) {
-                        $subQuery->where(function ($wordQuery) use ($word) {
-                            $wordQuery->where('name', 'like', "%{$word}%")
-                                ->orWhere('active_ingredient', 'like', "%{$word}%")
-                                ->orWhereHas('laboratory', function ($labQuery) use ($word) {
-                                    $labQuery->where('name', 'like', "%{$word}%");
+                        $wordPattern = "%{$word}%";
+                        $subQuery->where(function ($wordQuery) use ($word, $wordPattern, $hasBarcodesTable, $hasVariantsTable, $hasVariantsSkuCol) {
+                            $wordQuery->where('products.name', 'like', $wordPattern)
+                                ->orWhere('products.active_ingredient', 'like', $wordPattern)
+                                ->orWhere('products.barcode', 'like', $wordPattern)
+                                ->orWhereHas('laboratory', function ($labQuery) use ($wordPattern) {
+                                    $labQuery->where('name', 'like', $wordPattern);
                                 });
+
+                            // Permitir coincidencia exacta por ID si el término es numérico
+                            if (ctype_digit($word)) {
+                                $wordQuery->orWhere('products.id', '=', (int) $word);
+                            } else {
+                                $wordQuery->orWhere('products.id', 'like', $wordPattern);
+                            }
+
+                            // Buscar en códigos de barras alternos (tabla product_barcodes)
+                            if ($hasBarcodesTable) {
+                                $wordQuery->orWhereHas('barcodes', function ($barcodeQuery) use ($wordPattern) {
+                                    $barcodeQuery->where('barcode', 'like', $wordPattern);
+                                });
+                            }
+
+                            // Buscar en códigos de barras / SKU de variantes
+                            if ($hasVariantsTable) {
+                                $wordQuery->orWhereHas('variants', function ($variantQuery) use ($wordPattern, $hasVariantsSkuCol) {
+                                    $variantQuery->where('barcode', 'like', $wordPattern);
+                                    if ($hasVariantsSkuCol) {
+                                        $variantQuery->orWhere('sku', 'like', $wordPattern);
+                                    }
+                                });
+                            }
                         });
                     }
                 }
