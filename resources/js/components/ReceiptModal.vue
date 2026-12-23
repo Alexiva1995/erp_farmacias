@@ -15,6 +15,12 @@ const isVisible = computed({
 
 const isZoomed = ref(false);
 
+const isPdf = computed(() => {
+  if (!props.receiptUrl) return false;
+  const cleanUrl = props.receiptUrl.split("?")[0].split("#")[0].toLowerCase();
+  return cleanUrl.endsWith(".pdf");
+});
+
 const openOriginal = () => {
   if (props.receiptUrl) {
     window.open(props.receiptUrl, "_blank");
@@ -106,7 +112,14 @@ const downloadReceipt = async () => {
       </VCardTitle>
 
       <VCardText class="pa-3 pa-sm-4 bg-light d-flex justify-center align-center receipt-body-wrapper">
-        <div v-if="props.receiptUrl" class="receipt-preview-box rounded-xl border shadow-sm position-relative overflow-hidden">
+        <div v-if="props.receiptUrl && isPdf" class="receipt-pdf-box rounded-xl border shadow-sm overflow-hidden w-100">
+          <iframe
+            :src="props.receiptUrl"
+            title="Comprobante PDF"
+            class="receipt-pdf-frame"
+          />
+        </div>
+        <div v-else-if="props.receiptUrl" class="receipt-preview-box rounded-xl border shadow-sm position-relative overflow-hidden">
           <img
             :src="props.receiptUrl"
             alt="Comprobante de Pago"
@@ -221,6 +234,18 @@ const downloadReceipt = async () => {
   max-inline-size: 100%;
   max-block-size: 65vh;
   object-fit: contain;
+  display: block;
+}
+
+.receipt-pdf-box {
+  background-color: #ffffff;
+  block-size: 65vh;
+}
+
+.receipt-pdf-frame {
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
   display: block;
 }
 
