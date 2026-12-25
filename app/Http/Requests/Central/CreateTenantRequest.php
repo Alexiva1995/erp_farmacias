@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Requests\Central;
 
 use App\Enums\BusinessVerticalEnum;
+use App\Models\Tenant;
+use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Validation\Rule;
 
 class CreateTenantRequest extends FormRequest
@@ -37,15 +40,22 @@ class CreateTenantRequest extends FormRequest
 
         $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
 
+        $tenantIdRules = [
+            'required',
+            'string',
+            'min:3',
+            'max:50',
+            'regex:/^[a-z0-9_-]+$/',
+        ];
+
+        // Solo exigir unicidad cuando el usuario no ha confirmado sobrescribir una instancia existente
+        if (!$this->boolean('overwrite')) {
+            $tenantIdRules[] = Rule::unique("{$centralConn}.tenants", 'id')->whereNull('deleted_at');
+        }
+
         return [
-            'tenant_id' => [
-                'required',
-                'string',
-                'min:3',
-                'max:50',
-                'regex:/^[a-z0-9_-]+$/',
-                Rule::unique("{$centralConn}.tenants", 'id')->whereNull('deleted_at'),
-            ],
+            'tenant_id' => $tenantIdRules,
+            'overwrite' => ['nullable', 'boolean'],
             'company_name' => ['required', 'string', 'max:150'],
             'admin_name' => ['nullable', 'string', 'max:100'],
             'admin_email' => ['nullable', 'email', 'max:150'],
@@ -89,5 +99,36 @@ class CreateTenantRequest extends FormRequest
             'vertical' => 'vertical de negocio',
             'seller_id' => 'vendedor o asesor',
         ];
+    }
+
+    /**
+     * Indica al frontend cuando el conflicto de unicidad corresponde a un tenant no maestro sobrescribible.
+     */
+    protected function failedValidation(Validator $validator): void
+    {
+        $tenantId = (string) $this->input('tenant_id', '');
+        $failedRules = $validator->failed();
+
+        if (
+            $tenantId !== ''
+            && !$this->boolean('overwrite')
+            && isset($failedRules['tenant_id']['Unique'])
+        ) {
+            $existing = Tenant::withTrashed()->find($tenantId);
+            if ($existing && !$existing->isMaster()) {
+                throw new HttpResponseException(response()->json([
+                    'message' => 'Ya existe una empresa registrada con este identificador o subdominio.',
+                    'errors' => $validator->errors(),
+                    'can_overwrite' => true,
+                    'existing_tenant' => [
+                        'id' => $existing->id,
+                        'company_name' => $existing->company_name,
+                        'deleted_at' => $existing->deleted_at?->toIso8601String(),
+                    ],
+                ], 422));
+            }
+        }
+
+        parent::failedValidation($validator);
     }
 }

@@ -1129,7 +1129,11 @@ const showAlert = (type, message) => {
   }, 6000)
 }
 
-const handleCreateTenant = async () => {
+// Estado para modal de confirmación de sobrescritura de tenant existente
+const isOverwriteDialogOpen = ref(false)
+const existingTenantToOverwrite = ref(null)
+
+const handleCreateTenant = async (overwrite = false) => {
   Object.keys(errors).forEach((key) => {
     errors[key] = ''
   })
@@ -1148,12 +1152,23 @@ const handleCreateTenant = async () => {
       monthly_price: form.monthly_price,
       starts_at: form.starts_at || null,
       seller_id: form.seller_id || null,
+      overwrite: Boolean(overwrite),
     })
 
     showAlert('success', response.data.message || 'Empresa creada, aprovisionada y licenciada exitosamente')
+    isOverwriteDialogOpen.value = false
+    existingTenantToOverwrite.value = null
     closeCreateDialog()
     await Promise.all([fetchTenants(), fetchMetrics()])
   } catch (error) {
+    if (error.response?.status === 422 && error.response?.data?.can_overwrite && !overwrite) {
+      existingTenantToOverwrite.value = error.response.data.existing_tenant || {
+        id: form.tenant_id,
+        company_name: form.company_name,
+      }
+      isOverwriteDialogOpen.value = true
+      return
+    }
     if (error.response?.status === 422 && error.response?.data?.errors) {
       const serverErrors = error.response.data.errors
       Object.keys(serverErrors).forEach((field) => {
@@ -1169,6 +1184,11 @@ const handleCreateTenant = async () => {
   } finally {
     isSubmitting.value = false
   }
+}
+
+const confirmOverwriteTenant = async () => {
+  isOverwriteDialogOpen.value = false
+  await handleCreateTenant(true)
 }
 
 // Estado para modal de eliminación
@@ -2908,7 +2928,7 @@ onMounted(() => {
         <VDivider />
 
         <VCardText class="pa-4 pa-sm-6 bg-light overflow-y-auto" style="max-height: 75vh;">
-          <VForm @submit.prevent="handleCreateTenant">
+          <VForm @submit.prevent="handleCreateTenant(false)">
             <VCard variant="flat" class="border pa-4 pa-sm-5 bg-white rounded-lg elevation-1">
               <!-- Sección: Vertical y Plan de Suscripción -->
               <div class="d-flex align-center ga-2 mb-3">
@@ -3076,10 +3096,100 @@ onMounted(() => {
                 class="font-weight-black rounded-lg shadow-primary text-button uppercase"
                 :loading="isSubmitting"
                 :disabled="isSubmitting"
-                @click="handleCreateTenant"
+                @click="handleCreateTenant(false)"
               >
                 <VIcon icon="tabler-device-floppy" size="18" class="me-2" />
                 {{ isSubmitting ? 'Aprovisionando...' : 'Crear y Emitir Licencia' }}
+              </VBtn>
+            </VCol>
+          </VRow>
+        </VCardActions>
+      </VCard>
+    </VDialog>
+
+    <!-- Modal de Confirmación de Sobrescritura -->
+    <VDialog
+      v-model="isOverwriteDialogOpen"
+      max-width="520"
+      persistent
+      transition="dialog-bottom-transition"
+    >
+      <VCard class="detail-dialog-card overflow-hidden border-0 elevation-12 rounded-xl">
+        <VCardTitle class="pa-0">
+          <div class="header-gradient pa-4 d-flex align-center shadow-sm">
+            <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-2">
+              <VIcon icon="tabler-alert-triangle" color="warning" size="24" />
+            </VAvatar>
+            <div class="d-flex flex-column">
+              <h2 class="text-h6 font-weight-black text-white leading-tight mb-0">
+                ¿Sobrescribir Empresa Existente?
+              </h2>
+              <span class="text-super-xs text-white opacity-90 uppercase font-weight-bold letter-spacing-1">
+                Se eliminará la instancia previa y se creará desde cero
+              </span>
+            </div>
+            <VSpacer />
+            <VBtn
+              icon="tabler-x"
+              variant="tonal"
+              color="white"
+              size="small"
+              class="rounded-lg"
+              :disabled="isSubmitting"
+              @click="isOverwriteDialogOpen = false"
+            />
+          </div>
+        </VCardTitle>
+
+        <VDivider />
+
+        <VCardText class="pa-4 pa-sm-6 bg-light">
+          <VCard variant="flat" class="border pa-4 bg-white rounded-lg elevation-1">
+            <p class="text-body-1 text-high-emphasis mb-2">
+              Ya existe un registro con el subdominio
+              <strong class="text-warning">{{ existingTenantToOverwrite?.id || form.tenant_id }}.tovaerp.com</strong>
+              <span v-if="existingTenantToOverwrite?.company_name">
+                ({{ existingTenantToOverwrite.company_name }})
+              </span>.
+            </p>
+            <p class="text-caption text-medium-emphasis mb-0">
+              Si continúas, se eliminarán permanentemente el registro anterior, sus dominios, su suscripción previa y su base de datos física para aprovisionar todo nuevo desde cero.
+            </p>
+          </VCard>
+        </VCardText>
+
+        <VDivider />
+
+        <VCardActions class="pa-4 bg-light border-t">
+          <VRow dense class="w-100 ma-0">
+            <VCol cols="12" sm="6" class="pa-1">
+              <VBtn
+                color="secondary"
+                variant="outlined"
+                size="large"
+                block
+                height="48"
+                class="font-weight-black rounded-lg text-button uppercase"
+                :disabled="isSubmitting"
+                @click="isOverwriteDialogOpen = false"
+              >
+                Cancelar
+              </VBtn>
+            </VCol>
+            <VCol cols="12" sm="6" class="pa-1">
+              <VBtn
+                color="warning"
+                variant="flat"
+                size="large"
+                block
+                height="48"
+                class="font-weight-black rounded-lg text-button uppercase"
+                :loading="isSubmitting"
+                :disabled="isSubmitting"
+                @click="confirmOverwriteTenant"
+              >
+                <VIcon icon="tabler-refresh" size="18" class="me-2" />
+                {{ isSubmitting ? 'Recreando...' : 'Sí, Sobrescribir' }}
               </VBtn>
             </VCol>
           </VRow>

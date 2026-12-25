@@ -32,14 +32,22 @@ class TenantProvisioningService
             throw new \DomainException("No se puede reprovisionar ni sobrescribir el Tenant Maestro '{$data['tenant_id']}'.");
         }
 
-        // 0.1 Si existía un registro incompleto previo, limpiarlo sin disparar eventos de base de datos
+        // 0.1 Si existía un registro previo o incompleto, limpiarlo sin disparar eventos destructivos
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
         \Stancl\Tenancy\Database\Models\Domain::whereIn('tenant_id', [$data['tenant_id'], '0'])->delete();
-        Tenant::withTrashed()->whereIn('id', [$data['tenant_id'], '0'])->where('is_master', false)->forceDelete();
+        try {
+            if (\Illuminate\Support\Facades\Schema::connection($centralConn)->hasTable('saas_subscriptions')) {
+                \App\Models\SaasSubscription::where('tenant_id', $data['tenant_id'])->delete();
+            }
+        } catch (\Throwable) {
+        }
+        Tenant::withoutEvents(static function () use ($data): void {
+            Tenant::withTrashed()->whereIn('id', [$data['tenant_id'], '0'])->where('is_master', false)->forceDelete();
+        });
 
-        // 0.1 Limpiar base de datos huérfana previa si existía
+        // 0.2 Limpiar base de datos huérfana previa si existía
         $dbPrefix = config('tenancy.database.prefix', 'tovaerp_tenant_');
         $dbName = $dbPrefix . $data['tenant_id'];
-        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
         try {
             \Illuminate\Support\Facades\DB::connection($centralConn)->statement("DROP DATABASE IF EXISTS `{$dbName}`");
         } catch (\Throwable) {
