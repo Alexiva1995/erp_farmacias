@@ -147,7 +147,7 @@ const fieldToTabMap = computed(() => {
       unit_cost: 0,
       purchase_cost: 0,
       sale_price: 0,
-      iva: 0,
+      iva: isPharmacyLayout.value ? 1 : 0,
       no_pvp: 1,
       initial_stock: 0,
       stock: 0,
@@ -964,7 +964,7 @@ onBeforeUnmount(() => {
         >
           <VTab :value="0" class="text-button font-weight-black">
             <VIcon icon="tabler-info-circle" class="me-2" size="18" />
-            {{ (isPharmacyLayout || isMiniMarketLayout || isSportsRentalLayout || isSaasAdminLayout) ? 'Ficha y Precios' : (isRestaurantLayout ? 'Ficha, Unidades y Costos' : 'General') }}
+            {{ isPharmacyLayout ? 'Ficha' : ((isMiniMarketLayout || isSportsRentalLayout || isSaasAdminLayout) ? 'Ficha y Precios' : (isRestaurantLayout ? 'Ficha, Unidades y Costos' : 'General')) }}
             <VBadge
               v-if="tabErrorCounts[0] > 0"
               :content="tabErrorCounts[0]"
@@ -984,7 +984,7 @@ onBeforeUnmount(() => {
               class="ms-2"
             />
           </VTab>
-          <VTab v-if="!props.isMaster && (!isSaasAdminLayout || brandingStore.settings?.enable_lots || brandingStore.settings?.enable_stock_control)" :value="1" class="text-button font-weight-black">
+          <VTab v-if="!props.isMaster && !(isPharmacyLayout && isNewProduct) && (!isSaasAdminLayout || brandingStore.settings?.enable_lots || brandingStore.settings?.enable_stock_control)" :value="1" class="text-button font-weight-black">
             <VIcon :icon="isTwoTabLayout ? 'tabler-shield-check' : 'tabler-database'" class="me-2" size="18" />
             {{ isPharmacyLayout ? 'Control, Reglas y Lotes' : ((isRestaurantLayout || isMiniMarketLayout) ? 'Control, Umbrales y Lotes' : (isSportsRentalLayout ? 'Control y Reglas' : 'Inventario')) }}
             <VBadge
@@ -1085,7 +1085,7 @@ onBeforeUnmount(() => {
               </VRow>
 
               <ProductEditInventoryTab
-                v-else-if="isTwoTabLayout"
+                v-else-if="isTwoTabLayout && !isPharmacyLayout"
                 :form-data="formData"
                 :form-errors="formErrors"
                 :is-new-product="isNewProduct"
@@ -1099,7 +1099,7 @@ onBeforeUnmount(() => {
           </VWindowItem>
 
           <!-- Pestaña Inventario / Control, Reglas y Lotes -->
-          <VWindowItem v-if="!props.isMaster && (!isSaasAdminLayout || brandingStore.settings?.enable_lots || brandingStore.settings?.enable_stock_control)" :value="1" class="pa-2 pt-0">
+          <VWindowItem v-if="!props.isMaster && !(isPharmacyLayout && isNewProduct) && (!isSaasAdminLayout || brandingStore.settings?.enable_lots || brandingStore.settings?.enable_stock_control)" :value="1" class="pa-2 pt-0">
             <div class="d-flex flex-column gap-4">
               <ProductEditInventoryTab
                 :form-data="formData"
@@ -1108,7 +1108,7 @@ onBeforeUnmount(() => {
                 :show-switches="true"
                 :show-pricing-and-stock="!isTwoTabLayout"
                 :show-lots="brandingStore.settings?.enable_lots !== false"
-                :compact-pricing="isTwoTabLayout"
+                :compact-pricing="isTwoTabLayout && !isPharmacyLayout"
                 :xs="xs"
               />
 

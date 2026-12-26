@@ -626,7 +626,7 @@ watch(
 
             <!-- Descripción -->
             <VCol
-              v-if="isFieldEnabled('description')"
+              v-if="!isPharmacy && isFieldEnabled('description')"
               cols="12"
               :md="isRestaurant && isFieldEnabled('photo_url') ? 8 : 12"
               :class="isRestaurant ? 'order-md-last' : ''"

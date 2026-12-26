@@ -1,7 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useBrandingStore } from "@/stores/useBrandingStore";
-import BarcodeScannerDialog from "@/components/dialogs/BarcodeScannerDialog.vue";
 
 const props = defineProps({
   modelValue: { type: String, default: "" },
@@ -27,7 +26,6 @@ const emit = defineEmits([
 
 const brandingStore = useBrandingStore();
 const inputRef = ref(null);
-const scannerOpen = ref(false);
 
 const productLabel = computed(() => brandingStore.labels?.productSingular || "Producto");
 const cleanBarcode = computed(() => String(props.modelValue || "").trim());
@@ -45,13 +43,6 @@ const focusInput = async () => {
 const handleSearch = () => {
   if (!canSearch.value) return;
   emit("search", cleanBarcode.value);
-};
-
-const handleCameraScan = (decodedText) => {
-  const code = String(decodedText || "").trim();
-  if (!code) return;
-  emit("update:modelValue", code);
-  emit("search", code);
 };
 
 const handleReset = () => {
@@ -105,8 +96,8 @@ onMounted(() => {
         </p>
       </div>
 
-      <!-- Entrada de escaneo (lector USB / manual / cámara) -->
-      <div class="d-flex flex-column flex-sm-row align-stretch align-sm-start gap-2">
+      <!-- Entrada de escaneo (lector USB / manual) -->
+      <div class="d-flex flex-column flex-sm-row align-stretch gap-2">
         <VTextField
           ref="inputRef"
           :model-value="props.modelValue"
@@ -119,36 +110,25 @@ onMounted(() => {
           :loading="props.isSearching"
           :disabled="props.isSearching"
           autofocus
-          hide-details="auto"
+          hide-details
           class="flex-grow-1 rounded-lg font-weight-bold"
           @update:model-value="handleInputUpdate"
           @keydown.enter.prevent="handleSearch"
           @click:clear="handleReset"
         />
-        <div class="d-flex gap-2">
-          <VBtn
-            color="primary"
-            variant="flat"
-            height="48"
-            class="rounded-lg font-weight-bold flex-grow-1 flex-sm-grow-0"
-            :loading="props.isSearching"
-            :disabled="!canSearch"
-            @click="handleSearch"
-          >
-            <VIcon icon="tabler-search" size="18" class="me-1" />
-            Buscar
-          </VBtn>
-          <VBtn
-            color="secondary"
-            variant="outlined"
-            height="48"
-            icon="tabler-camera"
-            class="rounded-lg"
-            title="Escanear con cámara"
-            :disabled="props.isSearching"
-            @click="scannerOpen = true"
-          />
-        </div>
+        <VBtn
+          color="primary"
+          variant="flat"
+          height="auto"
+          min-height="40"
+          class="rounded-lg font-weight-bold px-5"
+          :loading="props.isSearching"
+          :disabled="!canSearch"
+          @click="handleSearch"
+        >
+          <VIcon icon="tabler-search" size="18" class="me-1" />
+          Buscar
+        </VBtn>
       </div>
 
       <!-- Estado: Buscando -->
@@ -358,7 +338,7 @@ onMounted(() => {
 
       <div class="d-flex align-center justify-space-between flex-wrap gap-2">
         <span class="text-caption text-medium-emphasis">
-          Compatible con lector USB (Enter automático) y cámara
+          Compatible con lector USB (Enter automático)
         </span>
         <VBtn
           variant="text"
@@ -371,10 +351,5 @@ onMounted(() => {
         </VBtn>
       </div>
     </VCard>
-
-    <BarcodeScannerDialog
-      v-model="scannerOpen"
-      @scan="handleCameraScan"
-    />
   </div>
 </template>
