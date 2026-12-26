@@ -36,7 +36,10 @@ class SwitchToMasterCatalogConnection
 
     public function handle(Request $request, Closure $next): Response
     {
-        if ($request->header('X-Master-Catalog-Context') !== '1') {
+        if (
+            $request->header('X-Master-Catalog-Context') !== '1'
+            || $request->is('api/tpv', 'api/tpv/*')
+        ) {
             return $next($request);
         }
 
@@ -69,9 +72,11 @@ class SwitchToMasterCatalogConnection
             Log::warning('Error pre-resolviendo usuario antes de SwitchToMasterCatalogConnection: ' . $e->getMessage());
         }
 
-        // 2. Asegurar conectividad a master_catalog (incluyendo autodetección entre cuentas hermanas del VPS)
+        // 2. Asegurar conectividad a master_catalog (sin fallback silencioso hacia la BD del tenant/central)
         if (!$this->ensureMasterCatalogConnected($previousConnection)) {
-            return $next($request);
+            return response()->json([
+                'message' => 'Catálogo Maestro no disponible. No se permite ejecutar operaciones maestras sobre la base local.',
+            ], 503);
         }
 
         // 3. Asegurar que las tablas auxiliares existan en tovaerp_master

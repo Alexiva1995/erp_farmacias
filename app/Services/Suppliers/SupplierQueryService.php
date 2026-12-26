@@ -41,9 +41,17 @@ class SupplierQueryService
     {
         $isMaster = request()->header('X-Master-Catalog-Context') === '1' || request()->boolean('is_master');
         if ($isMaster) {
-            return $this->supplierRepository->getQuery()
-                ->with(['connections'])
-                ->withCount('productSuppliers')
+            $query = $this->supplierRepository->getQuery();
+            $schema = \Illuminate\Support\Facades\Schema::connection($query->getConnection()->getName());
+
+            if ($schema->hasTable('supplier_connections')) {
+                $query->with(['connections']);
+            }
+            if ($schema->hasTable('product_suppliers')) {
+                $query->withCount('productSuppliers');
+            }
+
+            return $query
                 ->where(function ($q) {
                     $q->where('type', '!=', 'externo')
                       ->orWhereNull('type');

@@ -78,8 +78,12 @@ class GroupQueryService
      */
     public function getPaginatedGroups(Request $request): LengthAwarePaginator
     {
-        $query = GroupsProduct::query()->with(['products' => function ($q) {
-            $q->select([
+        $query = GroupsProduct::query();
+        $hasLotsTable = \Illuminate\Support\Facades\Schema::connection($query->getConnection()->getName())
+            ->hasTable('product_lots');
+
+        $query->with(['products' => function ($q) use ($hasLotsTable) {
+            $select = [
                 'products.id',
                 'products.name',
                 'products.active_ingredient',
@@ -91,14 +95,20 @@ class GroupQueryService
                 'products.is_colombian_origin',
                 'products.laboratory_id',
                 'products.group_id',
-                \Illuminate\Support\Facades\DB::raw('CAST(COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) AS UNSIGNED) as stock_calculado')
-            ])->with([
-                'laboratory:id,name',
-                'lots' => function ($lotQuery) {
+                $hasLotsTable
+                    ? \Illuminate\Support\Facades\DB::raw('CAST(COALESCE((SELECT SUM(quantity) FROM product_lots WHERE product_lots.product_id = products.id), 0) AS UNSIGNED) as stock_calculado')
+                    : \Illuminate\Support\Facades\DB::raw('0 as stock_calculado'),
+            ];
+
+            $relations = ['laboratory:id,name'];
+            if ($hasLotsTable) {
+                $relations['lots'] = function ($lotQuery) {
                     $lotQuery->select(['id', 'product_id', 'lot_number', 'expiration_date', 'quantity', 'location'])
                         ->where('quantity', '>', 0);
-                }
-            ]);
+                };
+            }
+
+            $q->select($select)->with($relations);
         }]);
         
         $this->applyFilters($query, $request);

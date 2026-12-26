@@ -82,7 +82,7 @@ class SupplierResource extends JsonResource
             ),
             'has_structure' => $syncConnections->contains(fn ($c) => !empty($c->structure)),
             'structure_summary' => $syncConnections->first(fn ($c) => !empty($c->structure))?->structure ?? null,
-            'latest_score_value' => $this->latest_score_value,
+            'latest_score_value' => $isMaster ? null : $this->latest_score_value,
             'products_count' => (int) ($this->product_suppliers_count ?? 0),
             'latest_sync_status' => $this->relationLoaded('latestConnectionStatus') && $this->latestConnectionStatus ? [
                 'status' => $this->latestConnectionStatus->status,
@@ -97,7 +97,7 @@ class SupplierResource extends JsonResource
             'master_locked_fields' => $isMaster ? [] : (is_array($this->master_locked_fields ?? null) ? $this->master_locked_fields : []),
             'type' => $this->type instanceof \App\Enums\SupplierType ? $this->type->value : ($this->type ?? 'drogueria'),
             'business_types' => is_string($this->business_types) ? (json_decode($this->business_types, true) ?: []) : ($this->business_types ?? []),
-            'score_breakdown' => $this->score_breakdown,
+            'score_breakdown' => $isMaster ? null : $this->score_breakdown,
             'last_sync_at' => $lastSyncAt,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
