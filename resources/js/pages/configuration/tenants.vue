@@ -117,7 +117,6 @@ const isPlanDialogOpen = ref(false)
 const editingPlanTarget = ref(null)
 const isDeleteDialogOpen = ref(false)
 const tenantToDelete = ref(null)
-const isVerifyKeyDialogOpen = ref(false)
 const isLinkDialogOpen = ref(false)
 const tenantToLink = ref(null)
 const isManageDomainsDialogOpen = ref(false)
@@ -832,15 +831,6 @@ onMounted(() => {
           Nueva Empresa
         </VBtn>
 
-        <VBtn
-          color="primary"
-          variant="outlined"
-          class="text-none"
-          @click="openPaymentDialog(null)"
-        >
-          Registrar Cobro
-        </VBtn>
-
         <VMenu location="bottom end">
           <template #activator="{ props: menuProps }">
             <VBtn
@@ -866,18 +856,6 @@ onMounted(() => {
               prepend-icon="tabler-world-plus"
               title="Licencia Externa"
               @click="isExternalDialogOpen = true"
-            />
-            <VListItem
-              prepend-icon="tabler-key"
-              title="Verificar Llave de Licencia"
-              @click="isVerifyKeyDialogOpen = true"
-            />
-            <VDivider class="my-1" />
-            <VListItem
-              prepend-icon="tabler-refresh"
-              title="Actualizar consola"
-              :disabled="isLoading || isLoadingMetrics"
-              @click="refreshAllSaasData"
             />
           </VList>
         </VMenu>
@@ -1603,26 +1581,6 @@ onMounted(() => {
       :domain="founderEmailTarget ? getTenantDomain(founderEmailTarget) : ''"
       @sent="fetchTenants"
     />
-
-    <!-- Modal: Verificar Llave de Licencia -->
-    <VDialog v-model="isVerifyKeyDialogOpen" max-width="760">
-      <VCard class="rounded-lg bg-surface">
-        <VCardTitle class="d-flex align-center justify-space-between px-5 pt-4 pb-2">
-          <span class="text-subtitle-1 font-weight-bold">Verificar Llave de Licencia</span>
-          <VBtn
-            icon="tabler-x"
-            variant="text"
-            size="small"
-            color="secondary"
-            @click="isVerifyKeyDialogOpen = false"
-          />
-        </VCardTitle>
-        <VDivider />
-        <VCardText class="pa-5">
-          <SaasLicenseKeyVerifier />
-        </VCardText>
-      </VCard>
-    </VDialog>
 
     <!-- Drawer: Ficha de Licencia por Cliente -->
     <SaasLicenseDrawer
