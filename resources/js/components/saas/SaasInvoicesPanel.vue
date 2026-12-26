@@ -829,6 +829,22 @@ watch(paymentFilters, () => {
   }
 }, { deep: true })
 
+const generateCashReference = () => {
+  const datePart = (payForm.paid_at || new Date().toISOString().slice(0, 10)).replace(/-/g, '')
+  const randomPart = Math.random().toString(36).substring(2, 6).toUpperCase()
+  return `EFECTIVO-${datePart}-${randomPart}`
+}
+
+watch(() => payForm.payment_method, (method) => {
+  if (method === 'cash') {
+    if (!payForm.reference_number || String(payForm.reference_number).startsWith('EFECTIVO-')) {
+      payForm.reference_number = generateCashReference()
+    }
+  } else if (String(payForm.reference_number || '').startsWith('EFECTIVO-')) {
+    payForm.reference_number = ''
+  }
+})
+
 watch(() => payForm.currency, (currency) => {
   const rate = getSystemRateForCurrency(currency)
   payForm.exchange_rate = rate
@@ -1522,17 +1538,32 @@ defineExpose({
     </VDialog>
 
     <!-- MODAL: Registrar Abono / Pago Total con Comprobante -->
-    <VDialog v-model="isPayDialogOpen" max-width="600" persistent>
-      <VCard class="rounded-lg">
-        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-          <div>
-            <div class="text-h6 font-weight-bold">Registrar Abono / Pago</div>
-            <div class="text-caption text-medium-emphasis">
-              {{ payTarget?.invoice_number }} · Saldo pendiente: <strong>{{ formatUsd(payTarget?.balance_usd) }}</strong>
+    <VDialog v-model="isPayDialogOpen" max-width="620" persistent>
+      <VCard class="rounded-xl overflow-hidden">
+        <div class="pa-5 d-flex align-center justify-space-between bg-surface">
+          <div class="d-flex align-center ga-3">
+            <VAvatar size="44" rounded="lg" color="success" variant="tonal">
+              <VIcon icon="tabler-cash-plus" size="24" />
+            </VAvatar>
+            <div>
+              <h3 class="text-h6 font-weight-bold text-high-emphasis mb-0">
+                Registrar Abono / Pago
+              </h3>
+              <div class="text-caption text-medium-emphasis">
+                {{ getInvoiceDisplayNumber(payTarget) }} · Saldo pendiente: <strong>{{ formatUsd(payTarget?.balance_usd) }}</strong>
+              </div>
             </div>
           </div>
-          <VBtn icon="tabler-x" variant="text" size="small" @click="isPayDialogOpen = false" />
-        </VCardTitle>
+          <VBtn
+            icon="tabler-x"
+            variant="tonal"
+            color="secondary"
+            size="small"
+            rounded="lg"
+            :disabled="isSavingPayment"
+            @click="isPayDialogOpen = false"
+          />
+        </div>
         <VDivider />
         <VCardText class="pa-5">
           <VRow>
@@ -1594,6 +1625,9 @@ defineExpose({
               <VTextField
                 v-model="payForm.reference_number"
                 label="Nro. de referencia"
+                :readonly="payForm.payment_method === 'cash'"
+                :hint="payForm.payment_method === 'cash' ? 'Generada automáticamente para efectivo.' : ''"
+                :persistent-hint="payForm.payment_method === 'cash'"
                 variant="outlined"
                 density="comfortable"
                 :error-messages="payErrors.reference_number"
@@ -1620,24 +1654,6 @@ defineExpose({
                 :error-messages="payErrors.proof"
               />
             </VCol>
-            <VCol cols="12" sm="6">
-              <VSwitch
-                v-model="payForm.auto_approve"
-                label="Aprobar inmediatamente"
-                color="success"
-                density="compact"
-                hide-details
-              />
-            </VCol>
-            <VCol cols="12" sm="6">
-              <VSwitch
-                v-model="payForm.renew_subscription"
-                label="Renovar suscripción al saldar"
-                color="primary"
-                density="compact"
-                hide-details
-              />
-            </VCol>
             <VCol cols="12">
               <VTextarea
                 v-model="payForm.notes"
@@ -1650,16 +1666,33 @@ defineExpose({
           </VRow>
         </VCardText>
         <VDivider />
-        <VCardActions class="pa-4 justify-end ga-2">
-          <VBtn variant="outlined" @click="isPayDialogOpen = false">Cancelar</VBtn>
-          <VBtn
-            color="success"
-            :loading="isSavingPayment"
-            :disabled="isSavingPayment"
-            @click="submitInvoicePayment"
-          >
-            Registrar Abono
-          </VBtn>
+        <VCardActions class="pa-4">
+          <VRow dense class="w-100 ma-0">
+            <VCol cols="12" sm="5">
+              <VBtn
+                block
+                variant="outlined"
+                color="secondary"
+                :disabled="isSavingPayment"
+                @click="isPayDialogOpen = false"
+              >
+                Cancelar
+              </VBtn>
+            </VCol>
+            <VCol cols="12" sm="7">
+              <VBtn
+                block
+                color="primary"
+                variant="flat"
+                prepend-icon="tabler-check"
+                :loading="isSavingPayment"
+                :disabled="isSavingPayment"
+                @click="submitInvoicePayment"
+              >
+                Registrar Abono
+              </VBtn>
+            </VCol>
+          </VRow>
         </VCardActions>
       </VCard>
     </VDialog>
@@ -1710,36 +1743,62 @@ defineExpose({
     </VDialog>
 
     <!-- MODAL: Detalle de Factura -->
-    <VDialog v-model="isDetailDialogOpen" max-width="640">
-      <VCard class="rounded-lg">
-        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-          <div class="d-flex align-center ga-2">
-            <span class="text-h6 font-weight-bold">
-              Factura {{ getInvoiceDisplayNumber(detailInvoice) }}
-            </span>
-            <VChip
-              v-if="detailInvoice"
-              size="small"
+    <VDialog v-model="isDetailDialogOpen" max-width="680">
+      <VCard class="rounded-xl overflow-hidden">
+        <!-- Cabecera estilo sistema -->
+        <div class="pa-5 d-flex align-center justify-space-between bg-surface">
+          <div class="d-flex align-center ga-3">
+            <VAvatar
+              size="44"
+              rounded="lg"
+              :color="detailInvoice?.status_color || 'primary'"
               variant="tonal"
-              :color="detailInvoice.status_color || 'warning'"
-              class="font-weight-bold"
             >
-              {{ detailInvoice.status_label || detailInvoice.status }}
-            </VChip>
+              <VIcon icon="tabler-file-invoice" size="24" />
+            </VAvatar>
+            <div>
+              <div class="d-flex align-center ga-2 flex-wrap">
+                <h3 class="text-h6 font-weight-bold text-high-emphasis mb-0">
+                  Factura {{ getInvoiceDisplayNumber(detailInvoice) }}
+                </h3>
+                <VChip
+                  v-if="detailInvoice"
+                  size="small"
+                  variant="tonal"
+                  :color="detailInvoice.status_color || 'warning'"
+                  class="font-weight-bold"
+                >
+                  {{ detailInvoice.status_label || detailInvoice.status }}
+                </VChip>
+              </div>
+              <div class="text-caption text-medium-emphasis">
+                {{ detailInvoice?.invoice_number || 'Detalle del cargo SaaS' }}
+              </div>
+            </div>
           </div>
-          <VBtn icon="tabler-x" variant="text" size="small" @click="isDetailDialogOpen = false" />
-        </VCardTitle>
+          <VBtn
+            icon="tabler-x"
+            variant="tonal"
+            color="secondary"
+            size="small"
+            rounded="lg"
+            @click="isDetailDialogOpen = false"
+          />
+        </div>
+
         <VDivider />
-        <VCardText v-if="isLoadingDetail" class="pa-8 text-center">
-          <VProgressCircular indeterminate color="primary" size="36" />
+
+        <VCardText v-if="isLoadingDetail" class="pa-10 text-center">
+          <VProgressCircular indeterminate color="primary" size="40" />
         </VCardText>
+
         <VCardText v-else-if="detailInvoice" class="pa-5">
           <VAlert
             v-if="detailInvoice.is_reference_paid"
             type="success"
             variant="tonal"
             density="compact"
-            class="mb-4"
+            class="mb-4 rounded-lg"
           >
             <strong>Pagada por referencia:</strong> no suma a ingresos, caja ni comisiones de vendedores.
             <div v-if="detailInvoice.reference_paid_reason" class="text-caption mt-1">
@@ -1755,7 +1814,7 @@ defineExpose({
             type="error"
             variant="tonal"
             density="compact"
-            class="mb-4"
+            class="mb-4 rounded-lg"
           >
             <strong>Factura anulada.</strong>
             <div v-if="detailInvoice.void_reason" class="text-caption mt-1">
@@ -1763,76 +1822,104 @@ defineExpose({
             </div>
           </VAlert>
 
+          <!-- Datos principales -->
+          <VCard variant="outlined" class="rounded-lg pa-4 mb-4">
+            <VRow dense>
+              <VCol cols="12" sm="6">
+                <div class="text-caption text-medium-emphasis">Cliente</div>
+                <div class="text-body-2 font-weight-bold text-high-emphasis">
+                  {{ detailInvoice.company_name || detailInvoice.tenant_id }}
+                </div>
+              </VCol>
+              <VCol cols="12" sm="6">
+                <div class="text-caption text-medium-emphasis">Vendedor</div>
+                <div class="text-body-2 font-weight-medium text-high-emphasis">
+                  {{ detailInvoice.seller_name || '—' }}
+                </div>
+              </VCol>
+              <VCol cols="12" sm="6" class="mt-2">
+                <div class="text-caption text-medium-emphasis">Periodo facturado</div>
+                <div class="text-body-2 font-weight-medium text-high-emphasis">
+                  {{ detailInvoice.period_start || '—' }} → {{ detailInvoice.period_end || '—' }}
+                </div>
+              </VCol>
+              <VCol cols="12" sm="6" class="mt-2">
+                <div class="text-caption text-medium-emphasis">Vencimiento</div>
+                <div class="text-body-2 font-weight-medium text-high-emphasis">
+                  {{ detailInvoice.due_date || '—' }}
+                </div>
+              </VCol>
+              <VCol cols="12" sm="6" class="mt-2">
+                <div class="text-caption text-medium-emphasis">Folio interno</div>
+                <div class="text-body-2 text-high-emphasis">{{ detailInvoice.invoice_number }}</div>
+              </VCol>
+              <VCol cols="12" sm="6" class="mt-2">
+                <div class="text-caption text-medium-emphasis">Plan / Ciclo</div>
+                <div class="text-body-2 text-high-emphasis text-capitalize">
+                  {{ detailInvoice.plan_code || '—' }} · {{ detailInvoice.billing_cycle || '—' }}
+                </div>
+              </VCol>
+            </VRow>
+          </VCard>
+
+          <!-- Resumen financiero -->
           <VRow dense class="mb-4">
-            <VCol cols="12" sm="6">
-              <div class="text-caption text-medium-emphasis">Cliente</div>
-              <div class="text-body-2 font-weight-bold">
-                {{ detailInvoice.company_name || detailInvoice.tenant_id }}
-              </div>
-              <div class="text-caption text-medium-emphasis">{{ detailInvoice.tenant_id }}</div>
-            </VCol>
-            <VCol cols="12" sm="6">
-              <div class="text-caption text-medium-emphasis">Vendedor</div>
-              <div class="text-body-2 font-weight-medium">{{ detailInvoice.seller_name || '—' }}</div>
-            </VCol>
-            <VCol cols="12" sm="6">
-              <div class="text-caption text-medium-emphasis">Periodo facturado</div>
-              <div class="text-body-2 font-weight-medium">
-                {{ detailInvoice.period_start || '—' }} → {{ detailInvoice.period_end || '—' }}
-              </div>
-            </VCol>
-            <VCol cols="12" sm="6">
-              <div class="text-caption text-medium-emphasis">Vencimiento</div>
-              <div class="text-body-2 font-weight-medium">{{ detailInvoice.due_date || '—' }}</div>
-            </VCol>
-            <VCol cols="12" sm="6">
-              <div class="text-caption text-medium-emphasis">Folio interno</div>
-              <div class="text-body-2">{{ detailInvoice.invoice_number }}</div>
-            </VCol>
-            <VCol cols="12" sm="6">
-              <div class="text-caption text-medium-emphasis">Plan / Ciclo</div>
-              <div class="text-body-2">{{ detailInvoice.plan_code || '—' }} · {{ detailInvoice.billing_cycle || '—' }}</div>
-            </VCol>
-          </VRow>
-
-          <VDivider class="my-3" />
-
-          <VRow dense class="mb-3">
             <VCol cols="6" sm="4">
-              <div class="text-caption text-medium-emphasis">Subtotal</div>
-              <div class="text-body-2 font-weight-medium">{{ formatUsd(detailInvoice.subtotal_usd) }}</div>
+              <VCard variant="tonal" color="secondary" class="pa-3 rounded-lg">
+                <div class="text-caption text-medium-emphasis">Subtotal</div>
+                <div class="text-body-1 font-weight-bold text-high-emphasis">
+                  {{ formatUsd(detailInvoice.subtotal_usd) }}
+                </div>
+              </VCard>
             </VCol>
             <VCol cols="6" sm="4">
-              <div class="text-caption text-medium-emphasis">Descuento</div>
-              <div class="text-body-2 font-weight-medium">{{ formatUsd(detailInvoice.discount_usd) }}</div>
+              <VCard variant="tonal" color="secondary" class="pa-3 rounded-lg">
+                <div class="text-caption text-medium-emphasis">Descuento</div>
+                <div class="text-body-1 font-weight-bold text-high-emphasis">
+                  {{ formatUsd(detailInvoice.discount_usd) }}
+                </div>
+              </VCard>
             </VCol>
             <VCol cols="12" sm="4">
-              <div class="text-caption text-medium-emphasis">Total</div>
-              <div class="text-subtitle-1 font-weight-bold">{{ formatUsd(detailInvoice.total_usd) }}</div>
+              <VCard variant="tonal" color="primary" class="pa-3 rounded-lg">
+                <div class="text-caption">Total factura</div>
+                <div class="text-h6 font-weight-bold">
+                  {{ formatUsd(detailInvoice.total_usd) }}
+                </div>
+              </VCard>
             </VCol>
-            <VCol cols="6" sm="4">
-              <div class="text-caption text-medium-emphasis">Pagado</div>
-              <div class="text-body-2 font-weight-bold text-success">{{ formatUsd(detailInvoice.paid_usd) }}</div>
+            <VCol cols="6">
+              <VCard variant="tonal" color="success" class="pa-3 rounded-lg">
+                <div class="text-caption">Pagado</div>
+                <div class="text-body-1 font-weight-bold">
+                  {{ formatUsd(detailInvoice.paid_usd) }}
+                </div>
+              </VCard>
             </VCol>
-            <VCol cols="6" sm="4">
-              <div class="text-caption text-medium-emphasis">Saldo pendiente</div>
-              <div
-                class="text-body-2 font-weight-bold"
-                :class="Number(detailInvoice.balance_usd) > 0 ? 'text-error' : 'text-medium-emphasis'"
+            <VCol cols="6">
+              <VCard
+                variant="tonal"
+                :color="Number(detailInvoice.balance_usd) > 0 ? 'error' : 'secondary'"
+                class="pa-3 rounded-lg"
               >
-                {{ formatUsd(detailInvoice.balance_usd) }}
-              </div>
+                <div class="text-caption">Saldo pendiente</div>
+                <div class="text-body-1 font-weight-bold">
+                  {{ formatUsd(detailInvoice.balance_usd) }}
+                </div>
+              </VCard>
             </VCol>
           </VRow>
 
-          <div v-if="detailInvoice.notes" class="mb-3">
-            <div class="text-caption text-medium-emphasis">Notas</div>
-            <div class="text-body-2">{{ detailInvoice.notes }}</div>
+          <div v-if="detailInvoice.notes" class="mb-4">
+            <div class="text-caption text-medium-emphasis mb-1">Notas</div>
+            <div class="text-body-2 pa-3 rounded-lg border text-high-emphasis">
+              {{ detailInvoice.notes }}
+            </div>
           </div>
 
-          <div v-if="Array.isArray(detailInvoice.payments) && detailInvoice.payments.length > 0" class="mt-4">
+          <div v-if="Array.isArray(detailInvoice.payments) && detailInvoice.payments.length > 0">
             <div class="text-subtitle-2 font-weight-bold mb-2">Pagos asociados</div>
-            <VList density="compact" class="border rounded">
+            <VList density="compact" class="border rounded-lg">
               <VListItem
                 v-for="p in detailInvoice.payments"
                 :key="p.id"
@@ -1841,6 +1928,14 @@ defineExpose({
               >
                 <template #append>
                   <div class="d-flex align-center ga-2">
+                    <VChip
+                      v-if="p.payment_cycle_label"
+                      size="x-small"
+                      variant="tonal"
+                      :color="p.payment_cycle_type === 'first_month' ? 'info' : 'secondary'"
+                    >
+                      {{ p.payment_cycle_label }}
+                    </VChip>
                     <span class="font-weight-bold text-success">{{ formatUsd(p.amount_usd) }}</span>
                     <VChip size="x-small" variant="tonal" :color="getPaymentStatusColor(p.status)">
                       {{ getPaymentStatusLabel(p.status) }}
@@ -1850,30 +1945,64 @@ defineExpose({
               </VListItem>
             </VList>
           </div>
-          <div v-else class="text-caption text-medium-emphasis mt-3">
-            Sin pagos registrados para esta factura.
-          </div>
-        </VCardText>
-        <VDivider />
-        <VCardActions class="pa-4 justify-end ga-2">
-          <VBtn variant="outlined" @click="isDetailDialogOpen = false">Cerrar</VBtn>
-          <VBtn
-            v-if="detailInvoice && canMarkReferencePaid(detailInvoice)"
-            color="success"
+          <VAlert
+            v-else
             variant="tonal"
-            prepend-icon="tabler-circle-check"
-            @click="openRefPaidDialog(detailInvoice)"
+            color="secondary"
+            density="compact"
+            icon="tabler-receipt-off"
+            class="rounded-lg text-caption"
           >
-            Marcar pagada (Ref.)
-          </VBtn>
-          <VBtn
-            v-if="detailInvoice && canReceivePayment(detailInvoice)"
-            color="primary"
-            prepend-icon="tabler-cash-plus"
-            @click="isDetailDialogOpen = false; openPayDialog(detailInvoice)"
-          >
-            Registrar abono
-          </VBtn>
+            Sin pagos registrados para esta factura.
+          </VAlert>
+        </VCardText>
+
+        <VDivider />
+
+        <!-- Botones inferiores al 100% con estilos explícitos del sistema -->
+        <VCardActions class="pa-4">
+          <VRow dense class="w-100 ma-0">
+            <VCol cols="12" :sm="detailInvoice && (canMarkReferencePaid(detailInvoice) || canReceivePayment(detailInvoice)) ? 3 : 12">
+              <VBtn
+                block
+                variant="outlined"
+                color="secondary"
+                @click="isDetailDialogOpen = false"
+              >
+                Cerrar
+              </VBtn>
+            </VCol>
+            <VCol
+              v-if="detailInvoice && canMarkReferencePaid(detailInvoice)"
+              cols="12"
+              :sm="canReceivePayment(detailInvoice) ? 5 : 9"
+            >
+              <VBtn
+                block
+                color="success"
+                variant="tonal"
+                prepend-icon="tabler-circle-check"
+                @click="openRefPaidDialog(detailInvoice)"
+              >
+                Marcar Pagada (Ref.)
+              </VBtn>
+            </VCol>
+            <VCol
+              v-if="detailInvoice && canReceivePayment(detailInvoice)"
+              cols="12"
+              :sm="canMarkReferencePaid(detailInvoice) ? 4 : 9"
+            >
+              <VBtn
+                block
+                color="primary"
+                variant="flat"
+                prepend-icon="tabler-cash-plus"
+                @click="isDetailDialogOpen = false; openPayDialog(detailInvoice)"
+              >
+                Registrar Abono
+              </VBtn>
+            </VCol>
+          </VRow>
         </VCardActions>
       </VCard>
     </VDialog>
