@@ -477,11 +477,16 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
                 continue;
             }
 
-            // Resolver fecha de inicio del próximo periodo a facturar
+            // Resolver fecha de inicio del próximo periodo a facturar:
+            // 1. Último period_end facturado (no anulado) para continuar el ciclo sin duplicar.
+            // 2. Si nunca ha tenido factura, arrancar desde starts_at (fecha de inicio real).
+            // 3. Respaldo: current_period_ends_at o trial_ends_at si starts_at no está definido.
             $latestInvoicedEnd = $latestPeriodEndByTenant[$tenantId] ?? null;
             $baseDate = null;
             if (!empty($latestInvoicedEnd)) {
                 $baseDate = Carbon::parse((string) $latestInvoicedEnd)->startOfDay();
+            } elseif ($subscription->starts_at) {
+                $baseDate = Carbon::parse($subscription->starts_at)->startOfDay();
             } elseif ($subscription->current_period_ends_at) {
                 $baseDate = Carbon::parse($subscription->current_period_ends_at)->startOfDay();
             } elseif ((string) $subscription->status === SaasSubscriptionStatusEnum::TRIAL->value && $subscription->trial_ends_at) {
