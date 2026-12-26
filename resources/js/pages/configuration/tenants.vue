@@ -13,7 +13,6 @@ import SaasEditPaymentDialog from '@/components/saas/SaasEditPaymentDialog.vue'
 import SaasPlanFormDialog from '@/components/saas/SaasPlanFormDialog.vue'
 import SaasBillingEditDialog from '@/components/saas/SaasBillingEditDialog.vue'
 import SaasTenantFormDialog from '@/components/saas/SaasTenantFormDialog.vue'
-import SaasExternalLicenseDialog from '@/components/saas/SaasExternalLicenseDialog.vue'
 import SaasTenantDomainsDialog from '@/components/saas/SaasTenantDomainsDialog.vue'
 import SaasLinkOrphanDialog from '@/components/saas/SaasLinkOrphanDialog.vue'
 import SaasDeleteTenantDialog from '@/components/saas/SaasDeleteTenantDialog.vue'
@@ -95,7 +94,6 @@ const activeTab = ref(brandingStore.isMaster ? 'executive' : 'tenants')
 const isLoading = ref(false)
 const isLoadingMetrics = ref(false)
 const hasLoadedMetricsOnce = ref(false)
-const isProcessingExpirations = ref(false)
 const isReplicatingDemoId = ref(null)
 const searchQuery = ref('')
 const statusFilter = ref('all')
@@ -106,7 +104,6 @@ const tenants = ref([])
 
 // Estados de modales extraídos
 const isCreateDialogOpen = ref(false)
-const isExternalDialogOpen = ref(false)
 const isBillingDialogOpen = ref(false)
 const billingTarget = ref(null)
 const isPaymentDialogOpen = ref(false)
@@ -710,19 +707,6 @@ const handleRegenerateKey = async (item) => {
   }
 }
 
-const handleProcessExpirations = async () => {
-  isProcessingExpirations.value = true
-  try {
-    const { data } = await axios.post('/central/saas/process-expirations')
-    toast.success(data?.message || 'Corte de vencimientos procesado')
-    await Promise.all([fetchTenants(), fetchMetrics()])
-  } catch (error) {
-    toast.error(error.response?.data?.message || 'Error al procesar corte de vencimientos')
-  } finally {
-    isProcessingExpirations.value = false
-  }
-}
-
 const isDemoTenantRow = (item) => {
   const row = item?.raw ?? item ?? {}
   const id = String(row.id ?? '').toLowerCase()
@@ -830,35 +814,6 @@ onMounted(() => {
         >
           Nueva Empresa
         </VBtn>
-
-        <VMenu location="bottom end">
-          <template #activator="{ props: menuProps }">
-            <VBtn
-              v-bind="menuProps"
-              color="secondary"
-              variant="outlined"
-              prepend-icon="tabler-dots-vertical"
-              class="text-none"
-              :loading="isProcessingExpirations"
-            >
-              Más acciones
-            </VBtn>
-          </template>
-
-          <VList density="compact" min-width="240" class="py-1">
-            <VListItem
-              prepend-icon="tabler-clock-check"
-              title="Procesar Corte Diario"
-              :disabled="isProcessingExpirations"
-              @click="handleProcessExpirations"
-            />
-            <VListItem
-              prepend-icon="tabler-world-plus"
-              title="Licencia Externa"
-              @click="isExternalDialogOpen = true"
-            />
-          </VList>
-        </VMenu>
       </div>
     </div>
 
@@ -1537,14 +1492,6 @@ onMounted(() => {
 
     <SaasTenantFormDialog
       v-model="isCreateDialogOpen"
-      :vertical-options="verticalOptions"
-      :plan-options="planOptions"
-      :seller-select-options="sellerSelectOptions"
-      @saved="handleSaasDataUpdated"
-    />
-
-    <SaasExternalLicenseDialog
-      v-model="isExternalDialogOpen"
       :vertical-options="verticalOptions"
       :plan-options="planOptions"
       :seller-select-options="sellerSelectOptions"
