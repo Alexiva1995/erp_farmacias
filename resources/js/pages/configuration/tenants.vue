@@ -122,6 +122,7 @@ const isPlanDialogOpen = ref(false)
 const editingPlanTarget = ref(null)
 const isDeleteDialogOpen = ref(false)
 const tenantToDelete = ref(null)
+const isVerifyKeyDialogOpen = ref(false)
 const isLinkDialogOpen = ref(false)
 const tenantToLink = ref(null)
 const isManageDomainsDialogOpen = ref(false)
@@ -189,6 +190,12 @@ const atRiskSubscriptionsCount = computed(() =>
 const formatUsd = (value) => {
   const num = Number(value || 0)
   return `$${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+// Formatea montos enteros en dólares con separador de miles para proyecciones anuales
+const formatUsdWhole = (value) => {
+  const num = Number(value || 0)
+  return `$${num.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
 }
 
 const formatPlanLabel = (codeOrName) => {
@@ -809,46 +816,41 @@ onMounted(() => {
   </div>
 
   <div v-else>
-    <!-- Encabezado Principal -->
-    <div class="d-flex flex-column flex-md-row align-md-center justify-space-between mb-5 ga-3">
-      <div>
-        <div class="d-flex align-center ga-2 mb-1">
-          <h1 class="text-h5 font-weight-bold text-high-emphasis mb-0">
-            Suscripciones y Licencias SaaS
-          </h1>
-          <VChip
-            v-if="isMasterContext"
-            size="x-small"
-            color="primary"
-            variant="tonal"
-            class="font-weight-bold"
-          >
-            Consola Central
-          </VChip>
-        </div>
-        <p class="text-body-2 text-medium-emphasis mb-0">
-          Gestión unificada de empresas, facturación recurrente, planes comerciales y equipo de ventas.
-        </p>
+    <!-- Encabezado Principal Minimalista -->
+    <div class="d-flex flex-column flex-md-row align-stretch align-md-center justify-space-between mb-5 ga-3">
+      <div class="d-flex align-center ga-2 flex-wrap">
+        <h1 class="text-h5 font-weight-bold text-high-emphasis mb-0">
+          Control SaaS
+        </h1>
+        <VChip
+          v-if="isMasterContext"
+          size="x-small"
+          color="primary"
+          variant="tonal"
+          class="font-weight-medium"
+        >
+          Consola Central
+        </VChip>
       </div>
 
-      <div class="d-flex align-center flex-wrap ga-2">
-        <VBtn
-          color="primary"
-          variant="outlined"
-          prepend-icon="tabler-cash-banknote"
-          @click="openPaymentDialog(null)"
-        >
-          Registrar Cobro
-        </VBtn>
-
+      <div class="d-flex align-center flex-wrap ga-2 justify-start justify-md-end">
         <VBtn
           color="primary"
           variant="flat"
           prepend-icon="tabler-plus"
-          class="font-weight-bold shadow-primary"
+          class="font-weight-medium text-none"
           @click="isCreateDialogOpen = true"
         >
           Nueva Empresa
+        </VBtn>
+
+        <VBtn
+          color="primary"
+          variant="outlined"
+          class="text-none"
+          @click="openPaymentDialog(null)"
+        >
+          Registrar Cobro
         </VBtn>
 
         <VMenu location="bottom end">
@@ -858,25 +860,29 @@ onMounted(() => {
               color="secondary"
               variant="outlined"
               prepend-icon="tabler-dots-vertical"
+              class="text-none"
               :loading="isProcessingExpirations"
             >
               Más acciones
             </VBtn>
           </template>
 
-          <VList density="compact" min-width="230" class="py-1">
+          <VList density="compact" min-width="240" class="py-1">
             <VListItem
               prepend-icon="tabler-clock-check"
               title="Procesar Corte Diario"
-              subtitle="Evaluar vencimientos y gracia"
               :disabled="isProcessingExpirations"
               @click="handleProcessExpirations"
             />
             <VListItem
               prepend-icon="tabler-world-plus"
               title="Licencia Externa"
-              subtitle="Registrar instancia en otro servidor"
               @click="isExternalDialogOpen = true"
+            />
+            <VListItem
+              prepend-icon="tabler-key"
+              title="Verificar Llave de Licencia"
+              @click="isVerifyKeyDialogOpen = true"
             />
             <VDivider class="my-1" />
             <VListItem
@@ -890,21 +896,9 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Barra Compacta de Filtros Ejecutivos -->
-    <VCard variant="outlined" class="pa-3 mb-4 rounded-lg">
+    <!-- Barra Plana de Filtros de Periodo (sin VCard) -->
+    <div class="mb-4">
       <VRow align="center" dense>
-        <VCol cols="12" md="4">
-          <div class="d-flex align-center ga-2">
-            <VIcon icon="tabler-filter" size="18" color="primary" />
-            <span class="text-body-2 font-weight-bold text-high-emphasis">
-              Indicadores Ejecutivos
-            </span>
-            <span class="text-caption text-medium-emphasis">
-              · Excluye instancia principal
-            </span>
-          </div>
-        </VCol>
-
         <VCol cols="6" sm="3" md="2">
           <VTextField
             v-model="executiveFilters.from"
@@ -912,6 +906,7 @@ onMounted(() => {
             label="Desde"
             density="compact"
             variant="outlined"
+            bg-color="surface"
             hide-details
             @change="fetchMetrics"
           />
@@ -924,6 +919,7 @@ onMounted(() => {
             label="Hasta"
             density="compact"
             variant="outlined"
+            bg-color="surface"
             hide-details
             @change="fetchMetrics"
           />
@@ -934,17 +930,18 @@ onMounted(() => {
             <VSelect
               v-model="executiveFilters.seller_id"
               :items="executiveSellerOptions"
-              label="Filtrar por vendedor"
-              placeholder="Todos los vendedores"
+              label="Vendedor"
+              placeholder="Todos"
               density="compact"
               variant="outlined"
+              bg-color="surface"
               clearable
               hide-details
               @update:model-value="fetchMetrics"
             />
             <VBtn
-              color="primary"
-              variant="tonal"
+              color="secondary"
+              variant="text"
               icon="tabler-refresh"
               size="small"
               :loading="isLoadingMetrics"
@@ -962,102 +959,96 @@ onMounted(() => {
           </div>
         </VCol>
       </VRow>
-    </VCard>
+    </div>
 
-    <!-- Fila Superior de 4 KPIs Ejecutivos -->
-    <VRow v-if="isLoadingMetrics && !hasLoadedMetricsOnce" class="mb-6">
+    <!-- Fila Superior de 4 KPIs Minimalistas -->
+    <VRow v-if="isLoadingMetrics && !hasLoadedMetricsOnce" class="mb-5">
       <VCol v-for="n in 4" :key="n" cols="12" sm="6" lg="3">
-        <VSkeletonLoader type="card" />
+        <VSkeletonLoader type="article" class="rounded-lg border bg-surface" />
       </VCol>
     </VRow>
 
-    <VRow v-else class="mb-6">
+    <VRow v-else class="mb-5">
       <VCol cols="12" sm="6" lg="3">
-        <VCard variant="outlined" class="pa-4 rounded-lg h-100">
+        <VCard variant="outlined" class="pa-4 rounded-lg h-100 bg-surface">
           <div class="d-flex align-center justify-space-between mb-2">
-            <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
-              MRR Operativo
+            <span class="text-caption font-weight-medium text-medium-emphasis">
+              MRR
             </span>
-            <VAvatar color="primary" variant="tonal" size="34" rounded>
-              <VIcon icon="tabler-chart-area-line" size="20" />
-            </VAvatar>
+            <VIcon icon="tabler-trending-up" size="18" color="primary" />
           </div>
-          <div class="text-h4 font-weight-black text-primary">
+          <div class="text-h4 font-weight-bold text-high-emphasis">
             {{ formatUsd(metrics.mrr_usd) }}
           </div>
           <div class="text-caption text-medium-emphasis mt-1">
-            ARR proyectado: <strong class="text-high-emphasis">{{ formatUsd(metrics.arr_usd) }} / año</strong>
+            ARR: <span class="font-weight-medium text-high-emphasis">{{ formatUsdWhole(metrics.arr_usd) }}/año</span>
           </div>
         </VCard>
       </VCol>
 
       <VCol cols="12" sm="6" lg="3">
-        <VCard variant="outlined" class="pa-4 rounded-lg h-100">
+        <VCard variant="outlined" class="pa-4 rounded-lg h-100 bg-surface">
           <div class="d-flex align-center justify-space-between mb-2">
-            <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
-              Cobrado en Periodo
+            <span class="text-caption font-weight-medium text-medium-emphasis">
+              Cobrado en periodo
             </span>
-            <VAvatar color="success" variant="tonal" size="34" rounded>
-              <VIcon icon="tabler-cash" size="20" />
-            </VAvatar>
+            <VIcon icon="tabler-cash" size="18" color="success" />
           </div>
-          <div class="text-h4 font-weight-black text-success">
+          <div class="text-h4 font-weight-bold text-high-emphasis">
             {{ formatUsd(metrics.collected_this_month_usd) }}
           </div>
           <div class="text-caption text-medium-emphasis mt-1">
-            Por cobrar: <strong class="text-high-emphasis">{{ formatUsd(portfolioMetrics.accounts_receivable_usd) }}</strong>
-            ·
-            <strong :class="metrics.pending_approvals_count > 0 ? 'text-warning' : ''">
-              {{ metrics.pending_approvals_count }} por aprobar
-            </strong>
+            Por aprobar:
+            <span
+              class="font-weight-medium"
+              :class="metrics.pending_approvals_count > 0 ? 'text-warning' : 'text-high-emphasis'"
+            >
+              {{ metrics.pending_approvals_count }}
+            </span>
           </div>
         </VCard>
       </VCol>
 
       <VCol cols="12" sm="6" lg="3">
-        <VCard variant="outlined" class="pa-4 rounded-lg h-100">
+        <VCard variant="outlined" class="pa-4 rounded-lg h-100 bg-surface">
           <div class="d-flex align-center justify-space-between mb-2">
-            <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
-              Clientes al Día
+            <span class="text-caption font-weight-medium text-medium-emphasis">
+              Licencias activas
             </span>
-            <VAvatar color="info" variant="tonal" size="34" rounded>
-              <VIcon icon="tabler-certificate" size="20" />
-            </VAvatar>
+            <VIcon icon="tabler-certificate" size="18" color="info" />
           </div>
-          <div class="text-h4 font-weight-black text-high-emphasis">
+          <div class="text-h4 font-weight-bold text-high-emphasis">
             {{ metrics.active_count }}
-            <span class="text-body-1 text-medium-emphasis font-weight-medium">/ {{ metrics.total_subscriptions }}</span>
+            <span class="text-h6 text-medium-emphasis font-weight-regular">/ {{ metrics.total_subscriptions }}</span>
           </div>
           <div class="text-caption text-medium-emphasis mt-1">
-            En prueba: <strong>{{ metrics.trial_count }}</strong>
-            · Por vencer (7d): <strong :class="metrics.expiring_soon_count > 0 ? 'text-warning' : ''">{{ metrics.expiring_soon_count }}</strong>
+            En prueba: <span class="font-weight-medium text-high-emphasis">{{ metrics.trial_count }}</span>
           </div>
         </VCard>
       </VCol>
 
       <VCol cols="12" sm="6" lg="3">
-        <VCard variant="outlined" class="pa-4 rounded-lg h-100">
+        <VCard variant="outlined" class="pa-4 rounded-lg h-100 bg-surface">
           <div class="d-flex align-center justify-space-between mb-2">
-            <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
-              Riesgo y Mora
+            <span class="text-caption font-weight-medium text-medium-emphasis">
+              Riesgo y mora
             </span>
-            <VAvatar :color="atRiskSubscriptionsCount > 0 ? 'warning' : 'success'" variant="tonal" size="34" rounded>
-              <VIcon :icon="atRiskSubscriptionsCount > 0 ? 'tabler-alert-triangle' : 'tabler-shield-check'" size="20" />
-            </VAvatar>
+            <VIcon
+              :icon="atRiskSubscriptionsCount > 0 ? 'tabler-alert-triangle' : 'tabler-shield-check'"
+              size="18"
+              :color="atRiskSubscriptionsCount > 0 ? 'warning' : 'success'"
+            />
           </div>
-          <div class="d-flex align-baseline justify-space-between ga-2">
-            <div class="text-h4 font-weight-black" :class="atRiskSubscriptionsCount > 0 ? 'text-warning' : 'text-success'">
-              {{ atRiskSubscriptionsCount }}
-              <span class="text-body-2 font-weight-medium text-medium-emphasis">en riesgo</span>
-            </div>
-            <div v-if="portfolioMetrics.overdue_usd > 0" class="text-body-2 font-weight-bold text-error">
-              {{ formatUsd(portfolioMetrics.overdue_usd) }} vencido
-            </div>
+          <div
+            class="text-h4 font-weight-bold"
+            :class="atRiskSubscriptionsCount > 0 ? 'text-warning' : 'text-high-emphasis'"
+          >
+            {{ atRiskSubscriptionsCount }}
           </div>
-          <div class="text-caption text-medium-emphasis mt-1 d-flex flex-wrap ga-2">
-            <span>En gracia: <strong class="text-warning">{{ metrics.grace_count }}</strong></span>
-            <span>· Vencidas: <strong class="text-error">{{ metrics.past_due_count }}</strong></span>
-            <span>· Suspendidas: <strong class="text-error">{{ metrics.suspended_count }}</strong></span>
+          <div class="text-caption text-medium-emphasis mt-1">
+            En gracia: <span class="font-weight-medium text-high-emphasis">{{ metrics.grace_count }}</span>
+            · Vencidas: <span class="font-weight-medium" :class="metrics.past_due_count > 0 ? 'text-error' : 'text-high-emphasis'">{{ metrics.past_due_count }}</span>
+            · Suspendidas: <span class="font-weight-medium" :class="metrics.suspended_count > 0 ? 'text-error' : 'text-high-emphasis'">{{ metrics.suspended_count }}</span>
           </div>
         </VCard>
       </VCol>
@@ -1690,6 +1681,26 @@ onMounted(() => {
       @sent="fetchTenants"
     />
 
+    <!-- Modal: Verificar Llave de Licencia -->
+    <VDialog v-model="isVerifyKeyDialogOpen" max-width="760">
+      <VCard class="rounded-lg bg-surface">
+        <VCardTitle class="d-flex align-center justify-space-between px-5 pt-4 pb-2">
+          <span class="text-subtitle-1 font-weight-bold">Verificar Llave de Licencia</span>
+          <VBtn
+            icon="tabler-x"
+            variant="text"
+            size="small"
+            color="secondary"
+            @click="isVerifyKeyDialogOpen = false"
+          />
+        </VCardTitle>
+        <VDivider />
+        <VCardText class="pa-5">
+          <SaasLicenseKeyVerifier />
+        </VCardText>
+      </VCard>
+    </VDialog>
+
     <!-- Drawer: Ficha de Licencia por Cliente -->
     <SaasLicenseDrawer
       v-model="isLicenseDrawerOpen"
@@ -1702,10 +1713,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.shadow-primary {
-  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.35) !important;
-}
-
 .border-t {
   border-block-start: 1px solid rgba(var(--v-border-color), 0.1) !important;
 }
