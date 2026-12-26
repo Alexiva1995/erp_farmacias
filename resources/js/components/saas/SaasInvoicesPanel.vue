@@ -1,5 +1,6 @@
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 
@@ -16,11 +17,20 @@ const props = defineProps({
     type: String,
     default: 'invoices',
   },
+  syncQuery: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits(['updated', 'register-payment', 'edit-payment'])
 
+const route = useRoute()
+const router = useRouter()
+
 const activeSubTab = ref(props.initialSubTab || 'invoices')
+const hasLoadedInvoices = ref(false)
+const hasLoadedPayments = ref(false)
 
 // Listado de facturas (paginación server-side)
 const invoices = ref([])
@@ -582,12 +592,109 @@ const openProofExternal = async (payment) => {
   }
 }
 
+const hydrateFromQuery = () => {
+  if (!props.syncQuery) return
+  const q = route.query || {}
+  const tab = typeof q.tab === 'string' && ['invoices', 'payments'].includes(q.tab) ? q.tab : 'invoices'
+  activeSubTab.value = tab
+
+  const parseSeller = (val) => {
+    if (typeof val !== 'string' || !val) return null
+    if (val === 'unassigned') return 'unassigned'
+    const num = Number(val)
+    return Number.isNaN(num) ? null : num
+  }
+
+  if (tab === 'payments') {
+    paymentFilters.search = typeof q.search === 'string' ? q.search : ''
+    paymentFilters.tenant_id = typeof q.tenant_id === 'string' && q.tenant_id ? q.tenant_id : null
+    paymentFilters.saas_invoice_id = typeof q.invoice_id === 'string' ? q.invoice_id : ''
+    paymentFilters.seller_id = parseSeller(q.seller_id)
+    paymentFilters.status = typeof q.status === 'string' && q.status ? q.status : null
+  } else {
+    invoiceFilters.search = typeof q.search === 'string' ? q.search : ''
+    invoiceFilters.tenant_id = typeof q.tenant_id === 'string' && q.tenant_id ? q.tenant_id : null
+    invoiceFilters.seller_id = parseSeller(q.seller_id)
+    invoiceFilters.status = typeof q.status === 'string' && q.status ? q.status : null
+    invoiceFilters.due_from = typeof q.due_from === 'string' ? q.due_from : ''
+    invoiceFilters.due_to = typeof q.due_to === 'string' ? q.due_to : ''
+  }
+}
+
+const syncFiltersToQuery = () => {
+  if (!props.syncQuery) return
+  const nextQuery = {}
+  if (activeSubTab.value && activeSubTab.value !== 'invoices') {
+    nextQuery.tab = activeSubTab.value
+  }
+
+  if (activeSubTab.value === 'payments') {
+    if (paymentFilters.search) nextQuery.search = paymentFilters.search
+    if (paymentFilters.tenant_id) nextQuery.tenant_id = String(paymentFilters.tenant_id)
+    if (paymentFilters.saas_invoice_id) nextQuery.invoice_id = String(paymentFilters.saas_invoice_id)
+    if (paymentFilters.seller_id) nextQuery.seller_id = String(paymentFilters.seller_id)
+    if (paymentFilters.status) nextQuery.status = paymentFilters.status
+  } else {
+    if (invoiceFilters.search) nextQuery.search = invoiceFilters.search
+    if (invoiceFilters.tenant_id) nextQuery.tenant_id = String(invoiceFilters.tenant_id)
+    if (invoiceFilters.seller_id) nextQuery.seller_id = String(invoiceFilters.seller_id)
+    if (invoiceFilters.status) nextQuery.status = invoiceFilters.status
+    if (invoiceFilters.due_from) nextQuery.due_from = invoiceFilters.due_from
+    if (invoiceFilters.due_to) nextQuery.due_to = invoiceFilters.due_to
+  }
+
+  router.replace({ query: nextQuery }).catch(() => {})
+}
+
+watch(activeSubTab, (nextTab) => {
+  if (!props.syncQuery) return
+  syncFiltersToQuery()
+  if (nextTab === 'invoices' && !hasLoadedInvoices.value) {
+    hasLoadedInvoices.value = true
+    fetchInvoices()
+  } else if (nextTab === 'payments' && !hasLoadedPayments.value) {
+    hasLoadedPayments.value = true
+    fetchPayments()
+  }
+})
+
+watch(invoiceFilters, () => {
+  if (props.syncQuery && activeSubTab.value === 'invoices') {
+    syncFiltersToQuery()
+  }
+}, { deep: true })
+
+watch(paymentFilters, () => {
+  if (props.syncQuery && activeSubTab.value === 'payments') {
+    syncFiltersToQuery()
+  }
+}, { deep: true })
+
 onMounted(async () => {
+  if (props.syncQuery) {
+    hydrateFromQuery()
+    if (activeSubTab.value === 'payments') {
+      hasLoadedPayments.value = true
+      await fetchPayments()
+    } else {
+      hasLoadedInvoices.value = true
+      await fetchInvoices()
+    }
+    return
+  }
+
+  hasLoadedInvoices.value = true
+  hasLoadedPayments.value = true
   await Promise.all([fetchInvoices(), fetchPayments()])
 })
 
 defineExpose({
-  reload: () => Promise.all([fetchInvoices(), fetchPayments()]),
+  reload: () => {
+    if (props.syncQuery) {
+      return activeSubTab.value === 'payments' ? fetchPayments() : fetchInvoices()
+    }
+    return Promise.all([fetchInvoices(), fetchPayments()])
+  },
   setSubTab: (tab) => {
     if (tab) {
       activeSubTab.value = tab

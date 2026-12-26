@@ -162,7 +162,7 @@ onMounted(() => {
           color="secondary"
           variant="outlined"
           prepend-icon="tabler-arrow-left"
-          to="/configuration/tenants"
+          to="/saas/clients"
         >
           Volver a Empresas
         </VBtn>

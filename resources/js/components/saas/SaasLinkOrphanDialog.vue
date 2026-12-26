@@ -62,39 +62,31 @@ const submit = async () => {
     :model-value="modelValue"
     max-width="560"
     persistent
-    transition="dialog-bottom-transition"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="detail-dialog-card overflow-hidden border-0 elevation-12 rounded-xl">
-      <VCardTitle class="pa-0">
-        <div class="header-gradient pa-4 d-flex align-center shadow-sm">
-          <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-2">
-            <VIcon icon="tabler-link" color="primary" size="24" />
-          </VAvatar>
-          <div class="d-flex flex-column">
-            <h2 class="text-h6 font-weight-black text-white leading-tight mb-0">
-              Vincular Empresa a Base de Datos
-            </h2>
-            <span class="text-caption text-white opacity-80">
-              Activa la base de datos existente como un tenant oficial del SaaS
-            </span>
+    <VCard class="rounded-xl">
+      <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+        <div>
+          <div class="d-flex align-center ga-2">
+            <VIcon icon="tabler-link" color="primary" />
+            <span class="text-h6 font-weight-bold">Vincular Empresa a Base de Datos</span>
           </div>
-          <VSpacer />
-          <VBtn
-            icon="tabler-x"
-            variant="text"
-            color="white"
-            size="small"
-            class="rounded-lg"
-            :disabled="isLinking"
-            @click="close"
-          />
+          <div class="text-caption text-medium-emphasis">
+            Activa la base de datos existente como un tenant oficial del SaaS
+          </div>
         </div>
+        <VBtn
+          icon="tabler-x"
+          variant="text"
+          size="small"
+          :disabled="isLinking"
+          @click="close"
+        />
       </VCardTitle>
 
       <VDivider />
 
-      <VCardText class="pa-4 pa-sm-6">
+      <VCardText class="pa-5">
         <VRow dense>
           <VCol cols="12" class="mb-2">
             <VTextField
@@ -145,66 +137,24 @@ const submit = async () => {
 
       <VDivider />
 
-      <VCardActions class="pa-4 bg-light-surface border-t">
-        <VRow no-gutters>
-          <VCol cols="12" sm="6" class="pa-1">
-            <VBtn
-              variant="outlined"
-              color="secondary"
-              size="large"
-              block
-              height="48"
-              class="font-weight-black rounded-lg text-button uppercase"
-              :disabled="isLinking"
-              @click="close"
-            >
-              Cancelar
-            </VBtn>
-          </VCol>
-          <VCol cols="12" sm="6" class="pa-1">
-            <VBtn
-              color="primary"
-              variant="flat"
-              size="large"
-              block
-              height="48"
-              class="font-weight-black rounded-lg text-button uppercase"
-              :loading="isLinking"
-              :disabled="isLinking || !form.tenant_id"
-              @click="submit"
-            >
-              Vincular y Activar
-            </VBtn>
-          </VCol>
-        </VRow>
+      <VCardActions class="pa-4 justify-end ga-2">
+        <VBtn
+          variant="text"
+          :disabled="isLinking"
+          @click="close"
+        >
+          Cancelar
+        </VBtn>
+        <VBtn
+          color="primary"
+          variant="flat"
+          :loading="isLinking"
+          :disabled="isLinking || !form.tenant_id"
+          @click="submit"
+        >
+          Vincular y Activar
+        </VBtn>
       </VCardActions>
     </VCard>
   </VDialog>
 </template>
-
-<style scoped>
-.header-gradient {
-  background: var(--brand-gradient) !important;
-}
-
-.detail-dialog-card {
-  border-radius: 14px !important;
-}
-
-.bg-light-surface {
-  background-color: rgba(var(--v-theme-on-surface), 0.03) !important;
-}
-
-.leading-tight {
-  line-height: 1.25 !important;
-}
-
-.border-t {
-  border-block-start: 1px solid rgba(var(--v-border-color), 0.1) !important;
-}
-
-.text-button {
-  font-size: 0.85rem !important;
-  letter-spacing: 0.05em !important;
-}
-</style>

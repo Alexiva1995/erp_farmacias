@@ -25,6 +25,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'saved'])
 
 const isSubmitting = ref(false)
+const showPassword = ref(false)
 const isOverwriteDialogOpen = ref(false)
 const existingTenantToOverwrite = ref(null)
 
@@ -36,6 +37,9 @@ const form = reactive({
   monthly_price: 30,
   starts_at: new Date().toISOString().slice(0, 10),
   seller_id: null,
+  admin_name: '',
+  admin_email: '',
+  password: '',
 })
 
 const errors = reactive({
@@ -47,6 +51,9 @@ const errors = reactive({
   starts_at: '',
   billing_date: '',
   seller_id: '',
+  admin_name: '',
+  admin_email: '',
+  password: '',
 })
 
 const slugify = (text) =>
@@ -58,6 +65,16 @@ const slugify = (text) =>
     .replace(/[^\w\-]+/g, '')
     .replace(/\-\-+/g, '-')
 
+// Genera una contraseña temporal aleatoria sin usar valores fijos
+const generateSecurePassword = () => {
+  const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%'
+  const bytes = new Uint32Array(12)
+  window.crypto.getRandomValues(bytes)
+  form.password = Array.from(bytes, (b) => charset[b % charset.length]).join('')
+  showPassword.value = true
+  errors.password = ''
+}
+
 const resetForm = () => {
   form.company_name = ''
   form.tenant_id = ''
@@ -66,6 +83,10 @@ const resetForm = () => {
   form.monthly_price = 30
   form.starts_at = new Date().toISOString().slice(0, 10)
   form.seller_id = null
+  form.admin_name = ''
+  form.admin_email = ''
+  form.password = ''
+  showPassword.value = false
   Object.keys(errors).forEach((key) => { errors[key] = '' })
 }
 
@@ -91,17 +112,40 @@ const close = () => {
   resetForm()
 }
 
+const validateAdminCredentials = () => {
+  let valid = true
+  if (!form.admin_name.trim()) {
+    errors.admin_name = 'Ingresa el nombre del administrador inicial'
+    valid = false
+  }
+  if (!form.admin_email.trim()) {
+    errors.admin_email = 'Ingresa el correo del administrador inicial'
+    valid = false
+  }
+  if (!form.password || form.password.length < 6) {
+    errors.password = 'La contraseña inicial debe tener al menos 6 caracteres'
+    valid = false
+  }
+  return valid
+}
+
 const handleCreateTenant = async (overwrite = false) => {
   Object.keys(errors).forEach((key) => { errors[key] = '' })
+
+  if (!validateAdminCredentials()) {
+    toast.error('Define las credenciales explícitas del administrador inicial')
+    return
+  }
+
   isSubmitting.value = true
   try {
     const response = await axios.post('/central/tenants', {
       company_name: form.company_name,
       tenant_id: form.tenant_id,
       domain: form.tenant_id,
-      admin_name: 'Administrador',
-      admin_email: 'Admin@tovaerp.com',
-      password: '12345678',
+      admin_name: form.admin_name.trim(),
+      admin_email: form.admin_email.trim(),
+      password: form.password,
       vertical: form.vertical,
       plan: form.plan,
       monthly_price: form.monthly_price,
@@ -155,212 +199,239 @@ const confirmOverwrite = async () => {
     persistent
     scrollable
     :fullscreen="$vuetify.display.xs"
-    transition="dialog-bottom-transition"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="detail-dialog-card overflow-hidden border-0 elevation-12 rounded-xl">
-      <VCardTitle class="pa-0">
-        <div class="header-gradient pa-4 d-flex align-center shadow-sm">
-          <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-2">
-            <VIcon icon="tabler-building-store" color="primary" size="24" />
-          </VAvatar>
-          <div class="d-flex flex-column">
-            <h2 class="text-h6 font-weight-black text-white leading-tight mb-0">
-              Aprovisionar Nueva Empresa y Emitir Licencia
-            </h2>
-            <span class="text-super-xs text-white opacity-90 uppercase font-weight-bold letter-spacing-1">
-              Creación de instancia aislada, plan comercial y llave de licencia
-            </span>
+    <VCard class="rounded-xl">
+      <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+        <div>
+          <div class="d-flex align-center ga-2">
+            <VIcon icon="tabler-building-store" color="primary" />
+            <span class="text-h6 font-weight-bold">Aprovisionar Nueva Empresa y Emitir Licencia</span>
           </div>
-          <VSpacer />
-          <VBtn
-            icon="tabler-x"
-            variant="tonal"
-            color="white"
-            size="small"
-            class="rounded-lg"
-            :disabled="isSubmitting"
-            @click="close"
-          />
+          <div class="text-caption text-medium-emphasis">
+            Creación de instancia aislada, plan comercial y credenciales del administrador inicial
+          </div>
         </div>
+        <VBtn
+          icon="tabler-x"
+          variant="text"
+          size="small"
+          :disabled="isSubmitting"
+          @click="close"
+        />
       </VCardTitle>
 
       <VDivider />
 
-      <VCardText class="pa-4 pa-sm-6 bg-light-surface overflow-y-auto create-tenant-body">
+      <VCardText class="pa-5 overflow-y-auto create-tenant-body">
         <VForm @submit.prevent="handleCreateTenant(false)">
-          <VCard variant="outlined" class="pa-4 pa-sm-5 bg-surface rounded-lg">
-            <div class="d-flex align-center ga-2 mb-3">
-              <div class="header-indicator primary" />
-              <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
-                Vertical y Plan de Suscripción
-              </span>
+          <div class="text-subtitle-2 font-weight-bold text-primary mb-3">
+            Vertical y Plan de Suscripción
+          </div>
+
+          <VRow dense>
+            <VCol cols="12" class="mb-2">
+              <VSelect
+                v-model="form.vertical"
+                :items="verticalOptions"
+                item-title="title"
+                item-value="value"
+                label="Vertical y Tipo de Negocio *"
+                variant="outlined"
+                density="comfortable"
+                :error-messages="errors.vertical"
+                :disabled="isSubmitting"
+                hide-details="auto"
+              />
+            </VCol>
+
+            <VCol cols="12" sm="4" class="mb-2">
+              <VSelect
+                v-model="form.plan"
+                :items="planOptions"
+                item-title="title"
+                item-value="value"
+                label="Plan Contratado *"
+                variant="outlined"
+                density="comfortable"
+                :error-messages="errors.plan"
+                hide-details="auto"
+                @update:model-value="onPlanChange"
+              />
+            </VCol>
+
+            <VCol cols="12" sm="4" class="mb-2">
+              <VTextField
+                v-model.number="form.monthly_price"
+                type="number"
+                step="0.01"
+                prefix="$"
+                label="Tarifa Acordada (USD)"
+                variant="outlined"
+                density="comfortable"
+                :error-messages="errors.monthly_price"
+                hide-details="auto"
+              />
+            </VCol>
+
+            <VCol cols="12" sm="4" class="mb-2">
+              <VTextField
+                v-model="form.starts_at"
+                type="date"
+                label="Fecha de Inicio"
+                variant="outlined"
+                density="comfortable"
+                :error-messages="errors.starts_at || errors.billing_date"
+                hint="El próximo corte se calculará a 1 mes."
+                persistent-hint
+              />
+            </VCol>
+          </VRow>
+
+          <VDivider class="my-4" />
+
+          <div class="text-subtitle-2 font-weight-bold text-primary mb-3">
+            Datos de la Empresa y Dominio
+          </div>
+
+          <VRow dense>
+            <VCol cols="12" sm="8" class="mb-2">
+              <VTextField
+                v-model="form.company_name"
+                label="Nombre de la Empresa / Razón Social *"
+                placeholder="Ej: Farmacia Central C.A."
+                prepend-inner-icon="tabler-building"
+                variant="outlined"
+                density="comfortable"
+                :error-messages="errors.company_name"
+                :disabled="isSubmitting"
+                hide-details="auto"
+                @input="handleCompanyNameInput"
+              />
+            </VCol>
+
+            <VCol cols="12" sm="4" class="mb-2">
+              <VSelect
+                v-model="form.seller_id"
+                :items="sellerSelectOptions"
+                label="Vendedor / Asesor (opcional)"
+                placeholder="Sin asignar (venta directa)"
+                prepend-inner-icon="tabler-user-check"
+                variant="outlined"
+                density="comfortable"
+                clearable
+                :error-messages="errors.seller_id"
+                :disabled="isSubmitting"
+                hide-details="auto"
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <VTextField
+                v-model="form.tenant_id"
+                label="Identificador de Subdominio *"
+                placeholder="farmacia-central"
+                suffix=".tovaerp.com"
+                prepend-inner-icon="tabler-world"
+                variant="outlined"
+                density="comfortable"
+                :error-messages="errors.tenant_id"
+                :disabled="isSubmitting"
+                hint="Solo letras minúsculas, números y guiones. Será la URL de acceso del negocio."
+                persistent-hint
+              />
+            </VCol>
+          </VRow>
+
+          <VDivider class="my-4" />
+
+          <div class="d-flex align-center justify-space-between mb-3">
+            <div class="text-subtitle-2 font-weight-bold text-primary">
+              Credenciales del Administrador Inicial
             </div>
+            <VBtn
+              size="x-small"
+              variant="tonal"
+              color="primary"
+              prepend-icon="tabler-wand"
+              :disabled="isSubmitting"
+              @click="generateSecurePassword"
+            >
+              Generar contraseña
+            </VBtn>
+          </div>
 
-            <VRow dense>
-              <VCol cols="12" class="mb-3">
-                <VSelect
-                  v-model="form.vertical"
-                  :items="verticalOptions"
-                  item-title="title"
-                  item-value="value"
-                  label="Vertical y Tipo de Negocio *"
-                  variant="outlined"
-                  density="comfortable"
-                  :error-messages="errors.vertical"
-                  :disabled="isSubmitting"
-                  hide-details="auto"
-                />
-              </VCol>
+          <VRow dense>
+            <VCol cols="12" sm="4" class="mb-2">
+              <VTextField
+                v-model="form.admin_name"
+                label="Usuario Administrador *"
+                placeholder="Ej: AdminFarmacia"
+                prepend-inner-icon="tabler-user"
+                variant="outlined"
+                density="comfortable"
+                :error-messages="errors.admin_name"
+                :disabled="isSubmitting"
+                hide-details="auto"
+              />
+            </VCol>
 
-              <VCol cols="12" sm="4" class="mb-2">
-                <VSelect
-                  v-model="form.plan"
-                  :items="planOptions"
-                  item-title="title"
-                  item-value="value"
-                  label="Plan Contratado *"
-                  variant="outlined"
-                  density="comfortable"
-                  :error-messages="errors.plan"
-                  hide-details="auto"
-                  @update:model-value="onPlanChange"
-                />
-              </VCol>
+            <VCol cols="12" sm="4" class="mb-2">
+              <VTextField
+                v-model="form.admin_email"
+                label="Correo Administrador *"
+                type="email"
+                placeholder="admin@empresa.com"
+                prepend-inner-icon="tabler-mail"
+                variant="outlined"
+                density="comfortable"
+                :error-messages="errors.admin_email"
+                :disabled="isSubmitting"
+                hide-details="auto"
+              />
+            </VCol>
 
-              <VCol cols="12" sm="4" class="mb-2">
-                <VTextField
-                  v-model.number="form.monthly_price"
-                  type="number"
-                  step="0.01"
-                  prefix="$"
-                  label="Tarifa Acordada (USD)"
-                  variant="outlined"
-                  density="comfortable"
-                  :error-messages="errors.monthly_price"
-                  hide-details="auto"
-                />
-              </VCol>
-
-              <VCol cols="12" sm="4" class="mb-2">
-                <VTextField
-                  v-model="form.starts_at"
-                  type="date"
-                  label="Fecha de Inicio"
-                  variant="outlined"
-                  density="comfortable"
-                  :error-messages="errors.starts_at || errors.billing_date"
-                  hint="El próximo corte se calculará a 1 mes."
-                  persistent-hint
-                />
-              </VCol>
-            </VRow>
-
-            <VDivider class="my-4" />
-
-            <div class="d-flex align-center ga-2 mb-3">
-              <div class="header-indicator primary" />
-              <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
-                Datos de la Empresa y Dominio
-              </span>
-            </div>
-
-            <VRow dense>
-              <VCol cols="12" sm="8" class="mb-3">
-                <VTextField
-                  v-model="form.company_name"
-                  label="Nombre de la Empresa / Razón Social *"
-                  placeholder="Ej: Farmacia Central C.A."
-                  prepend-inner-icon="tabler-building"
-                  variant="outlined"
-                  density="comfortable"
-                  :error-messages="errors.company_name"
-                  :disabled="isSubmitting"
-                  hide-details="auto"
-                  @input="handleCompanyNameInput"
-                />
-              </VCol>
-
-              <VCol cols="12" sm="4" class="mb-3">
-                <VSelect
-                  v-model="form.seller_id"
-                  :items="sellerSelectOptions"
-                  label="Vendedor / Asesor (opcional)"
-                  placeholder="Sin asignar (venta directa)"
-                  prepend-inner-icon="tabler-user-check"
-                  variant="outlined"
-                  density="comfortable"
-                  clearable
-                  :error-messages="errors.seller_id"
-                  :disabled="isSubmitting"
-                  hide-details="auto"
-                />
-              </VCol>
-
-              <VCol cols="12">
-                <VTextField
-                  v-model="form.tenant_id"
-                  label="Identificador de Subdominio *"
-                  placeholder="farmacia-central"
-                  suffix=".tovaerp.com"
-                  prepend-inner-icon="tabler-world"
-                  variant="outlined"
-                  density="comfortable"
-                  :error-messages="errors.tenant_id"
-                  :disabled="isSubmitting"
-                  hint="Solo letras minúsculas, números y guiones. Será la URL de acceso del negocio."
-                  persistent-hint
-                />
-              </VCol>
-            </VRow>
-
-            <VDivider class="my-4" />
-
-            <div class="d-flex align-center ga-2 text-caption text-medium-emphasis">
-              <VIcon icon="tabler-shield-lock" size="16" color="secondary" />
-              <span>
-                Acceso inicial automático: <strong>Admin@tovaerp.com</strong> / <strong>12345678</strong> (rol Administrador).
-              </span>
-            </div>
-          </VCard>
+            <VCol cols="12" sm="4" class="mb-2">
+              <VTextField
+                v-model="form.password"
+                label="Contraseña Inicial *"
+                :type="showPassword ? 'text' : 'password'"
+                placeholder="Mínimo 6 caracteres"
+                prepend-inner-icon="tabler-lock"
+                :append-inner-icon="showPassword ? 'tabler-eye-off' : 'tabler-eye'"
+                variant="outlined"
+                density="comfortable"
+                autocomplete="new-password"
+                :error-messages="errors.password"
+                :disabled="isSubmitting"
+                hide-details="auto"
+                @click:append-inner="showPassword = !showPassword"
+              />
+            </VCol>
+          </VRow>
         </VForm>
       </VCardText>
 
       <VDivider />
 
-      <VCardActions class="pa-4 bg-light-surface border-t">
-        <VRow dense class="w-100 ma-0">
-          <VCol cols="12" sm="6" class="pa-1">
-            <VBtn
-              color="secondary"
-              variant="outlined"
-              size="large"
-              block
-              height="48"
-              class="font-weight-black rounded-lg text-button uppercase"
-              :disabled="isSubmitting"
-              @click="close"
-            >
-              Cancelar
-            </VBtn>
-          </VCol>
-          <VCol cols="12" sm="6" class="pa-1">
-            <VBtn
-              color="primary"
-              variant="flat"
-              size="large"
-              block
-              height="48"
-              class="font-weight-black rounded-lg shadow-primary text-button uppercase"
-              :loading="isSubmitting"
-              :disabled="isSubmitting"
-              @click="handleCreateTenant(false)"
-            >
-              <VIcon icon="tabler-device-floppy" size="18" class="me-2" />
-              {{ isSubmitting ? 'Aprovisionando...' : 'Crear y Emitir Licencia' }}
-            </VBtn>
-          </VCol>
-        </VRow>
+      <VCardActions class="pa-4 justify-end ga-2">
+        <VBtn
+          variant="text"
+          :disabled="isSubmitting"
+          @click="close"
+        >
+          Cancelar
+        </VBtn>
+        <VBtn
+          color="primary"
+          variant="flat"
+          prepend-icon="tabler-device-floppy"
+          :loading="isSubmitting"
+          :disabled="isSubmitting"
+          @click="handleCreateTenant(false)"
+        >
+          {{ isSubmitting ? 'Aprovisionando...' : 'Crear y Emitir Licencia' }}
+        </VBtn>
       </VCardActions>
     </VCard>
   </VDialog>
@@ -370,141 +441,68 @@ const confirmOverwrite = async () => {
     v-model="isOverwriteDialogOpen"
     max-width="520"
     persistent
-    transition="dialog-bottom-transition"
   >
-    <VCard class="detail-dialog-card overflow-hidden border-0 elevation-12 rounded-xl">
-      <VCardTitle class="pa-0">
-        <div class="header-gradient pa-4 d-flex align-center shadow-sm">
-          <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-2">
-            <VIcon icon="tabler-alert-triangle" color="warning" size="24" />
-          </VAvatar>
-          <div class="d-flex flex-column">
-            <h2 class="text-h6 font-weight-black text-white leading-tight mb-0">
-              ¿Sobrescribir Empresa Existente?
-            </h2>
-            <span class="text-super-xs text-white opacity-90 uppercase font-weight-bold letter-spacing-1">
-              Se eliminará la instancia previa y se creará desde cero
-            </span>
+    <VCard class="rounded-xl">
+      <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+        <div>
+          <div class="d-flex align-center ga-2">
+            <VIcon icon="tabler-alert-triangle" color="warning" />
+            <span class="text-h6 font-weight-bold">¿Sobrescribir Empresa Existente?</span>
           </div>
-          <VSpacer />
-          <VBtn
-            icon="tabler-x"
-            variant="tonal"
-            color="white"
-            size="small"
-            class="rounded-lg"
-            :disabled="isSubmitting"
-            @click="isOverwriteDialogOpen = false"
-          />
+          <div class="text-caption text-medium-emphasis">
+            Se eliminará la instancia previa y se creará desde cero
+          </div>
         </div>
+        <VBtn
+          icon="tabler-x"
+          variant="text"
+          size="small"
+          :disabled="isSubmitting"
+          @click="isOverwriteDialogOpen = false"
+        />
       </VCardTitle>
 
       <VDivider />
 
-      <VCardText class="pa-4 pa-sm-6 bg-light-surface">
-        <VCard variant="outlined" class="pa-4 bg-surface rounded-lg">
-          <p class="text-body-1 text-high-emphasis mb-2">
-            Ya existe un registro con el subdominio
-            <strong class="text-warning">{{ existingTenantToOverwrite?.id || form.tenant_id }}.tovaerp.com</strong>
-            <span v-if="existingTenantToOverwrite?.company_name">
-              ({{ existingTenantToOverwrite.company_name }})
-            </span>.
-          </p>
-          <p class="text-caption text-medium-emphasis mb-0">
-            Si continúas, se eliminarán permanentemente el registro anterior, sus dominios, su suscripción previa y su base de datos física para aprovisionar todo nuevo desde cero.
-          </p>
-        </VCard>
+      <VCardText class="pa-5">
+        <p class="text-body-1 text-high-emphasis mb-2">
+          Ya existe un registro con el subdominio
+          <strong class="text-warning">{{ existingTenantToOverwrite?.id || form.tenant_id }}.tovaerp.com</strong>
+          <span v-if="existingTenantToOverwrite?.company_name">
+            ({{ existingTenantToOverwrite.company_name }})
+          </span>.
+        </p>
+        <p class="text-caption text-medium-emphasis mb-0">
+          Si continúas, se eliminarán permanentemente el registro anterior, sus dominios, su suscripción previa y su base de datos física para aprovisionar todo nuevo desde cero.
+        </p>
       </VCardText>
 
       <VDivider />
 
-      <VCardActions class="pa-4 bg-light-surface border-t">
-        <VRow dense class="w-100 ma-0">
-          <VCol cols="12" sm="6" class="pa-1">
-            <VBtn
-              color="secondary"
-              variant="outlined"
-              size="large"
-              block
-              height="48"
-              class="font-weight-black rounded-lg text-button uppercase"
-              :disabled="isSubmitting"
-              @click="isOverwriteDialogOpen = false"
-            >
-              Cancelar
-            </VBtn>
-          </VCol>
-          <VCol cols="12" sm="6" class="pa-1">
-            <VBtn
-              color="warning"
-              variant="flat"
-              size="large"
-              block
-              height="48"
-              class="font-weight-black rounded-lg text-button uppercase"
-              :loading="isSubmitting"
-              :disabled="isSubmitting"
-              @click="confirmOverwrite"
-            >
-              <VIcon icon="tabler-refresh" size="18" class="me-2" />
-              {{ isSubmitting ? 'Recreando...' : 'Sí, Sobrescribir' }}
-            </VBtn>
-          </VCol>
-        </VRow>
+      <VCardActions class="pa-4 justify-end ga-2">
+        <VBtn
+          variant="text"
+          :disabled="isSubmitting"
+          @click="isOverwriteDialogOpen = false"
+        >
+          Cancelar
+        </VBtn>
+        <VBtn
+          color="warning"
+          variant="flat"
+          prepend-icon="tabler-refresh"
+          :loading="isSubmitting"
+          :disabled="isSubmitting"
+          @click="confirmOverwrite"
+        >
+          {{ isSubmitting ? 'Recreando...' : 'Sí, Sobrescribir' }}
+        </VBtn>
       </VCardActions>
     </VCard>
   </VDialog>
 </template>
 
 <style scoped>
-.header-gradient {
-  background: var(--brand-gradient) !important;
-}
-
-.detail-dialog-card {
-  border-radius: 14px !important;
-}
-
-.header-indicator {
-  inline-size: 4px;
-  block-size: 16px;
-  border-radius: 10px;
-}
-
-.header-indicator.primary {
-  background-color: rgb(var(--v-theme-primary));
-}
-
-.shadow-primary {
-  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.35) !important;
-}
-
-.bg-light-surface {
-  background-color: rgba(var(--v-theme-on-surface), 0.03) !important;
-}
-
-.text-super-xs {
-  font-size: 0.65rem !important;
-  line-height: normal;
-}
-
-.letter-spacing-1 {
-  letter-spacing: 0.06em !important;
-}
-
-.leading-tight {
-  line-height: 1.25 !important;
-}
-
-.border-t {
-  border-block-start: 1px solid rgba(var(--v-border-color), 0.1) !important;
-}
-
-.text-button {
-  font-size: 0.85rem !important;
-  letter-spacing: 0.05em !important;
-}
-
 .create-tenant-body {
   max-block-size: 75vh;
 }

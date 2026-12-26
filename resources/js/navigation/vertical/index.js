@@ -5,6 +5,7 @@ import cyclicInventory from './cyclicInventory'
 import finances from './finances'
 import fiscal from './fiscal'
 import home from './home'
+import saas from './saas'
 import inventory from './inventory'
 import invoice from './invoice'
 import master from './master'
@@ -19,6 +20,7 @@ import bots from './bots'
 
 export default [
   ...home,
+  ...saas,
   ...inventory,
   ...cyclicInventory,
   ...restaurant,

@@ -17,6 +17,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'sent'])
 
 const isSending = ref(false)
+const isLoadingRate = ref(false)
 
 const form = reactive({
   tenant_id: '',
@@ -25,7 +26,7 @@ const form = reactive({
   plan: '',
   usd_amount: 30,
   billing_date: '',
-  rate: 3400,
+  rate: null,
 })
 
 const formatPlanLabel = (codeOrName) => {
@@ -39,6 +40,21 @@ const formatPlanLabel = (codeOrName) => {
   return codeOrName || 'Esencial'
 }
 
+// Carga la tasa COP por defecto desde la configuración global SaaS
+const loadDefaultCopRate = async () => {
+  isLoadingRate.value = true
+  try {
+    const { data } = await axios.get('/central/saas/settings')
+    const configuredRate = Number(data?.data?.default_cop_rate)
+    form.rate = Number.isFinite(configuredRate) && configuredRate > 0 ? configuredRate : null
+  } catch {
+    form.rate = null
+    toast.error('No se pudo cargar la tasa COP desde la configuración global SaaS')
+  } finally {
+    isLoadingRate.value = false
+  }
+}
+
 watch(() => props.modelValue, (open) => {
   if (!open || !props.tenant) return
   const raw = props.tenant?.raw ?? props.tenant
@@ -48,7 +64,8 @@ watch(() => props.modelValue, (open) => {
   form.plan = raw.plan || 'basic'
   form.usd_amount = Number(raw.monthly_price ?? 30)
   form.billing_date = raw.billing_date || ''
-  form.rate = 3400
+  form.rate = null
+  loadDefaultCopRate()
 })
 
 const close = () => {
@@ -60,12 +77,19 @@ const submit = async () => {
     toast.error('Ingresa el correo electrónico de destino')
     return
   }
+  const numericRate = form.rate !== null && form.rate !== '' ? Number(form.rate) : null
+  if (numericRate !== null && (!Number.isFinite(numericRate) || numericRate < 1)) {
+    toast.error('Ingresa una tasa de cambio COP válida')
+    return
+  }
+
   isSending.value = true
   try {
-    const { data } = await axios.post(`/central/tenants/${form.tenant_id}/send-billing-email`, {
+    const payload = {
       email: form.email,
-      rate: form.rate,
-    })
+      ...(numericRate !== null ? { rate: numericRate } : {}),
+    }
+    const { data } = await axios.post(`/central/tenants/${form.tenant_id}/send-billing-email`, payload)
     toast.success(data?.message || 'Correo de cobro enviado exitosamente')
     close()
     emit('sent')
@@ -90,7 +114,7 @@ const submit = async () => {
           <VIcon icon="tabler-mail-forward" color="info" />
           <span class="text-h6 font-weight-bold">Enviar Correo de Cobro</span>
         </div>
-        <VBtn icon="tabler-x" variant="text" size="small" @click="close" />
+        <VBtn icon="tabler-x" variant="text" size="small" :disabled="isSending" @click="close" />
       </VCardTitle>
       <VDivider />
       <VCardText class="pa-5">
@@ -119,22 +143,27 @@ const submit = async () => {
               label="Tasa de Cambio (COP)"
               type="number"
               min="1"
+              step="0.01"
               prepend-inner-icon="tabler-currency-dollar"
               variant="outlined"
               density="comfortable"
+              :loading="isLoadingRate"
+              :disabled="isLoadingRate || isSending"
+              hint="Precargada desde Configuración Global SaaS."
+              persistent-hint
             />
           </VCol>
         </VRow>
       </VCardText>
       <VDivider />
       <VCardActions class="pa-4 justify-end ga-2">
-        <VBtn variant="text" @click="close">Cancelar</VBtn>
+        <VBtn variant="text" :disabled="isSending" @click="close">Cancelar</VBtn>
         <VBtn
           color="info"
           variant="flat"
           prepend-icon="tabler-send"
           :loading="isSending"
-          :disabled="isSending"
+          :disabled="isSending || isLoadingRate"
           @click="submit"
         >
           Enviar Correo

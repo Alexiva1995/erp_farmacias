@@ -46,22 +46,10 @@ const processedNavItems = computed(() => {
   // Fail-closed: no exponer menús del Tenant Maestro hasta confirmar is_master desde /public/bootstrap-config
   const isMasterContext = Boolean(brandingStore.isLoaded && brandingStore.isMaster);
 
-  // Acceso directo Control SaaS separado del catálogo maestro cuando el contexto Master está confirmado
-  if (isMasterContext) {
-    const saasDirectItem = {
-      title: 'Control SaaS',
-      to: 'configuration-tenants',
-      icon: { icon: 'tabler-cloud-lock' },
-    };
-    if (!items.some(i => i.to === 'configuration-tenants')) {
-      items.splice(1, 0, saasDirectItem);
-    }
-  }
-
   // Filtrado de alto nivel basado en módulos dinámicos configurados y vertical del tenant
   items = items.filter(item => {
     const title = (item.title || '').toLowerCase();
-    const to = (item.to || '').toLowerCase();
+    const to = (typeof item.to === 'string' ? item.to : '').toLowerCase();
 
     if (isSaasAdminVertical) {
       if (
@@ -75,6 +63,10 @@ const processedNavItems = computed(() => {
       ) {
         return false;
       }
+    }
+
+    if (title === 'control saas' || to.startsWith('saas-') || to.startsWith('/saas/')) {
+      return isMasterContext;
     }
 
     if (title === 'master' || to.startsWith('master-')) {
@@ -473,7 +465,14 @@ const processedNavItems = computed(() => {
   const rolePermissions = authStore.user?.role?.menu_permissions;
   if (Array.isArray(rolePermissions)) {
     const allowedSet = new Set(rolePermissions);
-    const isKeyAllowed = (key) => allowedSet.has(key) || (isRestaurantVertical && key === 'restaurant-waste');
+    const isKeyAllowed = (key) =>
+      allowedSet.has(key)
+      || (isRestaurantVertical && key === 'restaurant-waste')
+      || (
+        isMasterContext
+        && (authStore.isAdmin || allowedSet.has('configuration-tenants'))
+        && (key === 'module::control_saas' || key.startsWith('saas-'))
+      );
 
     const filterByRolePermissions = (navItemsList, parentKey = '') => {
       return navItemsList.map(item => {

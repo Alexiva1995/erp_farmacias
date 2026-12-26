@@ -40,7 +40,7 @@ const router = createRouter({
       })
     }
 
-    const filteredPages = pages.filter(p => !p.path.startsWith('/public') && p.path !== '/tova-store' && p.path !== '/restaurant-store')
+    const filteredPages = pages.filter(p => !p.path.startsWith('/public') && p.path !== '/tova-store' && p.path !== '/restaurant-store' && p.path !== '/configuration/tenants')
     
     // Cambiar la raíz '/' para usar el componente de tova-store con layout blank
     const indexRoute = filteredPages.find(p => p.path === '/')
@@ -53,6 +53,17 @@ const router = createRouter({
     
     // Agregar rutas manuales no auto-generadas por unplugin-vue-router
     const manualRoutes = [
+      {
+        path: '/saas',
+        redirect: '/saas/dashboard',
+        meta: { requiresAuth: true }
+      },
+      {
+        path: '/configuration/tenants',
+        name: 'configuration-tenants',
+        redirect: '/saas/clients',
+        meta: { requiresAuth: true }
+      },
       {
         path: '/restaurant/waste',
         name: 'restaurant-waste',
@@ -312,10 +323,14 @@ router.beforeEach(async (to, from, next) => {
     const currentVertical = (brandingStore.settings?.vertical || brandingStore.settings?.business_type || localStorage.getItem('vertical') || localStorage.getItem('business_type') || 'pharmacy').toLowerCase()
     const isRestaurantVertical = currentVertical === 'restaurant'
     const targetPath = to.path.toLowerCase()
+    const isSaasMasterRoute =
+      (targetPath === '/saas' || targetPath.startsWith('/saas/')) &&
+      targetPath !== '/saas/my-portfolio'
     const isMasterRestrictedRoute =
       targetPath.startsWith('/master') ||
       targetPath === '/configuration/tenants' ||
-      to.name === 'configuration-tenants'
+      to.name === 'configuration-tenants' ||
+      isSaasMasterRoute
 
     // En arranque en frío, esperar la confirmación de /public/bootstrap-config antes de evaluar rutas Maestras
     if (isMasterRestrictedRoute && !brandingStore.isLoaded) {

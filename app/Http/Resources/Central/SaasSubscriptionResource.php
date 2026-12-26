@@ -74,6 +74,12 @@ class SaasSubscriptionResource extends JsonResource
             'auto_renew' => (bool) $this->auto_renew,
             'max_users' => $this->max_users !== null ? (int) $this->max_users : null,
             'max_branches' => $this->max_branches !== null ? (int) $this->max_branches : null,
+            'can_create_branches' => $this->relationLoaded('tenant') && $this->tenant
+                ? (bool) $this->tenant->can_create_branches
+                : ($this->effectiveMaxBranches() > 1),
+            'tenant_created_at' => $this->relationLoaded('tenant') && $this->tenant?->created_at
+                ? $this->tenant->created_at->format('Y-m-d')
+                : $this->created_at?->format('Y-m-d'),
             'effective_max_users' => $this->effectiveMaxUsers(),
             'effective_max_branches' => $this->effectiveMaxBranches(),
             'module_overrides' => $this->module_overrides ?? [],

@@ -79,38 +79,30 @@ const handleRemoveDomain = async (domainItem) => {
   <VDialog
     :model-value="modelValue"
     max-width="560"
-    transition="dialog-bottom-transition"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="detail-dialog-card overflow-hidden border-0 elevation-12 rounded-xl">
-      <VCardTitle class="pa-0">
-        <div class="header-gradient pa-4 d-flex align-center shadow-sm">
-          <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-2">
-            <VIcon icon="tabler-world" color="primary" size="24" />
-          </VAvatar>
-          <div class="d-flex flex-column">
-            <h2 class="text-h6 font-weight-black text-white leading-tight mb-0">
-              Gestionar Dominios
-            </h2>
-            <span class="text-caption text-white opacity-80">
-              {{ tenant?.company_name ?? tenant?.raw?.company_name ?? tenant?.id }}
-            </span>
+    <VCard class="rounded-xl">
+      <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+        <div>
+          <div class="d-flex align-center ga-2">
+            <VIcon icon="tabler-world" color="primary" />
+            <span class="text-h6 font-weight-bold">Gestionar Dominios</span>
           </div>
-          <VSpacer />
-          <VBtn
-            icon="tabler-x"
-            variant="text"
-            color="white"
-            size="small"
-            class="rounded-lg"
-            @click="close"
-          />
+          <div class="text-caption text-medium-emphasis">
+            {{ tenant?.company_name ?? tenant?.raw?.company_name ?? tenant?.id }}
+          </div>
         </div>
+        <VBtn
+          icon="tabler-x"
+          variant="text"
+          size="small"
+          @click="close"
+        />
       </VCardTitle>
 
       <VDivider />
 
-      <VCardText class="pa-4 pa-sm-6">
+      <VCardText class="pa-5">
         <div class="mb-4">
           <h4 class="text-subtitle-2 font-weight-bold text-high-emphasis mb-2">
             Dominios y subdominios activos:
@@ -119,7 +111,7 @@ const handleRemoveDomain = async (domainItem) => {
             <div
               v-for="d in (tenant?.domains ?? tenant?.raw?.domains)"
               :key="d.id || d.domain"
-              class="d-flex align-center justify-space-between pa-3 border rounded-lg bg-light-surface"
+              class="d-flex align-center justify-space-between pa-3 border rounded-lg"
             >
               <div class="d-flex align-center ga-2">
                 <VIcon icon="tabler-world" size="18" color="primary" />
@@ -169,12 +161,9 @@ const handleRemoveDomain = async (domainItem) => {
 
       <VDivider />
 
-      <VCardActions class="pa-4 bg-light-surface border-t">
-        <VSpacer />
+      <VCardActions class="pa-4 justify-end ga-2">
         <VBtn
-          variant="outlined"
-          color="secondary"
-          class="rounded-lg font-weight-bold"
+          variant="text"
           @click="close"
         >
           Cerrar
@@ -182,37 +171,14 @@ const handleRemoveDomain = async (domainItem) => {
         <VBtn
           color="primary"
           variant="flat"
-          class="rounded-lg font-weight-bold"
+          prepend-icon="tabler-plus"
           :loading="isAdding"
           :disabled="isAdding || !newDomainInput.trim()"
           @click="handleAddDomain"
         >
-          <VIcon icon="tabler-plus" size="16" class="me-1" />
           Agregar Dominio
         </VBtn>
       </VCardActions>
     </VCard>
   </VDialog>
 </template>
-
-<style scoped>
-.header-gradient {
-  background: var(--brand-gradient) !important;
-}
-
-.detail-dialog-card {
-  border-radius: 14px !important;
-}
-
-.bg-light-surface {
-  background-color: rgba(var(--v-theme-on-surface), 0.03) !important;
-}
-
-.leading-tight {
-  line-height: 1.25 !important;
-}
-
-.border-t {
-  border-block-start: 1px solid rgba(var(--v-border-color), 0.1) !important;
-}
-</style>

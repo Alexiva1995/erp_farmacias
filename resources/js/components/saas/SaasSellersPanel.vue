@@ -1,5 +1,6 @@
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 import SaasCompensationConfigDialog from '@/components/saas/SaasCompensationConfigDialog.vue'
@@ -10,11 +11,20 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  syncQuery: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits(['updated', 'sellers-loaded'])
 
+const route = useRoute()
+const router = useRouter()
+
 const activeSubTab = ref('directory')
+const hasLoadedSellers = ref(false)
+const hasLoadedAssignments = ref(false)
 
 // Directorio de vendedores (paginación server-side)
 const sellers = ref([])
@@ -374,12 +384,96 @@ const handleGlobalRulesSaved = (rules) => {
   globalCompensationRules.value = rules || null
 }
 
+const hydrateFromQuery = () => {
+  if (!props.syncQuery) return
+  const q = route.query || {}
+  const tab = typeof q.tab === 'string' && ['directory', 'history'].includes(q.tab) ? q.tab : 'directory'
+  activeSubTab.value = tab
+
+  if (tab === 'history') {
+    historyTenantFilter.value = typeof q.tenant_id === 'string' && q.tenant_id ? q.tenant_id : null
+    const sellerNum = typeof q.seller_id === 'string' && q.seller_id ? Number(q.seller_id) : null
+    historySellerFilter.value = sellerNum && !Number.isNaN(sellerNum) ? sellerNum : null
+  } else {
+    sellerSearch.value = typeof q.search === 'string' ? q.search : ''
+    sellerActiveFilter.value = typeof q.active === 'string' && ['all', 'active', 'inactive'].includes(q.active)
+      ? q.active
+      : 'all'
+  }
+}
+
+const syncFiltersToQuery = () => {
+  if (!props.syncQuery) return
+  const nextQuery = {}
+  if (activeSubTab.value && activeSubTab.value !== 'directory') {
+    nextQuery.tab = activeSubTab.value
+  }
+
+  if (activeSubTab.value === 'history') {
+    if (historyTenantFilter.value) nextQuery.tenant_id = String(historyTenantFilter.value)
+    if (historySellerFilter.value) nextQuery.seller_id = String(historySellerFilter.value)
+  } else {
+    if (sellerSearch.value) nextQuery.search = sellerSearch.value
+    if (sellerActiveFilter.value && sellerActiveFilter.value !== 'all') {
+      nextQuery.active = sellerActiveFilter.value
+    }
+  }
+
+  router.replace({ query: nextQuery }).catch(() => {})
+}
+
+watch(activeSubTab, (nextTab) => {
+  if (!props.syncQuery) return
+  syncFiltersToQuery()
+  if (nextTab === 'directory' && !hasLoadedSellers.value) {
+    hasLoadedSellers.value = true
+    fetchSellers()
+  } else if (nextTab === 'history' && !hasLoadedAssignments.value) {
+    hasLoadedAssignments.value = true
+    fetchAssignments()
+  }
+})
+
+watch([sellerSearch, sellerActiveFilter], () => {
+  if (props.syncQuery && activeSubTab.value === 'directory') {
+    syncFiltersToQuery()
+  }
+})
+
+watch([historyTenantFilter, historySellerFilter], () => {
+  if (props.syncQuery && activeSubTab.value === 'history') {
+    syncFiltersToQuery()
+  }
+})
+
 onMounted(async () => {
+  if (props.syncQuery) {
+    hydrateFromQuery()
+    if (activeSubTab.value === 'history') {
+      hasLoadedAssignments.value = true
+      hasLoadedSellers.value = true
+      await Promise.all([fetchAssignments(), fetchSellers()])
+    } else {
+      hasLoadedSellers.value = true
+      await Promise.all([fetchSellers(), fetchGlobalRules()])
+    }
+    return
+  }
+
+  hasLoadedSellers.value = true
+  hasLoadedAssignments.value = true
   await Promise.all([fetchSellers(), fetchAssignments(), fetchGlobalRules()])
 })
 
 defineExpose({
-  reload: () => Promise.all([fetchSellers(), fetchAssignments(), fetchGlobalRules()]),
+  reload: () => {
+    if (props.syncQuery) {
+      return activeSubTab.value === 'history'
+        ? fetchAssignments()
+        : Promise.all([fetchSellers(), fetchGlobalRules()])
+    }
+    return Promise.all([fetchSellers(), fetchAssignments(), fetchGlobalRules()])
+  },
 })
 </script>
 

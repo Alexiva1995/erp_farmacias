@@ -6,6 +6,7 @@ namespace App\Services\Tenancy;
 
 use App\Http\Resources\TenantResource;
 use App\Models\Tenant;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -22,144 +23,325 @@ class TenantManagementService
     }
 
     /**
-     * Listar todos los tenants registrados y detectar bases de datos huérfanas en MySQL.
+     * Lista de bases de datos e identificadores no comerciales excluidos del listado.
+     *
+     * @return array<int, string>
+     */
+    protected function excludedDatabaseNames(string $centralConn): array
+    {
+        $centralDb = strtolower((string) config("database.connections.{$centralConn}.database", ''));
+
+        return array_values(array_unique(array_filter(array_merge(
+            [$centralDb, 'tovaerp_master', 'tovaerp_central', 'information_schema', 'mysql', 'performance_schema', 'sys'],
+            array_map('strtolower', (array) config('saas.excluded_databases', []))
+        ))));
+    }
+
+    /**
+     * Pagina y filtra tenants comerciales directamente en la base central.
+     * Solo escanea MySQL con SHOW DATABASES cuando se solicita explícitamente el filtro de huérfanas.
+     *
+     * @param array<string, mixed> $filters
+     */
+    public function paginateTenants(array $filters = []): LengthAwarePaginator
+    {
+        $centralConn = $this->centralConnection();
+        $perPage = max(1, min((int) ($filters['per_page'] ?? 25), 100));
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $sortBy = strtolower(trim((string) ($filters['sort_by'] ?? 'created_at')));
+        $sortDir = strtolower(trim((string) ($filters['sort_dir'] ?? 'desc'))) === 'asc' ? 'asc' : 'desc';
+
+        $statusFilter = trim((string) ($filters['status'] ?? ''));
+        $verticalFilter = trim((string) ($filters['vertical'] ?? ''));
+
+        // Solo ejecutar SHOW DATABASES cuando se filtran explícitamente bases huérfanas
+        if ($statusFilter === 'orphan' || $verticalFilter === 'orphan') {
+            return $this->paginateOrphanDatabases($filters, $perPage, $page, $sortBy, $sortDir);
+        }
+
+        if (!Schema::connection($centralConn)->hasTable('tenants')) {
+            return new LengthAwarePaginator([], 0, $perPage, $page, [
+                'path' => request()->url(),
+                'query' => request()->query(),
+            ]);
+        }
+
+        $excludedIds = $this->excludedDatabaseNames($centralConn);
+        $hasSubscriptionsTable = Schema::connection($centralConn)->hasTable('saas_subscriptions');
+        $hasSellersTable = Schema::connection($centralConn)->hasTable('saas_sellers');
+        $hasDomainsTable = Schema::connection($centralConn)->hasTable('domains');
+
+        $query = Tenant::on($centralConn)
+            ->select([
+                'tenants.id',
+                'tenants.parent_tenant_id',
+                'tenants.company_name',
+                'tenants.branch_code',
+                'tenants.branch_address',
+                'tenants.branch_phone',
+                'tenants.can_create_branches',
+                'tenants.max_branches',
+                'tenants.is_branch_active',
+                'tenants.is_master',
+                'tenants.seller_id',
+                'tenants.vertical',
+                'tenants.plan_id',
+                'tenants.data',
+                'tenants.created_at',
+                'tenants.updated_at',
+                'tenants.deleted_at',
+            ])
+            ->where(function ($q): void {
+                $q->where('tenants.is_master', false)
+                    ->orWhereNull('tenants.is_master');
+            })
+            ->whereNotIn(DB::raw('LOWER(tenants.id)'), $excludedIds)
+            ->with([
+                'domains:id,domain,tenant_id',
+                'parentTenant:id,company_name',
+                'seller:id,code,name,is_active',
+                'subscription:id,tenant_id,company_name,contact_name,contact_email,contact_phone,domain,vertical,saas_plan_id,plan_code,billing_cycle,license_key,status,price_agreed_usd,current_period_ends_at,grace_period_ends_at,is_remote,max_users,max_branches,seller_id,seller_name,notes',
+            ])
+            ->withCount('branches');
+
+        if ($hasSubscriptionsTable) {
+            // Subconsulta agrupada para unir como máximo la suscripción activa más reciente por tenant sin duplicar filas
+            $latestSubQuery = DB::connection($centralConn)
+                ->table('saas_subscriptions')
+                ->selectRaw('tenant_id, MAX(id) as latest_id')
+                ->whereNull('deleted_at')
+                ->groupBy('tenant_id');
+
+            $query->leftJoinSub($latestSubQuery, 'latest_sub', function ($join): void {
+                $join->on('latest_sub.tenant_id', '=', 'tenants.id');
+            })->leftJoin('saas_subscriptions', 'saas_subscriptions.id', '=', 'latest_sub.latest_id');
+        }
+
+        if ($hasSellersTable) {
+            $query->leftJoin('saas_sellers', 'saas_sellers.id', '=', 'tenants.seller_id');
+        }
+
+        // Filtro por estado de suscripción (incluye filtros compuestos de KPIs)
+        if ($statusFilter === 'at_risk') {
+            if ($hasSubscriptionsTable) {
+                $query->whereIn('saas_subscriptions.status', ['grace', 'past_due', 'suspended']);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        } elseif ($statusFilter === 'expiring_soon') {
+            if ($hasSubscriptionsTable) {
+                $todayStart = now()->startOfDay();
+                $inSevenDaysEnd = now()->addDays(7)->endOfDay();
+                $query->whereRaw("LOWER(COALESCE(NULLIF(saas_subscriptions.billing_cycle, ''), 'monthly')) != 'lifetime'")
+                    ->whereRaw("COALESCE(saas_subscriptions.status, 'active') IN ('active', 'trial')")
+                    ->whereBetween('saas_subscriptions.current_period_ends_at', [$todayStart, $inSevenDaysEnd]);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        } elseif ($statusFilter !== '' && $statusFilter !== 'all') {
+            if ($hasSubscriptionsTable) {
+                $query->whereRaw("COALESCE(saas_subscriptions.status, 'active') = ?", [$statusFilter]);
+            } elseif ($statusFilter !== 'active') {
+                $query->whereRaw('1 = 0');
+            }
+        }
+
+        // Filtro por vertical comercial
+        if ($verticalFilter !== '' && $verticalFilter !== 'all') {
+            if ($hasSubscriptionsTable) {
+                $query->whereRaw("COALESCE(NULLIF(tenants.vertical, ''), NULLIF(saas_subscriptions.vertical, ''), 'pharmacy') = ?", [$verticalFilter]);
+            } else {
+                $query->whereRaw("COALESCE(NULLIF(tenants.vertical, ''), 'pharmacy') = ?", [$verticalFilter]);
+            }
+        }
+
+        // Filtro por plan contratado
+        $planFilter = trim((string) ($filters['plan'] ?? ''));
+        if ($planFilter !== '' && $planFilter !== 'all') {
+            $normalizedPlan = strtolower($planFilter);
+            if ($hasSubscriptionsTable) {
+                $query->whereRaw("LOWER(COALESCE(NULLIF(saas_subscriptions.plan_code, ''), NULLIF(tenants.plan_id, ''), 'basic')) = ?", [$normalizedPlan]);
+            } else {
+                $query->whereRaw("LOWER(COALESCE(NULLIF(tenants.plan_id, ''), 'basic')) = ?", [$normalizedPlan]);
+            }
+        }
+
+        // Filtro por vendedor asignado
+        $sellerFilter = trim((string) ($filters['seller_id'] ?? ''));
+        if ($sellerFilter !== '' && $sellerFilter !== 'all') {
+            if ($sellerFilter === 'unassigned' || $sellerFilter === 'null') {
+                $query->whereNull('tenants.seller_id');
+                if ($hasSubscriptionsTable) {
+                    $query->whereNull('saas_subscriptions.seller_id');
+                }
+            } elseif (is_numeric($sellerFilter) && (int) $sellerFilter > 0) {
+                $sellerId = (int) $sellerFilter;
+                $query->where(function ($q) use ($sellerId, $hasSubscriptionsTable): void {
+                    $q->where('tenants.seller_id', $sellerId);
+                    if ($hasSubscriptionsTable) {
+                        $q->orWhere('saas_subscriptions.seller_id', $sellerId);
+                    }
+                });
+            }
+        }
+
+        // Búsqueda libre sobre columnas centrales, dominios, suscripción y vendedor
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ($search !== '') {
+            $like = '%' . mb_strtolower($search) . '%';
+            $query->where(function ($q) use ($like, $hasSubscriptionsTable, $hasSellersTable, $hasDomainsTable): void {
+                $q->whereRaw('LOWER(COALESCE(tenants.company_name, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(tenants.id) LIKE ?', [$like]);
+
+                if ($hasDomainsTable) {
+                    $q->orWhereExists(function ($sub) use ($like): void {
+                        $sub->select(DB::raw(1))
+                            ->from('domains')
+                            ->whereColumn('domains.tenant_id', 'tenants.id')
+                            ->whereRaw('LOWER(domains.domain) LIKE ?', [$like]);
+                    });
+                }
+
+                if ($hasSubscriptionsTable) {
+                    $q->orWhereRaw('LOWER(COALESCE(saas_subscriptions.license_key, \'\')) LIKE ?', [$like])
+                        ->orWhereRaw('LOWER(COALESCE(saas_subscriptions.contact_email, \'\')) LIKE ?', [$like])
+                        ->orWhereRaw('LOWER(COALESCE(saas_subscriptions.seller_name, \'\')) LIKE ?', [$like]);
+                }
+
+                if ($hasSellersTable) {
+                    $q->orWhereRaw('LOWER(COALESCE(saas_sellers.name, \'\')) LIKE ?', [$like]);
+                }
+            });
+        }
+
+        // Ordenamiento seguro con whitelist estricta
+        $orderColumn = match ($sortBy) {
+            'id' => 'tenants.id',
+            'company_name' => 'tenants.company_name',
+            'vertical' => 'tenants.vertical',
+            'seller_name' => $hasSellersTable ? 'saas_sellers.name' : 'tenants.company_name',
+            'updated_at' => 'tenants.updated_at',
+            'branches_count' => 'branches_count',
+            'plan' => $hasSubscriptionsTable ? 'saas_subscriptions.plan_code' : 'tenants.plan_id',
+            'status', 'subscription_status' => $hasSubscriptionsTable ? 'saas_subscriptions.status' : 'tenants.is_branch_active',
+            'billing_date', 'current_period_ends_at' => $hasSubscriptionsTable ? 'saas_subscriptions.current_period_ends_at' : 'tenants.created_at',
+            'monthly_price', 'price_agreed_usd' => $hasSubscriptionsTable ? 'saas_subscriptions.price_agreed_usd' : 'tenants.created_at',
+            default => 'tenants.created_at',
+        };
+
+        $query->orderBy($orderColumn, $sortDir)
+            ->orderBy('tenants.id', 'asc');
+
+        return $query->paginate($perPage, ['*'], 'page', $page);
+    }
+
+    /**
+     * Escanea y pagina únicamente bases de datos físicas sin registro en tenants.
+     *
+     * @param array<string, mixed> $filters
+     */
+    protected function paginateOrphanDatabases(
+        array $filters,
+        int $perPage,
+        int $page,
+        string $sortBy,
+        string $sortDir
+    ): LengthAwarePaginator {
+        $centralConn = $this->centralConnection();
+        $orphans = [];
+
+        try {
+            $registeredDbNames = [];
+            if (Schema::connection($centralConn)->hasTable('tenants')) {
+                $tenants = Tenant::on($centralConn)
+                    ->withTrashed()
+                    ->select(['id', 'data'])
+                    ->get();
+
+                foreach ($tenants as $tenant) {
+                    /** @var Tenant $tenant */
+                    if ((bool) ($tenant->is_remote ?? false)) {
+                        continue;
+                    }
+                    $dbName = $tenant->database()->getName();
+                    if ($dbName !== null && $dbName !== '') {
+                        $registeredDbNames[] = strtolower($dbName);
+                    }
+                }
+            }
+
+            $prefix = (string) config('tenancy.database.prefix', 'tovaerp_tenant_');
+            $excludedDbs = $this->excludedDatabaseNames($centralConn);
+            $rawDatabases = collect(DB::connection($centralConn)->select('SHOW DATABASES'))->pluck('Database')->values();
+
+            $tenantDatabases = $rawDatabases->filter(function (string $dbName) use ($prefix, $registeredDbNames, $excludedDbs): bool {
+                $lower = strtolower($dbName);
+                if (in_array($lower, $excludedDbs, true) || in_array($lower, $registeredDbNames, true)) {
+                    return false;
+                }
+
+                return str_starts_with($lower, strtolower($prefix))
+                    || str_starts_with($lower, 'tovaerp_')
+                    || str_contains($lower, 'tenant');
+            });
+
+            foreach ($tenantDatabases as $dbName) {
+                $cleanId = str_starts_with($dbName, $prefix)
+                    ? substr($dbName, strlen($prefix))
+                    : (str_starts_with($dbName, 'tovaerp_') ? substr($dbName, strlen('tovaerp_')) : $dbName);
+
+                $orphans[] = [
+                    'id' => $cleanId,
+                    'company_name' => "Base sin vincular ({$dbName})",
+                    'database' => $dbName,
+                    'vertical' => 'orphan',
+                    'is_orphan' => true,
+                    'domains' => [],
+                    'created_at' => null,
+                    'updated_at' => null,
+                ];
+            }
+        } catch (\Throwable $e) {
+            Log::warning('No se pudieron escanear bases de datos de MySQL para tenants huérfanos: ' . $e->getMessage());
+        }
+
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ($search !== '') {
+            $needle = mb_strtolower($search);
+            $orphans = array_values(array_filter($orphans, static function (array $item) use ($needle): bool {
+                $haystack = mb_strtolower(($item['company_name'] ?? '') . ' ' . ($item['id'] ?? '') . ' ' . ($item['database'] ?? ''));
+
+                return str_contains($haystack, $needle);
+            }));
+        }
+
+        $sortField = in_array($sortBy, ['id', 'company_name'], true) ? $sortBy : 'id';
+        usort($orphans, static function (array $a, array $b) use ($sortField, $sortDir): int {
+            $cmp = strcasecmp((string) ($a[$sortField] ?? ''), (string) ($b[$sortField] ?? ''));
+
+            return $sortDir === 'asc' ? $cmp : -$cmp;
+        });
+
+        $total = count($orphans);
+        $items = array_slice($orphans, ($page - 1) * $perPage, $perPage);
+
+        return new LengthAwarePaginator($items, $total, $perPage, $page, [
+            'path' => request()->url(),
+            'query' => request()->query(),
+        ]);
+    }
+
+    /**
+     * Compatibilidad con llamadas existentes: devuelve la página solicitada como arreglo serializado.
      *
      * @param array<string, mixed> $filters
      * @return array<int, array<string, mixed>>
      */
     public function listAllTenantsAndOrphans(array $filters = []): array
     {
-        $result = [];
-        $registeredDbNames = [];
-        $centralConn = $this->centralConnection();
+        $paginator = $this->paginateTenants($filters);
 
-        // 1. Obtener tenants registrados
-        if (Schema::connection($centralConn)->hasTable('tenants')) {
-            $tenants = Tenant::with(['domains', 'parentTenant:id,company_name', 'seller:id,code,name,is_active', 'subscription'])
-                ->withCount('branches')
-                ->orderBy('created_at', 'desc')
-                ->get();
-
-            foreach ($tenants as $tenant) {
-                /** @var Tenant $tenant */
-                $isRemote = (bool) ($tenant->is_remote ?? false);
-                $dbName = $isRemote ? null : $tenant->database()->getName();
-                if ($dbName !== null) {
-                    $registeredDbNames[] = strtolower($dbName);
-                }
-
-                $resource = (new TenantResource($tenant))->resolve();
-                $resource['database'] = $dbName;
-                $resource['is_orphan'] = false;
-
-                $result[] = $resource;
-            }
-        }
-
-        // 2. Obtener bases de datos físicas en MySQL
-        try {
-            $prefix = (string) config('tenancy.database.prefix', 'tovaerp_tenant_');
-            $rawDatabases = collect(DB::connection($centralConn)->select('SHOW DATABASES'))->pluck('Database')->values();
-
-            // Excluir bases centrales/maestras y no comerciales para no listarlas como sin vincular
-            $centralDb = strtolower((string) config("database.connections.{$centralConn}.database", ''));
-            $excludedDbs = array_values(array_unique(array_filter(array_merge(
-                [$centralDb, 'tovaerp_master', 'tovaerp_central', 'information_schema', 'mysql', 'performance_schema', 'sys'],
-                array_map('strtolower', (array) config('saas.excluded_databases', []))
-            ))));
-
-            // Filtrar bases de datos sospechosas de tenants del ERP
-            $tenantDatabases = $rawDatabases->filter(function (string $dbName) use ($prefix, $registeredDbNames, $excludedDbs): bool {
-                $lower = strtolower($dbName);
-                if (in_array($lower, $excludedDbs, true)) {
-                    return false;
-                }
-
-                return str_starts_with($lower, strtolower($prefix))
-                    || str_starts_with($lower, 'tovaerp_')
-                    || str_contains($lower, 'tenant')
-                    || in_array($lower, $registeredDbNames, true);
-            });
-
-            // 3. Agregar como elementos virtuales las bases de datos sin vincular
-            foreach ($tenantDatabases as $dbName) {
-                if (!in_array(strtolower($dbName), $registeredDbNames, true)) {
-                    // Deducir un identificador limpio
-                    $cleanId = str_starts_with($dbName, $prefix)
-                        ? substr($dbName, strlen($prefix))
-                        : (str_starts_with($dbName, 'tovaerp_') ? substr($dbName, strlen('tovaerp_')) : $dbName);
-
-                    $result[] = [
-                        'id' => $cleanId,
-                        'company_name' => "Base sin vincular ({$dbName})",
-                        'database' => $dbName,
-                        'vertical' => 'orphan',
-                        'is_orphan' => true,
-                        'domains' => [],
-                        'created_at' => null,
-                        'updated_at' => null,
-                    ];
-                }
-            }
-        } catch (\Throwable $e) {
-            Log::warning('No se pudieron escanear bases de datos de MySQL para tenants: ' . $e->getMessage());
-        }
-
-        if (empty($filters)) {
-            return $result;
-        }
-
-        return array_values(array_filter($result, static function (array $item) use ($filters): bool {
-            $isOrphan = (bool) ($item['is_orphan'] ?? false);
-
-            if (!empty($filters['status']) && $filters['status'] !== 'all') {
-                if ($filters['status'] === 'orphan') {
-                    if (!$isOrphan) {
-                        return false;
-                    }
-                } elseif ($isOrphan || (string) ($item['subscription_status'] ?? '') !== (string) $filters['status']) {
-                    return false;
-                }
-            }
-
-            if (!empty($filters['vertical']) && $filters['vertical'] !== 'all') {
-                if ((string) ($item['vertical'] ?? '') !== (string) $filters['vertical']) {
-                    return false;
-                }
-            }
-
-            if (!empty($filters['plan']) && $filters['plan'] !== 'all') {
-                if ($isOrphan || strtolower((string) ($item['plan'] ?? '')) !== strtolower((string) $filters['plan'])) {
-                    return false;
-                }
-            }
-
-            if (!empty($filters['seller_id']) && $filters['seller_id'] !== 'all') {
-                $rawSeller = $filters['seller_id'];
-                if ($rawSeller === 'unassigned' || $rawSeller === 'null') {
-                    if ($isOrphan || !empty($item['seller_id'])) {
-                        return false;
-                    }
-                } elseif ($isOrphan || (int) ($item['seller_id'] ?? 0) !== (int) $rawSeller) {
-                    return false;
-                }
-            }
-
-            if (!empty($filters['search'])) {
-                $needle = mb_strtolower(trim((string) $filters['search']));
-                $haystack = mb_strtolower(implode(' ', [
-                    (string) ($item['company_name'] ?? ''),
-                    (string) ($item['id'] ?? ''),
-                    (string) ($item['license_key'] ?? ''),
-                    (string) ($item['seller_name'] ?? ''),
-                ]));
-                if (!str_contains($haystack, $needle)) {
-                    return false;
-                }
-            }
-
-            return true;
-        }));
+        return TenantResource::collection($paginator->getCollection())->resolve();
     }
 
     /**

@@ -279,51 +279,38 @@ watch(
     persistent
     scrollable
     :fullscreen="$vuetify.display.xs"
-    transition="dialog-bottom-transition"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="detail-dialog-card overflow-hidden border-0 elevation-12 rounded-xl">
-      <VCardTitle class="pa-0">
-        <div class="header-gradient pa-4 d-flex align-center shadow-sm">
-          <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-2">
+    <VCard class="rounded-xl">
+      <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+        <div>
+          <div class="d-flex align-center ga-2">
             <VIcon
               :icon="isEditing ? 'tabler-user-edit' : 'tabler-user-plus'"
               color="primary"
-              size="24"
             />
-          </VAvatar>
-          <div class="d-flex flex-column">
-            <h2 class="text-h6 font-weight-black text-white leading-tight mb-0">
-              {{ headerTitle }}
-            </h2>
-            <span class="text-super-xs text-white opacity-90 uppercase font-weight-bold letter-spacing-1">
-              {{ headerSubtitle }}
-            </span>
+            <span class="text-h6 font-weight-bold">{{ headerTitle }}</span>
           </div>
-          <VSpacer />
-          <VBtn
-            icon="tabler-x"
-            variant="tonal"
-            color="white"
-            size="small"
-            class="rounded-lg"
-            :disabled="isSaving"
-            @click="close"
-          />
+          <div class="text-caption text-medium-emphasis">
+            {{ headerSubtitle }}
+          </div>
         </div>
+        <VBtn
+          icon="tabler-x"
+          variant="text"
+          size="small"
+          :disabled="isSaving"
+          @click="close"
+        />
       </VCardTitle>
 
       <VDivider />
 
-      <VCardText class="pa-4 pa-sm-6 bg-light-surface overflow-y-auto seller-dialog-body">
+      <VCardText class="pa-5 overflow-y-auto seller-dialog-body">
         <VForm @submit.prevent="saveSeller">
-          <VCard variant="outlined" class="pa-4 pa-sm-5 bg-surface rounded-lg">
             <!-- Sección 1: Datos del vendedor -->
-            <div class="d-flex align-center ga-2 mb-3">
-              <div class="header-indicator primary" />
-              <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
-                Datos Generales y Comisión Base
-              </span>
+            <div class="text-subtitle-2 font-weight-bold text-primary mb-3">
+              Datos Generales y Comisión Base
             </div>
 
             <VRow dense>
@@ -437,11 +424,8 @@ watch(
             <!-- Sección 2: Acceso de usuario (Asesor Comercial) -->
             <template v-if="isEditing">
               <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-3">
-                <div class="d-flex align-center ga-2">
-                  <div class="header-indicator primary" />
-                  <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
-                    Acceso de Usuario (Asesor Comercial)
-                  </span>
+                <div class="text-subtitle-2 font-weight-bold text-primary">
+                  Acceso de Usuario (Asesor Comercial)
                 </div>
                 <div class="d-flex align-center ga-3">
                   <VSwitch
@@ -482,11 +466,8 @@ watch(
             <!-- Sección 3: Reglas de compensación personalizadas -->
             <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-3">
               <div>
-                <div class="d-flex align-center ga-2">
-                  <div class="header-indicator primary" />
-                  <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
-                    Reglas de Compensación Personalizadas
-                  </span>
+                <div class="text-subtitle-2 font-weight-bold text-primary">
+                  Reglas de Compensación Personalizadas
                 </div>
                 <div class="text-caption text-medium-emphasis mt-1">
                   {{ compensationToggleHint }}
@@ -526,99 +507,35 @@ watch(
                 />
               </VCol>
             </VRow>
-          </VCard>
         </VForm>
       </VCardText>
 
       <VDivider />
 
-      <VCardActions class="pa-4 bg-light-surface border-t">
-        <VRow dense class="w-100 ma-0">
-          <VCol cols="12" sm="6" class="pa-1">
-            <VBtn
-              color="secondary"
-              variant="outlined"
-              size="large"
-              block
-              height="48"
-              class="font-weight-black rounded-lg text-button uppercase"
-              :disabled="isSaving"
-              @click="close"
-            >
-              Cancelar
-            </VBtn>
-          </VCol>
-          <VCol cols="12" sm="6" class="pa-1">
-            <VBtn
-              color="primary"
-              variant="flat"
-              size="large"
-              block
-              height="48"
-              class="font-weight-black rounded-lg shadow-primary text-button uppercase"
-              :loading="isSaving"
-              :disabled="isSaving"
-              @click="saveSeller"
-            >
-              <VIcon icon="tabler-device-floppy" size="18" class="me-2" />
-              {{ isEditing ? 'Guardar Cambios' : 'Crear Vendedor' }}
-            </VBtn>
-          </VCol>
-        </VRow>
+      <VCardActions class="pa-4 justify-end ga-2">
+        <VBtn
+          variant="text"
+          :disabled="isSaving"
+          @click="close"
+        >
+          Cancelar
+        </VBtn>
+        <VBtn
+          color="primary"
+          variant="flat"
+          prepend-icon="tabler-device-floppy"
+          :loading="isSaving"
+          :disabled="isSaving"
+          @click="saveSeller"
+        >
+          {{ isEditing ? 'Guardar Cambios' : 'Crear Vendedor' }}
+        </VBtn>
       </VCardActions>
     </VCard>
   </VDialog>
 </template>
 
 <style scoped>
-.header-gradient {
-  background: var(--brand-gradient) !important;
-}
-
-.detail-dialog-card {
-  border-radius: 14px !important;
-}
-
-.header-indicator {
-  inline-size: 4px;
-  block-size: 16px;
-  border-radius: 10px;
-}
-
-.header-indicator.primary {
-  background-color: rgb(var(--v-theme-primary));
-}
-
-.shadow-primary {
-  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.35) !important;
-}
-
-.bg-light-surface {
-  background-color: rgba(var(--v-theme-on-surface), 0.03) !important;
-}
-
-.text-super-xs {
-  font-size: 0.65rem !important;
-  line-height: normal;
-}
-
-.letter-spacing-1 {
-  letter-spacing: 0.06em !important;
-}
-
-.leading-tight {
-  line-height: 1.25 !important;
-}
-
-.border-t {
-  border-block-start: 1px solid rgba(var(--v-border-color), 0.1) !important;
-}
-
-.text-button {
-  font-size: 0.85rem !important;
-  letter-spacing: 0.05em !important;
-}
-
 .seller-dialog-body {
   max-block-size: 75vh;
 }

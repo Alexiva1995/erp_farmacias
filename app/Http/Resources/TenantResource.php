@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
-use App\Models\GeneralSetting;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -17,32 +16,12 @@ class TenantResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $isRemote = (bool) ($this->is_remote ?? false);
-        $vertical = $this->vertical;
-
-        // Si la vertical no está guardada en la tabla central de tenants y no es remoto, resolverla desde la BD del tenant
-        if (empty($vertical) && !$isRemote) {
-            try {
-                $dbName = $this->database()->getName();
-                $dbExists = false;
-                try {
-                    $dbExists = $this->database()->manager()->databaseExists($dbName);
-                } catch (\Throwable) {
-                    $dbExists = false;
-                }
-
-                if ($dbExists) {
-                    $this->run(function () use (&$vertical) {
-                        $setting = GeneralSetting::select('business_type')->first();
-                        if ($setting?->business_type) {
-                            $vertical = $setting->business_type;
-                        }
-                    });
-                }
-            } catch (\Throwable $e) {
-                // Silencioso ante excepciones de conexión
-            }
+        // Permitir serializar entradas de bases huérfanas sin intentar acceder a relaciones de modelo
+        if (is_array($this->resource)) {
+            return $this->resource;
         }
+
+        $isRemote = (bool) ($this->is_remote ?? false);
 
         $domains = $this->whenLoaded('domains', function () {
             if ($this->domains->isEmpty() && !empty($this->id)) {
@@ -68,12 +47,19 @@ class TenantResource extends JsonResource
             try {
                 $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
                 if (\Illuminate\Support\Facades\Schema::connection($centralConn)->hasTable('saas_subscriptions')) {
-                    $subscription = \App\Models\SaasSubscription::where('tenant_id', (string) $this->id)->first();
+                    $subscription = \App\Models\SaasSubscription::on($centralConn)
+                        ->where('tenant_id', (string) $this->id)
+                        ->first();
                 }
             } catch (\Throwable) {
                 $subscription = null;
             }
         }
+
+        // Resolver vertical estrictamente desde datos centrales o metadata ya cargada (sin conectar a la BD del tenant)
+        $vertical = $this->vertical
+            ?: ($subscription?->vertical
+                ?: ($this->business_type ?? 'pharmacy'));
 
         $seller = $this->relationLoaded('seller') ? $this->getRelation('seller') : null;
 
@@ -104,7 +90,8 @@ class TenantResource extends JsonResource
             'database' => $isRemote ? null : $this->database()->getName(),
             'is_remote' => $isRemote,
             'is_master' => $isMaster,
-            'vertical' => $vertical ?: ($subscription?->vertical ?: 'pharmacy'),
+            'is_orphan' => false,
+            'vertical' => $vertical,
             'plan_id' => $this->plan_id ?? $subscription?->plan_code ?? $plan,
             'plan' => $resolvedPlanCode,
             'plan_label' => $planLabel,

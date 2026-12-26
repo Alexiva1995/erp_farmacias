@@ -1,7 +1,8 @@
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
 import axios from '@axios'
-import { toast } from '@/plugins/sweetalert'
+import { toast, confirmDialog } from '@/plugins/sweetalert'
+import { getVerticalBadge } from '@/composables/useSaasHelpers'
 
 const props = defineProps({
   modelValue: {
@@ -31,6 +32,7 @@ const isOpen = computed({
 
 const isLoading = ref(false)
 const isSaving = ref(false)
+const isRegeneratingKey = ref(false)
 const errors = ref({})
 const subscription = ref(null)
 const customModuleKey = ref('')
@@ -77,12 +79,17 @@ const form = reactive({
   billing_cycle: 'monthly',
   status: 'active',
   price_agreed_usd: 0,
+  created_at: '',
   starts_at: '',
   trial_ends_at: '',
   current_period_ends_at: '',
   grace_ends_at: '',
   max_users: 5,
   max_branches: 1,
+  can_create_branches: false,
+  contact_name: '',
+  contact_email: '',
+  contact_phone: '',
   seller_id: null,
   seller_assignment_reason: '',
   auto_renew: true,
@@ -100,6 +107,51 @@ const hasSellerChanged = computed(() =>
 const moduleOverrides = ref({})
 
 const isMaster = computed(() => Boolean(subscription.value?.is_master))
+
+const verticalMeta = computed(() =>
+  getVerticalBadge(subscription.value?.vertical || 'pharmacy'),
+)
+
+const copyLicenseKey = async () => {
+  const key = subscription.value?.license_key
+  if (!key) return
+  try {
+    await navigator.clipboard.writeText(key)
+    toast.success('Llave de licencia copiada al portapapeles')
+  } catch {
+    toast.info(key)
+  }
+}
+
+const regenerateLicenseKey = async () => {
+  if (!props.tenantId || isMaster.value || isRegeneratingKey.value) return
+  const companyLabel = subscription.value?.company_name || props.tenantId
+  const confirmed = await confirmDialog({
+    title: `¿Regenerar llave de licencia para "${companyLabel}"?`,
+    text: 'La llave anterior quedará revocada de inmediato.',
+    icon: 'question',
+    confirmButtonText: 'Sí, generar nueva llave',
+    cancelButtonText: 'Cancelar',
+  })
+  if (!confirmed) return
+
+  isRegeneratingKey.value = true
+  try {
+    const { data } = await axios.post(`/central/tenants/${props.tenantId}/regenerate-key`)
+    if (data?.data) {
+      subscription.value = {
+        ...(subscription.value || {}),
+        ...data.data,
+      }
+    }
+    toast.success(data?.message || 'Nueva llave generada')
+    emit('saved', subscription.value)
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo regenerar la llave')
+  } finally {
+    isRegeneratingKey.value = false
+  }
+}
 
 const planOptions = computed(() => {
   const byCode = new Map(
@@ -223,12 +275,17 @@ const loadSubscription = async (id) => {
       billing_cycle: sub.billing_cycle || 'monthly',
       status: sub.status || 'active',
       price_agreed_usd: Number(sub.price_agreed_usd ?? 0),
+      created_at: sub.tenant_created_at || (sub.created_at ? String(sub.created_at).slice(0, 10) : ''),
       starts_at: sub.starts_at || '',
       trial_ends_at: sub.trial_ends_at || '',
       current_period_ends_at: sub.current_period_ends_at || '',
       grace_ends_at: sub.grace_ends_at || sub.grace_period_ends_at || '',
       max_users: sub.max_users ?? sub.effective_max_users ?? 5,
       max_branches: sub.max_branches ?? sub.effective_max_branches ?? 1,
+      can_create_branches: Boolean(sub.can_create_branches),
+      contact_name: sub.contact_name || '',
+      contact_email: sub.contact_email || '',
+      contact_phone: sub.contact_phone || '',
       seller_id: sub.seller_id ?? null,
       seller_assignment_reason: '',
       auto_renew: Boolean(sub.auto_renew),
@@ -259,6 +316,7 @@ const saveSubscription = async () => {
       billing_cycle: form.billing_cycle,
       status: form.status,
       price_agreed_usd: Number(form.price_agreed_usd || 0),
+      created_at: form.created_at || null,
       starts_at: form.starts_at || null,
       trial_ends_at: form.trial_ends_at || null,
       current_period_ends_at: form.current_period_ends_at || null,
@@ -266,6 +324,10 @@ const saveSubscription = async () => {
       grace_period_ends_at: form.grace_ends_at || null,
       max_users: form.max_users ? Number(form.max_users) : null,
       max_branches: form.max_branches ? Number(form.max_branches) : null,
+      can_create_branches: Boolean(form.can_create_branches),
+      contact_name: form.contact_name || null,
+      contact_email: form.contact_email || null,
+      contact_phone: form.contact_phone || null,
       seller_id: form.seller_id || null,
       seller_name: form.seller_id ? undefined : null,
       seller_assignment_reason: hasSellerChanged.value && form.seller_assignment_reason
@@ -312,7 +374,7 @@ watch(
   >
     <div class="d-flex flex-column h-100">
       <!-- Cabecera -->
-      <div class="pa-4 d-flex align-center justify-space-between border-b">
+      <div class="pa-5 d-flex align-center justify-space-between border-b">
         <div>
           <div class="d-flex align-center ga-2">
             <VIcon icon="tabler-license" color="primary" />
@@ -329,8 +391,17 @@ watch(
               Instancia Principal
             </VChip>
           </div>
-          <div class="text-caption text-medium-emphasis">
-            {{ subscription?.company_name || tenantId }} ({{ tenantId }})
+          <div class="d-flex align-center ga-2 text-caption text-medium-emphasis mt-1">
+            <span>{{ subscription?.company_name || tenantId }} ({{ tenantId }})</span>
+            <VChip
+              v-if="subscription?.vertical"
+              size="x-small"
+              variant="tonal"
+              :color="verticalMeta.color"
+              :prepend-icon="verticalMeta.icon"
+            >
+              {{ verticalMeta.label }}
+            </VChip>
           </div>
         </div>
         <VBtn icon="tabler-x" variant="text" size="small" @click="isOpen = false" />
@@ -363,6 +434,51 @@ watch(
           >
             En periodo de gracia. Días restantes de gracia: <strong>{{ subscription.grace_days_remaining ?? 0 }}</strong>.
           </VAlert>
+
+          <!-- Bloque de llave de licencia (copiar y regenerar) -->
+          <VSheet
+            border
+            rounded="lg"
+            class="pa-3 mb-4 bg-surface"
+          >
+            <div class="d-flex flex-column flex-sm-row align-start align-sm-center justify-space-between ga-2">
+              <div class="flex-grow-1 overflow-hidden">
+                <div class="text-caption text-medium-emphasis d-flex align-center ga-1">
+                  <VIcon icon="tabler-key" size="14" />
+                  <span>Llave de licencia</span>
+                </div>
+                <div class="text-body-2 font-weight-medium text-high-emphasis text-truncate mt-1">
+                  {{ subscription.license_key || 'Sin llave generada' }}
+                </div>
+              </div>
+              <div class="d-flex align-center ga-1 flex-shrink-0">
+                <VBtn
+                  v-if="subscription.license_key"
+                  variant="tonal"
+                  color="primary"
+                  size="small"
+                  prepend-icon="tabler-copy"
+                  class="text-none"
+                  @click="copyLicenseKey"
+                >
+                  Copiar
+                </VBtn>
+                <VBtn
+                  v-if="!isMaster"
+                  variant="outlined"
+                  color="secondary"
+                  size="small"
+                  prepend-icon="tabler-refresh"
+                  class="text-none"
+                  :loading="isRegeneratingKey"
+                  :disabled="isRegeneratingKey"
+                  @click="regenerateLicenseKey"
+                >
+                  Regenerar
+                </VBtn>
+              </div>
+            </div>
+          </VSheet>
 
           <VRow>
             <VCol cols="12" sm="6">
@@ -412,6 +528,18 @@ watch(
                 density="compact"
                 :disabled="isMaster"
                 :error-messages="errors.price_agreed_usd"
+              />
+            </VCol>
+
+            <VCol cols="12" sm="6">
+              <VTextField
+                v-model="form.created_at"
+                label="Fecha de ingreso"
+                type="date"
+                variant="outlined"
+                density="compact"
+                :disabled="isMaster"
+                :error-messages="errors.created_at"
               />
             </VCol>
 
@@ -486,6 +614,52 @@ watch(
                 density="compact"
                 :disabled="isMaster"
                 :error-messages="errors.max_branches"
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <VSwitch
+                v-model="form.can_create_branches"
+                label="Autorizar creación de sucursales (Multisede)"
+                color="primary"
+                density="compact"
+                hide-details
+                :disabled="isMaster"
+              />
+            </VCol>
+
+            <VCol cols="12" sm="4">
+              <VTextField
+                v-model="form.contact_name"
+                label="Nombre de contacto"
+                variant="outlined"
+                density="compact"
+                :disabled="isMaster"
+                :error-messages="errors.contact_name"
+              />
+            </VCol>
+
+            <VCol cols="12" sm="4">
+              <VTextField
+                v-model="form.contact_email"
+                label="Correo de cobro"
+                type="email"
+                placeholder="cliente@empresa.com"
+                variant="outlined"
+                density="compact"
+                :disabled="isMaster"
+                :error-messages="errors.contact_email"
+              />
+            </VCol>
+
+            <VCol cols="12" sm="4">
+              <VTextField
+                v-model="form.contact_phone"
+                label="Teléfono / WhatsApp"
+                variant="outlined"
+                density="compact"
+                :disabled="isMaster"
+                :error-messages="errors.contact_phone"
               />
             </VCol>
 

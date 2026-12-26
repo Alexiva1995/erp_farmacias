@@ -25,36 +25,38 @@ class TenantManagementController extends Controller
     ) {}
 
     /**
-     * Listado de tenants registrados y bases de datos físicas en MySQL (incluyendo huérfanas).
+     * Listado paginado de tenants registrados (o bases huérfanas si se solicita explícitamente).
      */
     public function index(Request $request): JsonResponse
     {
         try {
-            // Auto-reparar registros y usuarios si aplica antes del listado
-            $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
-            if (\Illuminate\Support\Facades\Schema::connection($centralConn)->hasTable('tenants')) {
-                $tenants = Tenant::with('domains')->get();
-                foreach ($tenants as $tenant) {
-                    if ($tenant->domains->isEmpty() && !empty($tenant->id)) {
-                        try {
-                            $expectedDomain = "{$tenant->id}.tovaerp.com";
-                            \Stancl\Tenancy\Database\Models\Domain::where('domain', $expectedDomain)->delete();
-                            $tenant->domains()->create(['domain' => $expectedDomain]);
-                        } catch (\Throwable) {
-                        }
-                    }
-                }
-            }
+            $filters = [
+                'seller_id' => $request->query('seller_id'),
+                'plan' => $request->query('plan'),
+                'status' => $request->query('status'),
+                'vertical' => $request->query('vertical'),
+                'search' => $request->query('search'),
+                'sort_by' => $request->query('sort_by'),
+                'sort_dir' => $request->query('sort_dir'),
+                'per_page' => $request->query('per_page'),
+                'page' => $request->query('page'),
+            ];
 
-            $filters = $request->only(['seller_id', 'plan', 'status', 'vertical', 'search']);
-            $allTenants = $this->managementService->listAllTenantsAndOrphans($filters);
+            $paginator = $this->managementService->paginateTenants($filters);
 
-            return response()->json([
-                'data' => $allTenants,
-            ]);
+            return TenantResource::collection($paginator)->response();
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Tenant fetch error: ' . $e->getMessage());
-            return response()->json(['data' => []]);
+
+            return response()->json([
+                'data' => [],
+                'meta' => [
+                    'current_page' => 1,
+                    'last_page' => 1,
+                    'per_page' => 25,
+                    'total' => 0,
+                ],
+            ]);
         }
     }
 

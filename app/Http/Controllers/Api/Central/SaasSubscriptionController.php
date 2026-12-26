@@ -240,7 +240,7 @@ class SaasSubscriptionController extends Controller
         }
 
         $subscription = $this->subscriptionService->syncTenantSubscription($tenant);
-        $subscription->load(['plan', 'tenant:id,is_master,seller_id', 'seller:id,code,name']);
+        $subscription->load(['plan', 'tenant:id,is_master,seller_id,can_create_branches,created_at', 'seller:id,code,name']);
 
         return response()->json([
             'data' => new SaasSubscriptionResource($subscription),

@@ -900,6 +900,18 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 $update['notes'] = $data['notes'];
             }
 
+            if (array_key_exists('contact_name', $data)) {
+                $update['contact_name'] = $data['contact_name'];
+            }
+
+            if (array_key_exists('contact_email', $data)) {
+                $update['contact_email'] = $data['contact_email'];
+            }
+
+            if (array_key_exists('contact_phone', $data)) {
+                $update['contact_phone'] = $data['contact_phone'];
+            }
+
             if (array_key_exists('status', $data)) {
                 $statusEnum = SaasSubscriptionStatusEnum::tryFrom((string) $data['status']);
                 if (!$statusEnum) {
@@ -951,7 +963,17 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 }
                 if (array_key_exists('max_branches', $update) && $update['max_branches'] !== null) {
                     $tenant->max_branches = (int) $update['max_branches'];
-                    $tenant->can_create_branches = ((int) $update['max_branches']) > 1;
+                    if (!array_key_exists('can_create_branches', $data)) {
+                        $tenant->can_create_branches = ((int) $update['max_branches']) > 1;
+                    }
+                    $tenantChanged = true;
+                }
+                if (array_key_exists('can_create_branches', $data)) {
+                    $tenant->can_create_branches = (bool) $data['can_create_branches'];
+                    $tenantChanged = true;
+                }
+                if (!empty($data['created_at'])) {
+                    $tenant->created_at = Carbon::parse((string) $data['created_at']);
                     $tenantChanged = true;
                 }
                 if (array_key_exists('current_period_ends_at', $update) && $update['current_period_ends_at'] !== null) {
@@ -990,7 +1012,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
 
             $this->flushTenantSubscriptionCache($tenantId);
 
-            return $subscription->fresh(['plan', 'tenant:id,is_master,seller_id', 'seller:id,code,name']);
+            return $subscription->fresh(['plan', 'tenant:id,is_master,seller_id,can_create_branches,created_at', 'seller:id,code,name']);
         });
     }
 

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, computed, watch, onUnmounted } from 'vue'
 import axios from '@axios'
 import { toast } from '@/plugins/sweetalert'
 
@@ -29,6 +29,10 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'saved'])
 
 const isSaving = ref(false)
+const isLoadingTenants = ref(false)
+const remoteTenants = ref([])
+const tenantSearch = ref('')
+let searchTimer = null
 
 const form = reactive({
   tenant_id: '',
@@ -45,6 +49,42 @@ const form = reactive({
   period_ends_at: '',
   notes: '',
 })
+
+// Combina resultados remotos con initialTenant y props.tenants como respaldo sin duplicar IDs
+const selectableTenants = computed(() => {
+  const byId = new Map()
+  const addItem = (item) => {
+    const raw = item?.raw ?? item
+    if (!raw?.id || raw.is_orphan || raw.is_master) return
+    if (!byId.has(raw.id)) {
+      byId.set(raw.id, raw)
+    }
+  }
+
+  addItem(props.initialTenant)
+  remoteTenants.value.forEach(addItem)
+  if (remoteTenants.value.length === 0) {
+    props.tenants.forEach(addItem)
+  }
+
+  return Array.from(byId.values())
+})
+
+const fetchRemoteTenants = async (search = '') => {
+  isLoadingTenants.value = true
+  try {
+    const params = { per_page: 100 }
+    const trimmed = String(search || '').trim()
+    if (trimmed) params.search = trimmed
+    const { data } = await axios.get('/central/tenants', { params })
+    const rows = data?.data ?? data
+    remoteTenants.value = Array.isArray(rows) ? rows : []
+  } catch {
+    remoteTenants.value = []
+  } finally {
+    isLoadingTenants.value = false
+  }
+}
 
 const addMonthsNoOverflow = (dateStr, months) => {
   if (!dateStr) return ''
@@ -64,7 +104,7 @@ const addMonthsNoOverflow = (dateStr, months) => {
 const recalculateRenewal = () => {
   const baseDate = form.current_billing_date || form.paid_at
   form.period_ends_at = addMonthsNoOverflow(baseDate, form.months_to_add || 1)
-  const foundTenant = props.tenants.find(t => (t.id ?? t.raw?.id) === form.tenant_id)
+  const foundTenant = selectableTenants.value.find(t => (t.id ?? t.raw?.id) === form.tenant_id)
   const selectedPlan = props.planOptions.find(p => p.value === form.plan_code)
   const unitPrice = Number(foundTenant?.monthly_price ?? foundTenant?.raw?.monthly_price ?? selectedPlan?.defaultPrice ?? 30)
   form.amount_usd = Number((unitPrice * Number(form.months_to_add || 1)).toFixed(2))
@@ -72,7 +112,7 @@ const recalculateRenewal = () => {
 
 const initForm = () => {
   const raw = props.initialTenant?.raw ?? props.initialTenant
-  const fallbackTenant = raw?.id ? raw : (props.tenants[0] ?? null)
+  const fallbackTenant = raw?.id ? raw : (selectableTenants.value[0] ?? null)
   const fallbackRaw = fallbackTenant?.raw ?? fallbackTenant
   form.tenant_id = fallbackRaw?.id || ''
   form.company_name = fallbackRaw?.company_name || ''
@@ -92,12 +132,36 @@ const initForm = () => {
   form.notes = ''
 }
 
-watch(() => props.modelValue, (open) => {
-  if (open) initForm()
+watch(() => props.modelValue, async (open) => {
+  if (open) {
+    tenantSearch.value = ''
+    initForm()
+    await fetchRemoteTenants()
+    if (!form.tenant_id && selectableTenants.value.length > 0) {
+      onTenantChange(selectableTenants.value[0].id)
+    }
+  }
+})
+
+watch(tenantSearch, (val) => {
+  if (!props.modelValue) return
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    const selectedLabel = selectableTenants.value.find(t => t.id === form.tenant_id)?.company_name || ''
+    if (val === selectedLabel) return
+    fetchRemoteTenants(val)
+  }, 300)
+})
+
+onUnmounted(() => {
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
 })
 
 const onTenantChange = (tenantId) => {
-  const found = props.tenants.find(t => (t.id ?? t.raw?.id) === tenantId)
+  const found = selectableTenants.value.find(t => (t.id ?? t.raw?.id) === tenantId)
   if (found) {
     const raw = found.raw ?? found
     form.company_name = raw.company_name
@@ -157,14 +221,19 @@ const submit = async () => {
       <VCardText class="pa-5">
         <VRow>
           <VCol cols="12">
-            <VSelect
+            <VAutocomplete
               v-model="form.tenant_id"
-              :items="tenants"
+              v-model:search="tenantSearch"
+              :items="selectableTenants"
+              :loading="isLoadingTenants"
+              no-filter
               item-title="company_name"
               item-value="id"
               label="Empresa / Cliente *"
+              placeholder="Buscar empresa o dominio..."
               variant="outlined"
               density="comfortable"
+              no-data-text="No se encontraron empresas"
               @update:model-value="onTenantChange"
             />
           </VCol>
