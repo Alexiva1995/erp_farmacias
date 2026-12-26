@@ -18,42 +18,81 @@ use Illuminate\Support\Facades\Schema;
 class ProductQueryService
 {
     /**
+     * Verifica si una tabla existe en la conexión asociada a la consulta.
+     */
+    private function hasTableOnQuery(Builder $query, string $table): bool
+    {
+        return Schema::connection($query->getConnection()->getName())->hasTable($table);
+    }
+
+    /**
+     * Verifica si una columna existe en la conexión asociada a la consulta.
+     */
+    private function hasColumnOnQuery(Builder $query, string $table, string $column): bool
+    {
+        return Schema::connection($query->getConnection()->getName())->hasColumn($table, $column);
+    }
+
+    /**
      * Prepara la consulta base para los productos.
      */
     private function getBaseQuery(bool $lightweight = false): Builder
     {
+        $query = Product::query()->select('products.*');
+        $hasLotsTable = $this->hasTableOnQuery($query, 'product_lots');
+
         $with = [
             'laboratory:id,name',
             'origin:id,name',
-            'lots' => function ($query) {
-                $query->select(['id', 'product_id', 'lot_number', 'expiration_date', 'quantity', 'location', 'status', 'status_reason'])
-                      ->where('quantity', '>', 0)
-                      ->orderBy('expiration_date', 'asc');
-            },
         ];
+
+        if ($hasLotsTable) {
+            $lotColumns = ['id', 'product_id', 'lot_number', 'expiration_date', 'quantity', 'location'];
+            if ($this->hasColumnOnQuery($query, 'product_lots', 'status')) {
+                $lotColumns[] = 'status';
+            }
+            if ($this->hasColumnOnQuery($query, 'product_lots', 'status_reason')) {
+                $lotColumns[] = 'status_reason';
+            }
+
+            $with['lots'] = function ($lotQuery) use ($lotColumns) {
+                $lotQuery->select($lotColumns)
+                    ->where('quantity', '>', 0)
+                    ->orderBy('expiration_date', 'asc');
+            };
+        }
 
         if (!$lightweight) {
             $with[] = 'category:id,name';
             $with[] = 'group:id,name';
-            $with[] = 'profitability:id,product_id,profitability_percentage,is_locked';
-            $with[] = 'productSuppliers:id,product_id,supplier_id';
 
-            if (Schema::hasTable('product_variants')) {
+            if ($this->hasTableOnQuery($query, 'product_profitability')) {
+                $with[] = 'profitability:id,product_id,profitability_percentage,is_locked';
+            }
+            if ($this->hasTableOnQuery($query, 'product_suppliers')) {
+                $with[] = 'productSuppliers:id,product_id,supplier_id';
+            }
+            if ($this->hasTableOnQuery($query, 'product_variants')) {
                 $with[] = 'variants';
             }
-            if (Schema::hasTable('product_barcodes')) {
+            if ($this->hasTableOnQuery($query, 'product_barcodes')) {
                 $with[] = 'barcodes:id,product_id,barcode,label';
             }
         }
 
-        $query = Product::query()
-            ->select('products.*')
-            ->with($with);
+        $query->with($with);
 
-        return $this->joinLotAggregates($query)
-            ->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado')
-            ->selectRaw('COALESCE(lot_sums.blocked_stock, 0) AS blocked_stock')
-            ->selectRaw('COALESCE(lot_sums.lots_count, 0) AS lots_count');
+        if ($hasLotsTable) {
+            return $this->joinLotAggregates($query)
+                ->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado')
+                ->selectRaw('COALESCE(lot_sums.blocked_stock, 0) AS blocked_stock')
+                ->selectRaw('COALESCE(lot_sums.lots_count, 0) AS lots_count');
+        }
+
+        return $query
+            ->selectRaw('0 AS stock_calculado')
+            ->selectRaw('0 AS blocked_stock')
+            ->selectRaw('0 AS lots_count');
     }
 
     /**
@@ -62,6 +101,10 @@ class ProductQueryService
      */
     private function joinLotAggregates(Builder $query): Builder
     {
+        if (!$this->hasTableOnQuery($query, 'product_lots')) {
+            return $query;
+        }
+
         $grammar = $query->getConnection()->getQueryGrammar();
         $joins = $query->getQuery()->joins ?? [];
 
@@ -76,20 +119,35 @@ class ProductQueryService
         }
 
         $today = now()->toDateString();
+        $connName = $query->getConnection()->getName();
+        $hasStatusColumn = $this->hasColumnOnQuery($query, 'product_lots', 'status');
 
-        $lotAggregates = DB::table('product_lots')
+        $totalStockExpr = $hasStatusColumn
+            ? "SUM(CASE WHEN status = 'available' THEN quantity ELSE 0 END) as total_stock"
+            : 'SUM(quantity) as total_stock';
+        $blockedStockExpr = $hasStatusColumn
+            ? "SUM(CASE WHEN status != 'available' AND quantity > 0 THEN quantity ELSE 0 END) as blocked_stock"
+            : '0 as blocked_stock';
+        $maxExpExpr = $hasStatusColumn
+            ? "MAX(CASE WHEN status = 'available' THEN expiration_date ELSE NULL END) as max_expiration_date"
+            : 'MAX(expiration_date) as max_expiration_date';
+        $minExpExpr = $hasStatusColumn
+            ? "MIN(CASE WHEN quantity > 0 AND status = 'available' THEN expiration_date ELSE NULL END) as min_expiration_date"
+            : 'MIN(CASE WHEN quantity > 0 THEN expiration_date ELSE NULL END) as min_expiration_date';
+        $nextExpExpr = $hasStatusColumn
+            ? "MIN(CASE WHEN quantity > 0 AND status = 'available' AND expiration_date >= ? THEN expiration_date ELSE NULL END) as next_expiration_date"
+            : 'MIN(CASE WHEN quantity > 0 AND expiration_date >= ? THEN expiration_date ELSE NULL END) as next_expiration_date';
+
+        $lotAggregates = DB::connection($connName)->table('product_lots')
             ->select([
                 'product_id',
-                DB::raw("SUM(CASE WHEN status = 'available' THEN quantity ELSE 0 END) as total_stock"),
-                DB::raw("SUM(CASE WHEN status != 'available' AND quantity > 0 THEN quantity ELSE 0 END) as blocked_stock"),
-                DB::raw("COUNT(product_lots.id) as lots_count"),
-                DB::raw("MAX(CASE WHEN status = 'available' THEN expiration_date ELSE NULL END) as max_expiration_date"),
-                DB::raw("MIN(CASE WHEN quantity > 0 AND status = 'available' THEN expiration_date ELSE NULL END) as min_expiration_date"),
+                DB::raw($totalStockExpr),
+                DB::raw($blockedStockExpr),
+                DB::raw('COUNT(product_lots.id) as lots_count'),
+                DB::raw($maxExpExpr),
+                DB::raw($minExpExpr),
             ])
-            ->selectRaw(
-                "MIN(CASE WHEN quantity > 0 AND status = 'available' AND expiration_date >= ? THEN expiration_date ELSE NULL END) as next_expiration_date",
-                [$today]
-            )
+            ->selectRaw($nextExpExpr, [$today])
             ->groupBy('product_id');
 
         return $query->leftJoinSub($lotAggregates, 'lot_sums', function ($join) {
@@ -102,14 +160,19 @@ class ProductQueryService
      */
     private function applyFilters(Builder $query, array $filters): Builder
     {
+        $hasIsSubRecipeColumn = $this->hasColumnOnQuery($query, 'products', 'is_sub_recipe');
+        $hasLotsTable = $this->hasTableOnQuery($query, 'product_lots');
+
         // Excluir sub-recetas por defecto salvo solicitud explícita
-        if (empty($filters['include_sub_recipes']) && empty($filters['is_sub_recipe'])) {
-            $query->where(function ($q) {
-                $q->where('products.is_sub_recipe', false)
-                    ->orWhereNull('products.is_sub_recipe');
-            });
-        } elseif (!empty($filters['is_sub_recipe'])) {
-            $query->where('products.is_sub_recipe', true);
+        if ($hasIsSubRecipeColumn) {
+            if (empty($filters['include_sub_recipes']) && empty($filters['is_sub_recipe'])) {
+                $query->where(function ($q) {
+                    $q->where('products.is_sub_recipe', false)
+                        ->orWhereNull('products.is_sub_recipe');
+                });
+            } elseif (!empty($filters['is_sub_recipe'])) {
+                $query->where('products.is_sub_recipe', true);
+            }
         }
 
         if (!empty($filters['null_barcodes'])) {
@@ -261,7 +324,7 @@ class ProductQueryService
             $query->where('group_id', $filters['groupId']);
         }
 
-        if (!empty($filters['supplierId'])) {
+        if (!empty($filters['supplierId']) && $this->hasTableOnQuery($query, 'product_suppliers')) {
             $query->whereHas('productSuppliers', function ($q) use ($filters) {
                 $q->where('supplier_id', $filters['supplierId']);
             });
@@ -276,7 +339,7 @@ class ProductQueryService
             });
         }
         // filtro de profitability is_locked
-        if (!empty($filters['lockedValue'])) {
+        if (!empty($filters['lockedValue']) && $this->hasTableOnQuery($query, 'product_profitability')) {
 
             switch ($filters['lockedValue']) {
                 case 2:
@@ -298,30 +361,32 @@ class ProductQueryService
 
         $hasStock = $filters['hasStock'] ?? null;
 
-        if ($hasStock !== null) {
-            $this->joinLotAggregates($query);
-        }
+        if ($hasLotsTable) {
+            if ($hasStock !== null) {
+                $this->joinLotAggregates($query);
+            }
 
-        if ($hasStock === false) {
-            // Sin stock: verificar que la suma de lotes sea 0
-            $query->whereRaw('COALESCE(lot_sums.total_stock, 0) <= 0');
-        } elseif ($hasStock === true) {
-            // Con stock: verificar que la suma de lotes sea mayor que 0
-            $query->whereRaw('COALESCE(lot_sums.total_stock, 0) > 0');
-        }
+            if ($hasStock === false) {
+                // Sin stock: verificar que la suma de lotes sea 0
+                $query->whereRaw('COALESCE(lot_sums.total_stock, 0) <= 0');
+            } elseif ($hasStock === true) {
+                // Con stock: verificar que la suma de lotes sea mayor que 0
+                $query->whereRaw('COALESCE(lot_sums.total_stock, 0) > 0');
+            }
 
-        // Filtros de fecha de vencimiento para lotes activos con stock
-        if (!empty($filters['startDate']) || !empty($filters['endDate'])) {
-            $query->whereHas('lots', function ($lotQuery) use ($filters) {
-                $lotQuery->where('quantity', '>', 0); // Solo lotes con unidades activas
+            // Filtros de fecha de vencimiento para lotes activos con stock
+            if (!empty($filters['startDate']) || !empty($filters['endDate'])) {
+                $query->whereHas('lots', function ($lotQuery) use ($filters) {
+                    $lotQuery->where('quantity', '>', 0); // Solo lotes con unidades activas
 
-                if (!empty($filters['startDate'])) {
-                    $lotQuery->where('expiration_date', '>=', $filters['startDate']);
-                }
-                if (!empty($filters['endDate'])) {
-                    $lotQuery->where('expiration_date', '<=', $filters['endDate']);
-                }
-            });
+                    if (!empty($filters['startDate'])) {
+                        $lotQuery->where('expiration_date', '>=', $filters['startDate']);
+                    }
+                    if (!empty($filters['endDate'])) {
+                        $lotQuery->where('expiration_date', '<=', $filters['endDate']);
+                    }
+                });
+            }
         }
 
         // Filtrar solo productos redundantes (is_scarce = true)
@@ -367,7 +432,7 @@ class ProductQueryService
             $this->applyRestaurantTypeFilter($query, $filters['restaurant_type']);
         }
 
-        if (!empty($filters['low_reorder'])) {
+        if (!empty($filters['low_reorder']) && $hasLotsTable) {
             $this->joinLotAggregates($query);
             $query->whereNotNull('products.reorder_point')
                 ->where('products.reorder_point', '>', 0)
@@ -397,7 +462,7 @@ class ProductQueryService
         $locationFilter = $filters['location_id'] ?? null;
         $lotStatusFilter = $filters['lot_status'] ?? null;
 
-        if (!empty($locationFilter) || !empty($lotStatusFilter)) {
+        if ($hasLotsTable && (!empty($locationFilter) || !empty($lotStatusFilter))) {
             $locationName = null;
             $withoutLocation = $locationFilter === 'without_location';
 
@@ -582,12 +647,18 @@ class ProductQueryService
             case 'valid_stock':
             case 'stock_calculado':
             case 'quantity':
+                if (!$this->hasTableOnQuery($query, 'product_lots')) {
+                    return $query->orderBy('products.name', $orderBy);
+                }
                 // Ordenar por stock calculado desde el agregado pre-calculado (compatible con MySQL y SQLite)
                 $this->joinLotAggregates($query);
                 return $query->orderByRaw("COALESCE(lot_sums.total_stock, 0) $orderBy");
 
             case 'next_expiration':
             case 'expiration_date':
+                if (!$this->hasTableOnQuery($query, 'product_lots')) {
+                    return $query->orderBy('products.name', $orderBy);
+                }
                 // Ordenar por próximo vencimiento vigente usando lot_sums (compatible con MySQL y SQLite)
                 $this->joinLotAggregates($query);
                 return $query
@@ -862,7 +933,11 @@ class ProductQueryService
 
     public function subColumn(Builder $query): Builder
     {
-        $this->joinLotAggregates($query);
+        $hasLotsTable = $this->hasTableOnQuery($query, 'product_lots');
+
+        if ($hasLotsTable) {
+            $this->joinLotAggregates($query);
+        }
 
         $grammar = $query->getConnection()->getQueryGrammar();
         $columns = collect($query->getQuery()->columns ?? [])
@@ -871,11 +946,11 @@ class ProductQueryService
                 : (string) $col);
 
         if (!$columns->contains(fn (string $col): bool => str_contains($col, 'stock_calculado'))) {
-            $query->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado');
+            $query->selectRaw($hasLotsTable ? 'COALESCE(lot_sums.total_stock, 0) AS stock_calculado' : '0 AS stock_calculado');
         }
 
         if (!$columns->contains(fn (string $col): bool => str_contains($col, 'ultima_fecha_vencimiento'))) {
-            $query->selectRaw('lot_sums.max_expiration_date AS ultima_fecha_vencimiento');
+            $query->selectRaw($hasLotsTable ? 'lot_sums.max_expiration_date AS ultima_fecha_vencimiento' : 'NULL AS ultima_fecha_vencimiento');
         }
 
         return $query;
@@ -901,22 +976,29 @@ class ProductQueryService
     {
         $baseQuery = Product::query()
             ->whereNotNull('products.name')
-            ->whereRaw("TRIM(products.name) NOT IN ('', '.')")
-            ->where(function ($q) {
+            ->whereRaw("TRIM(products.name) NOT IN ('', '.')");
+
+        $hasIsSubRecipeColumn = $this->hasColumnOnQuery($baseQuery, 'products', 'is_sub_recipe');
+        if ($hasIsSubRecipeColumn) {
+            $baseQuery->where(function ($q) {
                 $q->where('products.is_sub_recipe', false)
                     ->orWhereNull('products.is_sub_recipe');
             });
+        }
 
-        $this->joinLotAggregates($baseQuery);
+        $hasLotsTable = $this->hasTableOnQuery($baseQuery, 'product_lots');
+        if ($hasLotsTable) {
+            $this->joinLotAggregates($baseQuery);
+        }
 
         $selects = [
             DB::raw('SUM(CASE WHEN products.is_active = 1 OR products.is_active IS NULL THEN 1 ELSE 0 END) as active_skus'),
-            DB::raw('SUM(CASE WHEN COALESCE(lot_sums.total_stock, 0) <= 0 THEN 1 ELSE 0 END) as out_of_stock'),
-            DB::raw('SUM(CASE WHEN products.reorder_point IS NOT NULL AND products.reorder_point > 0 AND COALESCE(lot_sums.total_stock, 0) <= products.reorder_point THEN 1 ELSE 0 END) as low_reorder'),
+            DB::raw($hasLotsTable ? 'SUM(CASE WHEN COALESCE(lot_sums.total_stock, 0) <= 0 THEN 1 ELSE 0 END) as out_of_stock' : '0 as out_of_stock'),
+            DB::raw($hasLotsTable ? 'SUM(CASE WHEN products.reorder_point IS NOT NULL AND products.reorder_point > 0 AND COALESCE(lot_sums.total_stock, 0) <= products.reorder_point THEN 1 ELSE 0 END) as low_reorder' : '0 as low_reorder'),
         ];
 
         if ($canViewCost) {
-            $selects[] = DB::raw('SUM(CASE WHEN COALESCE(lot_sums.total_stock, 0) > 0 THEN COALESCE(lot_sums.total_stock, 0) * COALESCE(products.unit_cost, 0) ELSE 0 END) as inventory_value');
+            $selects[] = DB::raw($hasLotsTable ? 'SUM(CASE WHEN COALESCE(lot_sums.total_stock, 0) > 0 THEN COALESCE(lot_sums.total_stock, 0) * COALESCE(products.unit_cost, 0) ELSE 0 END) as inventory_value' : '0 as inventory_value');
         }
 
         $row = $baseQuery->select($selects)->first();
@@ -925,14 +1007,19 @@ class ProductQueryService
         $limitDate = now()->addDays(60)->toDateString();
 
         $expiringSoon = 0;
-        if (Schema::hasTable('product_lots')) {
-            $expiringSoon = (int) Product::query()
+        if ($hasLotsTable) {
+            $expiringQuery = Product::query()
                 ->whereNotNull('products.name')
-                ->whereRaw("TRIM(products.name) NOT IN ('', '.')")
-                ->where(function ($q) {
+                ->whereRaw("TRIM(products.name) NOT IN ('', '.')");
+
+            if ($hasIsSubRecipeColumn) {
+                $expiringQuery->where(function ($q) {
                     $q->where('products.is_sub_recipe', false)
                         ->orWhereNull('products.is_sub_recipe');
-                })
+                });
+            }
+
+            $expiringSoon = (int) $expiringQuery
                 ->whereExists(function ($sub) use ($today, $limitDate) {
                     $sub->select(DB::raw(1))
                         ->from('product_lots')
@@ -1200,14 +1287,29 @@ class ProductQueryService
      */
     public function findByIdForListing(int $productId, bool $includeSubRecipes, bool $isMasterContext): ?Product
     {
-        $with = ['category', 'laboratory', 'origin', 'group', 'profitability', 'lots', 'productSuppliers:id,product_id,supplier_id', 'variants'];
-        if (Schema::hasTable('product_barcodes')) {
+        $productQuery = Product::query()->where('id', $productId);
+        $hasLotsTable = $this->hasTableOnQuery($productQuery, 'product_lots');
+
+        $with = ['category', 'laboratory', 'origin', 'group'];
+        if ($this->hasTableOnQuery($productQuery, 'product_profitability')) {
+            $with[] = 'profitability';
+        }
+        if ($hasLotsTable) {
+            $with[] = 'lots';
+        }
+        if ($this->hasTableOnQuery($productQuery, 'product_suppliers')) {
+            $with[] = 'productSuppliers:id,product_id,supplier_id';
+        }
+        if ($this->hasTableOnQuery($productQuery, 'product_variants')) {
+            $with[] = 'variants';
+        }
+        if ($this->hasTableOnQuery($productQuery, 'product_barcodes')) {
             $with[] = 'barcodes:id,product_id,barcode,label';
         }
-        $productQuery = Product::with($with)
-            ->where('id', $productId);
 
-        if (!$includeSubRecipes) {
+        $productQuery->with($with);
+
+        if (!$includeSubRecipes && $this->hasColumnOnQuery($productQuery, 'products', 'is_sub_recipe')) {
             $productQuery->where(function ($q) {
                 $q->where('is_sub_recipe', false)->orWhereNull('is_sub_recipe');
             });
@@ -1218,7 +1320,7 @@ class ProductQueryService
             return null;
         }
 
-        $product->stock_calculado = $product->lots->sum('quantity');
+        $product->stock_calculado = $hasLotsTable ? $product->lots->sum('quantity') : 0;
         if ($isMasterContext) {
             app(MasterCatalogBranchService::class)->attachActiveBranches([$product]);
         } else {

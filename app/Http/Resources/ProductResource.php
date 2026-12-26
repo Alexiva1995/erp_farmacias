@@ -73,7 +73,7 @@ class ProductResource extends JsonResource
                 fn () => (int) $this->lots_count
             ),
             'ultima_fecha_vencimiento' => $this->formatPlainDate($this->ultima_fecha_vencimiento),
-            'lot_locations' => $this->lot_locations,
+            'lot_locations' => $this->whenLoaded('lots', fn () => $this->lot_locations, []),
             'photo_url' => $this->photo_url ?? $this->master_photo_url ?? null,
             'active_branches' => $this->active_branches ?? [],
             'category' => $this->whenLoaded('category', function () {

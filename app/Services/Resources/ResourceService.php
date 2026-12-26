@@ -95,9 +95,17 @@ class ResourceService
      */
     public function getSuppliers(): Collection
     {
-        return Cache::remember('resources.suppliers.' . self::cacheScope(), now()->addDay(), function () {
+        $suppliers = Cache::remember('resources.suppliers.' . self::cacheScope(), now()->addDay(), function () {
             return Supplier::orderBy('name')->get(['id', 'name']);
         });
+
+        // Evitar evaluar appends (debt, latest_score_value, score_breakdown) que causan N+1
+        // y fallan en master_catalog por tablas operativas inexistentes (invoices, supplier_scores).
+        $suppliers->each(static function (Supplier $supplier): void {
+            $supplier->setAppends([]);
+        });
+
+        return $suppliers;
     }
 
     /**
