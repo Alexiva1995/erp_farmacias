@@ -173,7 +173,7 @@ class SaasSubscriptionRepository implements SaasSubscriptionRepositoryInterface
             ])
             ->with([
                 'plan:id,code,name,billing_cycle,price_usd,grace_days,max_users,max_branches,included_modules',
-                'tenant:id,is_master,seller_id',
+                'tenant:id,is_master,seller_id,vertical',
                 'seller:id,code,name',
             ])
             ->orderBy('current_period_ends_at', 'asc')

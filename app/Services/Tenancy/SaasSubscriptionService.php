@@ -350,7 +350,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 }
             }
 
-            $vKey = (string) ($sub->vertical ?: 'pharmacy');
+            // Priorizar la vertical del tenant sobre el valor por defecto almacenado en la suscripción
+            $vKey = strtolower(trim((string) ($sub->tenant?->vertical ?: ($sub->vertical ?: 'pharmacy'))));
             $byVertical[$vKey] = ($byVertical[$vKey] ?? 0) + 1;
 
             $pKey = strtolower((string) ($sub->plan_code ?: 'basic'));
