@@ -193,33 +193,62 @@ class MasterCatalogController extends Controller
     }
 
     /**
-     * Consolidar catálogos desde central y tenants hacia tovaerp_master y homologar IDs/imágenes en cascada.
+     * Despacha en cola la consolidación de catálogos hacia tovaerp_master y la homologación de IDs en cascada.
      */
     public function consolidateHomologate(): JsonResponse
     {
-        set_time_limit(0);
+        $cacheKey = \App\Jobs\ConsolidateHomologateMasterCatalogJob::STATUS_CACHE_KEY;
+        $current = \Illuminate\Support\Facades\Cache::get($cacheKey, []);
+        $currentStatus = $current['status'] ?? 'idle';
 
-        try {
-            $exitCode = \Illuminate\Support\Facades\Artisan::call('master-catalog:init');
-            $output = \Illuminate\Support\Facades\Artisan::output();
-            $report = \Illuminate\Support\Facades\Cache::pull('master_catalog_last_homologation_report', []);
-
-            return response()->json([
-                'success' => $exitCode === 0,
-                'message' => $exitCode === 0
-                    ? 'Consolidación y homologación global completada.'
-                    : 'El proceso finalizó con advertencias.',
-                'data' => [
-                    'report' => $report,
-                    'log'    => trim((string) $output),
-                ],
-            ], $exitCode === 0 ? 200 : 500);
-        } catch (\Throwable $e) {
+        if (in_array($currentStatus, ['queued', 'running'], true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Error ejecutando homologación global: ' . $e->getMessage(),
-            ], 500);
+                'message' => 'Ya hay una consolidación y homologación en curso.',
+                'data'    => $current,
+            ], 409);
         }
+
+        $queuedState = [
+            'status'      => 'queued',
+            'started_at'  => now()->toIso8601String(),
+            'finished_at' => null,
+            'message'     => 'Consolidación y homologación encolada. Procesando en segundo plano...',
+            'report'      => [],
+            'log'         => '',
+        ];
+
+        \Illuminate\Support\Facades\Cache::put($cacheKey, $queuedState, now()->addHours(2));
+        \App\Jobs\ConsolidateHomologateMasterCatalogJob::dispatch();
+
+        return response()->json([
+            'success' => true,
+            'message' => $queuedState['message'],
+            'data'    => $queuedState,
+        ], 202);
+    }
+
+    /**
+     * Consulta el estado y último reporte del proceso de consolidación y homologación global.
+     */
+    public function consolidateHomologateStatus(): JsonResponse
+    {
+        $state = \Illuminate\Support\Facades\Cache::get(
+            \App\Jobs\ConsolidateHomologateMasterCatalogJob::STATUS_CACHE_KEY,
+            [
+                'status'      => 'idle',
+                'started_at'  => null,
+                'finished_at' => null,
+                'message'     => '',
+                'report'      => [],
+                'log'         => '',
+            ]
+        );
+
+        return response()->json([
+            'success' => true,
+            'data'    => $state,
+        ]);
     }
 }
 

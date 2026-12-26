@@ -1,11 +1,22 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import axios from 'axios'
 import InventoryProductsPage from '@/pages/inventory/products/index.vue'
 
-const syncing = ref(false)
 const homologating = ref(false)
+const homologationStatus = ref('idle')
 const refreshKey = ref(0)
+let pollTimer = null
+
+const isJobActive = computed(() =>
+  homologationStatus.value === 'queued' || homologationStatus.value === 'running'
+)
+
+const homologationButtonLabel = computed(() => {
+  if (homologationStatus.value === 'queued') return 'En cola...'
+  if (homologationStatus.value === 'running') return 'Homologando...'
+  return 'Actualizar y Homologar Tenants'
+})
 
 const snackbar = ref({
   show: false,
@@ -23,61 +34,117 @@ const homologationDialog = ref({
   log: '',
 })
 
-const syncFarmatodoImages = async () => {
-  if (syncing.value) return
-  syncing.value = true
-
-  try {
-    const { data } = await axios.post('/api/master-catalog/sync-farmatodo-images')
-    const stats = data?.data || {}
-    snackbar.value = {
-      show: true,
-      color: stats.aborted ? 'warning' : 'success',
-      text: `${data?.message || 'Completado'} — Procesados: ${stats.processed ?? 0}, Actualizados: ${stats.updated ?? 0}, No encontrados: ${stats.not_found ?? 0}`,
-    }
-  } catch (error) {
-    snackbar.value = {
-      show: true,
-      color: 'error',
-      text: error?.response?.data?.message || 'Error al sincronizar imágenes.',
-    }
-  } finally {
-    syncing.value = false
+const stopPolling = () => {
+  if (pollTimer !== null) {
+    clearInterval(pollTimer)
+    pollTimer = null
   }
 }
 
+const applyJobResult = (state) => {
+  const report = state?.report || {}
+  const success = state?.status === 'completed'
+
+  homologationDialog.value = {
+    show: true,
+    success,
+    message: state?.message || (success ? 'Consolidación y homologación completada.' : 'El proceso finalizó con errores.'),
+    sources: Array.isArray(report.sources) ? report.sources : [],
+    masterTotals: report.master_totals || {},
+    tenants: Array.isArray(report.tenants) ? report.tenants : [],
+    log: state?.log || '',
+  }
+
+  snackbar.value = {
+    show: true,
+    color: success ? 'success' : 'error',
+    text: state?.message || (success ? 'Homologación completada.' : 'Homologación finalizada con errores.'),
+  }
+
+  if (success) {
+    refreshKey.value += 1
+  }
+}
+
+const fetchHomologationStatus = async (openDialogOnFinish = false) => {
+  try {
+    const { data } = await axios.get('/api/master-catalog/consolidate-homologate/status')
+    const state = data?.data || {}
+    const status = state.status || 'idle'
+
+    homologationStatus.value = status
+
+    if (status === 'queued' || status === 'running') {
+      homologating.value = true
+      return
+    }
+
+    homologating.value = false
+    stopPolling()
+
+    if (openDialogOnFinish && (status === 'completed' || status === 'failed')) {
+      applyJobResult(state)
+    }
+  } catch {
+    // Silenciar errores transitorios durante polling para no interrumpir la vista
+  }
+}
+
+const startPolling = () => {
+  stopPolling()
+  pollTimer = setInterval(() => {
+    fetchHomologationStatus(true)
+  }, 3000)
+}
+
 const consolidateAndHomologate = async () => {
-  if (homologating.value) return
+  if (homologating.value || isJobActive.value) return
   homologating.value = true
 
   try {
     const { data } = await axios.post('/api/master-catalog/consolidate-homologate')
-    const report = data?.data?.report || {}
+    const state = data?.data || {}
+    homologationStatus.value = state.status || 'queued'
 
-    homologationDialog.value = {
+    snackbar.value = {
       show: true,
-      success: Boolean(data?.success),
-      message: data?.message || 'Consolidación y homologación completada.',
-      sources: Array.isArray(report.sources) ? report.sources : [],
-      masterTotals: report.master_totals || {},
-      tenants: Array.isArray(report.tenants) ? report.tenants : [],
-      log: data?.data?.log || '',
+      color: 'info',
+      text: data?.message || 'Consolidación y homologación iniciada en segundo plano.',
     }
-    refreshKey.value += 1
+
+    startPolling()
   } catch (error) {
-    homologationDialog.value = {
-      show: true,
-      success: false,
-      message: error?.response?.data?.message || 'Error al ejecutar la consolidación y homologación global.',
-      sources: [],
-      masterTotals: {},
-      tenants: [],
-      log: error?.response?.data?.data?.log || '',
+    if (error?.response?.status === 409) {
+      homologationStatus.value = error?.response?.data?.data?.status || 'running'
+      snackbar.value = {
+        show: true,
+        color: 'warning',
+        text: error?.response?.data?.message || 'Ya hay una consolidación y homologación en curso.',
+      }
+      startPolling()
+      return
     }
-  } finally {
+
     homologating.value = false
+    homologationStatus.value = 'idle'
+    snackbar.value = {
+      show: true,
+      color: 'error',
+      text: error?.response?.data?.message || 'Error al iniciar la consolidación y homologación global.',
+    }
   }
 }
+
+onMounted(async () => {
+  await fetchHomologationStatus(false)
+  if (isJobActive.value) {
+    startPolling()
+  }
+})
+
+onUnmounted(() => {
+  stopPolling()
+})
 </script>
 
 <template>
@@ -94,7 +161,7 @@ const consolidateAndHomologate = async () => {
         <div>
           <strong>CATÁLOGO MAESTRO GLOBAL (tovaerp_master) — Inventario</strong>
           <span class="text-body-2 ms-2">
-            Los productos creados o modificados aquí actualizan el diccionario oficial de todas las farmacias.
+            Los productos se propagan automáticamente a los tenants y las imágenes se sincronizan en segundo plano.
           </span>
         </div>
         <div class="d-flex align-center gap-2 flex-wrap">
@@ -103,22 +170,11 @@ const consolidateAndHomologate = async () => {
             variant="flat"
             size="small"
             prepend-icon="tabler-refresh"
-            :loading="homologating"
-            :disabled="homologating || syncing"
+            :loading="homologating || isJobActive"
+            :disabled="homologating || isJobActive"
             @click="consolidateAndHomologate"
           >
-            Actualizar y Homologar Tenants
-          </v-btn>
-          <v-btn
-            color="primary"
-            variant="outlined"
-            size="small"
-            prepend-icon="tabler-photo-down"
-            :loading="syncing"
-            :disabled="syncing || homologating"
-            @click="syncFarmatodoImages"
-          >
-            Sincronizar Imágenes (Lote 20)
+            {{ homologationButtonLabel }}
           </v-btn>
           <v-chip
             color="primary"

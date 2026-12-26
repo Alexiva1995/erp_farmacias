@@ -957,6 +957,7 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
     Route::post('/master-suppliers/sync-from-all-tenants', [\App\Http\Controllers\Api\SupplierMasterCatalogController::class, 'syncFromAllTenants'])->middleware('master_context');
     Route::post('/master-catalog/sync-farmatodo-images', [\App\Http\Controllers\Api\MasterCatalogController::class, 'syncFarmatodoImages'])->middleware('master_context');
     Route::post('/master-catalog/consolidate-homologate', [\App\Http\Controllers\Api\MasterCatalogController::class, 'consolidateHomologate'])->middleware('master_context');
+    Route::get('/master-catalog/consolidate-homologate/status', [\App\Http\Controllers\Api\MasterCatalogController::class, 'consolidateHomologateStatus'])->middleware('master_context');
     Route::prefix('master-catalog/change-requests')->middleware('master_context')->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'index'])
             ->middleware('can:viewAny,App\Models\MasterProductChangeRequest');
