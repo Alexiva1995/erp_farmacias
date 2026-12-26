@@ -70,11 +70,6 @@ const executiveFilters = reactive({
   seller_id: null,
 })
 
-const executiveSellerOptions = computed(() => [
-  { title: 'Sin asignar (venta directa)', value: 'unassigned' },
-  ...sellerSelectOptions.value,
-])
-
 const handleSaasDataUpdated = () => {
   fetchTenants()
   fetchMetrics()
@@ -590,13 +585,6 @@ const fetchMetrics = async () => {
   }
 }
 
-const resetExecutiveFilters = () => {
-  executiveFilters.from = defaultPeriodFrom
-  executiveFilters.to = defaultPeriodTo
-  executiveFilters.seller_id = null
-  fetchMetrics()
-}
-
 const fetchPlans = async () => {
   isLoadingPlans.value = true
   try {
@@ -894,71 +882,6 @@ onMounted(() => {
           </VList>
         </VMenu>
       </div>
-    </div>
-
-    <!-- Barra Plana de Filtros de Periodo (sin VCard) -->
-    <div class="mb-4">
-      <VRow align="center" dense>
-        <VCol cols="6" sm="3" md="2">
-          <VTextField
-            v-model="executiveFilters.from"
-            type="date"
-            label="Desde"
-            density="compact"
-            variant="outlined"
-            bg-color="surface"
-            hide-details
-            @change="fetchMetrics"
-          />
-        </VCol>
-
-        <VCol cols="6" sm="3" md="2">
-          <VTextField
-            v-model="executiveFilters.to"
-            type="date"
-            label="Hasta"
-            density="compact"
-            variant="outlined"
-            bg-color="surface"
-            hide-details
-            @change="fetchMetrics"
-          />
-        </VCol>
-
-        <VCol cols="12" sm="6" md="4">
-          <div class="d-flex align-center ga-2">
-            <VSelect
-              v-model="executiveFilters.seller_id"
-              :items="executiveSellerOptions"
-              label="Vendedor"
-              placeholder="Todos"
-              density="compact"
-              variant="outlined"
-              bg-color="surface"
-              clearable
-              hide-details
-              @update:model-value="fetchMetrics"
-            />
-            <VBtn
-              color="secondary"
-              variant="text"
-              icon="tabler-refresh"
-              size="small"
-              :loading="isLoadingMetrics"
-              title="Actualizar indicadores"
-              @click="fetchMetrics"
-            />
-            <VBtn
-              color="secondary"
-              variant="text"
-              icon="tabler-filter-off"
-              size="small"
-              title="Restablecer mes actual"
-              @click="resetExecutiveFilters"
-            />
-          </div>
-        </VCol>
-      </VRow>
     </div>
 
     <!-- Fila Superior de 4 KPIs Minimalistas -->
