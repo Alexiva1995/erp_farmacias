@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, watch, nextTick } from 'vue'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 import { useBrandingStore } from '@/stores/useBrandingStore'
@@ -28,6 +28,18 @@ const isRestrictedTenant = computed(() => isTenantInstance.value && !isMasterCon
 
 // Referencia al panel unificado de facturación y pagos (para recarga cruzada)
 const invoicesPanelRef = ref(null)
+const invoicesInitialSubTab = ref('invoices')
+
+const handleNavigateTab = async (targetTab, subTab = null) => {
+  if (targetTab === 'invoices' && subTab) {
+    invoicesInitialSubTab.value = subTab
+  }
+  activeTab.value = targetTab
+  if (targetTab === 'invoices' && subTab) {
+    await nextTick()
+    invoicesPanelRef.value?.setSubTab?.(subTab)
+  }
+}
 
 // Estado compartido entre los paneles ejecutivos SaaS
 const saasSellers = ref([])
@@ -957,8 +969,7 @@ onMounted(() => {
             :portfolio-metrics="portfolioMetrics"
             :filters="executiveFilters"
             :is-loading="isLoadingMetrics"
-            @navigate-tab="(targetTab) => activeTab = targetTab"
-            @register-payment="openPaymentDialog(null)"
+            @navigate-tab="handleNavigateTab"
           />
         </VWindowItem>
 
@@ -977,6 +988,7 @@ onMounted(() => {
             ref="invoicesPanelRef"
             :tenants="tenants"
             :sellers="saasSellers"
+            :initial-sub-tab="invoicesInitialSubTab"
             @updated="handleSaasDataUpdated"
             @register-payment="openPaymentDialog(null)"
             @edit-payment="openEditPaymentDialog"

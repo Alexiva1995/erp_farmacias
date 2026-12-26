@@ -22,7 +22,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['navigate-tab', 'register-payment'])
+const emit = defineEmits(['navigate-tab'])
 
 const brandingStore = useBrandingStore()
 const { isSaasAdmin } = useProductFormatting()
@@ -504,10 +504,10 @@ const getCommissionTypeMeta = (type, value) => {
                 color="primary"
                 variant="flat"
                 size="small"
-                prepend-icon="tabler-cash-banknote"
-                @click="emit('register-payment')"
+                prepend-icon="tabler-receipt-2"
+                @click="emit('navigate-tab', 'invoices', 'payments')"
               >
-                Registrar Pago
+                Gestionar Pagos
               </VBtn>
             </div>
           </div>

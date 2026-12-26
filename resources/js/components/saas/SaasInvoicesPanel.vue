@@ -12,11 +12,15 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  initialSubTab: {
+    type: String,
+    default: 'invoices',
+  },
 })
 
 const emit = defineEmits(['updated', 'register-payment', 'edit-payment'])
 
-const activeSubTab = ref('invoices')
+const activeSubTab = ref(props.initialSubTab || 'invoices')
 
 // Listado de facturas (paginación server-side)
 const invoices = ref([])
@@ -584,6 +588,11 @@ onMounted(async () => {
 
 defineExpose({
   reload: () => Promise.all([fetchInvoices(), fetchPayments()]),
+  setSubTab: (tab) => {
+    if (tab) {
+      activeSubTab.value = tab
+    }
+  },
 })
 </script>
 
