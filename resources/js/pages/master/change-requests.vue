@@ -4,10 +4,13 @@ import axios from '@/plugins/axios'
 
 const loading = ref(false)
 const submitting = ref(false)
+const bulkSubmitting = ref(false)
 const items = ref([])
+const selectedIds = ref([])
 
 const filters = reactive({
   status: 'pending',
+  origin: 'all',
   q: '',
   page: 1,
   perPage: 20,
@@ -53,6 +56,17 @@ const statusOptions = [
   { title: 'Todas', value: 'all' },
 ]
 
+const originOptions = [
+  { title: 'Todos los orígenes', value: 'all' },
+  { title: 'Normalizador Automático', value: 'normalizer' },
+  { title: 'Tenants', value: 'tenants' },
+]
+
+const bulkRejectDialog = reactive({
+  show: false,
+  notes: '',
+})
+
 const headers = [
   { title: 'ID', key: 'id', sortable: false },
   { title: 'Tenant', key: 'tenant_id', sortable: false },
@@ -82,10 +96,12 @@ const formatDate = value => {
 
 const fetchRequests = async () => {
   loading.value = true
+  selectedIds.value = []
   try {
     const { data } = await axios.get('/master-catalog/change-requests', {
       params: {
         status: filters.status,
+        origin: filters.origin !== 'all' ? filters.origin : undefined,
         q: filters.q || undefined,
         page: filters.page,
         per_page: filters.perPage,
@@ -162,6 +178,51 @@ const onPageChange = page => {
   fetchRequests()
 }
 
+const pendingSelectedIds = computed(() =>
+  items.value
+    .filter(item => selectedIds.value.includes(item.id) && item.status === 'pending')
+    .map(item => item.id)
+)
+
+const runBulkApprove = async () => {
+  if (pendingSelectedIds.value.length === 0 || bulkSubmitting.value) return
+  bulkSubmitting.value = true
+  try {
+    const { data } = await axios.post('/master-catalog/change-requests/bulk-approve', {
+      ids: pendingSelectedIds.value,
+    })
+    showToast(data?.message || 'Solicitudes aprobadas en lote.')
+    await fetchRequests()
+  } catch (error) {
+    showToast(error?.response?.data?.message || 'Error en aprobación masiva.', 'error')
+  } finally {
+    bulkSubmitting.value = false
+  }
+}
+
+const runBulkReject = async () => {
+  if (pendingSelectedIds.value.length === 0 || bulkSubmitting.value) return
+  if (!bulkRejectDialog.notes.trim()) {
+    showToast('Debes indicar el motivo del rechazo masivo.', 'warning')
+    return
+  }
+  bulkSubmitting.value = true
+  try {
+    const { data } = await axios.post('/master-catalog/change-requests/bulk-reject', {
+      ids: pendingSelectedIds.value,
+      review_notes: bulkRejectDialog.notes,
+    })
+    bulkRejectDialog.show = false
+    bulkRejectDialog.notes = ''
+    showToast(data?.message || 'Solicitudes rechazadas en lote.')
+    await fetchRequests()
+  } catch (error) {
+    showToast(error?.response?.data?.message || 'Error en rechazo masivo.', 'error')
+  } finally {
+    bulkSubmitting.value = false
+  }
+}
+
 onMounted(() => {
   fetchRequests()
 })
@@ -207,8 +268,22 @@ onMounted(() => {
           </v-col>
           <v-col
             cols="12"
-            sm="8"
-            md="5"
+            sm="4"
+            md="3"
+          >
+            <v-select
+              v-model="filters.origin"
+              :items="originOptions"
+              label="Origen"
+              density="compact"
+              hide-details
+              @update:model-value="onSearch"
+            />
+          </v-col>
+          <v-col
+            cols="12"
+            sm="4"
+            md="4"
           >
             <v-text-field
               v-model="filters.q"
@@ -222,7 +297,7 @@ onMounted(() => {
           </v-col>
           <v-col
             cols="12"
-            md="4"
+            md="2"
             class="d-flex align-center justify-end"
           >
             <v-btn
@@ -235,6 +310,35 @@ onMounted(() => {
           </v-col>
         </v-row>
 
+        <div
+          v-if="pendingSelectedIds.length > 0"
+          class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3 pa-2 rounded border"
+        >
+          <span class="text-body-2 font-weight-medium">
+            {{ pendingSelectedIds.length }} solicitud(es) pendiente(s) seleccionada(s)
+          </span>
+          <div class="d-flex gap-2">
+            <v-btn
+              color="primary"
+              size="small"
+              :loading="bulkSubmitting"
+              :disabled="bulkSubmitting"
+              @click="runBulkApprove"
+            >
+              Aprobar seleccionadas
+            </v-btn>
+            <v-btn
+              color="error"
+              variant="outlined"
+              size="small"
+              :disabled="bulkSubmitting"
+              @click="bulkRejectDialog.show = true"
+            >
+              Rechazar seleccionadas
+            </v-btn>
+          </div>
+        </div>
+
         <v-skeleton-loader
           v-if="loading && items.length === 0"
           type="table"
@@ -242,6 +346,9 @@ onMounted(() => {
 
         <v-data-table
           v-else
+          v-model="selectedIds"
+          show-select
+          item-value="id"
           :headers="headers"
           :items="items"
           :loading="loading"
@@ -398,6 +505,42 @@ onMounted(() => {
             @click="submitReview"
           >
             {{ reviewDialog.mode === 'approve' ? 'Confirmar aprobación' : 'Confirmar rechazo' }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog
+      v-model="bulkRejectDialog.show"
+      max-width="500"
+      persistent
+    >
+      <v-card>
+        <v-card-title>Rechazar {{ pendingSelectedIds.length }} solicitudes</v-card-title>
+        <v-card-text>
+          <v-textarea
+            v-model="bulkRejectDialog.notes"
+            label="Motivo del rechazo (obligatorio)"
+            rows="3"
+            density="compact"
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn
+            variant="text"
+            :disabled="bulkSubmitting"
+            @click="bulkRejectDialog.show = false"
+          >
+            Cancelar
+          </v-btn>
+          <v-btn
+            color="error"
+            :loading="bulkSubmitting"
+            :disabled="bulkSubmitting"
+            @click="runBulkReject"
+          >
+            Confirmar rechazo
           </v-btn>
         </v-card-actions>
       </v-card>

@@ -958,9 +958,19 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
     Route::post('/master-catalog/sync-farmatodo-images', [\App\Http\Controllers\Api\MasterCatalogController::class, 'syncFarmatodoImages'])->middleware('master_context');
     Route::post('/master-catalog/consolidate-homologate', [\App\Http\Controllers\Api\MasterCatalogController::class, 'consolidateHomologate'])->middleware('master_context');
     Route::get('/master-catalog/consolidate-homologate/status', [\App\Http\Controllers\Api\MasterCatalogController::class, 'consolidateHomologateStatus'])->middleware('master_context');
+    Route::prefix('master-catalog/normalization')->middleware('master_context')->group(function () {
+        Route::get('/status', [\App\Http\Controllers\Api\MasterNormalizationController::class, 'status']);
+        Route::post('/images/sync-batch', [\App\Http\Controllers\Api\MasterNormalizationController::class, 'runImageBatch']);
+        Route::post('/images/reset-cycle', [\App\Http\Controllers\Api\MasterNormalizationController::class, 'resetImageCycle']);
+        Route::post('/names/standardize-batch', [\App\Http\Controllers\Api\MasterNormalizationController::class, 'runNameBatch']);
+    });
     Route::prefix('master-catalog/change-requests')->middleware('master_context')->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'index'])
             ->middleware('can:viewAny,App\Models\MasterProductChangeRequest');
+        Route::post('/bulk-approve', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'bulkApprove'])
+            ->middleware('can:approve,App\Models\MasterProductChangeRequest');
+        Route::post('/bulk-reject', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'bulkReject'])
+            ->middleware('can:reject,App\Models\MasterProductChangeRequest');
         Route::post('/{id}/approve', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'approve'])
             ->whereNumber('id')
             ->middleware('can:approve,App\Models\MasterProductChangeRequest');

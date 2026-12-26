@@ -23,6 +23,7 @@ class StandardizeMasterNamesCommand extends Command
                             {--exclude-db-pass= : Contraseña MySQL opcional para --exclude-db}
                             {--exclude-barcodes= : Ruta CSV/TXT con códigos de barras a excluir}
                             {--dry-run : Simula el procesamiento y muestra resultados sin escribir en BD}
+                            {--no-change-requests : No crear solicitudes en master_product_change_requests}
                             {--connection= : Conexión opcional (por defecto master_catalog)}
                             {--summary : Solo muestra el resumen actual de la tabla de staging}';
 
@@ -77,6 +78,15 @@ class StandardizeMasterNamesCommand extends Command
             return self::SUCCESS;
         }
 
+        if (!$dryRun) {
+            \Illuminate\Support\Facades\Cache::forever(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY, [
+                'status' => 'running',
+                'started_at' => now()->toIso8601String(),
+                'finished_at' => null,
+                'last_error' => null,
+            ]);
+        }
+
         $this->info("Productos pendientes seleccionados: {$products->count()}");
 
         $chunks = $products->chunk($batchSize);
@@ -84,6 +94,7 @@ class StandardizeMasterNamesCommand extends Command
         $processed = 0;
         $approved = 0;
         $needsReview = 0;
+        $requestsCreated = 0;
         $consecutiveFailures = 0;
 
         foreach ($chunks as $index => $chunk) {
@@ -132,6 +143,13 @@ class StandardizeMasterNamesCommand extends Command
                 );
             } else {
                 $service->saveStagingResults($results, $connection);
+                if (!$this->option('no-change-requests')) {
+                    $requestsCreated += $service->enqueueChangeRequestsFromStaging(
+                        $results,
+                        'Cron Normalizador (IA)',
+                        $connection
+                    );
+                }
             }
 
             if ($sleepSeconds > 0 && $chunkNum < $totalChunks) {
@@ -139,9 +157,21 @@ class StandardizeMasterNamesCommand extends Command
             }
         }
 
-        $this->info("Finalizado. Procesados: {$processed} | Aprobados: {$approved} | Requiere revisión: {$needsReview}");
+        $this->info("Finalizado. Procesados: {$processed} | Aprobados: {$approved} | Requiere revisión: {$needsReview} | Solicitudes creadas: {$requestsCreated}");
 
         if (!$dryRun) {
+            \Illuminate\Support\Facades\Cache::forever(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY, [
+                'status' => 'idle',
+                'started_at' => \Illuminate\Support\Facades\Cache::get(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY . '.started_at') ?? now()->toIso8601String(),
+                'finished_at' => now()->toIso8601String(),
+                'last_run_stats' => [
+                    'processed' => $processed,
+                    'approved' => $approved,
+                    'needs_review' => $needsReview,
+                    'requests_created' => $requestsCreated,
+                ],
+                'last_error' => null,
+            ]);
             $this->renderSummary($service, $connection);
         }
 

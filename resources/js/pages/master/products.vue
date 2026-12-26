@@ -2,9 +2,11 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import axios from 'axios'
 import InventoryProductsPage from '@/pages/inventory/products/index.vue'
+import MasterNormalizationDialog from '@/components/dialogs/MasterNormalizationDialog.vue'
 
 const homologating = ref(false)
 const homologationStatus = ref('idle')
+const normalizationDialogOpen = ref(false)
 const refreshKey = ref(0)
 let pollTimer = null
 
@@ -167,6 +169,15 @@ onUnmounted(() => {
         <div class="d-flex align-center gap-2 flex-wrap">
           <v-btn
             color="primary"
+            variant="outlined"
+            size="small"
+            prepend-icon="tabler-adjustments-check"
+            @click="normalizationDialogOpen = true"
+          >
+            Estado Normalización
+          </v-btn>
+          <v-btn
+            color="primary"
             variant="flat"
             size="small"
             prepend-icon="tabler-refresh"
@@ -323,5 +334,10 @@ onUnmounted(() => {
     >
       {{ snackbar.text }}
     </v-snackbar>
+
+    <MasterNormalizationDialog
+      v-model="normalizationDialogOpen"
+      @notify="payload => { snackbar.text = payload.text; snackbar.color = payload.color || 'info'; snackbar.show = true }"
+    />
   </div>
 </template>

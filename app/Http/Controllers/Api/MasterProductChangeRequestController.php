@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Master\ApproveMasterChangeRequest;
+use App\Http\Requests\Master\BulkMasterChangeRequestActionRequest;
 use App\Http\Requests\Master\RejectMasterChangeRequest;
 use App\Http\Resources\MasterProductChangeRequestResource;
 use App\Services\Catalog\MasterProductChangeRequestService;
@@ -28,7 +29,7 @@ class MasterProductChangeRequestController extends Controller
         try {
             $perPage = (int) $request->query('per_page', 20);
             $paginator = $this->changeRequestService->listRequests(
-                $request->only(['status', 'tenant_id', 'q']),
+                $request->only(['status', 'tenant_id', 'origin', 'q']),
                 $perPage
             );
 
@@ -92,6 +93,57 @@ class MasterProductChangeRequestController extends Controller
             ]);
         } catch (InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
+     * Aprueba múltiples solicitudes pendientes seleccionadas en lote.
+     */
+    public function bulkApprove(BulkMasterChangeRequestActionRequest $request): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            $result = $this->changeRequestService->bulkApprove(
+                $request->validated('ids'),
+                $request->validated('review_notes'),
+                $user?->id ? (int) $user->id : null,
+                $user?->name ? (string) $user->name : null
+            );
+
+            return response()->json([
+                'message' => "Aprobadas: {$result['processed']} | Fallidas: {$result['failed']}.",
+                'data' => $result,
+            ]);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
+     * Rechaza múltiples solicitudes pendientes seleccionadas en lote.
+     */
+    public function bulkReject(BulkMasterChangeRequestActionRequest $request): JsonResponse
+    {
+        $notes = trim((string) ($request->validated('review_notes') ?? ''));
+        if ($notes === '') {
+            return response()->json(['message' => 'Debes indicar el motivo del rechazo masivo.'], 422);
+        }
+
+        try {
+            $user = $request->user();
+            $result = $this->changeRequestService->bulkReject(
+                $request->validated('ids'),
+                $notes,
+                $user?->id ? (int) $user->id : null,
+                $user?->name ? (string) $user->name : null
+            );
+
+            return response()->json([
+                'message' => "Rechazadas: {$result['processed']} | Fallidas: {$result['failed']}.",
+                'data' => $result,
+            ]);
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 503);
         }

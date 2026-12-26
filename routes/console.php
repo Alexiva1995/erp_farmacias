@@ -57,6 +57,10 @@ Schedule::command('products:sync-farmatodo-images --limit=50')
     ->everyTenMinutes()
     ->withoutOverlapping()
     ->runInBackground();
+Schedule::command('products:standardize-master-names --batch=30 --limit=60')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->runInBackground();
 Schedule::command('telegram:send-daily-reservations')->dailyAt('12:00');
 Schedule::command('saas:send-overdue-billing-emails')->dailyAt('09:00')->withoutOverlapping();
 Schedule::command('telegram:send-upcoming-payments')->dailyAt('09:30');

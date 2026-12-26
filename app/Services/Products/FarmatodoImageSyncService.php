@@ -4,6 +4,7 @@ namespace App\Services\Products;
 
 use App\Models\Product;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -12,6 +13,7 @@ use Throwable;
 
 class FarmatodoImageSyncService
 {
+    public const SYNC_STATE_CACHE_KEY = 'farmatodo_image_sync_state';
     private const ALGOLIA_HOSTS = [
         'https://VCOJEYD2PO-dsn.algolia.net',
         'https://api-search.farmatodo.com',
@@ -50,34 +52,35 @@ class FarmatodoImageSyncService
         ];
 
         $masterConn = $this->getMasterConnection();
-        $lastId = (int) Cache::get('farmatodo_sync_last_id', 0);
+        $hasCheckedCol = Schema::connection($masterConn)->hasColumn('products', 'image_sync_checked_at');
+        $state = Cache::get(self::SYNC_STATE_CACHE_KEY, []);
 
-        $buildQuery = function (int $afterId) use ($force, $masterConn) {
-            $q = Product::on($masterConn)
-                ->select(['id', 'name', 'barcode', 'photo_url'])
-                ->whereNotNull('barcode')
-                ->where('barcode', '!=', '')
-                ->where('id', '>', $afterId);
-
-            if (!$force) {
-                $q->where(function ($sub) {
-                    $sub->whereNull('photo_url')->orWhere('photo_url', '');
-                });
-            }
-
-            return $q->orderBy('id');
-        };
-
-        $products = $buildQuery($lastId)->limit($limit)->get();
-
-        // Si llegamos al final de la tabla y había un cursor previo, reiniciar desde el principio
-        if ($products->isEmpty() && $lastId > 0) {
-            $lastId = 0;
-            Cache::forever('farmatodo_sync_last_id', 0);
-            $products = $buildQuery(0)->limit($limit)->get();
+        if (!$dryRun) {
+            Cache::forever(self::SYNC_STATE_CACHE_KEY, array_merge($state, [
+                'status' => 'running',
+                'started_at' => now()->toIso8601String(),
+                'finished_at' => null,
+                'last_error' => null,
+            ]));
         }
 
-        $lastProcessedId = $lastId;
+        $query = Product::on($masterConn)
+            ->select(['id', 'name', 'barcode', 'photo_url'])
+            ->whereNotNull('barcode')
+            ->where('barcode', '!=', '')
+            ->whereRaw('CHAR_LENGTH(TRIM(barcode)) >= 6');
+
+        if (!$force) {
+            $query->where(function ($sub) {
+                $sub->whereNull('photo_url')->orWhere('photo_url', '');
+            });
+
+            if ($hasCheckedCol) {
+                $query->whereNull('image_sync_checked_at');
+            }
+        }
+
+        $products = $query->orderBy('id')->limit($limit)->get();
 
         foreach ($products as $index => $product) {
             if ($this->consecutiveBlocks >= self::MAX_CONSECUTIVE_BLOCKS) {
@@ -87,11 +90,13 @@ class FarmatodoImageSyncService
             }
 
             $stats['processed']++;
-            $lastProcessedId = (int) $product->id;
             $barcode = trim((string) $product->barcode);
 
             if ($barcode === '' || strlen($barcode) < 6) {
                 $stats['not_found']++;
+                if (!$dryRun && $hasCheckedCol) {
+                    $this->markChecked($masterConn, (int) $product->id);
+                }
                 continue;
             }
 
@@ -104,7 +109,11 @@ class FarmatodoImageSyncService
                     } else {
                         $storedPath = $this->downloadAndStoreImage($imageUrl, $barcode);
                         if ($storedPath) {
-                            $product->update(['photo_url' => $storedPath]);
+                            $update = ['photo_url' => $storedPath];
+                            if ($hasCheckedCol) {
+                                $update['image_sync_checked_at'] = now();
+                            }
+                            $product->update($update);
                             $stats['updated']++;
                         } else {
                             $stats['errors']++;
@@ -120,10 +129,17 @@ class FarmatodoImageSyncService
                     // Fallback a Droguería Mega cuando Farmatodo no tiene imagen
                     $storedPath = $this->downloadDromegaImage($barcode);
                     if ($storedPath) {
-                        $product->update(['photo_url' => $storedPath]);
+                        $update = ['photo_url' => $storedPath];
+                        if ($hasCheckedCol) {
+                            $update['image_sync_checked_at'] = now();
+                        }
+                        $product->update($update);
                         $stats['updated']++;
                     } else {
                         $stats['not_found']++;
+                        if ($hasCheckedCol && $this->consecutiveBlocks === 0) {
+                            $this->markChecked($masterConn, (int) $product->id);
+                        }
                     }
                 }
             } catch (Throwable $e) {
@@ -139,13 +155,149 @@ class FarmatodoImageSyncService
             $this->humanDelay($index + 1);
         }
 
-        // Guardar cursor para avanzar al siguiente lote sin repetir los no encontrados
         if (!$dryRun) {
-            $nextCursor = ($products->count() < $limit && !$stats['aborted']) ? 0 : $lastProcessedId;
-            Cache::forever('farmatodo_sync_last_id', $nextCursor);
+            $pendingInCycle = $this->countPendingInCycle($masterConn, $hasCheckedCol);
+            $cyclesCompleted = (int) ($state['cycles_completed'] ?? 0);
+            $lastCycleCompletedAt = $state['last_cycle_completed_at'] ?? null;
+
+            if ($pendingInCycle === 0 && !$stats['aborted']) {
+                $cyclesCompleted++;
+                $lastCycleCompletedAt = now()->toIso8601String();
+            }
+
+            Cache::forever(self::SYNC_STATE_CACHE_KEY, [
+                'status' => $stats['aborted'] ? 'rate_limited' : 'idle',
+                'started_at' => $state['started_at'] ?? now()->toIso8601String(),
+                'finished_at' => now()->toIso8601String(),
+                'last_run_stats' => $stats,
+                'cycles_completed' => $cyclesCompleted,
+                'last_cycle_completed_at' => $lastCycleCompletedAt,
+                'last_error' => null,
+            ]);
         }
 
         return $stats;
+    }
+
+    /**
+     * Retorna el estado y métricas reales de cobertura y avance del ciclo de imágenes.
+     *
+     * @return array<string, mixed>
+     */
+    public function getSyncStatus(): array
+    {
+        $masterConn = $this->getMasterConnection();
+        $hasCheckedCol = Schema::connection($masterConn)->hasColumn('products', 'image_sync_checked_at');
+
+        $checkedNullExpr = $hasCheckedCol ? 'image_sync_checked_at IS NULL' : '1 = 1';
+        $checkedNotNullExpr = $hasCheckedCol ? 'image_sync_checked_at IS NOT NULL' : '0 = 1';
+
+        $row = DB::connection($masterConn)
+            ->table('products')
+            ->whereNull('deleted_at')
+            ->selectRaw("
+                COUNT(*) as total_products,
+                SUM(CASE WHEN photo_url IS NOT NULL AND TRIM(photo_url) != '' THEN 1 ELSE 0 END) as with_image,
+                SUM(CASE WHEN (photo_url IS NULL OR TRIM(photo_url) = '') AND (barcode IS NULL OR CHAR_LENGTH(TRIM(barcode)) < 6) THEN 1 ELSE 0 END) as without_barcode,
+                SUM(CASE WHEN (photo_url IS NULL OR TRIM(photo_url) = '') AND barcode IS NOT NULL AND CHAR_LENGTH(TRIM(barcode)) >= 6 AND {$checkedNullExpr} THEN 1 ELSE 0 END) as pending_in_cycle,
+                SUM(CASE WHEN (photo_url IS NULL OR TRIM(photo_url) = '') AND barcode IS NOT NULL AND CHAR_LENGTH(TRIM(barcode)) >= 6 AND {$checkedNotNullExpr} THEN 1 ELSE 0 END) as checked_not_found
+            ")
+            ->first();
+
+        $totalProducts = (int) ($row->total_products ?? 0);
+        $withImage = (int) ($row->with_image ?? 0);
+        $withoutBarcode = (int) ($row->without_barcode ?? 0);
+        $pendingInCycle = (int) ($row->pending_in_cycle ?? 0);
+        $checkedNotFound = (int) ($row->checked_not_found ?? 0);
+
+        $cycleTotal = $pendingInCycle + $checkedNotFound;
+        $cycleProgressPercent = $cycleTotal > 0
+            ? round(($checkedNotFound / $cycleTotal) * 100, 1)
+            : 100.0;
+        $coveragePercent = $totalProducts > 0
+            ? round(($withImage / $totalProducts) * 100, 1)
+            : 0.0;
+
+        $state = Cache::get(self::SYNC_STATE_CACHE_KEY, []);
+        $cachedStatus = (string) ($state['status'] ?? 'idle');
+        $cycleCompleted = $pendingInCycle === 0;
+
+        $runtimeStatus = match (true) {
+            $cachedStatus === 'running' => 'running',
+            $cachedStatus === 'rate_limited' => 'rate_limited',
+            $cycleCompleted => 'cycle_completed',
+            default => 'idle',
+        };
+
+        return [
+            'runtime_status' => $runtimeStatus,
+            'cycle_completed' => $cycleCompleted,
+            'total_products' => $totalProducts,
+            'with_image' => $withImage,
+            'without_barcode' => $withoutBarcode,
+            'pending_in_cycle' => $pendingInCycle,
+            'checked_not_found' => $checkedNotFound,
+            'coverage_percent' => $coveragePercent,
+            'cycle_progress_percent' => $cycleProgressPercent,
+            'cycles_completed' => (int) ($state['cycles_completed'] ?? 0),
+            'last_cycle_completed_at' => $state['last_cycle_completed_at'] ?? null,
+            'started_at' => $state['started_at'] ?? null,
+            'finished_at' => $state['finished_at'] ?? null,
+            'last_run_stats' => $state['last_run_stats'] ?? null,
+            'last_error' => $state['last_error'] ?? null,
+        ];
+    }
+
+    /**
+     * Reinicia las marcas de revisión en productos sin imagen para iniciar un nuevo ciclo completo.
+     */
+    public function resetCycle(): int
+    {
+        $masterConn = $this->getMasterConnection();
+        if (!Schema::connection($masterConn)->hasColumn('products', 'image_sync_checked_at')) {
+            return 0;
+        }
+
+        $affected = DB::connection($masterConn)
+            ->table('products')
+            ->where(function ($sub) {
+                $sub->whereNull('photo_url')->orWhere('photo_url', '');
+            })
+            ->whereNotNull('image_sync_checked_at')
+            ->update(['image_sync_checked_at' => null]);
+
+        $state = Cache::get(self::SYNC_STATE_CACHE_KEY, []);
+        $state['status'] = 'idle';
+        $state['last_error'] = null;
+        Cache::forever(self::SYNC_STATE_CACHE_KEY, $state);
+
+        return (int) $affected;
+    }
+
+    private function markChecked(string $connection, int $productId): void
+    {
+        DB::connection($connection)
+            ->table('products')
+            ->where('id', $productId)
+            ->update(['image_sync_checked_at' => now()]);
+    }
+
+    private function countPendingInCycle(string $connection, bool $hasCheckedCol): int
+    {
+        $query = DB::connection($connection)
+            ->table('products')
+            ->whereNull('deleted_at')
+            ->where(function ($sub) {
+                $sub->whereNull('photo_url')->orWhere('photo_url', '');
+            })
+            ->whereNotNull('barcode')
+            ->whereRaw('CHAR_LENGTH(TRIM(barcode)) >= 6');
+
+        if ($hasCheckedCol) {
+            $query->whereNull('image_sync_checked_at');
+        }
+
+        return (int) $query->count();
     }
 
     /**

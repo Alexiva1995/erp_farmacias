@@ -16,6 +16,8 @@ use Illuminate\Support\Str;
 
 class ProductNameStandardizationService
 {
+    public const NAME_SYNC_STATE_CACHE_KEY = 'master_name_standardization_state';
+    public const NORMALIZER_TENANT_ID = 'master_normalizer';
     /**
      * Glosario cerrado de formas farmacéuticas para la IA y validación.
      *
@@ -45,7 +47,11 @@ class ProductNameStandardizationService
             return '';
         }
 
+        $text = str_replace(['¥', '¤'], 'Ñ', $text);
         $text = mb_strtoupper($text, 'UTF-8');
+
+        // Remover fechas de vencimiento incrustadas en el nombre (ej. FV. 07/2029, F.V. 08-2026)
+        $text = preg_replace('/\b(?:F\.?\s*V\.?|VENCE|EXP\.?)\s*[:\-]?\s*\d{1,2}[\/\-]\d{2,4}\b/u', '', $text) ?? $text;
 
         // Normalizar comas decimales en concentraciones (ej. 0,9% -> 0.9%, 4,5 G -> 4.5 G)
         $text = preg_replace('/(\d),(\d)/u', '$1.$2', $text) ?? $text;
@@ -977,6 +983,12 @@ PROMPT;
             return $flags;
         }
 
+        // Regla 0: Detectar nombres basura, solo numéricos o demasiado cortos (ej. "01")
+        $alphaNum = preg_replace('/[^A-ZÁÉÍÓÚÑ0-9]/u', '', $proposedName) ?? '';
+        if (mb_strlen($alphaNum, 'UTF-8') < 3 || preg_match('/^\d+$/', $alphaNum) === 1) {
+            $flags[] = 'invalid_short_name';
+        }
+
         // Regla 1: Ningún laboratorio debe permanecer dentro de proposed_name
         $labInProposed = $this->laboratoryResolver->findLaboratoryInText($proposedName, $extractedLab);
         if ($labInProposed === null && $currentLabName !== null) {
@@ -1172,5 +1184,269 @@ PROMPT;
         fclose($handle);
 
         return array_values(array_unique($barcodes));
+    }
+
+    /**
+     * Procesar un lote de productos usando únicamente reglas deterministas (sin IA).
+     *
+     * @param Collection<int, object> $products
+     * @return array<int, array<string, mixed>>
+     */
+    public function processDeterministicBatch(
+        Collection $products,
+        string $batchId,
+        ?string $connection = null
+    ): array {
+        if ($products->isEmpty()) {
+            return [];
+        }
+
+        $conn = $connection ?? $this->getMasterConnection();
+        if (!$this->laboratoryResolver->isLoaded()) {
+            $this->laboratoryResolver->loadFromConnection($conn);
+        }
+
+        $results = [];
+        $now = now();
+
+        foreach ($products as $product) {
+            $originalName = trim((string) $product->name);
+            $currentLab = $product->laboratory_name ? (string) $product->laboratory_name : null;
+            $detectedLab = $this->laboratoryResolver->findLaboratoryInText($originalName, $currentLab);
+            $proposedName = $this->normalizeDeterministic($originalName, $detectedLab ?? $currentLab);
+            $proposedIngredient = $this->normalizeActiveIngredient(
+                $product->active_ingredient ? (string) $product->active_ingredient : null
+            );
+
+            $labResolution = $this->laboratoryResolver->resolveAction(
+                $product->laboratory_id !== null ? (int) $product->laboratory_id : null,
+                $detectedLab,
+                $originalName
+            );
+
+            $flags = $this->validateProposal(
+                $originalName,
+                $proposedName,
+                $currentLab,
+                $detectedLab,
+                $labResolution['flag']
+            );
+
+            $status = empty($flags)
+                ? StandardizationStatusEnum::Approved->value
+                : StandardizationStatusEnum::NeedsReview->value;
+
+            $results[] = [
+                'product_id' => (int) $product->id,
+                'barcode' => $product->barcode ? trim((string) $product->barcode) : null,
+                'original_name' => $originalName,
+                'proposed_name' => $proposedName !== '' ? $proposedName : null,
+                'original_active_ingredient' => $product->active_ingredient ? trim((string) $product->active_ingredient) : null,
+                'proposed_active_ingredient' => $proposedIngredient,
+                'original_laboratory_id' => $product->laboratory_id !== null ? (int) $product->laboratory_id : null,
+                'extracted_laboratory' => ($detectedLab !== null && $detectedLab !== '') ? Str::upper($detectedLab) : null,
+                'resolved_laboratory_id' => $labResolution['resolved_laboratory_id'],
+                'proposed_laboratory_name' => $labResolution['proposed_laboratory_name'],
+                'lab_action' => $labResolution['action']->value,
+                'confidence' => empty($flags) ? 'medium' : 'low',
+                'validation_flags' => json_encode($flags, JSON_UNESCAPED_UNICODE),
+                'status' => $status,
+                'batch_id' => $batchId,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        return $results;
+    }
+
+    /**
+     * Crea solicitudes pendientes en master_product_change_requests a partir de resultados de staging,
+     * evitando duplicar solicitudes ya pendientes para el mismo producto.
+     *
+     * @param array<int, array<string, mixed>> $stagingRows
+     */
+    public function enqueueChangeRequestsFromStaging(
+        array $stagingRows,
+        string $sourceLabel = 'Normalizador Automático',
+        ?string $connection = null
+    ): int {
+        if (empty($stagingRows)) {
+            return 0;
+        }
+
+        $conn = $connection ?? $this->getMasterConnection();
+        if (!Schema::connection($conn)->hasTable('master_product_change_requests')) {
+            return 0;
+        }
+
+        $productIds = array_values(array_unique(array_map(
+            static fn (array $r): int => (int) ($r['product_id'] ?? 0),
+            $stagingRows
+        )));
+        $productIds = array_filter($productIds, static fn (int $id): bool => $id > 0);
+        if (empty($productIds)) {
+            return 0;
+        }
+
+        $existingPending = DB::connection($conn)
+            ->table('master_product_change_requests')
+            ->whereIn('master_product_id', $productIds)
+            ->where('status', 'pending')
+            ->whereNull('deleted_at')
+            ->pluck('master_product_id')
+            ->map(static fn ($id): int => (int) $id)
+            ->flip()
+            ->toArray();
+
+        $toInsert = [];
+        $now = now();
+
+        foreach ($stagingRows as $row) {
+            $productId = (int) ($row['product_id'] ?? 0);
+            if ($productId <= 0 || isset($existingPending[$productId])) {
+                continue;
+            }
+
+            $previous = [];
+            $proposed = [];
+
+            $origName = trim((string) ($row['original_name'] ?? ''));
+            $propName = trim((string) ($row['proposed_name'] ?? ''));
+            if ($propName !== '' && $propName !== $origName) {
+                $previous['name'] = $origName;
+                $proposed['name'] = $propName;
+            }
+
+            $origIngredient = $row['original_active_ingredient'] !== null ? trim((string) $row['original_active_ingredient']) : null;
+            $propIngredient = $row['proposed_active_ingredient'] !== null ? trim((string) $row['proposed_active_ingredient']) : null;
+            if (($origIngredient === null || $origIngredient === '') && $propIngredient !== null && $propIngredient !== '') {
+                $previous['active_ingredient'] = $origIngredient;
+                $proposed['active_ingredient'] = $propIngredient;
+            }
+
+            $origLabId = $row['original_laboratory_id'] !== null ? (int) $row['original_laboratory_id'] : null;
+            $resolvedLabId = $row['resolved_laboratory_id'] !== null ? (int) $row['resolved_laboratory_id'] : null;
+            if ($resolvedLabId !== null && $resolvedLabId !== $origLabId) {
+                $previous['laboratory_id'] = $origLabId;
+                $proposed['laboratory_id'] = $resolvedLabId;
+            }
+
+            if (empty($proposed)) {
+                continue;
+            }
+
+            $flags = json_decode((string) ($row['validation_flags'] ?? '[]'), true);
+            $confidence = (string) ($row['confidence'] ?? 'low');
+            $reasonParts = ["Confianza: {$confidence}"];
+            if (is_array($flags) && !empty($flags)) {
+                $reasonParts[] = 'Alertas: ' . implode(', ', $flags);
+            }
+
+            $toInsert[] = [
+                'tenant_id' => self::NORMALIZER_TENANT_ID,
+                'master_product_id' => $productId,
+                'tenant_product_id' => null,
+                'barcode' => $row['barcode'] ?? null,
+                'previous_values' => json_encode($previous, JSON_UNESCAPED_UNICODE),
+                'proposed_changes' => json_encode($proposed, JSON_UNESCAPED_UNICODE),
+                'reason' => implode(' | ', $reasonParts),
+                'status' => 'pending',
+                'requested_by_user_id' => null,
+                'requested_by_name' => $sourceLabel,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+
+            $existingPending[$productId] = true;
+        }
+
+        if (empty($toInsert)) {
+            return 0;
+        }
+
+        foreach (array_chunk($toInsert, 200) as $chunk) {
+            DB::connection($conn)->table('master_product_change_requests')->insert($chunk);
+        }
+
+        return count($toInsert);
+    }
+
+    /**
+     * Retorna el estado agregado del ciclo de normalización de nombres en tovaerp_master.
+     *
+     * @return array<string, mixed>
+     */
+    public function getNormalizationStatus(?string $connection = null): array
+    {
+        $conn = $connection ?? $this->getMasterConnection();
+        $this->ensureStagingTableExists($conn);
+
+        $hasLockColumn = Schema::connection($conn)->hasColumn('products', 'is_name_locked');
+        $lockedExpr = $hasLockColumn ? 'p.is_name_locked = 1' : '0 = 1';
+        $notLockedExpr = $hasLockColumn ? 'p.is_name_locked = 0' : '1 = 1';
+
+        $productStats = DB::connection($conn)
+            ->table('products as p')
+            ->leftJoin('product_name_standardizations as s', 's.product_id', '=', 'p.id')
+            ->whereNull('p.deleted_at')
+            ->selectRaw("
+                COUNT(*) as total_products,
+                SUM(CASE WHEN {$lockedExpr} THEN 1 ELSE 0 END) as locked_count,
+                SUM(CASE WHEN {$notLockedExpr} AND s.id IS NULL AND p.name IS NOT NULL AND TRIM(p.name) != '' AND p.name != '.' THEN 1 ELSE 0 END) as pending_to_analyze,
+                SUM(CASE WHEN s.id IS NOT NULL THEN 1 ELSE 0 END) as analyzed_count
+            ")
+            ->first();
+
+        $totalProducts = (int) ($productStats->total_products ?? 0);
+        $lockedCount = (int) ($productStats->locked_count ?? 0);
+        $pendingToAnalyze = (int) ($productStats->pending_to_analyze ?? 0);
+        $analyzedCount = (int) ($productStats->analyzed_count ?? 0);
+
+        $crStats = ['pending' => 0, 'approved' => 0, 'rejected' => 0];
+        if (Schema::connection($conn)->hasTable('master_product_change_requests')) {
+            $crRows = DB::connection($conn)
+                ->table('master_product_change_requests')
+                ->where('tenant_id', self::NORMALIZER_TENANT_ID)
+                ->whereNull('deleted_at')
+                ->selectRaw('status, COUNT(*) as total')
+                ->groupBy('status')
+                ->pluck('total', 'status');
+
+            $crStats['pending'] = (int) ($crRows['pending'] ?? 0);
+            $crStats['approved'] = (int) ($crRows['approved'] ?? 0);
+            $crStats['rejected'] = (int) ($crRows['rejected'] ?? 0);
+        }
+
+        $eligibleTotal = $analyzedCount + $pendingToAnalyze;
+        $progressPercent = $eligibleTotal > 0
+            ? round(($analyzedCount / $eligibleTotal) * 100, 1)
+            : 100.0;
+
+        $state = \Illuminate\Support\Facades\Cache::get(self::NAME_SYNC_STATE_CACHE_KEY, []);
+        $cachedStatus = (string) ($state['status'] ?? 'idle');
+        $cycleCompleted = $pendingToAnalyze === 0;
+
+        $runtimeStatus = match (true) {
+            $cachedStatus === 'running' || $cachedStatus === 'queued' => $cachedStatus,
+            $cachedStatus === 'failed' => 'failed',
+            $cycleCompleted => 'cycle_completed',
+            default => 'idle',
+        };
+
+        return [
+            'runtime_status' => $runtimeStatus,
+            'cycle_completed' => $cycleCompleted,
+            'total_products' => $totalProducts,
+            'locked_count' => $lockedCount,
+            'analyzed_count' => $analyzedCount,
+            'pending_to_analyze' => $pendingToAnalyze,
+            'progress_percent' => $progressPercent,
+            'change_requests' => $crStats,
+            'started_at' => $state['started_at'] ?? null,
+            'finished_at' => $state['finished_at'] ?? null,
+            'last_run_stats' => $state['last_run_stats'] ?? null,
+            'last_error' => $state['last_error'] ?? null,
+        ];
     }
 }

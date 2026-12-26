@@ -136,6 +136,17 @@ class MasterProductChangeRequestService
             $query->where('tenant_id', (string) $filters['tenant_id']);
         }
 
+        if (!empty($filters['origin'])) {
+            if ($filters['origin'] === 'normalizer') {
+                $query->where('tenant_id', ProductNameStandardizationService::NORMALIZER_TENANT_ID);
+            } elseif ($filters['origin'] === 'tenants') {
+                $query->where(function ($sub) {
+                    $sub->whereNull('tenant_id')
+                        ->orWhere('tenant_id', '!=', ProductNameStandardizationService::NORMALIZER_TENANT_ID);
+                });
+            }
+        }
+
         if (!empty($filters['q'])) {
             $term = trim((string) $filters['q']);
             $query->where(function ($sub) use ($term) {
@@ -255,6 +266,72 @@ class MasterProductChangeRequestService
         ]);
 
         return $changeRequest->fresh();
+    }
+
+    /**
+     * Aprueba múltiples solicitudes pendientes en lote.
+     *
+     * @param array<int, int> $ids
+     * @return array{processed: int, failed: int, errors: array<int, string>}
+     */
+    public function bulkApprove(
+        array $ids,
+        ?string $reviewNotes,
+        ?int $reviewerId,
+        ?string $reviewerName
+    ): array {
+        $processed = 0;
+        $failed = 0;
+        $errors = [];
+
+        foreach ($ids as $id) {
+            try {
+                $this->approveRequest((int) $id, null, $reviewNotes, $reviewerId, $reviewerName);
+                $processed++;
+            } catch (\Throwable $e) {
+                $failed++;
+                $errors[] = "#{$id}: " . $e->getMessage();
+            }
+        }
+
+        return [
+            'processed' => $processed,
+            'failed' => $failed,
+            'errors' => $errors,
+        ];
+    }
+
+    /**
+     * Rechaza múltiples solicitudes pendientes en lote.
+     *
+     * @param array<int, int> $ids
+     * @return array{processed: int, failed: int, errors: array<int, string>}
+     */
+    public function bulkReject(
+        array $ids,
+        string $reviewNotes,
+        ?int $reviewerId,
+        ?string $reviewerName
+    ): array {
+        $processed = 0;
+        $failed = 0;
+        $errors = [];
+
+        foreach ($ids as $id) {
+            try {
+                $this->rejectRequest((int) $id, $reviewNotes, $reviewerId, $reviewerName);
+                $processed++;
+            } catch (\Throwable $e) {
+                $failed++;
+                $errors[] = "#{$id}: " . $e->getMessage();
+            }
+        }
+
+        return [
+            'processed' => $processed,
+            'failed' => $failed,
+            'errors' => $errors,
+        ];
     }
 
     /**
