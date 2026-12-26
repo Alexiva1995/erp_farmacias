@@ -291,7 +291,7 @@ class ProductActionService
                 }
             }
 
-            $recentDuplicate->load(['category', 'laboratory', 'origin', 'lots', 'group', 'productSuppliers', 'variants']);
+            $recentDuplicate->load($this->resolveProductRelationsForLoad($recentDuplicate));
 
             return $recentDuplicate;
         }
@@ -408,11 +408,7 @@ class ProductActionService
             $this->syncAlternateBarcodes($product, $alternateBarcodes);
         }
 
-        $relations = ['category', 'laboratory', 'origin', 'lots', 'group', 'productSuppliers', 'variants'];
-        if (Schema::hasTable('product_barcodes')) {
-            $relations[] = 'barcodes';
-        }
-        $product->load($relations);
+        $product->load($this->resolveProductRelationsForLoad($product));
 
         return $product;
     }
@@ -731,13 +727,40 @@ class ProductActionService
             request()->input('change_reason')
         );
 
-        $relations = ['category', 'laboratory', 'origin', 'lots', 'group', 'productSuppliers', 'variants'];
-        if (Schema::hasTable('product_barcodes')) {
-            $relations[] = 'barcodes';
-        }
-        $product->load($relations);
+        $product->load($this->resolveProductRelationsForLoad($product));
 
         return $product;
+    }
+
+    /**
+     * Determina las relaciones seguras a cargar según las tablas existentes en la conexión del producto
+     * (evita errores en master_catalog donde no existen tablas operativas como product_lots).
+     *
+     * @return array<int, string>
+     */
+    private function resolveProductRelationsForLoad(Product $product): array
+    {
+        $conn = $product->getConnectionName() ?: DB::getDefaultConnection();
+        $schema = Schema::connection($conn);
+        $tableToRelation = [
+            'categories' => 'category',
+            'laboratories' => 'laboratory',
+            'origins' => 'origin',
+            'product_lots' => 'lots',
+            'groups' => 'group',
+            'product_suppliers' => 'productSuppliers',
+            'product_variants' => 'variants',
+            'product_barcodes' => 'barcodes',
+        ];
+
+        $relations = [];
+        foreach ($tableToRelation as $table => $relation) {
+            if ($schema->hasTable($table)) {
+                $relations[] = $relation;
+            }
+        }
+
+        return $relations;
     }
 
     /**
