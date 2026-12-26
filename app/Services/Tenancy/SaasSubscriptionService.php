@@ -350,8 +350,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 }
             }
 
-            // Priorizar la vertical del tenant sobre el valor por defecto almacenado en la suscripción
-            $vKey = strtolower(trim((string) ($sub->tenant?->vertical ?: ($sub->vertical ?: 'pharmacy'))));
+            $vKey = $this->resolveEffectiveVertical($sub);
             $byVertical[$vKey] = ($byVertical[$vKey] ?? 0) + 1;
 
             $pKey = strtolower((string) ($sub->plan_code ?: 'basic'));
@@ -1364,6 +1363,42 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 'mail.from.name' => 'TOVA ERP',
             ]);
         }
+    }
+
+    /**
+     * Resuelve la vertical efectiva de una suscripción priorizando tenants.vertical,
+     * luego general_settings.business_type del tenant y finalmente saas_subscriptions.vertical.
+     */
+    private function resolveEffectiveVertical(SaasSubscription $sub): string
+    {
+        $tenantVertical = strtolower(trim((string) ($sub->tenant?->vertical ?? '')));
+        if ($tenantVertical !== '') {
+            return $tenantVertical;
+        }
+
+        if (!$sub->is_remote && $sub->tenant) {
+            try {
+                $dbName = $sub->tenant->database()->getName();
+                $dbExists = $sub->tenant->database()->manager()->databaseExists($dbName);
+                if ($dbExists) {
+                    $businessType = null;
+                    $sub->tenant->run(function () use (&$businessType): void {
+                        $setting = GeneralSetting::select(['business_type'])->first();
+                        if (!empty($setting?->business_type)) {
+                            $businessType = strtolower(trim((string) $setting->business_type));
+                        }
+                    });
+                    if ($businessType !== null && $businessType !== '') {
+                        return $businessType;
+                    }
+                }
+            } catch (\Throwable) {
+                // Silencioso ante excepciones de conexión al tenant
+            }
+        }
+
+        $subVertical = strtolower(trim((string) ($sub->vertical ?? '')));
+        return $subVertical !== '' ? $subVertical : 'pharmacy';
     }
 
     /**
