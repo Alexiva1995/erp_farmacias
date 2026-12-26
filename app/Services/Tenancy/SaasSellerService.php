@@ -272,12 +272,45 @@ class SaasSellerService implements SaasSellerServiceInterface
     }
 
     /**
+     * Genera un código único correlativo para el vendedor (ej. VEND-01) evitando colisiones con soft-deletes.
+     */
+    protected function generateUniqueCode(): string
+    {
+        $prefix = 'VEND-';
+        $lastNumber = 0;
+
+        $existingCodes = SaasSeller::withTrashed()
+            ->where('code', 'like', $prefix . '%')
+            ->pluck('code');
+
+        foreach ($existingCodes as $code) {
+            $suffix = substr((string) $code, strlen($prefix));
+            if (ctype_digit($suffix)) {
+                $num = (int) $suffix;
+                if ($num > $lastNumber) {
+                    $lastNumber = $num;
+                }
+            }
+        }
+
+        $next = $lastNumber + 1;
+        do {
+            $candidate = $prefix . str_pad((string) $next, 2, '0', STR_PAD_LEFT);
+            $next++;
+        } while (SaasSeller::withTrashed()->where('code', $candidate)->exists());
+
+        return $candidate;
+    }
+
+    /**
      * @inheritDoc
      */
     public function createSeller(array $data): SaasSeller
     {
         $payload = $this->extractSellerAttributes($data);
-        $payload['code'] = strtoupper(trim((string) $payload['code']));
+        $rawCode = strtoupper(trim((string) ($payload['code'] ?? '')));
+        $payload['code'] = $rawCode !== '' ? $rawCode : $this->generateUniqueCode();
+        $data['code'] = $payload['code'];
         $payload['commission_value'] = (float) ($payload['commission_value'] ?? 0);
         $payload['monthly_goal_usd'] = (float) ($payload['monthly_goal_usd'] ?? 0);
         $payload['is_active'] = (bool) ($payload['is_active'] ?? true);
@@ -311,8 +344,13 @@ class SaasSellerService implements SaasSellerServiceInterface
         $seller = $this->getSellerById($id);
         $payload = $this->extractSellerAttributes($data);
 
-        if (isset($payload['code'])) {
-            $payload['code'] = strtoupper(trim((string) $payload['code']));
+        if (array_key_exists('code', $payload)) {
+            $normalizedCode = strtoupper(trim((string) ($payload['code'] ?? '')));
+            if ($normalizedCode === '') {
+                unset($payload['code']);
+            } else {
+                $payload['code'] = $normalizedCode;
+            }
         }
         if (array_key_exists('commission_value', $payload)) {
             $payload['commission_value'] = (float) $payload['commission_value'];

@@ -3,7 +3,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 import SaasCompensationConfigDialog from '@/components/saas/SaasCompensationConfigDialog.vue'
-import SaasCompensationRulesFields from '@/components/saas/SaasCompensationRulesFields.vue'
+import SaasSellerFormDialog from '@/components/saas/SaasSellerFormDialog.vue'
 
 const props = defineProps({
   tenants: {
@@ -36,10 +36,6 @@ const itemsPerPageOptions = [
 const isCompensationConfigOpen = ref(false)
 const globalCompensationRules = ref(null)
 
-// Usuarios disponibles para vincular
-const availableUsers = ref([])
-const isLoadingUsers = ref(false)
-
 // Contraseña generada (copia única)
 const isPasswordModalOpen = ref(false)
 const generatedCredentials = reactive({
@@ -54,52 +50,9 @@ const isSummaryDialogOpen = ref(false)
 const isLoadingSummary = ref(false)
 const summaryData = ref(null)
 
-// Modal CRUD de vendedor
+// Modal CRUD de vendedor (componente dedicado)
 const isSellerDialogOpen = ref(false)
-const isSavingSeller = ref(false)
-const isResettingPassword = ref(false)
-const editingSellerId = ref(null)
-const editingAccessUser = ref(null)
-const sellerErrors = ref({})
-
-const cloneDefaultRules = (source = null) => {
-  const base = source || globalCompensationRules.value || {
-    closing: { enabled: true, type: 'percentage', value: 50 },
-    recurring: { enabled: true, base_rate_percent: 15, tiers: [{ min_active_clients: 20, rate_percent: 20 }] },
-    milestones: { enabled: true, every_n_active_clients: 10, bonus_usd: 100, bonus_mode: 'per_milestone', max_milestones: null },
-    per_diem: { enabled: false, daily_amount_usd: 0, min_validated_visits: 5, min_active_clients_to_activate: 0, activation_condition: '' },
-  }
-  return {
-    closing: { ...(base.closing || {}) },
-    recurring: {
-      ...(base.recurring || {}),
-      tiers: Array.isArray(base.recurring?.tiers) ? base.recurring.tiers.map(t => ({ ...t })) : [],
-    },
-    milestones: { ...(base.milestones || {}) },
-    per_diem: { ...(base.per_diem || {}) },
-  }
-}
-
-const sellerForm = reactive({
-  code: '',
-  name: '',
-  email: '',
-  phone: '',
-  commission_type: 'percentage',
-  commission_value: 10,
-  monthly_goal_usd: 0,
-  is_active: true,
-  notes: '',
-  access_mode: 'none',
-  access_enabled: false,
-  user_id: null,
-  access_username: '',
-  access_email: '',
-  generate_password: true,
-  access_password: '',
-  use_custom_compensation: false,
-  compensation_rules: cloneDefaultRules(),
-})
+const editingSeller = ref(null)
 
 // Cartera asignada por vendedor
 const isPortfolioDialogOpen = ref(false)
@@ -125,18 +78,6 @@ const assignmentPerPage = ref(25)
 const isLoadingAssignments = ref(false)
 const historyTenantFilter = ref(null)
 const historySellerFilter = ref(null)
-
-const commissionTypeOptions = [
-  { title: 'Porcentaje sobre cobros (%)', value: 'percentage' },
-  { title: 'Monto fijo por periodo (USD)', value: 'fixed' },
-  { title: 'Alianza Comercial (Escalonado por Cartera)', value: 'tiered_portfolio' },
-]
-
-const accessModeOptions = [
-  { title: 'Sin usuario de acceso', value: 'none' },
-  { title: 'Crear nuevo usuario de acceso', value: 'create' },
-  { title: 'Vincular usuario existente', value: 'link' },
-]
 
 const sellerHeaders = [
   { title: 'Código', key: 'code', sortable: true },
@@ -181,13 +122,6 @@ const sellerSelectItems = computed(() =>
   sellers.value.map(s => ({
     title: `${s.name} (${s.code})${s.is_active ? '' : ' [Inactivo]'}`,
     value: s.id,
-  })),
-)
-
-const availableUserItems = computed(() =>
-  availableUsers.value.map(u => ({
-    title: `${u.username} (${u.email || 'sin correo'})`,
-    value: u.id,
   })),
 )
 
@@ -239,19 +173,6 @@ const fetchGlobalRules = async () => {
     globalCompensationRules.value = data?.data || null
   } catch {
     // Silencioso si el rol no tiene permiso
-  }
-}
-
-const fetchAvailableUsers = async (includeUserId = null) => {
-  isLoadingUsers.value = true
-  try {
-    const params = includeUserId ? { include_user_id: includeUserId } : {}
-    const { data } = await axios.get('/central/saas/sellers/available-users', { params })
-    availableUsers.value = data?.data || []
-  } catch {
-    availableUsers.value = []
-  } finally {
-    isLoadingUsers.value = false
   }
 }
 
@@ -320,60 +241,14 @@ const onAssignmentTableOptions = (options) => {
   fetchAssignments()
 }
 
-const openCreateSeller = async () => {
-  editingSellerId.value = null
-  editingAccessUser.value = null
-  sellerErrors.value = {}
-  Object.assign(sellerForm, {
-    code: '',
-    name: '',
-    email: '',
-    phone: '',
-    commission_type: 'percentage',
-    commission_value: 10,
-    monthly_goal_usd: 0,
-    is_active: true,
-    notes: '',
-    access_mode: 'none',
-    access_enabled: true,
-    user_id: null,
-    access_username: '',
-    access_email: '',
-    generate_password: true,
-    access_password: '',
-    use_custom_compensation: false,
-    compensation_rules: cloneDefaultRules(),
-  })
+const openCreateSeller = () => {
+  editingSeller.value = null
   isSellerDialogOpen.value = true
-  await fetchAvailableUsers()
 }
 
-const openEditSeller = async (seller) => {
-  editingSellerId.value = seller.id
-  editingAccessUser.value = seller.access_user || null
-  sellerErrors.value = {}
-  Object.assign(sellerForm, {
-    code: seller.code || '',
-    name: seller.name || '',
-    email: seller.email || '',
-    phone: seller.phone || '',
-    commission_type: seller.commission_type || 'percentage',
-    commission_value: Number(seller.commission_value || 0),
-    monthly_goal_usd: Number(seller.monthly_goal_usd || 0),
-    is_active: Boolean(seller.is_active),
-    notes: seller.notes || '',
-    access_mode: seller.user_id ? 'link' : 'none',
-    access_enabled: Boolean(seller.access_enabled),
-    user_id: seller.user_id ?? null,
-    access_username: '',
-    access_email: seller.email || '',
-    generate_password: true,
-    access_password: '',
-    use_custom_compensation: Boolean(seller.has_custom_compensation),
-    compensation_rules: cloneDefaultRules(seller.compensation_rules),
-  })
+const openEditSeller = (seller) => {
+  editingSeller.value = seller
   isSellerDialogOpen.value = true
-  await fetchAvailableUsers(seller.user_id || null)
 }
 
 const copyToClipboard = async (text) => {
@@ -385,103 +260,26 @@ const copyToClipboard = async (text) => {
   }
 }
 
-const saveSeller = async () => {
-  isSavingSeller.value = true
-  sellerErrors.value = {}
-  try {
-    const payload = {
-      code: sellerForm.code,
-      name: sellerForm.name,
-      email: sellerForm.email || null,
-      phone: sellerForm.phone || null,
-      commission_type: sellerForm.commission_type,
-      commission_value: sellerForm.commission_value,
-      monthly_goal_usd: sellerForm.monthly_goal_usd,
-      is_active: sellerForm.is_active,
-      notes: sellerForm.notes || null,
-      access_mode: sellerForm.access_mode,
-      access_enabled: sellerForm.access_enabled,
-      use_custom_compensation: sellerForm.use_custom_compensation,
-      compensation_rules: sellerForm.use_custom_compensation ? sellerForm.compensation_rules : null,
-    }
-
-    if (sellerForm.access_mode === 'create') {
-      payload.create_access_user = true
-      payload.access_username = sellerForm.access_username || undefined
-      payload.access_email = sellerForm.access_email || sellerForm.email || undefined
-      payload.generate_password = sellerForm.generate_password
-      if (!sellerForm.generate_password && sellerForm.access_password) {
-        payload.access_password = sellerForm.access_password
-      }
-    } else if (sellerForm.access_mode === 'link') {
-      payload.user_id = sellerForm.user_id || null
-    }
-
-    let responseData
-    if (editingSellerId.value) {
-      const { data } = await axios.put(`/central/saas/sellers/${editingSellerId.value}`, payload)
-      responseData = data?.data
-      toast.success('Vendedor actualizado exitosamente.')
-    } else {
-      const { data } = await axios.post('/central/saas/sellers', payload)
-      responseData = data?.data
-      toast.success('Vendedor creado exitosamente.')
-    }
-
-    isSellerDialogOpen.value = false
-
-    if (responseData?.generated_password) {
-      Object.assign(generatedCredentials, {
-        name: responseData.name || sellerForm.name,
-        email: responseData.access_user?.email || sellerForm.access_email || sellerForm.email || '',
-        username: responseData.access_user?.username || '',
-        password: responseData.generated_password,
-      })
-      isPasswordModalOpen.value = true
-    }
-
-    await fetchSellers()
-    emit('updated')
-  } catch (error) {
-    if (error?.response?.status === 422 && error?.response?.data?.errors) {
-      sellerErrors.value = error.response.data.errors
-    }
-    toast.error(error?.response?.data?.message || 'No se pudo guardar el vendedor.')
-  } finally {
-    isSavingSeller.value = false
+const handleSellerSaved = async (payload) => {
+  if (payload?.passwordOnly && payload?.credentials) {
+    Object.assign(generatedCredentials, payload.credentials)
+    isPasswordModalOpen.value = true
+    return
   }
-}
 
-const resetSellerPassword = async () => {
-  if (!editingSellerId.value) return
-  const confirmed = await confirmDialog({
-    title: 'Restablecer contraseña',
-    text: 'Se generará una nueva contraseña temporal para este vendedor. ¿Deseas continuar?',
-    confirmButtonText: 'Sí, generar',
-  })
-  if (!confirmed) return
-
-  isResettingPassword.value = true
-  try {
-    const { data } = await axios.post(`/central/saas/sellers/${editingSellerId.value}/reset-access-password`, {
-      generate_password: true,
+  const savedSeller = payload?.seller
+  if (savedSeller?.generated_password) {
+    Object.assign(generatedCredentials, {
+      name: savedSeller.name || payload.fallbackName || '',
+      email: savedSeller.access_user?.email || payload.fallbackEmail || '',
+      username: savedSeller.access_user?.username || '',
+      password: savedSeller.generated_password,
     })
-    const info = data?.data || {}
-    if (info.generated_password) {
-      Object.assign(generatedCredentials, {
-        name: sellerForm.name,
-        email: info.email || sellerForm.email || '',
-        username: info.username || '',
-        password: info.generated_password,
-      })
-      isPasswordModalOpen.value = true
-    }
-    toast.success('Contraseña de acceso restablecida exitosamente.')
-  } catch (error) {
-    toast.error(error?.response?.data?.message || 'No se pudo restablecer la contraseña.')
-  } finally {
-    isResettingPassword.value = false
+    isPasswordModalOpen.value = true
   }
+
+  await fetchSellers()
+  emit('updated')
 }
 
 const openCompensationSummary = async (seller) => {
@@ -892,253 +690,13 @@ defineExpose({
       </VWindowItem>
     </VWindow>
 
-    <!-- MODAL: Crear / Editar Vendedor -->
-    <VDialog v-model="isSellerDialogOpen" max-width="760" persistent>
-      <VCard class="rounded-lg">
-        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-          <span class="text-h6 font-weight-bold">
-            {{ editingSellerId ? 'Editar Vendedor SaaS' : 'Nuevo Vendedor SaaS' }}
-          </span>
-          <VBtn icon="tabler-x" variant="text" size="small" @click="isSellerDialogOpen = false" />
-        </VCardTitle>
-        <VDivider />
-        <VCardText class="pa-5">
-          <VRow>
-            <VCol cols="12" sm="4">
-              <VTextField
-                v-model="sellerForm.code"
-                label="Código *"
-                placeholder="VEND-01"
-                variant="outlined"
-                density="comfortable"
-                :error-messages="sellerErrors.code"
-              />
-            </VCol>
-            <VCol cols="12" sm="8">
-              <VTextField
-                v-model="sellerForm.name"
-                label="Nombre completo *"
-                variant="outlined"
-                density="comfortable"
-                :error-messages="sellerErrors.name"
-              />
-            </VCol>
-            <VCol cols="12" sm="6">
-              <VTextField
-                v-model="sellerForm.email"
-                label="Correo electrónico"
-                type="email"
-                variant="outlined"
-                density="comfortable"
-                :error-messages="sellerErrors.email"
-              />
-            </VCol>
-            <VCol cols="12" sm="6">
-              <VTextField
-                v-model="sellerForm.phone"
-                label="Teléfono"
-                variant="outlined"
-                density="comfortable"
-                :error-messages="sellerErrors.phone"
-              />
-            </VCol>
-            <VCol cols="12" sm="6">
-              <VSelect
-                v-model="sellerForm.commission_type"
-                :items="commissionTypeOptions"
-                label="Tipo de comisión *"
-                variant="outlined"
-                density="comfortable"
-                :error-messages="sellerErrors.commission_type"
-              />
-            </VCol>
-            <VCol cols="12" sm="6">
-              <VTextField
-                v-model.number="sellerForm.commission_value"
-                :disabled="sellerForm.commission_type === 'tiered_portfolio'"
-                :label="sellerForm.commission_type === 'fixed' ? 'Monto fijo USD *' : (sellerForm.commission_type === 'tiered_portfolio' ? 'Valor base (usa reglas)' : 'Porcentaje (%) *')"
-                type="number"
-                min="0"
-                step="0.01"
-                variant="outlined"
-                density="comfortable"
-                :error-messages="sellerErrors.commission_value"
-              />
-            </VCol>
-            <VCol cols="12" sm="6">
-              <VTextField
-                v-model.number="sellerForm.monthly_goal_usd"
-                label="Meta mensual (USD)"
-                type="number"
-                min="0"
-                step="0.01"
-                variant="outlined"
-                density="comfortable"
-                :error-messages="sellerErrors.monthly_goal_usd"
-              />
-            </VCol>
-            <VCol cols="12" sm="6" class="d-flex align-center">
-              <VSwitch
-                v-model="sellerForm.is_active"
-                color="success"
-                label="Vendedor activo"
-                hide-details
-              />
-            </VCol>
-
-            <!-- Sección: Usuario de Acceso -->
-            <VCol cols="12">
-              <VDivider class="my-2" />
-              <div class="d-flex flex-wrap align-center justify-space-between mb-2">
-                <div class="text-subtitle-2 font-weight-bold">
-                  Acceso de Usuario (Rol: Asesor Comercial)
-                </div>
-                <VSwitch
-                  v-if="sellerForm.access_mode !== 'none'"
-                  v-model="sellerForm.access_enabled"
-                  color="success"
-                  density="compact"
-                  label="Acceso habilitado"
-                  hide-details
-                />
-              </div>
-
-              <VRow dense>
-                <VCol cols="12" sm="6">
-                  <VSelect
-                    v-model="sellerForm.access_mode"
-                    :items="accessModeOptions"
-                    label="Configuración de acceso"
-                    variant="outlined"
-                    density="compact"
-                  />
-                </VCol>
-                <VCol v-if="editingSellerId && editingAccessUser" cols="12" sm="6" class="d-flex align-center justify-end">
-                  <VBtn
-                    size="small"
-                    variant="tonal"
-                    color="warning"
-                    prepend-icon="tabler-key"
-                    :loading="isResettingPassword"
-                    @click="resetSellerPassword"
-                  >
-                    Restablecer contraseña
-                  </VBtn>
-                </VCol>
-
-                <template v-if="sellerForm.access_mode === 'create'">
-                  <VCol cols="12" sm="6">
-                    <VTextField
-                      v-model="sellerForm.access_username"
-                      label="Usuario (opcional, autogenerado si vacío)"
-                      variant="outlined"
-                      density="compact"
-                      :error-messages="sellerErrors.access_username"
-                    />
-                  </VCol>
-                  <VCol cols="12" sm="6">
-                    <VTextField
-                      v-model="sellerForm.access_email"
-                      label="Correo de acceso *"
-                      type="email"
-                      placeholder="Usa el correo del vendedor si vacío"
-                      variant="outlined"
-                      density="compact"
-                      :error-messages="sellerErrors.access_email"
-                    />
-                  </VCol>
-                  <VCol cols="12" sm="6" class="d-flex align-center">
-                    <VCheckbox
-                      v-model="sellerForm.generate_password"
-                      label="Generar contraseña segura automática"
-                      density="compact"
-                      hide-details
-                    />
-                  </VCol>
-                  <VCol v-if="!sellerForm.generate_password" cols="12" sm="6">
-                    <VTextField
-                      v-model="sellerForm.access_password"
-                      label="Contraseña inicial (mín. 8 caracteres) *"
-                      type="password"
-                      variant="outlined"
-                      density="compact"
-                      :error-messages="sellerErrors.access_password"
-                    />
-                  </VCol>
-                </template>
-
-                <template v-if="sellerForm.access_mode === 'link'">
-                  <VCol cols="12">
-                    <VSelect
-                      v-model="sellerForm.user_id"
-                      :items="availableUserItems"
-                      :loading="isLoadingUsers"
-                      label="Seleccionar usuario existente"
-                      variant="outlined"
-                      density="compact"
-                      clearable
-                      :error-messages="sellerErrors.user_id"
-                    />
-                  </VCol>
-                </template>
-              </VRow>
-            </VCol>
-
-            <!-- Sección: Override de Compensación Comercial -->
-            <VCol cols="12">
-              <VDivider class="my-2" />
-              <div class="d-flex align-center justify-space-between mb-2">
-                <div>
-                  <div class="text-subtitle-2 font-weight-bold">
-                    Reglas de Compensación Personalizadas
-                  </div>
-                  <div class="text-caption text-medium-emphasis">
-                    Desactivado: hereda las reglas globales del Tenant Maestro.
-                  </div>
-                </div>
-                <VSwitch
-                  v-model="sellerForm.use_custom_compensation"
-                  color="primary"
-                  density="compact"
-                  label="Usar override"
-                  hide-details
-                />
-              </div>
-              <SaasCompensationRulesFields
-                v-if="sellerForm.use_custom_compensation"
-                v-model="sellerForm.compensation_rules"
-                :disabled="isSavingSeller"
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <VTextarea
-                v-model="sellerForm.notes"
-                label="Notas"
-                rows="2"
-                variant="outlined"
-                density="comfortable"
-                :error-messages="sellerErrors.notes"
-              />
-            </VCol>
-          </VRow>
-        </VCardText>
-        <VDivider />
-        <VCardActions class="pa-4 justify-end ga-2">
-          <VBtn variant="outlined" @click="isSellerDialogOpen = false">
-            Cancelar
-          </VBtn>
-          <VBtn
-            color="primary"
-            :loading="isSavingSeller"
-            :disabled="isSavingSeller"
-            @click="saveSeller"
-          >
-            {{ editingSellerId ? 'Guardar Cambios' : 'Crear Vendedor' }}
-          </VBtn>
-        </VCardActions>
-      </VCard>
-    </VDialog>
+    <!-- MODAL: Crear / Editar Vendedor (componente dedicado) -->
+    <SaasSellerFormDialog
+      v-model="isSellerDialogOpen"
+      :seller="editingSeller"
+      :global-compensation-rules="globalCompensationRules"
+      @saved="handleSellerSaved"
+    />
 
     <!-- MODAL: Contraseña generada (copia única) -->
     <VDialog v-model="isPasswordModalOpen" max-width="460" persistent>

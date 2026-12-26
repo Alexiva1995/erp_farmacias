@@ -28,7 +28,7 @@ class StoreSaasSellerRequest extends FormRequest
         $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
 
         return [
-            'code' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]+$/', Rule::unique("{$centralConn}.saas_sellers", 'code')],
+            'code' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]+$/', Rule::unique("{$centralConn}.saas_sellers", 'code')],
             'name' => ['required', 'string', 'max:150'],
             'email' => ['nullable', 'email', 'max:150'],
             'phone' => ['nullable', 'string', 'max:50'],
@@ -46,7 +46,7 @@ class StoreSaasSellerRequest extends FormRequest
             'access_username' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z0-9_.-]+$/', 'unique:users,username'],
             'access_email' => ['nullable', 'email', 'max:150', 'unique:users,email'],
             'generate_password' => ['nullable', 'boolean'],
-            'access_password' => ['nullable', 'string', 'min:8', 'max:100'],
+            'access_password' => ['nullable', 'string', 'min:6', 'max:100'],
 
             // Override opcional de compensación comercial
             'use_custom_compensation' => ['nullable', 'boolean'],
