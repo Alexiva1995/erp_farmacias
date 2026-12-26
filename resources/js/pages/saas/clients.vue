@@ -2,7 +2,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from '@axios'
-import { toast } from '@/plugins/sweetalert'
+import { toast, confirmDialog } from '@/plugins/sweetalert'
 import { useBrandingStore } from '@/stores/useBrandingStore'
 import SaasClientDrawer from '@/components/saas/SaasClientDrawer.vue'
 import SaasTenantFormDialog from '@/components/saas/SaasTenantFormDialog.vue'
@@ -15,6 +15,7 @@ import {
   formatPlanLabel,
   getSubscriptionStatusMeta,
   getTenantUrl,
+  isDemoTenantRow,
   isExpiringSoonTenant,
   isMasterRow,
   normalizeQueryString,
@@ -156,6 +157,39 @@ const kpiCards = computed(() => [
     icon: 'tabler-alert-triangle',
   },
 ])
+
+// Estado de cambio de modo demo por fila
+const togglingDemoId = ref(null)
+
+const handleToggleDemo = async (item) => {
+  const raw = item?.raw ?? item ?? {}
+  const tenantId = raw.id
+  if (!tenantId || isMasterRow(item) || togglingDemoId.value) return
+
+  const nextIsDemo = !Boolean(raw.is_demo)
+  const companyLabel = raw.company_name || tenantId
+  const confirmed = await confirmDialog({
+    title: nextIsDemo ? `¿Marcar "${companyLabel}" como Demo?` : `¿Restaurar "${companyLabel}" como cliente comercial?`,
+    text: nextIsDemo
+      ? 'Dejará de aparecer en este listado comercial, pagos, facturación recurrente, correos de cobro y métricas. Podrás encontrarlo en el filtro "Entornos demo".'
+      : 'Volverá a incluirse en el listado comercial, pagos, facturación recurrente y métricas.',
+    icon: nextIsDemo ? 'warning' : 'question',
+    confirmButtonText: nextIsDemo ? 'Sí, marcar como Demo' : 'Sí, restaurar',
+    cancelButtonText: 'Cancelar',
+  })
+  if (!confirmed) return
+
+  togglingDemoId.value = tenantId
+  try {
+    const { data } = await axios.patch(`/central/tenants/${tenantId}/demo`, { is_demo: nextIsDemo })
+    toast.success(data?.message || (nextIsDemo ? 'Empresa marcada como entorno demo.' : 'Empresa restaurada como comercial.'))
+    await refreshAll()
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo actualizar el estado demo.')
+  } finally {
+    togglingDemoId.value = null
+  }
+}
 
 const toggleKpiFilter = (key) => {
   statusFilter.value = statusFilter.value === key ? 'all' : key
@@ -843,15 +877,16 @@ onUnmounted(() => {
               <VAvatar
                 size="52"
                 rounded="lg"
-                :color="(item.logo_url ?? item.raw?.logo_url) ? undefined : 'primary'"
+                :color="(item.logo_url ?? item.raw?.logo_url) ? 'transparent' : 'primary'"
                 :variant="(item.logo_url ?? item.raw?.logo_url) ? 'flat' : 'tonal'"
-                class="flex-shrink-0"
+                class="flex-shrink-0 saas-tenant-avatar"
               >
                 <VImg
                   v-if="item.logo_url ?? item.raw?.logo_url"
                   :src="item.logo_url ?? item.raw?.logo_url"
                   :alt="item.company_name ?? item.raw?.company_name"
-                  contain
+                  :cover="false"
+                  class="saas-tenant-logo"
                 />
                 <span v-else class="text-body-2 font-weight-bold">
                   {{ getCompanyInitials(item) }}
@@ -988,6 +1023,26 @@ onUnmounted(() => {
               </template>
             </VTooltip>
 
+            <VTooltip
+              v-if="isMasterContext && !isMasterRow(item)"
+              :text="(item.is_demo ?? item.raw?.is_demo) ? 'Restaurar a cliente comercial' : 'Marcar como entorno Demo (excluir de cobros)'"
+              location="top"
+            >
+              <template #activator="{ props: demoTip }">
+                <VBtn
+                  v-bind="demoTip"
+                  :icon="(item.is_demo ?? item.raw?.is_demo) ? 'tabler-flask-off' : 'tabler-flask'"
+                  variant="text"
+                  :color="(item.is_demo ?? item.raw?.is_demo) ? 'success' : 'secondary'"
+                  size="small"
+                  :loading="togglingDemoId === (item.id ?? item.raw?.id)"
+                  :disabled="Boolean(togglingDemoId)"
+                  :aria-label="(item.is_demo ?? item.raw?.is_demo) ? 'Restaurar a comercial' : 'Marcar como Demo'"
+                  @click="handleToggleDemo(item)"
+                />
+              </template>
+            </VTooltip>
+
             <VTooltip v-if="isMasterContext" text="Ficha de cliente" location="top">
               <template #activator="{ props: tipProps }">
                 <VBtn
@@ -1096,6 +1151,21 @@ onUnmounted(() => {
 
 .saas-company-cell {
   max-inline-size: 280px;
+}
+
+.saas-tenant-avatar {
+  overflow: hidden;
+  padding: 2px;
+}
+
+.saas-tenant-logo {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.saas-tenant-logo :deep(.v-img__img) {
+  object-fit: contain !important;
+  object-position: center !important;
 }
 
 .saas-seller-cell {

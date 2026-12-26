@@ -22,6 +22,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
 
     protected $casts = [
         'is_master' => 'boolean',
+        'is_demo' => 'boolean',
         'can_create_branches' => 'boolean',
         'is_branch_active' => 'boolean',
         'max_branches' => 'integer',
@@ -73,6 +74,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             'max_branches',
             'is_branch_active',
             'is_master',
+            'is_demo',
             'seller_id',
             'vertical',
             'plan_id',
@@ -88,6 +90,14 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     public function isMaster(): bool
     {
         return (bool) ($this->is_master ?? false);
+    }
+
+    /**
+     * Indica si este registro corresponde a un entorno demo no comercial.
+     */
+    public function isDemo(): bool
+    {
+        return (bool) ($this->is_demo ?? false);
     }
 
     public function parentTenant(): BelongsTo

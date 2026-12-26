@@ -519,14 +519,29 @@ class SaasSellerService implements SaasSellerServiceInterface
         $periodKey = $periodStart->format('Y-m');
 
         $centralSchema = Schema::connection($this->centralConnection());
+        $hasDemoCol = $centralSchema->hasTable('tenants') && $centralSchema->hasColumn('tenants', 'is_demo');
         $masterTenantIds = ($centralSchema->hasTable('tenants') && $centralSchema->hasColumn('tenants', 'is_master'))
-            ? Tenant::withTrashed()->where('is_master', true)->pluck('id')->map(static fn ($id): string => (string) $id)->all()
+            ? Tenant::withTrashed()
+                ->where(static function ($q) use ($hasDemoCol): void {
+                    $q->where('is_master', true);
+                    if ($hasDemoCol) {
+                        $q->orWhere('is_demo', true);
+                    }
+                })
+                ->pluck('id')
+                ->map(static fn ($id): string => (string) $id)
+                ->all()
             : [];
 
-        $totalAssigned = Tenant::query()
+        $totalAssignedQuery = Tenant::query()
             ->where('seller_id', $seller->id)
-            ->where('is_master', false)
-            ->count();
+            ->where('is_master', false);
+        if ($hasDemoCol) {
+            $totalAssignedQuery->where(static function ($q): void {
+                $q->where('is_demo', false)->orWhereNull('is_demo');
+            });
+        }
+        $totalAssigned = $totalAssignedQuery->count();
 
         $activeClients = 0;
         if ($centralSchema->hasTable('saas_subscriptions')) {
@@ -634,11 +649,16 @@ class SaasSellerService implements SaasSellerServiceInterface
 
         // Fallback si no hubo pagos first_month pero sí altas en el mes
         if ($newClientsCount === 0) {
-            $newClientsCount = Tenant::query()
+            $newClientsQuery = Tenant::query()
                 ->where('seller_id', $seller->id)
                 ->where('is_master', false)
-                ->whereBetween('created_at', [$periodStart, $periodEnd])
-                ->count();
+                ->whereBetween('created_at', [$periodStart, $periodEnd]);
+            if ($hasDemoCol) {
+                $newClientsQuery->where(static function ($q): void {
+                    $q->where('is_demo', false)->orWhereNull('is_demo');
+                });
+            }
+            $newClientsCount = $newClientsQuery->count();
         }
 
         // Jornadas de ruta validadas reales (si no se pasó un valor explícito > 0)

@@ -376,6 +376,41 @@ const handleToggleStatus = async () => {
   }
 }
 
+const isTogglingDemo = ref(false)
+
+const isDemoFlag = computed(() => Boolean(subscription.value?.is_demo ?? props.tenantRow?.is_demo ?? false))
+
+const handleToggleDemo = async () => {
+  if (!props.tenantId || isMaster.value || isTogglingDemo.value) return
+  const nextIsDemo = !isDemoFlag.value
+  const companyLabel = subscription.value?.company_name || props.tenantId
+
+  const confirmed = await confirmDialog({
+    title: nextIsDemo ? `¿Marcar "${companyLabel}" como Demo?` : `¿Restaurar "${companyLabel}" como comercial?`,
+    text: nextIsDemo
+      ? 'Se excluirá de pagos, facturación recurrente, correos de cobro, métricas y listado comercial. Podrás encontrarlo en el filtro "Entornos demo".'
+      : 'Volverá a incluirse en el listado comercial, pagos, facturación recurrente y métricas.',
+    icon: nextIsDemo ? 'warning' : 'question',
+    confirmButtonText: nextIsDemo ? 'Sí, marcar como Demo' : 'Sí, restaurar',
+    cancelButtonText: 'Cancelar',
+  })
+  if (!confirmed) return
+
+  isTogglingDemo.value = true
+  try {
+    const { data } = await axios.patch(`/central/tenants/${props.tenantId}/demo`, { is_demo: nextIsDemo })
+    if (subscription.value) {
+      subscription.value = { ...subscription.value, is_demo: nextIsDemo }
+    }
+    toast.success(data?.message || (nextIsDemo ? 'Empresa marcada como entorno demo.' : 'Empresa restaurada como comercial.'))
+    emit('saved', subscription.value)
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo actualizar el estado demo.')
+  } finally {
+    isTogglingDemo.value = false
+  }
+}
+
 const handleReplicateDemo = async () => {
   if (!props.tenantId || isReplicatingDemo.value) return
   const confirmed = await confirmDialog({
@@ -441,15 +476,16 @@ watch(
             <VAvatar
               size="72"
               rounded="lg"
-              :color="subscription?.logo_url ? undefined : 'primary'"
+              :color="subscription?.logo_url ? 'transparent' : 'primary'"
               :variant="subscription?.logo_url ? 'flat' : 'tonal'"
-              class="flex-shrink-0"
+              class="flex-shrink-0 saas-tenant-avatar"
             >
               <VImg
                 v-if="subscription?.logo_url"
                 :src="subscription.logo_url"
                 :alt="subscription?.company_name || tenantId"
-                contain
+                :cover="false"
+                class="saas-tenant-logo"
               />
               <span v-else class="text-h6 font-weight-bold">
                 {{ companyInitials }}
@@ -561,14 +597,16 @@ watch(
                   <VAvatar
                     size="84"
                     rounded="lg"
-                    :color="subscription.logo_url ? undefined : 'primary'"
+                    :color="subscription.logo_url ? 'transparent' : 'primary'"
                     :variant="subscription.logo_url ? 'flat' : 'tonal'"
+                    class="saas-tenant-avatar"
                   >
                     <VImg
                       v-if="subscription.logo_url"
                       :src="subscription.logo_url"
                       :alt="form.company_name || tenantId"
-                      contain
+                      :cover="false"
+                      class="saas-tenant-logo"
                     />
                     <span v-else class="text-h5 font-weight-bold">
                       {{ companyInitials }}
@@ -843,6 +881,33 @@ watch(
                 </div>
               </VSheet>
 
+              <VSheet border rounded="lg" class="pa-4">
+                <div class="d-flex flex-column flex-sm-row align-start align-sm-center justify-space-between ga-3">
+                  <div>
+                    <div class="text-subtitle-2 font-weight-bold">
+                      {{ isDemoFlag ? 'Entorno Demo (no comercial)' : 'Clasificación comercial' }}
+                    </div>
+                    <div class="text-caption text-medium-emphasis">
+                      {{ isDemoFlag
+                        ? 'Esta empresa está excluida de pagos, facturación recurrente, correos de cobro y métricas comerciales.'
+                        : 'Márcala como entorno Demo para excluirla de pagos, facturación, correos de cobro y del listado comercial principal.'
+                      }}
+                    </div>
+                  </div>
+                  <VBtn
+                    :color="isDemoFlag ? 'success' : 'secondary'"
+                    :variant="isDemoFlag ? 'tonal' : 'outlined'"
+                    :prepend-icon="isDemoFlag ? 'tabler-flask-off' : 'tabler-flask'"
+                    class="text-none"
+                    :loading="isTogglingDemo"
+                    :disabled="isTogglingDemo"
+                    @click="handleToggleDemo"
+                  >
+                    {{ isDemoFlag ? 'Restaurar a comercial' : 'Marcar como Demo' }}
+                  </VBtn>
+                </div>
+              </VSheet>
+
               <VSheet v-if="isDemo" border rounded="lg" class="pa-4">
                 <div class="d-flex flex-column flex-sm-row align-start align-sm-center justify-space-between ga-3">
                   <div>
@@ -935,5 +1000,20 @@ watch(
   border-style: dashed !important;
   border-color: rgb(var(--v-theme-primary)) !important;
   background-color: rgba(var(--v-theme-primary), 0.08);
+}
+
+.saas-tenant-avatar {
+  overflow: hidden;
+  padding: 2px;
+}
+
+.saas-tenant-logo {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.saas-tenant-logo :deep(.v-img__img) {
+  object-fit: contain !important;
+  object-position: center !important;
 }
 </style>

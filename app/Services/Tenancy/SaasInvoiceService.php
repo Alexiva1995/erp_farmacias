@@ -390,6 +390,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
         $activeTenantIds = null;
         if ($centralSchema->hasTable('tenants')) {
             $hasMasterCol = $centralSchema->hasColumn('tenants', 'is_master');
+            $hasDemoCol = $centralSchema->hasColumn('tenants', 'is_demo');
             if ($hasMasterCol) {
                 $masterTenantIds = Tenant::withTrashed()
                     ->where('is_master', true)
@@ -397,9 +398,22 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
                     ->map(static fn ($id): string => strtolower((string) $id))
                     ->all();
             }
+            if ($hasDemoCol) {
+                $demoTenantIds = Tenant::withTrashed()
+                    ->where('is_demo', true)
+                    ->pluck('id')
+                    ->map(static fn ($id): string => strtolower((string) $id))
+                    ->all();
+                $nonCommercialIds = array_values(array_unique(array_merge($nonCommercialIds, $demoTenantIds)));
+            }
 
-            $activeTenantIds = Tenant::query()
-                ->select(['id'])
+            $activeTenantsQuery = Tenant::query()->select(['id']);
+            if ($hasDemoCol) {
+                $activeTenantsQuery->where(static function ($q): void {
+                    $q->where('is_demo', false)->orWhereNull('is_demo');
+                });
+            }
+            $activeTenantIds = $activeTenantsQuery
                 ->pluck('id')
                 ->map(static fn ($id): string => (string) $id)
                 ->all();

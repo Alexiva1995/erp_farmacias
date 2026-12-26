@@ -94,8 +94,12 @@ class TenantManagementService
             'tenants.deleted_at',
         ];
 
+        $hasDemoCol = Schema::connection($centralConn)->hasColumn('tenants', 'is_demo');
         if (Schema::connection($centralConn)->hasColumn('tenants', 'logo_path')) {
             $selectColumns[] = 'tenants.logo_path';
+        }
+        if ($hasDemoCol) {
+            $selectColumns[] = 'tenants.is_demo';
         }
 
         if ($hasInvoicesTable) {
@@ -148,8 +152,24 @@ class TenantManagementService
             });
         }
 
+        if ($hasDemoCol) {
+            if ($statusFilter === 'demo') {
+                $query->where('tenants.is_demo', true);
+            } else {
+                // Excluir entornos demo del listado comercial por defecto
+                $query->where(function ($q): void {
+                    $q->where('tenants.is_demo', false)
+                        ->orWhereNull('tenants.is_demo');
+                });
+            }
+        } elseif ($statusFilter === 'demo') {
+            $query->whereRaw('1 = 0');
+        }
+
         // Filtro por estado de suscripción (incluye filtros compuestos de KPIs)
-        if ($statusFilter === 'at_risk') {
+        if ($statusFilter === 'demo') {
+            // Ya filtrado por tenants.is_demo = true
+        } elseif ($statusFilter === 'at_risk') {
             if ($hasSubscriptionsTable) {
                 $query->whereIn('saas_subscriptions.status', ['grace', 'past_due', 'suspended']);
             } else {
@@ -751,6 +771,34 @@ class TenantManagementService
 
         $tenant->logo_path = null;
         $tenant->save();
+
+        return $tenant->fresh(['domains:id,domain,tenant_id', 'seller:id,code,name,is_active', 'subscription']);
+    }
+
+    /**
+     * Marca o desmarca un tenant como entorno demo no comercial.
+     */
+    public function toggleDemo(string $id, bool $isDemo): Tenant
+    {
+        $centralConn = $this->centralConnection();
+        if (!Schema::connection($centralConn)->hasColumn('tenants', 'is_demo')) {
+            throw new \RuntimeException('La columna is_demo no existe en la tabla tenants. Ejecuta php artisan migrate.');
+        }
+
+        $tenant = Tenant::on($centralConn)->find($id);
+        if (!$tenant) {
+            throw new \InvalidArgumentException("Tenant '{$id}' no encontrado.");
+        }
+
+        if ($tenant->isMaster()) {
+            throw new \DomainException('El Tenant Maestro no puede marcarse como entorno demo.');
+        }
+
+        $tenant->is_demo = $isDemo;
+        $tenant->save();
+
+        // Si pasa a demo, quitar caché de suscripción para reflejar el cambio de inmediato
+        \Illuminate\Support\Facades\Cache::forget("saas_sub_status_{$tenant->id}");
 
         return $tenant->fresh(['domains:id,domain,tenant_id', 'seller:id,code,name,is_active', 'subscription']);
     }

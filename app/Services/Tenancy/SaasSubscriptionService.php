@@ -240,6 +240,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
 
         if ($hasTenantsTable) {
             $hasMasterCol = $centralSchema->hasColumn('tenants', 'is_master');
+            $hasDemoCol = $centralSchema->hasColumn('tenants', 'is_demo');
 
             if ($hasMasterCol) {
                 $masterTenantIds = Tenant::withTrashed()
@@ -249,10 +250,24 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                     ->all();
             }
 
+            if ($hasDemoCol) {
+                $demoTenantIds = Tenant::withTrashed()
+                    ->where('is_demo', true)
+                    ->pluck('id')
+                    ->map(static fn ($id): string => strtolower((string) $id))
+                    ->all();
+                $nonCommercialIds = array_values(array_unique(array_merge($nonCommercialIds, $demoTenantIds)));
+            }
+
             $tenantsQuery = Tenant::query()->select(['id']);
             if ($hasMasterCol) {
                 $tenantsQuery->where(static function ($q): void {
                     $q->where('is_master', false)->orWhereNull('is_master');
+                });
+            }
+            if ($hasDemoCol) {
+                $tenantsQuery->where(static function ($q): void {
+                    $q->where('is_demo', false)->orWhereNull('is_demo');
                 });
             }
 

@@ -9,6 +9,7 @@ use App\Http\Requests\Central\AddTenantDomainRequest;
 use App\Http\Requests\Central\CreateTenantRequest;
 use App\Http\Requests\Central\LinkTenantRequest;
 use App\Http\Requests\Central\StoreExternalTenantRequest;
+use App\Http\Requests\Central\ToggleTenantDemoRequest;
 use App\Http\Requests\Central\UpdateTenantBillingRequest;
 use App\Http\Requests\Central\UploadTenantLogoRequest;
 use App\Http\Resources\TenantResource;
@@ -242,6 +243,30 @@ class TenantManagementController extends Controller
 
             return response()->json([
                 'message' => 'Error al agregar el dominio: ' . $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Marcar o desmarcar un tenant como entorno demo no comercial.
+     */
+    public function toggleDemo(ToggleTenantDemoRequest $request, string $id): JsonResponse
+    {
+        try {
+            $isDemo = (bool) $request->validated('is_demo');
+            $tenant = $this->managementService->toggleDemo($id, $isDemo);
+
+            return response()->json([
+                'message' => $isDemo
+                    ? 'Empresa marcada como entorno demo. Quedó excluida de pagos, facturación y listado comercial.'
+                    : 'Empresa restaurada como cliente comercial.',
+                'data' => new TenantResource($tenant),
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error("Error cambiando modo demo del tenant {$id}: " . $e->getMessage());
+
+            return response()->json([
+                'message' => 'Error al actualizar el estado demo: ' . $e->getMessage(),
             ], 422);
         }
     }

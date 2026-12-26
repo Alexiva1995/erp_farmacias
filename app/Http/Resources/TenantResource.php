@@ -64,6 +64,7 @@ class TenantResource extends JsonResource
         $seller = $this->relationLoaded('seller') ? $this->getRelation('seller') : null;
 
         $isMaster = (bool) ($this->is_master ?? false);
+        $isDemo = (bool) ($this->is_demo ?? false);
         $resolvedPlanCode = strtolower((string) ($subscription?->plan_code ?: $plan));
         $planLabel = match ($resolvedPlanCode) {
             'basic', 'esencial' => 'Esencial',
@@ -95,6 +96,7 @@ class TenantResource extends JsonResource
             'database' => $isRemote ? null : $this->database()->getName(),
             'is_remote' => $isRemote,
             'is_master' => $isMaster,
+            'is_demo' => $isDemo,
             'is_orphan' => false,
             'vertical' => $vertical,
             'plan_id' => $this->plan_id ?? $subscription?->plan_code ?? $plan,

@@ -40,9 +40,22 @@ class SendOverdueBillingEmailsCommand extends Command
             ->where('billing_cycle', '!=', SaasBillingCycleEnum::LIFETIME->value)
             ->where('status', '!=', SaasSubscriptionStatusEnum::CANCELLED->value);
 
-        // Excluir explícitamente al Tenant Maestro (nunca recibe correos de mora)
-        if (Schema::hasTable('tenants') && Schema::hasColumn('tenants', 'is_master')) {
-            $query->whereHas('tenant', static fn ($q) => $q->where('is_master', false));
+        // Excluir explícitamente al Tenant Maestro y entornos demo (nunca reciben correos de mora)
+        if (Schema::hasTable('tenants')) {
+            $hasMasterCol = Schema::hasColumn('tenants', 'is_master');
+            $hasDemoCol = Schema::hasColumn('tenants', 'is_demo');
+            if ($hasMasterCol || $hasDemoCol) {
+                $query->whereHas('tenant', static function ($q) use ($hasMasterCol, $hasDemoCol): void {
+                    if ($hasMasterCol) {
+                        $q->where('is_master', false);
+                    }
+                    if ($hasDemoCol) {
+                        $q->where(static function ($demoQuery): void {
+                            $demoQuery->where('is_demo', false)->orWhereNull('is_demo');
+                        });
+                    }
+                });
+            }
         }
 
         $overdueSubscriptions = $query->get();
@@ -61,7 +74,7 @@ class SendOverdueBillingEmailsCommand extends Command
 
         foreach ($overdueSubscriptions as $subscription) {
             $tenant = $subscription->tenant;
-            if (!$tenant || $tenant->isMaster()) {
+            if (!$tenant || $tenant->isMaster() || $tenant->isDemo()) {
                 continue;
             }
 

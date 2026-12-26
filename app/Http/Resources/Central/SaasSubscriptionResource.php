@@ -23,6 +23,8 @@ class SaasSubscriptionResource extends JsonResource
         $cycleEnum = SaasBillingCycleEnum::tryFrom((string) $this->billing_cycle) ?? SaasBillingCycleEnum::MONTHLY;
 
         $isMaster = $this->isMasterTenant();
+        $tenant = $this->relationLoaded('tenant') ? $this->getRelation('tenant') : null;
+        $isDemo = (bool) ($tenant?->is_demo ?? false);
         $daysRemaining = $this->daysRemaining();
         $graceDaysRemaining = $this->graceDaysRemaining();
         $effectiveModules = $this->effectiveModules();
@@ -38,7 +40,6 @@ class SaasSubscriptionResource extends JsonResource
             ? $loadedPlanName
             : $defaultPlanLabel;
 
-        $tenant = $this->relationLoaded('tenant') ? $this->getRelation('tenant') : null;
         $logoPath = $tenant?->logo_path ?? null;
         $logoUrl = !empty($logoPath)
             ? (str_starts_with((string) $logoPath, 'http')
@@ -60,6 +61,7 @@ class SaasSubscriptionResource extends JsonResource
             'id' => $this->id,
             'tenant_id' => $this->tenant_id,
             'is_master' => $isMaster,
+            'is_demo' => $isDemo,
             'company_name' => $this->company_name,
             'logo_url' => $logoUrl,
             'domains' => $domains,

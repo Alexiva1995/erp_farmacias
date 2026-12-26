@@ -1556,6 +1556,8 @@ Route::prefix('central/tenants')->middleware(['auth:sanctum', 'master_context', 
         ->middleware('can:create,App\Models\Tenant');
     Route::patch('/{id}/billing', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'updateBilling'])
         ->middleware('can:update,App\Models\Tenant');
+    Route::patch('/{id}/demo', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'toggleDemo'])
+        ->middleware('can:update,App\Models\Tenant');
     Route::post('/{id}/logo', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'uploadLogo'])
         ->middleware('can:update,App\Models\Tenant');
     Route::delete('/{id}/logo', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'deleteLogo'])

@@ -45,6 +45,7 @@ export const SUBSCRIPTION_STATUS_OPTIONS = [
   { title: 'Vencida', value: 'past_due' },
   { title: 'Suspendida', value: 'suspended' },
   { title: 'Cancelada', value: 'cancelled' },
+  { title: 'Entornos demo', value: 'demo' },
 ]
 
 export const STATUS_FILTER_OPTIONS = [
@@ -57,6 +58,7 @@ export const STATUS_FILTER_OPTIONS = [
   { title: 'Vencida', value: 'past_due' },
   { title: 'Suspendida', value: 'suspended' },
   { title: 'Cancelada', value: 'cancelled' },
+  { title: 'Entornos demo', value: 'demo' },
 ]
 
 export const AT_RISK_STATUSES = new Set(['grace', 'past_due', 'suspended'])
@@ -199,6 +201,9 @@ export const getVerticalBadge = (key, verticalOptions = DEFAULT_VERTICAL_OPTIONS
 
 export const isDemoTenantRow = (item) => {
   const row = item?.raw ?? item ?? {}
+  if (typeof row.is_demo === 'boolean') {
+    return row.is_demo
+  }
   const id = String(row.id ?? '').toLowerCase()
   const name = String(row.company_name ?? '').toLowerCase()
   const domains = Array.isArray(row.domains) ? row.domains : []
