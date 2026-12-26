@@ -18,8 +18,12 @@ class SaasSubscriptionPaymentResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'display_number' => '#' . str_pad((string) $this->id, 4, '0', STR_PAD_LEFT),
             'saas_subscription_id' => $this->saas_subscription_id,
             'saas_invoice_id' => $this->saas_invoice_id,
+            'invoice_display_number' => $this->saas_invoice_id
+                ? '#' . str_pad((string) $this->saas_invoice_id, 4, '0', STR_PAD_LEFT)
+                : null,
             'transaction_id' => $this->transaction_id,
             'invoice_number' => $this->whenLoaded('invoice', fn () => $this->invoice?->invoice_number),
             'tenant_id' => $this->tenant_id,

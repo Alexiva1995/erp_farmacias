@@ -517,10 +517,17 @@ const submitVoidInvoice = async () => {
   }
 }
 
+const getPaymentDisplayNumber = (payment) =>
+  payment?.display_number || (payment?.id ? `#${String(payment.id).padStart(4, '0')}` : payment?.receipt_number || '—')
+
+const getPaymentInvoiceDisplayNumber = (payment) =>
+  payment?.invoice_display_number
+  || (payment?.saas_invoice_id ? `#${String(payment.saas_invoice_id).padStart(4, '0')}` : payment?.invoice_number || null)
+
 const filterPaymentsByInvoice = (invoice) => {
   paymentFilters.saas_invoice_id = String(invoice.id)
   paymentFilters.tenant_id = invoice.tenant_id
-  activePaymentInvoiceLabel.value = invoice.invoice_number || `#${invoice.id}`
+  activePaymentInvoiceLabel.value = getInvoiceDisplayNumber(invoice)
   activeSubTab.value = 'payments'
   fetchPayments(true)
 }
@@ -1199,19 +1206,18 @@ defineExpose({
           @update:options="onPaymentTableOptions"
         >
           <template #item.receipt_number="{ item }">
-            <span class="font-weight-bold">{{ item.receipt_number || `#${item.id}` }}</span>
+            <span class="font-weight-bold text-high-emphasis">{{ getPaymentDisplayNumber(item) }}</span>
           </template>
 
           <template #item.invoice_number="{ item }">
-            <span v-if="item.invoice_number" class="text-primary font-weight-medium">{{ item.invoice_number }}</span>
+            <span v-if="getPaymentInvoiceDisplayNumber(item)" class="text-primary font-weight-bold">
+              {{ getPaymentInvoiceDisplayNumber(item) }}
+            </span>
             <span v-else class="text-medium-emphasis">Pago directo</span>
           </template>
 
           <template #item.company_name="{ item }">
-            <div class="d-flex flex-column">
-              <span>{{ item.company_name || item.tenant_id }}</span>
-              <span class="text-caption text-medium-emphasis">{{ item.tenant_id }}</span>
-            </div>
+            <span class="font-weight-medium">{{ item.company_name || item.tenant_id }}</span>
           </template>
 
           <template #item.paid_at="{ item }">
@@ -1923,7 +1929,7 @@ defineExpose({
               <VListItem
                 v-for="p in detailInvoice.payments"
                 :key="p.id"
-                :title="`${p.receipt_number || `#${p.id}`} · ${formatPaymentMethodLabel(p.payment_method)}`"
+                :title="`${getPaymentDisplayNumber(p)} · ${formatPaymentMethodLabel(p.payment_method)}`"
                 :subtitle="formatDateTime(p.paid_at || p.created_at)"
               >
                 <template #append>
