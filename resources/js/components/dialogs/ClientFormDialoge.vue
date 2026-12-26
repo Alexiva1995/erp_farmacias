@@ -149,7 +149,7 @@ function formatearFechaCompleta(fechaInput) {
                     v-model="formData.identification_type"
                     label="Tipo ID"
                     placeholder="Tipo"
-                    :items="['V-', 'J-', 'G-', 'E-']"
+                    :items="['V-', 'J-', 'G-', 'E-', 'P-']"
                     :error-messages="formError.identification_type"
                     variant="outlined"
                     density="comfortable"

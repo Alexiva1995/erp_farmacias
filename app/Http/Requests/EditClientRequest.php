@@ -48,6 +48,7 @@ class EditClientRequest extends FormRequest
                     Client::IDENTIFICATION_TYPE_GOBIERNO,
                     Client::IDENTIFICATION_TYPE_JURIDICO,
                     Client::IDENTIFICATION_TYPE_EXTRANJERO,
+                    Client::IDENTIFICATION_TYPE_PASAPORTE,
                 ]),
 
             ],
@@ -207,7 +208,7 @@ class EditClientRequest extends FormRequest
             // Tipo de identificación
             'identification_type.required' => 'El tipo de documento es obligatorio',
             'identification_type.string' => 'El tipo de documento debe ser texto',
-            'identification_type.in' => 'Tipo de documento inválido. Opciones válidas: V-, J-, G-, E-',
+            'identification_type.in' => 'Tipo de documento inválido. Opciones válidas: V-, J-, G-, E-, P-',
 
             // Identificación
             'identification.required' => 'La cédula/RIF es obligatoria',

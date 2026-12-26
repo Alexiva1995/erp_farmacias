@@ -13,6 +13,7 @@ class Client extends Model
     const IDENTIFICATION_TYPE_GOBIERNO = "G-";
     const IDENTIFICATION_TYPE_EXTRANJERO = "E-";
     const IDENTIFICATION_TYPE_JURIDICO = "J-";
+    const IDENTIFICATION_TYPE_PASAPORTE = "P-";
 
     // Constantes para los tipos de cliente
     const CLIENT_TYPE_NUEVO = 'Nuevo';

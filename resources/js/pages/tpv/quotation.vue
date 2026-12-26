@@ -783,7 +783,7 @@ const handleOpenRegisterClient = async (identification = "") => {
   const raw = String(identification || "").trim().toUpperCase();
   let idType = "V-";
   let idNumber = raw.replace(/[^0-9]/g, "");
-  for (const prefix of ["V", "J", "G", "E"]) {
+  for (const prefix of ["V", "J", "G", "E", "P"]) {
     if (raw.startsWith(prefix)) {
       idType = `${prefix}-`;
       break;
@@ -849,7 +849,10 @@ const handleSaveNewClient = async (formData) => {
     if (errors) {
       newClientFormErrors.value = errors;
     }
-    toast.error(error.response?.data?.message || "Error al crear el cliente.");
+    const firstValidationError = errors
+      ? Object.values(errors).flat().find((msg) => typeof msg === "string" && msg.trim().length > 0)
+      : null;
+    toast.error(firstValidationError || error.response?.data?.message || "Error al crear el cliente.");
   }
 };
 

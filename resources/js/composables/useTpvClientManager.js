@@ -1,6 +1,7 @@
 import { ref, reactive } from 'vue'
 import axios from '@/plugins/axios'
 import { toast } from '@/plugins/sweetalert'
+import { useBrandingStore } from '@/stores/useBrandingStore'
 
 export function useTpvClientManager({
   selectedClient,
@@ -12,6 +13,7 @@ export function useTpvClientManager({
   handleAddQuotationProducts,
   pendingQuotationProducts,
 } = {}) {
+  const brandingStore = useBrandingStore()
   const clientIdentification = ref('')
   const companies = ref([])
 
@@ -121,10 +123,14 @@ export function useTpvClientManager({
         }
       }
     } catch (error) {
-      toast.error('Error al crear el cliente')
-      if (error.response?.data?.data?.errors) {
-        cargarErrores(error.response.data.data.errors)
+      const errors = error.response?.data?.data?.errors || error.response?.data?.errors
+      if (errors) {
+        cargarErrores(errors)
       }
+      const firstValidationError = errors
+        ? Object.values(errors).flat().find((msg) => typeof msg === 'string' && msg.trim().length > 0)
+        : null
+      toast.error(firstValidationError || error.response?.data?.message || 'Error al crear el cliente')
     }
   }
 
@@ -151,27 +157,42 @@ export function useTpvClientManager({
       const responseData = response.data.data
 
       if (responseData.found === false) {
-        toast.info('Consultando identidad...')
-        try {
-          const cneResponse = await axios.post('/crm/clients/cne-verify', {
-            identification: identification,
-          })
-          if (cneResponse.status === 200 && cneResponse.data.data) {
-            const cneData = cneResponse.data.data
-            newClientFormData.value = {
-              ...newClientFormData.value,
-              identification: identification,
-              identification_type: 'V-',
-              name: cneData.name,
-              last_name: cneData.last_name,
-            }
-            toast.success('Datos precargados desde CNE.')
+        const rawId = String(identification || '').trim().toUpperCase()
+        let idType = 'V-'
+        let idNumber = rawId.replace(/[^0-9]/g, '')
+        for (const prefix of ['V', 'J', 'G', 'E', 'P']) {
+          if (rawId.startsWith(prefix)) {
+            idType = `${prefix}-`
+            break
           }
-        } catch (cneError) {
-          newClientFormData.value = {
-            ...newClientFormData.value,
-            identification: identification,
-            identification_type: 'V-',
+        }
+
+        newClientFormData.value = {
+          ...newClientFormData.value,
+          identification: idNumber || rawId,
+          identification_type: idType,
+        }
+
+        // Solo consultar CNE para documentos venezolanos (V-)
+        if (idNumber && idType === 'V-') {
+          toast.info('Consultando identidad...')
+          try {
+            const cneResponse = await axios.post('/crm/clients/cne-verify', {
+              identification: idNumber,
+            })
+            if (cneResponse.status === 200 && cneResponse.data.data) {
+              const cneData = cneResponse.data.data
+              newClientFormData.value = {
+                ...newClientFormData.value,
+                identification: idNumber,
+                identification_type: 'V-',
+                name: cneData.name,
+                last_name: cneData.last_name,
+              }
+              toast.success('Datos precargados desde CNE.')
+            }
+          } catch (cneError) {
+            // Sin resultados en CNE; se permite registro manual
           }
         }
 
@@ -179,6 +200,7 @@ export function useTpvClientManager({
         return false
       } else {
         const clientData = responseData.client
+        const isContactOptional = Boolean(brandingStore?.settings?.tpv_optional_client_contact)
         const rawPhone = (clientData.phone || '').trim()
         const cleanDigits = rawPhone.replace(/[^0-9]/g, '')
         const isRepeated = /^(\d)\1+$/.test(cleanDigits)
@@ -186,7 +208,8 @@ export function useTpvClientManager({
         const isDummy = ['1234567890', '12345678', '01234567890', '0000000000', '00000000000'].includes(cleanDigits)
         const isInvalidPhone = !rawPhone || isRepeated || !isValidVenezuelan || isDummy
 
-        if (isInvalidPhone) {
+        // Si teléfono y dirección no son opcionales, exigir un teléfono válido antes de continuar
+        if (!isContactOptional && isInvalidPhone) {
           toast.warning('El cliente no tiene un teléfono válido registrado. Por favor, ingréselo para continuar.')
           newClientFormData.value = {
             ...newClientFormData.value,
