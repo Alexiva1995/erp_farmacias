@@ -3,12 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import axios from '@axios'
 import { useBrandingStore } from '@/stores/useBrandingStore'
 import SaasInvoicesPanel from '@/components/saas/SaasInvoicesPanel.vue'
-import SaasRegisterPaymentDialog from '@/components/saas/SaasRegisterPaymentDialog.vue'
 import SaasEditPaymentDialog from '@/components/saas/SaasEditPaymentDialog.vue'
-import {
-  PAYMENT_METHOD_OPTIONS,
-  buildPlanOptions,
-} from '@/composables/useSaasHelpers'
+import { PAYMENT_METHOD_OPTIONS } from '@/composables/useSaasHelpers'
 
 definePage({
   meta: {
@@ -23,21 +19,10 @@ const isRestrictedTenant = computed(() => Boolean(brandingStore.settings.is_tena
 const invoicesPanelRef = ref(null)
 const tenants = ref([])
 const saasSellers = ref([])
-const saasPlans = ref([])
 
-// Diálogos exclusivos de facturación y cobros
-const isPaymentDialogOpen = ref(false)
-const paymentInitialTenant = ref(null)
+// Diálogo de edición de pago
 const isEditPaymentDialogOpen = ref(false)
 const editPaymentTarget = ref(null)
-
-const planOptions = computed(() => buildPlanOptions(saasPlans.value))
-
-const nonOrphanTenants = computed(() =>
-  tenants.value.filter(
-    t => !(t.is_orphan ?? t.raw?.is_orphan) && !(t.is_master ?? t.raw?.is_master),
-  ),
-)
 
 const fetchTenants = async () => {
   try {
@@ -58,20 +43,6 @@ const fetchSellers = async () => {
   }
 }
 
-const fetchPlans = async () => {
-  try {
-    const { data } = await axios.get('/central/saas/plans')
-    saasPlans.value = Array.isArray(data?.data) ? data.data : []
-  } catch {
-    saasPlans.value = []
-  }
-}
-
-const openPaymentDialog = (item = null) => {
-  paymentInitialTenant.value = item
-  isPaymentDialogOpen.value = true
-}
-
 const openEditPaymentDialog = (payment) => {
   editPaymentTarget.value = payment
   isEditPaymentDialogOpen.value = true
@@ -83,7 +54,7 @@ const handlePaymentSaved = async () => {
 
 onMounted(() => {
   if (isRestrictedTenant.value) return
-  Promise.all([fetchTenants(), fetchSellers(), fetchPlans()])
+  Promise.all([fetchTenants(), fetchSellers()])
 })
 </script>
 
@@ -124,21 +95,11 @@ onMounted(() => {
         :sellers="saasSellers"
         sync-query
         @updated="handlePaymentSaved"
-        @register-payment="openPaymentDialog(null)"
         @edit-payment="openEditPaymentDialog"
       />
     </VCard>
 
-    <!-- Diálogos exclusivos de Facturación y Cobros -->
-    <SaasRegisterPaymentDialog
-      v-model="isPaymentDialogOpen"
-      :tenants="nonOrphanTenants"
-      :plan-options="planOptions"
-      :payment-method-options="PAYMENT_METHOD_OPTIONS"
-      :initial-tenant="paymentInitialTenant"
-      @saved="handlePaymentSaved"
-    />
-
+    <!-- Diálogo de edición de pago -->
     <SaasEditPaymentDialog
       v-model="isEditPaymentDialogOpen"
       :payment="editPaymentTarget"

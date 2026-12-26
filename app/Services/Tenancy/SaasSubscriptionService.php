@@ -648,26 +648,43 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 'notes' => $data['notes'] ?? null,
             ]);
 
+            $linkedInvoiceId = $payment->saas_invoice_id ? (int) $payment->saas_invoice_id : null;
+            $recalculatedInvoice = $this->syncLinkedInvoiceBalance($linkedInvoiceId);
+
             $subscription = $payment->subscription;
             if ($syncSubscription && $subscription) {
                 $planCode = (string) ($payment->plan_code ?: $subscription->plan_code);
                 $planModel = $this->repository->findPlanByCodeOrId($planCode);
 
                 if ($newStatus === 'approved' && $payment->period_ends_at) {
-                    $monthsCovered = ($payment->period_starts_at && $payment->period_ends_at)
-                        ? max(1, (int) Carbon::parse($payment->period_starts_at)->diffInMonths(Carbon::parse($payment->period_ends_at)))
-                        : 1;
-                    $agreedMonthlyPrice = (float) $payment->amount_usd > 0
-                        ? round((float) $payment->amount_usd / $monthsCovered, 2)
-                        : null;
+                    if ($linkedInvoiceId !== null && $linkedInvoiceId > 0) {
+                        // Si el pago está ligado a una factura, renovar solo cuando quede totalmente saldada
+                        // y sin alterar price_agreed_usd por abonos parciales ni totales.
+                        if ($recalculatedInvoice !== null && (string) $recalculatedInvoice->status === 'paid') {
+                            $this->applyRenewalToSubscription(
+                                $subscription,
+                                $planModel,
+                                $planCode,
+                                Carbon::parse($payment->period_ends_at)->startOfDay(),
+                                null
+                            );
+                        }
+                    } else {
+                        $monthsCovered = ($payment->period_starts_at && $payment->period_ends_at)
+                            ? max(1, (int) Carbon::parse($payment->period_starts_at)->diffInMonths(Carbon::parse($payment->period_ends_at)))
+                            : 1;
+                        $agreedMonthlyPrice = (float) $payment->amount_usd > 0
+                            ? round((float) $payment->amount_usd / $monthsCovered, 2)
+                            : null;
 
-                    $this->applyRenewalToSubscription(
-                        $subscription,
-                        $planModel,
-                        $planCode,
-                        Carbon::parse($payment->period_ends_at)->startOfDay(),
-                        $agreedMonthlyPrice
-                    );
+                        $this->applyRenewalToSubscription(
+                            $subscription,
+                            $planModel,
+                            $planCode,
+                            Carbon::parse($payment->period_ends_at)->startOfDay(),
+                            $agreedMonthlyPrice
+                        );
+                    }
                 } elseif ($previousStatus === 'approved' && $newStatus !== 'approved' && $payment->period_starts_at) {
                     $this->revertSubscriptionToPeriodDate($subscription, $payment->period_starts_at->format('Y-m-d'));
                 }
@@ -676,8 +693,6 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             if ($previousStatus !== 'approved' && $newStatus === 'approved') {
                 $becameApproved = true;
             }
-
-            $this->syncLinkedInvoiceBalance($payment->saas_invoice_id ? (int) $payment->saas_invoice_id : null);
 
             return $payment->fresh(['subscription']);
         });
@@ -1311,7 +1326,10 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
     /**
      * Enviar correo de confirmación de pago procesado y próxima fecha de pago al cliente.
      */
-    protected function sendPaymentProcessedEmail(SaasSubscriptionPayment $payment): void
+    /**
+     * Enviar correo de confirmación de pago procesado al cliente del tenant.
+     */
+    public function sendPaymentProcessedEmail(SaasSubscriptionPayment $payment): void
     {
         try {
             $payment->loadMissing(['subscription.plan']);

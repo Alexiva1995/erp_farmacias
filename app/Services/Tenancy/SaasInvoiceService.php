@@ -585,7 +585,9 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
         ?UploadedFile $proofFile = null,
         ?int $userId = null
     ): SaasSubscriptionPayment {
-        return DB::connection($this->centralConnection())->transaction(function () use ($invoiceId, $data, $proofFile, $userId): SaasSubscriptionPayment {
+        $autoApprove = (bool) ($data['auto_approve'] ?? true);
+
+        $payment = DB::connection($this->centralConnection())->transaction(function () use ($invoiceId, $data, $proofFile, $userId, $autoApprove): SaasSubscriptionPayment {
             $invoice = $this->getInvoiceById($invoiceId);
 
             if ($invoice->isVoided()) {
@@ -607,7 +609,6 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
                 throw new DomainException('La factura ya se encuentra pagada en su totalidad.');
             }
 
-            $autoApprove = (bool) ($data['auto_approve'] ?? true);
             if ($autoApprove && $amountUsd > ($currentBalance + 0.009)) {
                 throw new DomainException(
                     'El monto del pago (' . number_format($amountUsd, 2) . ' USD) excede el saldo pendiente (' . number_format($currentBalance, 2) . ' USD).'
@@ -673,6 +674,12 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
 
             return $payment->fresh(['subscription:id,tenant_id,company_name,license_key', 'invoice:id,invoice_number,total_usd,paid_usd,balance_usd,status']);
         });
+
+        if ($autoApprove) {
+            $this->subscriptionService->sendPaymentProcessedEmail($payment);
+        }
+
+        return $payment;
     }
 
     /**

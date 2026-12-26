@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
@@ -24,7 +24,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['updated', 'register-payment', 'edit-payment'])
+const emit = defineEmits(['updated', 'edit-payment'])
 
 const route = useRoute()
 const router = useRouter()
@@ -130,7 +130,10 @@ const revokeProofObjectUrl = () => {
   }
 }
 
-const recalculatingId = ref(null)
+// Timers de búsqueda con debounce y etiqueta de factura filtrada en pagos
+let invoiceSearchTimer = null
+let paymentSearchTimer = null
+const activePaymentInvoiceLabel = ref('')
 
 const statusOptions = [
   { title: 'Pendiente', value: 'pending' },
@@ -408,25 +411,32 @@ const submitVoidInvoice = async () => {
   }
 }
 
-const handleRecalculate = async (invoice) => {
-  const confirmed = await confirmDialog({
-    title: 'Recalcular saldos',
-    text: `¿Deseas recalcular el monto cobrado, el saldo pendiente y el estado de la factura ${invoice.invoice_number}?`,
-    confirmButtonText: 'Recalcular',
-  })
-  if (!confirmed) return
+const filterPaymentsByInvoice = (invoice) => {
+  paymentFilters.saas_invoice_id = String(invoice.id)
+  paymentFilters.tenant_id = invoice.tenant_id
+  activePaymentInvoiceLabel.value = invoice.invoice_number || `#${invoice.id}`
+  activeSubTab.value = 'payments'
+  fetchPayments(true)
+}
 
-  recalculatingId.value = invoice.id
-  try {
-    await axios.post(`/central/saas/invoices/${invoice.id}/recalculate`)
-    toast.success('Saldos de la factura recalculados.')
-    await fetchInvoices()
-    emit('updated')
-  } catch (error) {
-    toast.error(error?.response?.data?.message || 'No se pudo recalcular la factura.')
-  } finally {
-    recalculatingId.value = null
-  }
+const clearInvoicePaymentFilter = () => {
+  paymentFilters.saas_invoice_id = ''
+  activePaymentInvoiceLabel.value = ''
+  fetchPayments(true)
+}
+
+const onInvoiceSearchInput = () => {
+  if (invoiceSearchTimer) clearTimeout(invoiceSearchTimer)
+  invoiceSearchTimer = setTimeout(() => {
+    fetchInvoices(true)
+  }, 350)
+}
+
+const onPaymentSearchInput = () => {
+  if (paymentSearchTimer) clearTimeout(paymentSearchTimer)
+  paymentSearchTimer = setTimeout(() => {
+    fetchPayments(true)
+  }, 350)
 }
 
 const handleApprovePayment = async (payment) => {
@@ -592,13 +602,6 @@ const submitInvoicePayment = async () => {
   }
 }
 
-const filterPaymentsByInvoice = (invoice) => {
-  paymentFilters.saas_invoice_id = String(invoice.id)
-  paymentFilters.tenant_id = invoice.tenant_id
-  activeSubTab.value = 'payments'
-  fetchPayments(true)
-}
-
 const fetchProtectedProofBlob = async (payment, download = false) => {
   const endpoint = `/central/saas/payments/${payment.id}/proof`
   const response = await axios.get(endpoint, {
@@ -749,6 +752,18 @@ onMounted(async () => {
   await Promise.all([fetchInvoices(), fetchPayments()])
 })
 
+onUnmounted(() => {
+  revokeProofObjectUrl()
+  if (invoiceSearchTimer) {
+    clearTimeout(invoiceSearchTimer)
+    invoiceSearchTimer = null
+  }
+  if (paymentSearchTimer) {
+    clearTimeout(paymentSearchTimer)
+    paymentSearchTimer = null
+  }
+})
+
 defineExpose({
   reload: () => {
     if (props.syncQuery) {
@@ -777,14 +792,6 @@ defineExpose({
       </div>
 
       <div class="d-flex flex-wrap ga-2">
-        <VBtn
-          color="primary"
-          variant="outlined"
-          prepend-icon="tabler-cash-banknote"
-          @click="emit('register-payment')"
-        >
-          Registrar Cobro
-        </VBtn>
         <VBtn
           color="primary"
           variant="outlined"
@@ -825,6 +832,7 @@ defineExpose({
               prepend-inner-icon="tabler-search"
               clearable
               hide-details
+              @update:model-value="onInvoiceSearchInput"
               @keyup.enter="fetchInvoices(true)"
               @click:clear="fetchInvoices(true)"
             />
@@ -853,7 +861,7 @@ defineExpose({
               @update:model-value="fetchInvoices(true)"
             />
           </VCol>
-          <VCol cols="12" sm="6" md="2">
+          <VCol cols="12" sm="6" md="3">
             <VSelect
               v-model="invoiceFilters.status"
               :items="statusOptions"
@@ -865,16 +873,15 @@ defineExpose({
               @update:model-value="fetchInvoices(true)"
             />
           </VCol>
-          <VCol cols="12" sm="6" md="2" class="d-flex justify-end">
+          <VCol cols="12" sm="6" md="1" class="d-flex justify-end">
             <VBtn
+              icon="tabler-refresh"
               color="primary"
               variant="tonal"
-              prepend-icon="tabler-refresh"
               :loading="isLoadingInvoices"
+              title="Actualizar listado"
               @click="fetchInvoices(true)"
-            >
-              Filtrar
-            </VBtn>
+            />
           </VCol>
         </VRow>
 
@@ -941,7 +948,6 @@ defineExpose({
                   variant="text"
                   size="small"
                   color="secondary"
-                  :loading="recalculatingId === item.id"
                   title="Acciones de la factura"
                 />
               </template>
@@ -962,12 +968,6 @@ defineExpose({
                   title="Ver pagos asociados"
                   @click="filterPaymentsByInvoice(item)"
                 />
-                <VListItem
-                  prepend-icon="tabler-calculator"
-                  title="Recalcular saldos"
-                  :disabled="recalculatingId === item.id"
-                  @click="handleRecalculate(item)"
-                />
                 <template v-if="item.status !== 'voided' && Number(item.paid_usd || 0) <= 0">
                   <VDivider class="my-1" />
                   <VListItem
@@ -985,6 +985,19 @@ defineExpose({
 
       <!-- Subpestaña: Historial de pagos -->
       <VWindowItem value="payments">
+        <div v-if="paymentFilters.saas_invoice_id" class="mb-3 d-flex align-center ga-2">
+          <VChip
+            color="primary"
+            variant="tonal"
+            size="small"
+            closable
+            prepend-icon="tabler-file-invoice"
+            @click:close="clearInvoicePaymentFilter"
+          >
+            Filtrado por factura: {{ activePaymentInvoiceLabel || `#${paymentFilters.saas_invoice_id}` }}
+          </VChip>
+        </div>
+
         <VRow align="center" class="mb-3">
           <VCol cols="12" sm="4" md="3">
             <VTextField
@@ -995,6 +1008,7 @@ defineExpose({
               prepend-inner-icon="tabler-search"
               clearable
               hide-details
+              @update:model-value="onPaymentSearchInput"
               @keyup.enter="fetchPayments(true)"
               @click:clear="fetchPayments(true)"
             />
@@ -1011,19 +1025,7 @@ defineExpose({
               @update:model-value="fetchPayments(true)"
             />
           </VCol>
-          <VCol cols="12" sm="4" md="2">
-            <VTextField
-              v-model="paymentFilters.saas_invoice_id"
-              label="ID Factura"
-              density="compact"
-              variant="outlined"
-              clearable
-              hide-details
-              @keyup.enter="fetchPayments(true)"
-              @click:clear="fetchPayments(true)"
-            />
-          </VCol>
-          <VCol cols="12" sm="4" md="2">
+          <VCol cols="12" sm="4" md="3">
             <VSelect
               v-model="paymentFilters.seller_id"
               :items="sellerFilterItems"
@@ -1035,26 +1037,27 @@ defineExpose({
               @update:model-value="fetchPayments(true)"
             />
           </VCol>
-          <VCol cols="12" sm="4" md="2">
-            <div class="d-flex ga-2 align-center">
-              <VSelect
-                v-model="paymentFilters.status"
-                :items="paymentStatusOptions"
-                label="Estado"
-                density="compact"
-                variant="outlined"
-                clearable
-                hide-details
-                @update:model-value="fetchPayments(true)"
-              />
-              <VBtn
-                icon="tabler-refresh"
-                variant="tonal"
-                color="primary"
-                :loading="isLoadingPayments"
-                @click="fetchPayments(true)"
-              />
-            </div>
+          <VCol cols="12" sm="6" md="2">
+            <VSelect
+              v-model="paymentFilters.status"
+              :items="paymentStatusOptions"
+              label="Estado"
+              density="compact"
+              variant="outlined"
+              clearable
+              hide-details
+              @update:model-value="fetchPayments(true)"
+            />
+          </VCol>
+          <VCol cols="12" sm="6" md="1" class="d-flex justify-end">
+            <VBtn
+              icon="tabler-refresh"
+              variant="tonal"
+              color="primary"
+              :loading="isLoadingPayments"
+              title="Actualizar pagos"
+              @click="fetchPayments(true)"
+            />
           </VCol>
         </VRow>
 

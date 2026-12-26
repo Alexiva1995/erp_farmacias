@@ -118,4 +118,9 @@ interface SaasSubscriptionServiceInterface
      * @param int $perPage
      */
     public function getPaginatedPayments(array $filters = [], int $perPage = 25): LengthAwarePaginator;
+
+    /**
+     * Enviar correo de confirmación de pago procesado al cliente del tenant.
+     */
+    public function sendPaymentProcessedEmail(SaasSubscriptionPayment $payment): void;
 }
