@@ -728,16 +728,6 @@ const handleExport = async (format = "xlsx") => {
 
 <template>
   <div>
-    <!-- Encabezado de la vista -->
-    <div class="mb-4">
-      <h4 class="text-h5 font-weight-bold">
-        Control de Lotes
-      </h4>
-      <p class="text-body-2 text-medium-emphasis mb-0">
-        Trazabilidad, vencimientos y estado de los lotes en inventario.
-      </p>
-    </div>
-
     <!-- Cintillo de KPIs clicables -->
     <VRow class="mb-2">
       <VCol
