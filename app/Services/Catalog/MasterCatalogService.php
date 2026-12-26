@@ -166,19 +166,24 @@ class MasterCatalogService
         $conn = $this->getMasterConnection();
         $barcode = !empty($data['barcode']) ? trim((string) $data['barcode']) : null;
 
-        // 1. Homologar laboratorio
+        // 1. Homologar laboratorio usando normalización y alias para evitar duplicados
         $laboratoryId = null;
         $labName = !empty($data['laboratory_name']) ? trim($data['laboratory_name']) : null;
         if ($labName) {
-            $lab = DB::connection($conn)->table('laboratories')->where('name', $labName)->first();
-            if ($lab) {
-                $laboratoryId = $lab->id;
+            $resolver = app(LaboratoryResolverService::class);
+            $resolver->loadFromConnection($conn);
+            $matched = $resolver->findExisting($labName);
+            if ($matched !== null) {
+                $laboratoryId = (int) $matched['id'];
+                $labName = (string) $matched['name'];
             } else {
+                $canonicalLabName = $resolver->formatCanonicalLabName($labName) ?: $labName;
                 $laboratoryId = DB::connection($conn)->table('laboratories')->insertGetId([
-                    'name'       => $labName,
+                    'name'       => $canonicalLabName,
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+                $labName = $canonicalLabName;
             }
         } elseif (!empty($data['laboratory_id']) && DB::connection($conn)->table('laboratories')->where('id', $data['laboratory_id'])->exists()) {
             $laboratoryId = (int) $data['laboratory_id'];
@@ -353,19 +358,22 @@ class MasterCatalogService
         }
 
         $conn = $this->getMasterConnection();
-        $existing = DB::connection($conn)->table('laboratories')->where('name', $name)->first();
-        if ($existing) {
+        $resolver = app(LaboratoryResolverService::class);
+        $resolver->loadFromConnection($conn);
+        $matched = $resolver->findExisting($name);
+        if ($matched !== null) {
             return [
                 'created' => false,
                 'laboratory' => [
-                    'id'   => $existing->id,
-                    'name' => $existing->name,
+                    'id'   => (int) $matched['id'],
+                    'name' => (string) $matched['name'],
                 ],
             ];
         }
 
+        $canonicalName = $resolver->formatCanonicalLabName($name) ?: $name;
         $id = DB::connection($conn)->table('laboratories')->insertGetId([
-            'name'       => $name,
+            'name'       => $canonicalName,
             'group_id'   => $data['group_id'] ?? null,
             'parent_id'  => $data['parent_id'] ?? null,
             'created_at' => now(),
@@ -376,7 +384,7 @@ class MasterCatalogService
             'created' => true,
             'laboratory' => [
                 'id'   => $id,
-                'name' => $name,
+                'name' => $canonicalName,
             ],
         ];
     }

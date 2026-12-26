@@ -97,11 +97,19 @@ class SyncProductSuppliersToMasterService
                 ->all();
         }
 
-        // 3. Homologar laboratorios necesarios en lote
+        // 3. Homologar únicamente laboratorios de productos que realmente requieren lab (nuevos o existentes sin lab)
         $labNames = [];
-        foreach ($candidates as $c) {
-            if ($c['laboratory'] !== null) {
-                $labNames[] = $c['laboratory'];
+        foreach ($candidates as $barcode => $candidate) {
+            if ($candidate['laboratory'] === null) {
+                continue;
+            }
+            $existing = $existingRows->get($barcode);
+            if ($existing) {
+                if (isset($columns['laboratory_id']) && empty($existing->laboratory_id)) {
+                    $labNames[] = $candidate['laboratory'];
+                }
+            } elseif (!isset($alternateBarcodes[$barcode])) {
+                $labNames[] = $candidate['laboratory'];
             }
         }
         $labMap = $this->resolveLaboratoriesMap($masterConn, array_values(array_unique($labNames)));
@@ -322,7 +330,8 @@ class SyncProductSuppliersToMasterService
     }
 
     /**
-     * Homologa nombres de laboratorios contra master_catalog.laboratories y retorna mapa lowercase => id.
+     * Homologa nombres de laboratorios contra master_catalog.laboratories usando normalización y alias
+     * para evitar crear duplicados (ej. "LABORATORIOS VINCENTI, C.A." -> "VINCENTI").
      *
      * @param array<int, string> $labNames
      * @return array<string, int>
@@ -332,6 +341,9 @@ class SyncProductSuppliersToMasterService
         if (empty($labNames) || !Schema::connection($masterConn)->hasTable('laboratories')) {
             return [];
         }
+
+        $resolver = app(LaboratoryResolverService::class);
+        $resolver->loadFromConnection($masterConn);
 
         $existing = DB::connection($masterConn)
             ->table('laboratories')
@@ -348,26 +360,47 @@ class SyncProductSuppliersToMasterService
 
         $now = now();
         foreach ($labNames as $name) {
-            $key = mb_strtolower($name);
-            if (isset($map[$key])) {
+            $key = mb_strtolower(trim($name));
+            if ($key === '' || isset($map[$key])) {
+                continue;
+            }
+
+            // Resolver por nombre normalizado y alias conocidos antes de crear un nuevo laboratorio
+            $matched = $resolver->findExisting($name);
+            if ($matched !== null) {
+                $map[$key] = (int) $matched['id'];
+                continue;
+            }
+
+            $canonicalName = $resolver->formatCanonicalLabName($name);
+            if ($canonicalName === '') {
+                continue;
+            }
+
+            $canonicalKey = mb_strtolower($canonicalName);
+            if (isset($map[$canonicalKey])) {
+                $map[$key] = $map[$canonicalKey];
                 continue;
             }
 
             try {
                 $newId = DB::connection($masterConn)->table('laboratories')->insertGetId([
-                    'name' => $name,
+                    'name' => $canonicalName,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
                 $map[$key] = (int) $newId;
+                $map[$canonicalKey] = (int) $newId;
             } catch (Throwable) {
                 // Si hubo carrera con otro worker, consultar el ID recién creado
                 $foundId = DB::connection($masterConn)
                     ->table('laboratories')
-                    ->where('name', $name)
+                    ->where('name', $canonicalName)
+                    ->orWhere('name', $name)
                     ->value('id');
                 if ($foundId) {
                     $map[$key] = (int) $foundId;
+                    $map[$canonicalKey] = (int) $foundId;
                 }
             }
         }

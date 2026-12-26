@@ -49,6 +49,7 @@ const selectedDetailLab = ref({ id: null, name: '' })
 
 const isSavingLab = ref(false)
 const isSavingGroup = ref(false)
+const isPurgingEmpty = ref(false)
 
 let searchDebounce = null
 
@@ -221,6 +222,33 @@ const deleteLab = async id => {
   }
 }
 
+const purgeEmptyLabs = async () => {
+  const result = await Swal.fire({
+    title: '¿Eliminar laboratorios sin productos?',
+    text: 'Se eliminarán todos los laboratorios que tengan 0 productos asociados en el Catálogo Maestro. GENERALES/GENERAL permanecen protegidos.',
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: 'Sí, eliminar vacíos',
+    cancelButtonText: 'Cancelar',
+    reverseButtons: true,
+  })
+  if (!result.isConfirmed) return
+
+  isPurgingEmpty.value = true
+  try {
+    const { data } = await axios.post('/master-catalog/laboratories/purge-empty', {
+      protect_generales: true,
+    })
+    toast.success(data?.message || 'Laboratorios sin productos eliminados correctamente.')
+    await refreshAll()
+  } catch (error) {
+    console.error('Error al eliminar laboratorios vacíos:', error)
+    toast.error(error.response?.data?.message || 'Error al eliminar laboratorios sin productos.')
+  } finally {
+    isPurgingEmpty.value = false
+  }
+}
+
 const deleteGroup = async id => {
   const result = await Swal.fire({
     title: '¿Eliminar grupo corporativo?',
@@ -355,6 +383,16 @@ onUnmounted(() => {
       </VTabs>
 
       <div class="d-flex align-center ga-2 flex-wrap">
+        <VBtn
+          v-if="can('manage', 'admin')"
+          color="error"
+          variant="tonal"
+          prepend-icon="tabler-trash"
+          :loading="isPurgingEmpty"
+          @click="purgeEmptyLabs"
+        >
+          Limpiar sin productos
+        </VBtn>
         <VBtn
           color="warning"
           variant="tonal"
