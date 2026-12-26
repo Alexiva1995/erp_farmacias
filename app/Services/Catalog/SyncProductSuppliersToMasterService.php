@@ -74,7 +74,7 @@ class SyncProductSuppliersToMasterService
         $columns = array_flip(Schema::connection($masterConn)->getColumnListing('products'));
         $allBarcodes = array_keys($candidates);
 
-        // 2. Verificar existentes en Master (incluyendo eliminados lógicos para nunca duplicar)
+        // 2. Verificar existentes en Master (incluyendo eliminados lógicos y códigos alternos de fusiones para nunca duplicar)
         $existingRows = DB::connection($masterConn)
             ->table('products')
             ->whereIn('barcode', $allBarcodes)
@@ -86,6 +86,16 @@ class SyncProductSuppliersToMasterService
             ])))
             ->get()
             ->keyBy('barcode');
+
+        $alternateBarcodes = [];
+        if (Schema::connection($masterConn)->hasTable('product_barcodes')) {
+            $alternateBarcodes = DB::connection($masterConn)
+                ->table('product_barcodes')
+                ->whereIn('barcode', $allBarcodes)
+                ->pluck('barcode')
+                ->flip()
+                ->all();
+        }
 
         // 3. Homologar laboratorios necesarios en lote
         $labNames = [];
@@ -128,6 +138,10 @@ class SyncProductSuppliersToMasterService
                 continue;
             }
 
+            if (isset($alternateBarcodes[$barcode])) {
+                continue;
+            }
+
             $toInsert[$barcode] = $candidate;
         }
 
@@ -137,7 +151,7 @@ class SyncProductSuppliersToMasterService
 
         // 5. Insertar nuevos llenando huecos de ID desde 10000 hacia arriba bajo lock
         $insertAction = function () use ($masterConn, $toInsert, $columns, $labMap, $now, &$stats): void {
-            // Re-verificar duplicados dentro del lock por si otro worker insertó en paralelo
+            // Re-verificar duplicados dentro del lock por si otro worker insertó o fusionó en paralelo
             $alreadyInserted = DB::connection($masterConn)
                 ->table('products')
                 ->whereIn('barcode', array_keys($toInsert))
@@ -145,9 +159,18 @@ class SyncProductSuppliersToMasterService
                 ->flip()
                 ->all();
 
+            $alreadyAlt = Schema::connection($masterConn)->hasTable('product_barcodes')
+                ? DB::connection($masterConn)
+                    ->table('product_barcodes')
+                    ->whereIn('barcode', array_keys($toInsert))
+                    ->pluck('barcode')
+                    ->flip()
+                    ->all()
+                : [];
+
             $pending = array_values(array_filter(
                 $toInsert,
-                static fn (array $item): bool => !isset($alreadyInserted[$item['barcode']])
+                static fn (array $item): bool => !isset($alreadyInserted[$item['barcode']]) && !isset($alreadyAlt[$item['barcode']])
             ));
 
             if (empty($pending)) {

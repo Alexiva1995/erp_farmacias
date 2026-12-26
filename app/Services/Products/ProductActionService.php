@@ -1297,6 +1297,18 @@ class ProductActionService
                     DB::connection($conn)->table($table)->where($col, $productToDeleteId)->delete();
                 }
 
+                // Transferir ofertas de proveedores en el Catálogo Maestro si la tabla existe
+                if ($schema->hasTable('master_supplier_offers') && $schema->hasColumn('master_supplier_offers', 'master_product_id')) {
+                    $updateOfferSql = $driver === 'sqlite'
+                        ? 'UPDATE OR IGNORE "master_supplier_offers" SET "master_product_id" = ? WHERE "master_product_id" = ?'
+                        : 'UPDATE IGNORE `master_supplier_offers` SET `master_product_id` = ? WHERE `master_product_id` = ?';
+
+                    DB::connection($conn)->update($updateOfferSql, [$productToKeepId, $productToDeleteId]);
+                    DB::connection($conn)->table('master_supplier_offers')
+                        ->where('master_product_id', $productToDeleteId)
+                        ->delete();
+                }
+
                 // Registrar el barcode principal del origen como código alterno en el destino si quedó libre
                 if ($originBarcodeToKeepAsAlt !== null && $schema->hasTable('product_barcodes')) {
                     $existsInProducts = DB::connection($conn)->table('products')
@@ -1394,7 +1406,11 @@ class ProductActionService
         $previousDefault = DB::getDefaultConnection();
 
         try {
-            $this->mergeProductInConnection($centralConn, $productToDeleteId, $productToKeepId);
+            try {
+                $this->mergeProductInConnection($centralConn, $productToDeleteId, $productToKeepId);
+            } catch (\Throwable $e) {
+                Log::warning("Error propagando fusión a base central ({$centralConn}): " . $e->getMessage());
+            }
 
             if (\Illuminate\Support\Facades\Schema::connection($centralConn)->hasTable('tenants')) {
                 $tenants = \App\Models\Tenant::all();

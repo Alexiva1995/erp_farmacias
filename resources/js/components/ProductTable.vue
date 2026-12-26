@@ -465,11 +465,9 @@ defineExpose({
                   label
                   size="x-small"
                   variant="tonal"
-                  class="font-weight-black cursor-pointer hover-chip"
+                  class="font-weight-black cursor-pointer hover-chip px-2"
                 >
-                  <VIcon icon="tabler-building-store" size="12" class="me-1" />
-                  {{ item.active_branches.length }} suc.
-                  <VIcon icon="tabler-info-circle" size="12" class="ms-1" />
+                  {{ item.active_branches.length }}
                 </VChip>
               </template>
               <VCard min-width="290" max-width="340" class="rounded-xl border shadow-lg pa-3">
@@ -516,8 +514,8 @@ defineExpose({
               </VCard>
             </VMenu>
           </div>
-          <VChip v-else size="x-small" variant="tonal" color="secondary" class="text-disabled font-weight-medium">
-            Sin sucursales
+          <VChip v-else size="x-small" variant="tonal" color="secondary" class="text-disabled font-weight-medium px-2">
+            0
           </VChip>
         </template>
 
@@ -536,11 +534,9 @@ defineExpose({
                   label
                   size="x-small"
                   variant="tonal"
-                  class="font-weight-black cursor-pointer hover-chip"
+                  class="font-weight-black cursor-pointer hover-chip px-2"
                 >
-                  <VIcon icon="tabler-truck-delivery" size="12" class="me-1" />
-                  {{ item.supplier_offers.length }} prov.
-                  <VIcon icon="tabler-info-circle" size="12" class="ms-1" />
+                  {{ item.supplier_offers.length }}
                 </VChip>
               </template>
               <VCard min-width="300" max-width="360" class="rounded-xl border shadow-lg pa-3">
@@ -561,9 +557,6 @@ defineExpose({
                     <div class="d-flex flex-column text-left">
                       <span class="text-xs font-weight-bold text-high-emphasis">
                         {{ offer.supplier_name }}
-                      </span>
-                      <span v-if="offer.catalog_date" class="text-super-xs text-medium-emphasis font-weight-medium">
-                        Catálogo: {{ offer.catalog_date }}
                       </span>
                     </div>
                     <VChip
@@ -587,8 +580,8 @@ defineExpose({
               </VCard>
             </VMenu>
           </div>
-          <VChip v-else size="x-small" variant="tonal" color="secondary" class="text-disabled font-weight-medium">
-            Sin proveedores
+          <VChip v-else size="x-small" variant="tonal" color="secondary" class="text-disabled font-weight-medium px-2">
+            0
           </VChip>
         </template>
 
