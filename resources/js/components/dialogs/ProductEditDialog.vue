@@ -1168,27 +1168,25 @@ onBeforeUnmount(() => {
 
       <!-- Acciones de Modal -->
       <VCardActions :class="[xs ? 'pa-2' : 'py-3 px-5', 'bg-surface border-t flex-shrink-0']">
-        <div :class="['d-flex w-100 gap-3', smAndDown ? 'flex-row' : 'justify-end']">
-          <div :class="smAndDown ? 'flex-grow-1' : ''">
+        <div class="d-flex w-100 gap-3 flex-row">
+          <div style="flex: 1 1 0;">
             <VBtn
               color="secondary"
               variant="outlined"
-              :height="xs ? 44 : 44"
-              :block="smAndDown"
-              :style="smAndDown ? undefined : 'min-width: 120px;'"
+              :height="44"
+              block
               class="font-weight-black rounded-lg text-button uppercase"
               @click="closeDialog"
             >
               Cancelar
             </VBtn>
           </div>
-          <div v-if="!showBarcodeGate" :class="smAndDown ? 'flex-grow-1' : ''">
+          <div v-if="!showBarcodeGate" style="flex: 1 1 0;">
             <VBtn
               color="primary"
               variant="flat"
               :height="44"
-              :block="smAndDown"
-              :style="smAndDown ? undefined : 'min-width: 160px;'"
+              block
               class="font-weight-black rounded-lg shadow-primary text-button uppercase"
               :loading="props.isSaving || isSubmitting"
               :disabled="props.isSaving || isSubmitting || (!canEdit && !canEditPrice)"
