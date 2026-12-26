@@ -34,11 +34,32 @@ class SwitchToMasterCatalogConnection
         'product_variants',
     ];
 
+    /**
+     * Rutas operativas de tenant que nunca deben ejecutarse contra tovaerp_master,
+     * aunque el frontend envíe X-Master-Catalog-Context: 1 desde /master/*.
+     */
+    private const TENANT_ONLY_PATH_PATTERNS = [
+        'api/tpv',
+        'api/tpv/*',
+        'api/dashboard',
+        'api/dashboard/*',
+        'api/orders',
+        'api/orders/*',
+        'api/quotations',
+        'api/quotations/*',
+        'api/invoices',
+        'api/invoices/*',
+        'api/inventory',
+        'api/inventory/*',
+        'api/cash-closings',
+        'api/cash-closings/*',
+    ];
+
     public function handle(Request $request, Closure $next): Response
     {
         if (
             $request->header('X-Master-Catalog-Context') !== '1'
-            || $request->is('api/tpv', 'api/tpv/*')
+            || $request->is(...self::TENANT_ONLY_PATH_PATTERNS)
         ) {
             return $next($request);
         }

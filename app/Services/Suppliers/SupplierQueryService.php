@@ -41,11 +41,26 @@ class SupplierQueryService
     {
         $isMaster = request()->header('X-Master-Catalog-Context') === '1' || request()->boolean('is_master');
         if ($isMaster) {
-            $query = $this->supplierRepository->getQuery();
+            $query = $this->supplierRepository->getMasterQuery();
             $schema = \Illuminate\Support\Facades\Schema::connection($query->getConnection()->getName());
 
+            // Cargar solo relaciones cuya tabla exista realmente en master_catalog.
+            $masterRelations = [];
             if ($schema->hasTable('supplier_connections')) {
-                $query->with(['connections']);
+                $masterRelations[] = 'connections';
+                $masterRelations[] = 'connection';
+            }
+            if ($schema->hasTable('supplier_scores')) {
+                $masterRelations[] = 'latestScore';
+            }
+            if ($schema->hasTable('payment_rules')) {
+                $masterRelations[] = 'paymentRules';
+            }
+            if ($schema->hasTable('supplier_payment_methods')) {
+                $masterRelations[] = 'paymentDate';
+            }
+            if (!empty($masterRelations)) {
+                $query->with($masterRelations);
             }
             if ($schema->hasTable('product_suppliers')) {
                 $query->withCount('productSuppliers');

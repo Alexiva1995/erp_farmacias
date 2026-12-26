@@ -24,6 +24,15 @@ class SupplierRepository implements SupplierRepositoryInterface
     /**
      * @inheritDoc
      */
+    public function getMasterQuery(): Builder
+    {
+        // En Catálogo Maestro no existen tablas operativas como supplier_scores.
+        return Supplier::query()->withoutTrashed();
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function find(int $id): ?Supplier
     {
         return Supplier::find($id);

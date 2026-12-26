@@ -17,6 +17,13 @@ interface SupplierRepositoryInterface
     public function getQuery(): Builder;
 
     /**
+     * Obtiene una consulta base sin relaciones operativas para el contexto de Catálogo Maestro.
+     *
+     * @return Builder
+     */
+    public function getMasterQuery(): Builder;
+
+    /**
      * Busca un proveedor por su ID.
      *
      * @param int $id
