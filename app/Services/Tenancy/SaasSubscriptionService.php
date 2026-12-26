@@ -900,6 +900,10 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 $update['notes'] = $data['notes'];
             }
 
+            if (array_key_exists('company_name', $data) && trim((string) $data['company_name']) !== '') {
+                $update['company_name'] = trim((string) $data['company_name']);
+            }
+
             if (array_key_exists('contact_name', $data)) {
                 $update['contact_name'] = $data['contact_name'];
             }
@@ -948,6 +952,10 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
 
             if ($tenant) {
                 $tenantChanged = false;
+                if (array_key_exists('company_name', $update)) {
+                    $tenant->company_name = $update['company_name'];
+                    $tenantChanged = true;
+                }
                 if (array_key_exists('plan_code', $update)) {
                     $tenant->plan = $update['plan_code'];
                     $tenant->plan_id = $update['plan_code'];
@@ -1012,7 +1020,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
 
             $this->flushTenantSubscriptionCache($tenantId);
 
-            return $subscription->fresh(['plan', 'tenant:id,is_master,seller_id,can_create_branches,created_at', 'seller:id,code,name']);
+            return $subscription->fresh(['plan', 'tenant:id,is_master,seller_id,can_create_branches,logo_path,created_at', 'tenant.domains:id,domain,tenant_id', 'seller:id,code,name']);
         });
     }
 

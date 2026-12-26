@@ -29,6 +29,7 @@ class UpdateSaasSubscriptionRequest extends FormRequest
         $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
 
         return [
+            'company_name' => ['sometimes', 'required', 'string', 'max:150'],
             'plan_code' => ['sometimes', 'required', 'string', 'max:50'],
             'billing_cycle' => ['sometimes', 'required', 'string', Rule::in(SaasBillingCycleEnum::values())],
             'status' => ['sometimes', 'required', 'string', Rule::in(SaasSubscriptionStatusEnum::values())],

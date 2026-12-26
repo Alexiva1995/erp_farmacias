@@ -38,11 +38,31 @@ class SaasSubscriptionResource extends JsonResource
             ? $loadedPlanName
             : $defaultPlanLabel;
 
+        $tenant = $this->relationLoaded('tenant') ? $this->getRelation('tenant') : null;
+        $logoPath = $tenant?->logo_path ?? null;
+        $logoUrl = !empty($logoPath)
+            ? (str_starts_with((string) $logoPath, 'http')
+                ? (string) $logoPath
+                : \Illuminate\Support\Facades\Storage::disk('public')->url((string) $logoPath))
+            : null;
+
+        $domains = null;
+        if ($tenant && $tenant->relationLoaded('domains')) {
+            $domains = $tenant->domains->isEmpty() && !empty($tenant->id)
+                ? [['id' => 0, 'domain' => "{$tenant->id}.tovaerp.com"]]
+                : $tenant->domains->map(static fn ($d): array => [
+                    'id' => $d->id,
+                    'domain' => $d->domain,
+                ])->values()->all();
+        }
+
         return [
             'id' => $this->id,
             'tenant_id' => $this->tenant_id,
             'is_master' => $isMaster,
             'company_name' => $this->company_name,
+            'logo_url' => $logoUrl,
+            'domains' => $domains,
             'contact_name' => $this->contact_name,
             'contact_email' => $this->contact_email,
             'contact_phone' => $this->contact_phone,

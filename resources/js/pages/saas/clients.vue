@@ -2,14 +2,12 @@
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from '@axios'
-import { toast, confirmDialog } from '@/plugins/sweetalert'
+import { toast } from '@/plugins/sweetalert'
 import { useBrandingStore } from '@/stores/useBrandingStore'
-import SaasLicenseDrawer from '@/components/saas/SaasLicenseDrawer.vue'
+import SaasClientDrawer from '@/components/saas/SaasClientDrawer.vue'
 import SaasTenantFormDialog from '@/components/saas/SaasTenantFormDialog.vue'
-import SaasTenantDomainsDialog from '@/components/saas/SaasTenantDomainsDialog.vue'
 import SaasLinkOrphanDialog from '@/components/saas/SaasLinkOrphanDialog.vue'
 import SaasDeleteTenantDialog from '@/components/saas/SaasDeleteTenantDialog.vue'
-import SaasBillingEmailDialog from '@/components/saas/SaasBillingEmailDialog.vue'
 import {
   DEFAULT_VERTICAL_OPTIONS,
   STATUS_FILTER_OPTIONS,
@@ -18,7 +16,6 @@ import {
   formatPlanLabel,
   getSubscriptionStatusMeta,
   getTenantUrl,
-  isDemoTenantRow,
   isExpiringSoonTenant,
   isMasterRow,
   normalizeQueryString,
@@ -42,7 +39,6 @@ const isLoading = ref(false)
 const isLoadingMetrics = ref(false)
 const isLoadingOrphans = ref(false)
 const hasLoadedOnce = ref(false)
-const isReplicatingDemoId = ref(null)
 const tenants = ref([])
 const orphanTenants = ref([])
 const saasPlans = ref([])
@@ -84,12 +80,9 @@ const isDeleteDialogOpen = ref(false)
 const tenantToDelete = ref(null)
 const isLinkDialogOpen = ref(false)
 const tenantToLink = ref(null)
-const isManageDomainsDialogOpen = ref(false)
-const tenantForDomains = ref(null)
-const isSendBillingEmailDialogOpen = ref(false)
-const billingEmailTarget = ref(null)
-const isLicenseDrawerOpen = ref(false)
-const licenseDrawerTenantId = ref('')
+const isClientDrawerOpen = ref(false)
+const clientDrawerTenantId = ref('')
+const clientDrawerTenantRow = ref(null)
 
 // Tabla compacta de 5 columnas (estado integrado por semáforo en Plan / Tarifa)
 const headers = [
@@ -501,12 +494,22 @@ const fetchVerticalPresets = async () => {
   }
 }
 
+const getCompanyInitials = (item) => {
+  const raw = item?.raw ?? item ?? {}
+  const name = String(raw.company_name || raw.id || '').trim()
+  if (!name) return 'CL'
+  const parts = name.split(/\s+/).filter(Boolean)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+}
+
 // Apertura de diálogos y drawer
-const openLicenseDrawer = (item) => {
+const openClientDrawer = (item) => {
   const raw = item?.raw ?? item
-  licenseDrawerTenantId.value = String(raw?.id || '')
-  if (licenseDrawerTenantId.value) {
-    isLicenseDrawerOpen.value = true
+  clientDrawerTenantId.value = String(raw?.id || '')
+  clientDrawerTenantRow.value = raw || null
+  if (clientDrawerTenantId.value) {
+    isClientDrawerOpen.value = true
   }
 }
 
@@ -520,11 +523,6 @@ const openTenantInvoices = (item) => {
   })
 }
 
-const openSendBillingEmailDialog = (item) => {
-  billingEmailTarget.value = item
-  isSendBillingEmailDialogOpen.value = true
-}
-
 const openLinkDialog = (item) => {
   tenantToLink.value = item
   isLinkDialogOpen.value = true
@@ -533,75 +531,6 @@ const openLinkDialog = (item) => {
 const confirmDeleteTenant = (tenant) => {
   tenantToDelete.value = tenant
   isDeleteDialogOpen.value = true
-}
-
-const openManageDomainsDialog = (tenant) => {
-  tenantForDomains.value = tenant
-  isManageDomainsDialogOpen.value = true
-}
-
-const handleDomainsUpdated = async (tenantId) => {
-  await fetchTenants()
-  const updated = tenants.value.find(t => (t.id ?? t.raw?.id) === tenantId)
-  if (updated) {
-    tenantForDomains.value = updated
-  }
-}
-
-const handleToggleSubscriptionStatus = async (item) => {
-  const raw = item?.raw ?? item
-  const currentStatus = raw.subscription_status || 'active'
-  const nextStatus = currentStatus === 'suspended' ? 'active' : 'suspended'
-  const actionLabel = nextStatus === 'suspended' ? 'Suspender acceso de' : 'Reactivar licencia de'
-
-  const confirmed = await confirmDialog({
-    title: `¿${actionLabel} "${raw.company_name}"?`,
-    text: nextStatus === 'suspended'
-      ? 'La empresa pasará a modo restringido (solo lectura y pantalla de pago pendiente) de inmediato.'
-      : 'La empresa recuperará el acceso operativo completo inmediatamente.',
-    icon: nextStatus === 'suspended' ? 'warning' : 'question',
-    confirmButtonText: nextStatus === 'suspended' ? 'Sí, suspender licencia' : 'Sí, reactivar licencia',
-    cancelButtonText: 'Cancelar',
-  })
-  if (!confirmed) return
-
-  try {
-    await axios.patch(`/central/tenants/${raw.id}/status`, { status: nextStatus })
-    toast.success(nextStatus === 'suspended' ? 'Licencia suspendida' : 'Licencia reactivada exitosamente')
-    await Promise.all([fetchTenants(), fetchMetrics()])
-  } catch (error) {
-    toast.error(error.response?.data?.message || 'Error cambiando el estado de la licencia')
-  }
-}
-
-const handleReplicateDemo = async (item) => {
-  const row = item?.raw ?? item ?? {}
-  const tenantId = row.id
-  if (!tenantId || isReplicatingDemoId.value) return
-
-  const confirmed = await confirmDialog({
-    title: '¿Replicar BD completa desde Farmacia BS?',
-    text: 'Se copiarán todos los datos de Farmacia BS hacia este entorno Demo (preservando sus usuarios actuales) y se actualizarán Proveedores, Productos del Master y Comparador.',
-    icon: 'warning',
-    confirmButtonText: 'Sí, replicar todo',
-    cancelButtonText: 'Cancelar',
-  })
-  if (!confirmed) return
-
-  isReplicatingDemoId.value = tenantId
-  try {
-    const { data } = await axios.post(`/central/tenants/${tenantId}/replicate-demo`, {
-      source_tenant: 'farmaciabs',
-      sync_catalog: true,
-    })
-    toast.success(data?.message || 'Entorno Demo replicado exitosamente.')
-    await fetchTenants()
-  } catch (error) {
-    console.error('Error al replicar BD hacia Demo:', error)
-    toast.error(error?.response?.data?.message || 'No se pudo replicar la BD hacia Demo.')
-  } finally {
-    isReplicatingDemoId.value = null
-  }
 }
 
 // Debounce del buscador para evitar filtrados innecesarios por pulsación
@@ -1020,34 +949,54 @@ onUnmounted(() => {
         <!-- Columna 1: Empresa -->
         <template #item.company_name="{ item }">
           <div class="py-2 saas-company-cell">
-            <div class="d-flex align-center ga-2">
-              <a
-                :href="getTenantUrl(item)"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="font-weight-bold text-primary text-decoration-none d-inline-flex align-center ga-1 text-truncate"
+            <div class="d-flex align-center ga-3">
+              <VAvatar
+                size="34"
+                rounded="lg"
+                color="primary"
+                variant="tonal"
+                class="flex-shrink-0"
               >
-                <span class="text-truncate">{{ item.company_name ?? item.raw?.company_name }}</span>
-                <VIcon icon="tabler-external-link" size="13" class="flex-shrink-0" />
-              </a>
+                <VImg
+                  v-if="item.logo_url ?? item.raw?.logo_url"
+                  :src="item.logo_url ?? item.raw?.logo_url"
+                  :alt="item.company_name ?? item.raw?.company_name"
+                  cover
+                />
+                <span v-else class="text-caption font-weight-bold">
+                  {{ getCompanyInitials(item) }}
+                </span>
+              </VAvatar>
 
-              <VTooltip
-                v-if="getPrimaryTenantBadge(item)"
-                :text="getPrimaryTenantBadge(item).tooltip"
-                location="top"
-              >
-                <template #activator="{ props: badgeTooltip }">
-                  <VChip
-                    v-bind="badgeTooltip"
-                    size="x-small"
-                    :color="getPrimaryTenantBadge(item).color"
-                    :variant="getPrimaryTenantBadge(item).variant"
-                    class="flex-shrink-0 font-weight-medium"
-                  >
-                    {{ getPrimaryTenantBadge(item).label }}
-                  </VChip>
-                </template>
-              </VTooltip>
+              <div class="d-flex align-center ga-2 overflow-hidden">
+                <a
+                  :href="getTenantUrl(item)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="font-weight-bold text-primary text-decoration-none d-inline-flex align-center ga-1 text-truncate"
+                >
+                  <span class="text-truncate">{{ item.company_name ?? item.raw?.company_name }}</span>
+                  <VIcon icon="tabler-external-link" size="13" class="flex-shrink-0" />
+                </a>
+
+                <VTooltip
+                  v-if="getPrimaryTenantBadge(item)"
+                  :text="getPrimaryTenantBadge(item).tooltip"
+                  location="top"
+                >
+                  <template #activator="{ props: badgeTooltip }">
+                    <VChip
+                      v-bind="badgeTooltip"
+                      size="x-small"
+                      :color="getPrimaryTenantBadge(item).color"
+                      :variant="getPrimaryTenantBadge(item).variant"
+                      class="flex-shrink-0 font-weight-medium"
+                    >
+                      {{ getPrimaryTenantBadge(item).label }}
+                    </VChip>
+                  </template>
+                </VTooltip>
+              </div>
             </div>
           </div>
         </template>
@@ -1149,72 +1098,19 @@ onUnmounted(() => {
               </template>
             </VTooltip>
 
-            <VTooltip v-if="isMasterContext" text="Ficha de licencia" location="top">
+            <VTooltip v-if="isMasterContext" text="Ficha de cliente" location="top">
               <template #activator="{ props: tipProps }">
                 <VBtn
                   v-bind="tipProps"
-                  icon="tabler-license"
+                  icon="tabler-settings"
                   variant="text"
                   color="primary"
                   size="small"
-                  aria-label="Ficha de licencia"
-                  @click="openLicenseDrawer(item)"
+                  aria-label="Ficha de cliente"
+                  @click="openClientDrawer(item)"
                 />
               </template>
             </VTooltip>
-
-            <VMenu location="bottom end">
-              <template #activator="{ props: menuProps }">
-                <VBtn
-                  v-bind="menuProps"
-                  icon="tabler-dots-vertical"
-                  variant="text"
-                  color="secondary"
-                  size="small"
-                  :loading="isReplicatingDemoId === (item.id ?? item.raw?.id)"
-                  aria-label="Más acciones"
-                />
-              </template>
-
-              <VList density="compact" min-width="220" class="py-1">
-                <template v-if="!isMasterRow(item)">
-                  <VListItem
-                    prepend-icon="tabler-mail-forward"
-                    title="Enviar correo de cobro"
-                    @click="openSendBillingEmailDialog(item)"
-                  />
-                  <VListItem
-                    :prepend-icon="(item.subscription_status ?? item.raw?.subscription_status) === 'suspended' ? 'tabler-lock-open' : 'tabler-lock'"
-                    :title="(item.subscription_status ?? item.raw?.subscription_status) === 'suspended' ? 'Reactivar licencia' : 'Suspender licencia'"
-                    @click="handleToggleSubscriptionStatus(item)"
-                  />
-                </template>
-
-                <VListItem
-                  prepend-icon="tabler-world"
-                  title="Gestionar dominios"
-                  @click="openManageDomainsDialog(item)"
-                />
-
-                <VListItem
-                  v-if="isDemoTenantRow(item)"
-                  prepend-icon="tabler-database-share"
-                  title="Replicar BD Demo"
-                  :disabled="Boolean(isReplicatingDemoId)"
-                  @click="handleReplicateDemo(item)"
-                />
-
-                <template v-if="!isMasterRow(item)">
-                  <VDivider class="my-1" />
-                  <VListItem
-                    prepend-icon="tabler-trash"
-                    title="Eliminar empresa"
-                    base-color="error"
-                    @click="confirmDeleteTenant(item)"
-                  />
-                </template>
-              </VList>
-            </VMenu>
           </div>
         </template>
 
@@ -1266,12 +1162,6 @@ onUnmounted(() => {
       @saved="refreshAll"
     />
 
-    <SaasTenantDomainsDialog
-      v-model="isManageDomainsDialogOpen"
-      :tenant="tenantForDomains"
-      @updated="handleDomainsUpdated"
-    />
-
     <SaasLinkOrphanDialog
       v-model="isLinkDialogOpen"
       :tenant="tenantToLink"
@@ -1284,18 +1174,14 @@ onUnmounted(() => {
       @deleted="refreshAll"
     />
 
-    <SaasBillingEmailDialog
-      v-model="isSendBillingEmailDialogOpen"
-      :tenant="billingEmailTarget"
-      @sent="fetchTenants"
-    />
-
-    <SaasLicenseDrawer
-      v-model="isLicenseDrawerOpen"
-      :tenant-id="licenseDrawerTenantId"
+    <SaasClientDrawer
+      v-model="isClientDrawerOpen"
+      :tenant-id="clientDrawerTenantId"
+      :tenant-row="clientDrawerTenantRow"
       :plans="saasPlans"
       :sellers="saasSellers"
       @saved="refreshAll"
+      @request-delete="confirmDeleteTenant"
     />
   </div>
 </template>

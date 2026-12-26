@@ -1555,6 +1555,10 @@ Route::prefix('central/tenants')->middleware(['auth:sanctum', 'master_context', 
         ->middleware('can:create,App\Models\Tenant');
     Route::patch('/{id}/billing', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'updateBilling'])
         ->middleware('can:update,App\Models\Tenant');
+    Route::post('/{id}/logo', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'uploadLogo'])
+        ->middleware('can:update,App\Models\Tenant');
+    Route::delete('/{id}/logo', [\App\Http\Controllers\Api\Central\TenantManagementController::class, 'deleteLogo'])
+        ->middleware('can:update,App\Models\Tenant');
     Route::patch('/{tenantId}/status', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'toggleStatus'])
         ->middleware('can:changeStatus,App\Models\SaasSubscription');
     Route::post('/{tenantId}/regenerate-key', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'regenerateKey'])

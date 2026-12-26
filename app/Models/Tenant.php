@@ -65,6 +65,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             'id',
             'parent_tenant_id',
             'company_name',
+            'logo_path',
             'branch_code',
             'branch_address',
             'branch_phone',

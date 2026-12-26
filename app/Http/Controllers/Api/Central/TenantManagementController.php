@@ -10,6 +10,7 @@ use App\Http\Requests\Central\CreateTenantRequest;
 use App\Http\Requests\Central\LinkTenantRequest;
 use App\Http\Requests\Central\StoreExternalTenantRequest;
 use App\Http\Requests\Central\UpdateTenantBillingRequest;
+use App\Http\Requests\Central\UploadTenantLogoRequest;
 use App\Http\Resources\TenantResource;
 use App\Models\Tenant;
 use App\Services\Tenancy\TenantManagementService;
@@ -146,6 +147,48 @@ class TenantManagementController extends Controller
 
             return response()->json([
                 'message' => 'Error al vincular la empresa: ' . $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Subir o reemplazar el logo del cliente para uso exclusivo en consola SaaS.
+     */
+    public function uploadLogo(UploadTenantLogoRequest $request, string $id): JsonResponse
+    {
+        try {
+            $tenant = $this->managementService->uploadLogo($id, $request->file('logo'));
+
+            return response()->json([
+                'message' => 'Logo actualizado exitosamente.',
+                'data' => new TenantResource($tenant),
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error("Error subiendo logo del tenant {$id}: " . $e->getMessage());
+
+            return response()->json([
+                'message' => 'Error al subir el logo: ' . $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Eliminar el logo del cliente de la consola SaaS.
+     */
+    public function deleteLogo(string $id): JsonResponse
+    {
+        try {
+            $tenant = $this->managementService->deleteLogo($id);
+
+            return response()->json([
+                'message' => 'Logo eliminado exitosamente.',
+                'data' => new TenantResource($tenant),
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error("Error eliminando logo del tenant {$id}: " . $e->getMessage());
+
+            return response()->json([
+                'message' => 'Error al eliminar el logo: ' . $e->getMessage(),
             ], 422);
         }
     }

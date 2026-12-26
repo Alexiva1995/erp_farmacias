@@ -6,10 +6,12 @@ namespace App\Services\Tenancy;
 
 use App\Http\Resources\TenantResource;
 use App\Models\Tenant;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Stancl\Tenancy\Database\Models\Domain;
 
 class TenantManagementService
@@ -91,6 +93,10 @@ class TenantManagementService
             'tenants.updated_at',
             'tenants.deleted_at',
         ];
+
+        if (Schema::connection($centralConn)->hasColumn('tenants', 'logo_path')) {
+            $selectColumns[] = 'tenants.logo_path';
+        }
 
         if ($hasInvoicesTable) {
             $selectColumns[] = DB::raw('COALESCE(inv_stats.open_invoices_count, 0) as open_invoices_count');
@@ -670,6 +676,47 @@ class TenantManagementService
         }
 
         return $tenant;
+    }
+
+    /**
+     * Subir o reemplazar el logo de un tenant para visualización exclusiva en consola SaaS.
+     */
+    public function uploadLogo(string $tenantId, UploadedFile $file): Tenant
+    {
+        $centralConn = $this->centralConnection();
+        $tenant = Tenant::on($centralConn)->findOrFail($tenantId);
+
+        if (!empty($tenant->logo_path) && !str_starts_with((string) $tenant->logo_path, 'http')) {
+            Storage::disk('public')->delete((string) $tenant->logo_path);
+        }
+
+        $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'png');
+        $directory = "tenants/{$tenant->id}";
+        $filename = 'logo-' . time() . ".{$extension}";
+        $path = $file->storeAs($directory, $filename, 'public');
+
+        $tenant->logo_path = $path;
+        $tenant->save();
+
+        return $tenant->fresh(['domains:id,domain,tenant_id', 'seller:id,code,name,is_active', 'subscription']);
+    }
+
+    /**
+     * Eliminar el logo de un tenant de la consola SaaS.
+     */
+    public function deleteLogo(string $tenantId): Tenant
+    {
+        $centralConn = $this->centralConnection();
+        $tenant = Tenant::on($centralConn)->findOrFail($tenantId);
+
+        if (!empty($tenant->logo_path) && !str_starts_with((string) $tenant->logo_path, 'http')) {
+            Storage::disk('public')->delete((string) $tenant->logo_path);
+        }
+
+        $tenant->logo_path = null;
+        $tenant->save();
+
+        return $tenant->fresh(['domains:id,domain,tenant_id', 'seller:id,code,name,is_active', 'subscription']);
     }
 
     /**

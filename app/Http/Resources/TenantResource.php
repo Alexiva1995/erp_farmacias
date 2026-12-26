@@ -87,6 +87,11 @@ class TenantResource extends JsonResource
         return [
             'id' => $this->id,
             'company_name' => $this->company_name ?? $this->id,
+            'logo_url' => !empty($this->logo_path)
+                ? (str_starts_with((string) $this->logo_path, 'http')
+                    ? (string) $this->logo_path
+                    : \Illuminate\Support\Facades\Storage::disk('public')->url((string) $this->logo_path))
+                : null,
             'database' => $isRemote ? null : $this->database()->getName(),
             'is_remote' => $isRemote,
             'is_master' => $isMaster,
