@@ -100,6 +100,17 @@ const isVitalclinicFtp = computed(() => {
   return host.includes("vitalclinic") || name.includes("vitalclinic") || Number(props.supplier?.id) === 1009;
 });
 const vitalclinicClientCode = ref("");
+const isDromegaFtp = computed(() => {
+  if (!isFtp.value || isMasterContext.value) return false;
+  const host = String(form.value.host || masterTemplatesMap.value[form.value.type]?.host || "").toLowerCase();
+  const name = String(props.supplier?.name || "").toLowerCase();
+  return host.includes("dromega")
+    || name.includes("dromega")
+    || name.includes("drogueria mega")
+    || name.includes("droguería mega")
+    || [9, 15, 38, 1005].includes(Number(props.supplier?.id));
+});
+const dromegaClientCode = ref("");
 
 const extractClientCodeFromInvoicePath = (invoicePath) => {
   const parts = String(invoicePath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").split("/");
@@ -160,6 +171,7 @@ const loadFormForType = (type) => {
     showPassword.value = false;
     lastConnection.value = existing.last_connection ?? null;
     vitalclinicClientCode.value = existing.client_code || extractClientCodeFromInvoicePath(form.value.invoice_path);
+    dromegaClientCode.value = existing.client_code || extractClientCodeFromInvoicePath(form.value.invoice_path);
   } else {
     form.value = getDefaultFormForType(type);
     hasExistingPassword.value = false;
@@ -168,6 +180,7 @@ const loadFormForType = (type) => {
     showPassword.value = false;
     lastConnection.value = null;
     vitalclinicClientCode.value = extractClientCodeFromInvoicePath(form.value.invoice_path);
+    dromegaClientCode.value = extractClientCodeFromInvoicePath(form.value.invoice_path);
   }
   testResult.value = null;
 };
@@ -329,6 +342,11 @@ const saveConfig = async () => {
     if (!form.value.path || form.value.path === "Articulos.txt") {
       form.value.path = "Existencia/inventario.txt";
     }
+  }
+
+  if (isDromegaFtp.value) {
+    const cleanDromegaCode = String(dromegaClientCode.value || "").trim();
+    form.value.client_code = cleanDromegaCode || null;
   }
 
   saving.value = true;
@@ -756,6 +774,18 @@ watch(
                       prepend-inner-icon="tabler-id-badge-2"
                       :error-messages="errors.vitalclinic_client_code"
                       hint="Se usará para los archivos de pedido (0001P000001.txt) y carpeta Facturas/0001"
+                      persistent-hint
+                    />
+                  </VCol>
+                  <VCol v-if="isDromegaFtp" cols="12" md="6">
+                    <AppTextField
+                      v-model="dromegaClientCode"
+                      label="Código de Cliente Dromega (Opcional)"
+                      placeholder="Ej: 7586"
+                      maxlength="20"
+                      prepend-inner-icon="tabler-id-badge-2"
+                      :error-messages="errors.client_code"
+                      hint="Úsalo cuando el usuario FTP sea diferente al código de cliente para ubicar el inventario y facturas."
                       persistent-hint
                     />
                   </VCol>

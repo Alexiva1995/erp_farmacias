@@ -172,6 +172,13 @@ class SupplierConnectionService
                 throw new Exception("No se pudo listar el directorio raíz del servidor FTP (verifique la ruta configurada en la conexión).");
             }
 
+            $isDromega = str_contains(strtolower($connection->host ?? ''), 'dromega')
+                || str_contains(strtolower($connection->supplier?->name ?? ''), 'dromega')
+                || str_contains(strtolower($connection->supplier?->name ?? ''), 'drogueria mega')
+                || str_contains(strtolower($connection->supplier?->name ?? ''), 'droguería mega')
+                || in_array((int) $connection->supplier_id, [9, 15, 38, 1005], true);
+            $clientCode = trim((string) ($connection->client_code ?? ''));
+
             $inventoryFiles = array_filter($files, function ($file) {
                 $name = strtolower(basename((string) $file));
                 return str_starts_with($name, 'inventario') && str_ends_with($name, '.txt');
@@ -184,8 +191,43 @@ class SupplierConnectionService
 
             $latestFile = $inventoryFiles[0] ?? null;
 
+            // Respaldo para DROMEGA cuando el usuario FTP difiere del código de cliente o el archivo está en subcarpeta
+            if ((!is_string($latestFile) || trim($latestFile) === '') && $isDromega) {
+                $fallbackDirs = [];
+                if ($clientCode !== '') {
+                    $fallbackDirs[] = '/' . $clientCode;
+                    $fallbackDirs[] = '/' . $clientCode . '/Existencia';
+                    $fallbackDirs[] = '/Existencia/' . $clientCode;
+                }
+                $fallbackDirs[] = '/Existencia';
+
+                foreach ($fallbackDirs as $dir) {
+                    $dirFiles = @ftp_nlist($ftp, $dir);
+                    if (!is_array($dirFiles) || empty($dirFiles)) {
+                        continue;
+                    }
+                    $dirInventoryFiles = array_filter($dirFiles, function ($file) {
+                        $name = strtolower(basename((string) $file));
+                        return str_starts_with($name, 'inventario') && str_ends_with($name, '.txt');
+                    });
+                    if (!empty($dirInventoryFiles)) {
+                        usort($dirInventoryFiles, function ($a, $b) {
+                            return strcmp((string) $b, (string) $a);
+                        });
+                        $candidate = (string) $dirInventoryFiles[0];
+                        $latestFile = str_starts_with($candidate, '/')
+                            ? $candidate
+                            : rtrim($dir, '/') . '/' . basename($candidate);
+                        break;
+                    }
+                }
+            }
+
             if (!is_string($latestFile) || trim($latestFile) === '') {
-                throw new Exception("No se encontró archivo de inventario en la raíz del FTP.");
+                $hint = $isDromega
+                    ? ' Si tu usuario FTP es diferente al código de cliente, configura el campo "Código de Cliente Dromega" en la conexión del proveedor.'
+                    : '';
+                throw new Exception("No se encontró archivo de inventario en la raíz del FTP." . $hint);
             }
 
             if (@ftp_get($ftp, $tempFile, $latestFile, FTP_BINARY)) {

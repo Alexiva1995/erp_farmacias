@@ -97,14 +97,17 @@ class DromegaFtpService implements DromegaFtpServiceInterface
             throw new Exception("Faltan las credenciales FTP de DROMEGA (usuario o contraseña vacíos).");
         }
 
-        // Extraer código de cliente de 4 dígitos (ej. 7586)
-        $clientCode = '7586';
-        if (!empty($connection?->invoice_path)) {
+        // Extraer código de cliente (priorizar client_code configurado cuando difiere del usuario FTP)
+        $clientCode = trim((string) ($connection?->client_code ?? ''));
+        if ($clientCode === '' && !empty($connection?->invoice_path)) {
             $parts = explode('/', trim($connection->invoice_path, '/'));
             $lastPart = end($parts);
             if (!empty($lastPart) && is_numeric($lastPart)) {
                 $clientCode = $lastPart;
             }
+        }
+        if ($clientCode === '') {
+            $clientCode = '7586';
         }
         $clientCode = str_pad(substr((string) $clientCode, 0, 4), 4, '0', STR_PAD_LEFT);
 
