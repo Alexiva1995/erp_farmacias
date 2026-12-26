@@ -26,4 +26,4 @@ Route::get('{any?}', function ($any = null) {
     }
 
     return view('application', compact('seoTitle', 'seoDescription'));
-})->where('any', '.*');
+})->where('any', '^(?!tenancy/assets(?:/|$)|storage(?:/|$)|api(?:/|$)).*$');

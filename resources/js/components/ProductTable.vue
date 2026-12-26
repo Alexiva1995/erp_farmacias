@@ -472,7 +472,17 @@ defineExpose({
                 :src="item.photo_url"
                 :alt="item.name"
                 contain
-              />
+              >
+                <template #error>
+                  <div class="d-flex align-center justify-center fill-height">
+                    <v-icon
+                      icon="tabler-photo-off"
+                      size="18"
+                      color="grey"
+                    />
+                  </div>
+                </template>
+              </v-img>
               <v-icon
                 v-else
                 icon="tabler-photo-off"

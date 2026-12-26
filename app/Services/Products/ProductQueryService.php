@@ -1247,7 +1247,9 @@ class ProductQueryService
                 return;
             }
 
-            $masterBaseUrl = rtrim((string) config('app.url'), '/');
+            $masterBaseUrl = (app()->bound('request') && request()->getHost() !== '')
+                ? rtrim(request()->getSchemeAndHttpHost(), '/')
+                : rtrim((string) config('app.url'), '/');
 
             $masterPhotos = \Illuminate\Support\Facades\DB::connection('master_catalog')
                 ->table('products')
