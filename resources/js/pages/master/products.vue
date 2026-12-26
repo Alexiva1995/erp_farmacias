@@ -151,69 +151,49 @@ onUnmounted(() => {
 
 <template>
   <div>
-    <v-alert
-      type="info"
-      variant="tonal"
-      color="primary"
-      density="compact"
-      class="mb-4"
-      border="start"
-    >
-      <div class="d-flex align-center justify-space-between flex-wrap gap-2">
-        <div>
-          <strong>CATÁLOGO MAESTRO GLOBAL (tovaerp_master) — Inventario</strong>
-          <span class="text-body-2 ms-2">
-            Los productos se propagan automáticamente a los tenants y las imágenes se sincronizan en segundo plano.
-          </span>
-        </div>
-        <div class="d-flex align-center gap-2 flex-wrap">
-          <v-btn
-            color="primary"
-            variant="outlined"
-            size="small"
-            prepend-icon="tabler-adjustments-check"
-            @click="normalizationDialogOpen = true"
-          >
-            Estado Normalización
-          </v-btn>
-          <v-btn
-            color="primary"
-            variant="flat"
-            size="small"
-            prepend-icon="tabler-refresh"
-            :loading="homologating || isJobActive"
-            :disabled="homologating || isJobActive"
-            @click="consolidateAndHomologate"
-          >
-            {{ homologationButtonLabel }}
-          </v-btn>
-          <v-chip
-            color="primary"
-            size="small"
-            variant="flat"
-          >
-            MASTER
-          </v-chip>
-        </div>
-      </div>
-    </v-alert>
-
-    <InventoryProductsPage :key="refreshKey" :is-master="true" />
+    <InventoryProductsPage
+      :key="refreshKey"
+      :is-master="true"
+      :is-homologating="homologating || isJobActive"
+      :homologation-tooltip="homologationButtonLabel"
+      @open-normalization="normalizationDialogOpen = true"
+      @consolidate-homologate="consolidateAndHomologate"
+    />
 
     <!-- Modal de resultado de Consolidación y Homologación Global -->
-    <v-dialog v-model="homologationDialog.show" max-width="820" scrollable>
-      <v-card rounded="lg">
-        <v-card-title class="d-flex align-center justify-space-between pa-4 border-b">
-          <div class="d-flex align-center ga-2">
-            <v-icon
-              :icon="homologationDialog.success ? 'tabler-circle-check' : 'tabler-alert-triangle'"
-              :color="homologationDialog.success ? 'success' : 'error'"
+    <v-dialog v-model="homologationDialog.show" max-width="860" scrollable>
+      <v-card class="rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column">
+        <v-card-title class="pa-0 flex-shrink-0">
+          <div class="header-gradient px-5 py-3 d-flex align-center shadow-sm">
+            <v-avatar
+              color="white"
+              variant="flat"
+              size="40"
+              class="me-3 elevation-1 rounded-lg"
+            >
+              <v-icon
+                :icon="homologationDialog.success ? 'tabler-circle-check' : 'tabler-alert-triangle'"
+                size="22"
+              />
+            </v-avatar>
+            <div class="d-flex flex-column">
+              <h2 class="text-h6 font-weight-black text-white mb-0 text-uppercase">
+                Resultado de Homologación Master
+              </h2>
+              <span class="text-white opacity-75 text-caption font-weight-bold text-uppercase">
+                Consolidación global de catálogo y trazabilidad por tenant
+              </span>
+            </div>
+            <v-spacer />
+            <v-btn
+              icon="tabler-x"
+              variant="tonal"
+              color="white"
+              size="small"
+              class="rounded-lg"
+              @click="homologationDialog.show = false"
             />
-            <span class="text-subtitle-1 font-weight-bold">
-              Resultado de Actualización y Homologación Master
-            </span>
           </div>
-          <v-btn icon="tabler-x" variant="text" size="small" @click="homologationDialog.show = false" />
         </v-card-title>
 
         <v-card-text class="pa-4">

@@ -196,28 +196,56 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <v-dialog v-model="dialogOpen" max-width="880" scrollable>
-    <v-card rounded="lg">
-      <v-card-title class="d-flex align-center justify-space-between pa-4 border-b">
-        <div class="d-flex align-center ga-2">
-          <v-icon icon="tabler-adjustments-check" color="primary" />
-          <span class="text-subtitle-1 font-weight-bold">
-            Estado de Normalización — Catálogo Maestro
-          </span>
-        </div>
-        <div class="d-flex align-center ga-2">
-          <v-btn
-            icon="tabler-refresh"
-            variant="text"
-            size="small"
-            :loading="loading"
-            @click="fetchStatus(false)"
-          />
-          <v-btn icon="tabler-x" variant="text" size="small" @click="dialogOpen = false" />
+  <v-dialog v-model="dialogOpen" max-width="920" scrollable>
+    <v-card class="rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column">
+      <!-- Cabecera estándar del sistema -->
+      <v-card-title class="pa-0 flex-shrink-0">
+        <div class="header-gradient px-5 py-3 d-flex align-center shadow-sm">
+          <v-avatar
+            color="white"
+            variant="flat"
+            size="40"
+            class="me-3 elevation-1 rounded-lg"
+          >
+            <v-icon icon="tabler-adjustments-check" size="22" />
+          </v-avatar>
+          <div class="d-flex flex-column">
+            <h2 class="text-h6 font-weight-black text-white mb-0 text-uppercase">
+              Estado de Normalización
+            </h2>
+            <span class="text-white opacity-75 text-caption font-weight-bold text-uppercase">
+              Catálogo Maestro Global (tovaerp_master)
+            </span>
+          </div>
+          <v-spacer />
+          <div class="d-flex align-center ga-2">
+            <v-btn
+              icon="tabler-refresh"
+              variant="tonal"
+              color="white"
+              size="small"
+              class="rounded-lg"
+              :loading="loading"
+              @click="fetchStatus(false)"
+            />
+            <v-btn
+              icon="tabler-x"
+              variant="tonal"
+              color="white"
+              size="small"
+              class="rounded-lg"
+              @click="dialogOpen = false"
+            />
+          </div>
         </div>
       </v-card-title>
 
-      <v-tabs v-model="activeTab" color="primary" class="border-b px-4">
+      <v-tabs
+        v-model="activeTab"
+        color="primary"
+        density="comfortable"
+        class="border-b px-5 bg-var-theme-background"
+      >
         <v-tab value="images" prepend-icon="tabler-photo-check">
           Imágenes
         </v-tab>
@@ -235,94 +263,109 @@ onUnmounted(() => {
         </v-tab>
       </v-tabs>
 
-      <v-card-text class="pa-4">
+      <v-card-text class="pa-5">
         <v-skeleton-loader v-if="loading && !statusData.images" type="article" />
 
         <v-window v-else v-model="activeTab">
           <!-- TAB 1: IMÁGENES -->
           <v-window-item value="images">
-            <div v-if="statusData.images">
-              <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-4">
-                <v-chip :color="imageStatusBadge.color" variant="tonal" size="small" class="font-weight-bold">
+            <div v-if="statusData.images" class="d-flex flex-column ga-5">
+              <!-- Estado general -->
+              <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+                <v-chip
+                  :color="imageStatusBadge.color"
+                  variant="tonal"
+                  size="small"
+                  class="font-weight-bold"
+                >
                   {{ imageStatusBadge.label }}
                 </v-chip>
-                <span class="text-caption text-medium-emphasis">
+                <span class="text-body-2 text-medium-emphasis">
                   Ciclos completados: <strong>{{ statusData.images.cycles_completed }}</strong>
                   <template v-if="statusData.images.last_cycle_completed_at">
-                    | Último ciclo: {{ formatDate(statusData.images.last_cycle_completed_at) }}
+                    · Último: {{ formatDate(statusData.images.last_cycle_completed_at) }}
                   </template>
                 </span>
               </div>
 
-              <v-row class="mb-4">
+              <!-- Indicadores clave -->
+              <v-row dense>
                 <v-col cols="6" sm="3">
-                  <v-card variant="tonal" color="primary" class="pa-3 text-center">
-                    <div class="text-h6 font-weight-bold">{{ statusData.images.total_products }}</div>
-                    <div class="text-caption">Total Productos</div>
+                  <v-card variant="tonal" color="primary" rounded="lg" class="pa-4 text-center h-100">
+                    <div class="text-h5 font-weight-bold">{{ statusData.images.total_products }}</div>
+                    <div class="text-caption font-weight-medium mt-1">Total Productos</div>
                   </v-card>
                 </v-col>
                 <v-col cols="6" sm="3">
-                  <v-card variant="tonal" color="success" class="pa-3 text-center">
-                    <div class="text-h6 font-weight-bold">
+                  <v-card variant="tonal" color="success" rounded="lg" class="pa-4 text-center h-100">
+                    <div class="text-h5 font-weight-bold">
                       {{ statusData.images.with_image }}
-                      <span class="text-caption">({{ statusData.images.coverage_percent }}%)</span>
                     </div>
-                    <div class="text-caption">Con Imagen</div>
+                    <div class="text-caption font-weight-medium mt-1">
+                      Con Imagen ({{ statusData.images.coverage_percent }}%)
+                    </div>
                   </v-card>
                 </v-col>
                 <v-col cols="6" sm="3">
-                  <v-card variant="tonal" color="warning" class="pa-3 text-center">
-                    <div class="text-h6 font-weight-bold">{{ statusData.images.pending_in_cycle }}</div>
-                    <div class="text-caption">Pendientes en Ciclo</div>
+                  <v-card variant="tonal" color="warning" rounded="lg" class="pa-4 text-center h-100">
+                    <div class="text-h5 font-weight-bold">{{ statusData.images.pending_in_cycle }}</div>
+                    <div class="text-caption font-weight-medium mt-1">Pendientes en Ciclo</div>
                   </v-card>
                 </v-col>
                 <v-col cols="6" sm="3">
-                  <v-card variant="tonal" color="secondary" class="pa-3 text-center">
-                    <div class="text-h6 font-weight-bold">{{ statusData.images.checked_not_found }}</div>
-                    <div class="text-caption">Revisados Sin Foto</div>
+                  <v-card variant="tonal" color="secondary" rounded="lg" class="pa-4 text-center h-100">
+                    <div class="text-h5 font-weight-bold">{{ statusData.images.checked_not_found }}</div>
+                    <div class="text-caption font-weight-medium mt-1">Revisados Sin Foto</div>
                   </v-card>
                 </v-col>
               </v-row>
 
-              <div class="mb-4">
-                <div class="d-flex justify-space-between text-caption mb-1">
-                  <span>Progreso del ciclo actual (sin re-consultar no encontrados)</span>
-                  <strong>{{ statusData.images.cycle_progress_percent }}%</strong>
+              <!-- Progreso del ciclo -->
+              <v-card variant="outlined" rounded="lg" class="pa-4">
+                <div class="d-flex justify-space-between align-center text-body-2 mb-2">
+                  <span class="font-weight-medium">Progreso del ciclo actual (sin re-consultar no encontrados)</span>
+                  <strong class="text-primary">{{ statusData.images.cycle_progress_percent }}%</strong>
                 </div>
                 <v-progress-linear
                   :model-value="statusData.images.cycle_progress_percent"
                   :color="statusData.images.cycle_completed ? 'success' : 'primary'"
-                  height="10"
+                  height="8"
                   rounded
                 />
-                <div class="text-caption text-medium-emphasis mt-1">
-                  Productos sin código de barras válido (excluidos del ciclo): {{ statusData.images.without_barcode }}
+                <div class="text-caption text-medium-emphasis mt-2">
+                  Productos sin código de barras válido (excluidos del ciclo):
+                  <strong>{{ statusData.images.without_barcode }}</strong>
                 </div>
-              </div>
+              </v-card>
 
+              <!-- Resultado último lote -->
               <v-alert
                 v-if="statusData.images.last_run_stats"
                 type="info"
                 variant="tonal"
-                density="compact"
-                class="mb-4"
+                density="comfortable"
+                rounded="lg"
               >
-                <div class="text-caption">
+                <div class="text-body-2">
                   <strong>Último lote ({{ formatDate(statusData.images.finished_at) }}):</strong>
-                  Procesados: {{ statusData.images.last_run_stats.processed }} |
-                  Descargadas: {{ statusData.images.last_run_stats.updated }} |
-                  No encontradas: {{ statusData.images.last_run_stats.not_found }} |
-                  Errores: {{ statusData.images.last_run_stats.errors }}
+                  Procesados: <strong>{{ statusData.images.last_run_stats.processed }}</strong> ·
+                  Descargadas: <strong>{{ statusData.images.last_run_stats.updated }}</strong> ·
+                  No encontradas: <strong>{{ statusData.images.last_run_stats.not_found }}</strong> ·
+                  Errores: <strong>{{ statusData.images.last_run_stats.errors }}</strong>
                 </div>
               </v-alert>
 
-              <v-row align="center" class="pt-2 border-t">
+              <v-divider />
+
+              <!-- Controles manuales -->
+              <v-row align="center" dense>
                 <v-col cols="12" sm="4">
                   <v-select
                     v-model="imageBatchLimit"
                     :items="imageBatchOptions"
                     label="Tamaño de lote manual"
                     density="compact"
+                    variant="outlined"
                     hide-details
                   />
                 </v-col>
@@ -330,7 +373,6 @@ onUnmounted(() => {
                   <v-btn
                     color="secondary"
                     variant="outlined"
-                    size="small"
                     prepend-icon="tabler-rotate"
                     :loading="resettingCycle"
                     :disabled="isImageRunning || resettingCycle"
@@ -341,7 +383,6 @@ onUnmounted(() => {
                   <v-btn
                     color="primary"
                     variant="flat"
-                    size="small"
                     prepend-icon="tabler-player-play"
                     :loading="triggeringImages || isImageRunning"
                     :disabled="triggeringImages || isImageRunning || statusData.images.pending_in_cycle === 0"
@@ -356,68 +397,77 @@ onUnmounted(() => {
 
           <!-- TAB 2: NOMBRES -->
           <v-window-item value="names">
-            <div v-if="statusData.names">
-              <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-4">
-                <v-chip :color="nameStatusBadge.color" variant="tonal" size="small" class="font-weight-bold">
+            <div v-if="statusData.names" class="d-flex flex-column ga-5">
+              <!-- Estado general -->
+              <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+                <v-chip
+                  :color="nameStatusBadge.color"
+                  variant="tonal"
+                  size="small"
+                  class="font-weight-bold"
+                >
                   {{ nameStatusBadge.label }}
                 </v-chip>
-                <span class="text-caption text-medium-emphasis">
-                  Cron automático: cada 30 minutos (lotes de 60)
+                <span class="text-body-2 text-medium-emphasis">
+                  Cron automático: cada <strong>30 minutos</strong> (lotes de 60)
                 </span>
               </div>
 
-              <v-row class="mb-4">
+              <!-- Indicadores clave -->
+              <v-row dense>
                 <v-col cols="6" sm="3">
-                  <v-card variant="tonal" color="primary" class="pa-3 text-center">
-                    <div class="text-h6 font-weight-bold">{{ statusData.names.total_products }}</div>
-                    <div class="text-caption">Total Maestro</div>
+                  <v-card variant="tonal" color="primary" rounded="lg" class="pa-4 text-center h-100">
+                    <div class="text-h5 font-weight-bold">{{ statusData.names.total_products }}</div>
+                    <div class="text-caption font-weight-medium mt-1">Total Maestro</div>
                   </v-card>
                 </v-col>
                 <v-col cols="6" sm="3">
-                  <v-card variant="tonal" color="success" class="pa-3 text-center">
-                    <div class="text-h6 font-weight-bold">{{ statusData.names.locked_count }}</div>
-                    <div class="text-caption">Curados / Protegidos</div>
+                  <v-card variant="tonal" color="success" rounded="lg" class="pa-4 text-center h-100">
+                    <div class="text-h5 font-weight-bold">{{ statusData.names.locked_count }}</div>
+                    <div class="text-caption font-weight-medium mt-1">Curados / Protegidos</div>
                   </v-card>
                 </v-col>
                 <v-col cols="6" sm="3">
-                  <v-card variant="tonal" color="info" class="pa-3 text-center">
-                    <div class="text-h6 font-weight-bold">{{ statusData.names.analyzed_count }}</div>
-                    <div class="text-caption">Analizados</div>
+                  <v-card variant="tonal" color="info" rounded="lg" class="pa-4 text-center h-100">
+                    <div class="text-h5 font-weight-bold">{{ statusData.names.analyzed_count }}</div>
+                    <div class="text-caption font-weight-medium mt-1">Analizados</div>
                   </v-card>
                 </v-col>
                 <v-col cols="6" sm="3">
-                  <v-card variant="tonal" color="warning" class="pa-3 text-center">
-                    <div class="text-h6 font-weight-bold">{{ statusData.names.pending_to_analyze }}</div>
-                    <div class="text-caption">Pendientes por Analizar</div>
+                  <v-card variant="tonal" color="warning" rounded="lg" class="pa-4 text-center h-100">
+                    <div class="text-h5 font-weight-bold">{{ statusData.names.pending_to_analyze }}</div>
+                    <div class="text-caption font-weight-medium mt-1">Pendientes por Analizar</div>
                   </v-card>
                 </v-col>
               </v-row>
 
-              <div class="mb-4">
-                <div class="d-flex justify-space-between text-caption mb-1">
-                  <span>Progreso de análisis de nombres</span>
-                  <strong>{{ statusData.names.progress_percent }}%</strong>
+              <!-- Progreso de análisis -->
+              <v-card variant="outlined" rounded="lg" class="pa-4">
+                <div class="d-flex justify-space-between align-center text-body-2 mb-2">
+                  <span class="font-weight-medium">Progreso de análisis de nombres</span>
+                  <strong class="text-primary">{{ statusData.names.progress_percent }}%</strong>
                 </div>
                 <v-progress-linear
                   :model-value="statusData.names.progress_percent"
                   :color="statusData.names.cycle_completed ? 'success' : 'primary'"
-                  height="10"
+                  height="8"
                   rounded
                 />
-              </div>
+              </v-card>
 
-              <v-alert type="info" variant="tonal" density="compact" class="mb-4">
-                <div class="d-flex align-center justify-space-between flex-wrap ga-2">
-                  <div class="text-caption">
+              <!-- Solicitudes de cambio -->
+              <v-alert type="info" variant="tonal" density="comfortable" rounded="lg">
+                <div class="d-flex align-center justify-space-between flex-wrap ga-3">
+                  <div class="text-body-2">
                     <strong>Solicitudes de Cambio generadas:</strong>
-                    Pendientes: <strong>{{ statusData.names.change_requests?.pending ?? 0 }}</strong> |
-                    Aprobadas: <strong>{{ statusData.names.change_requests?.approved ?? 0 }}</strong> |
+                    Pendientes: <strong>{{ statusData.names.change_requests?.pending ?? 0 }}</strong> ·
+                    Aprobadas: <strong>{{ statusData.names.change_requests?.approved ?? 0 }}</strong> ·
                     Rechazadas: <strong>{{ statusData.names.change_requests?.rejected ?? 0 }}</strong>
                   </div>
                   <v-btn
                     color="primary"
                     variant="outlined"
-                    size="x-small"
+                    size="small"
                     prepend-icon="tabler-external-link"
                     @click="goToChangeRequests"
                   >
@@ -426,27 +476,32 @@ onUnmounted(() => {
                 </div>
               </v-alert>
 
+              <!-- Último lote -->
               <v-alert
                 v-if="statusData.names.last_run_stats"
                 type="success"
                 variant="tonal"
-                density="compact"
-                class="mb-4"
+                density="comfortable"
+                rounded="lg"
               >
-                <div class="text-caption">
+                <div class="text-body-2">
                   <strong>Último lote ({{ formatDate(statusData.names.finished_at) }}):</strong>
-                  Procesados: {{ statusData.names.last_run_stats.processed }} |
-                  Solicitudes creadas: {{ statusData.names.last_run_stats.requests_created }}
+                  Procesados: <strong>{{ statusData.names.last_run_stats.processed }}</strong> ·
+                  Solicitudes creadas: <strong>{{ statusData.names.last_run_stats.requests_created }}</strong>
                 </div>
               </v-alert>
 
-              <v-row align="center" class="pt-2 border-t">
+              <v-divider />
+
+              <!-- Controles manuales -->
+              <v-row align="center" dense>
                 <v-col cols="12" sm="4">
                   <v-select
                     v-model="nameBatchLimit"
                     :items="nameBatchOptions"
                     label="Cantidad por lote"
                     density="compact"
+                    variant="outlined"
                     hide-details
                   />
                 </v-col>
@@ -456,6 +511,7 @@ onUnmounted(() => {
                     :items="nameModeOptions"
                     label="Modo de normalización"
                     density="compact"
+                    variant="outlined"
                     hide-details
                   />
                 </v-col>
@@ -463,7 +519,6 @@ onUnmounted(() => {
                   <v-btn
                     color="primary"
                     variant="flat"
-                    size="small"
                     prepend-icon="tabler-sparkles"
                     :loading="triggeringNames || isNameRunning"
                     :disabled="triggeringNames || isNameRunning || statusData.names.pending_to_analyze === 0"
@@ -478,8 +533,10 @@ onUnmounted(() => {
         </v-window>
       </v-card-text>
 
-      <v-card-actions class="pa-4 border-t justify-end">
-        <v-btn variant="text" @click="dialogOpen = false">
+      <v-divider />
+
+      <v-card-actions class="pa-4 bg-var-theme-background justify-end">
+        <v-btn variant="outlined" color="secondary" @click="dialogOpen = false">
           Cerrar
         </v-btn>
       </v-card-actions>

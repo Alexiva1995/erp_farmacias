@@ -43,6 +43,8 @@ const props = defineProps({
   flat:               { type: Boolean, default: false },
   isDemoTenant:       { type: Boolean, default: false },
   isSyncingDemo:      { type: Boolean, default: false },
+  isHomologating:     { type: Boolean, default: false },
+  homologationTooltip:{ type: String,  default: "Actualizar y Homologar Tenants" },
 });
 
 const emit = defineEmits([
@@ -73,6 +75,8 @@ const emit = defineEmits([
   "bulk-toggle-active",
   "bulk-delete",
   "sync-demo-master",
+  "open-normalization",
+  "consolidate-homologate",
 ]);
 
 const stockOptions = [
@@ -474,6 +478,35 @@ onBeforeUnmount(() => {
     </template>
 
     <template #prepend-actions>
+      <!-- Botones redondos del Catálogo Maestro (Estado de Normalización y Homologación) -->
+      <VBtn
+        v-if="props.mode === 'master'"
+        icon
+        variant="tonal"
+        color="primary"
+        size="38"
+        rounded="circle"
+        @click="emit('open-normalization')"
+      >
+        <VIcon icon="tabler-adjustments-check" />
+        <VTooltip activator="parent" location="top">Estado de Normalización</VTooltip>
+      </VBtn>
+
+      <VBtn
+        v-if="props.mode === 'master'"
+        icon
+        variant="tonal"
+        color="primary"
+        size="38"
+        rounded="circle"
+        :loading="props.isHomologating"
+        :disabled="props.isHomologating"
+        @click="emit('consolidate-homologate')"
+      >
+        <VIcon icon="tabler-refresh" />
+        <VTooltip activator="parent" location="top">{{ props.homologationTooltip }}</VTooltip>
+      </VBtn>
+
       <!-- Toggle Densidad Tabla -->
       <VBtn
         v-if="props.mode === 'products'"

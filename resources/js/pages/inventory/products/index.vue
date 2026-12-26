@@ -20,7 +20,17 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  isHomologating: {
+    type: Boolean,
+    default: false,
+  },
+  homologationTooltip: {
+    type: String,
+    default: "Actualizar y Homologar Tenants",
+  },
 });
+
+const emit = defineEmits(["open-normalization", "consolidate-homologate"]);
 
 const authStore = useAuthStore();
 const brandingStore = useBrandingStore();
@@ -759,6 +769,8 @@ const handleSort = sortOptions => {
       :showAddButton="canCreate"
       :is-demo-tenant="isDemoTenant"
       :is-syncing-demo="isSyncingDemo"
+      :is-homologating="props.isHomologating"
+      :homologation-tooltip="props.homologationTooltip"
       @clear="handleClearFilters"
       @export="handleExport"
       @add-product="handleAddProduct"
@@ -766,6 +778,8 @@ const handleSort = sortOptions => {
       @bulk-toggle-active="handleBulkToggleActive"
       @bulk-delete="handleBulkDelete"
       @sync-demo-master="handleSyncDemoFromMaster"
+      @open-normalization="emit('open-normalization')"
+      @consolidate-homologate="emit('consolidate-homologate')"
     />
 
     <ProductTable
