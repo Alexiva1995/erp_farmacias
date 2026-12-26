@@ -43,7 +43,7 @@ class SaasSubscriptionResource extends JsonResource
         $logoUrl = !empty($logoPath)
             ? (str_starts_with((string) $logoPath, 'http')
                 ? (string) $logoPath
-                : \Illuminate\Support\Facades\Storage::disk('public')->url((string) $logoPath))
+                : '/api/public/tenants/' . urlencode((string) $this->tenant_id) . '/logo?v=' . substr(md5((string) $logoPath), 0, 8))
             : null;
 
         $domains = null;

@@ -679,6 +679,41 @@ class TenantManagementService
     }
 
     /**
+     * Resuelve la ruta absoluta del archivo de logo de un tenant en almacenamiento central o prefijado.
+     */
+    public function resolveLogoFilePath(string $tenantId): ?string
+    {
+        $centralConn = $this->centralConnection();
+        $tenant = Tenant::on($centralConn)->select(['id', 'logo_path'])->find($tenantId);
+        if (!$tenant || empty($tenant->logo_path)) {
+            return null;
+        }
+
+        $relativePath = ltrim(str_replace('\\', '/', (string) $tenant->logo_path), '/');
+        if (str_contains($relativePath, '..')) {
+            return null;
+        }
+
+        // Ruta central absoluta (inmune al prefijo de FilesystemTenancyBootstrapper)
+        $centralAbsolute = base_path('storage/app/public/' . $relativePath);
+        if (is_file($centralAbsolute)) {
+            return $centralAbsolute;
+        }
+
+        // Respaldo: archivo guardado previamente bajo el disco prefijado del tenant actual
+        try {
+            $diskPath = Storage::disk('public')->path($relativePath);
+            if (is_file($diskPath)) {
+                return $diskPath;
+            }
+        } catch (\Throwable) {
+            // Ignorar si el disco no está disponible
+        }
+
+        return null;
+    }
+
+    /**
      * Subir o reemplazar el logo de un tenant para visualización exclusiva en consola SaaS.
      */
     public function uploadLogo(string $tenantId, UploadedFile $file): Tenant
@@ -686,16 +721,19 @@ class TenantManagementService
         $centralConn = $this->centralConnection();
         $tenant = Tenant::on($centralConn)->findOrFail($tenantId);
 
-        if (!empty($tenant->logo_path) && !str_starts_with((string) $tenant->logo_path, 'http')) {
-            Storage::disk('public')->delete((string) $tenant->logo_path);
-        }
+        $this->deleteLogoFiles((string) ($tenant->logo_path ?? ''));
 
         $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'png');
-        $directory = "tenants/{$tenant->id}";
+        $relativeDir = "tenants/{$tenant->id}";
         $filename = 'logo-' . time() . ".{$extension}";
-        $path = $file->storeAs($directory, $filename, 'public');
+        $targetDir = base_path('storage/app/public/' . $relativeDir);
 
-        $tenant->logo_path = $path;
+        if (!is_dir($targetDir)) {
+            mkdir($targetDir, 0775, true);
+        }
+
+        $file->move($targetDir, $filename);
+        $tenant->logo_path = "{$relativeDir}/{$filename}";
         $tenant->save();
 
         return $tenant->fresh(['domains:id,domain,tenant_id', 'seller:id,code,name,is_active', 'subscription']);
@@ -709,14 +747,38 @@ class TenantManagementService
         $centralConn = $this->centralConnection();
         $tenant = Tenant::on($centralConn)->findOrFail($tenantId);
 
-        if (!empty($tenant->logo_path) && !str_starts_with((string) $tenant->logo_path, 'http')) {
-            Storage::disk('public')->delete((string) $tenant->logo_path);
-        }
+        $this->deleteLogoFiles((string) ($tenant->logo_path ?? ''));
 
         $tenant->logo_path = null;
         $tenant->save();
 
         return $tenant->fresh(['domains:id,domain,tenant_id', 'seller:id,code,name,is_active', 'subscription']);
+    }
+
+    /**
+     * Elimina el archivo de logo tanto en la ruta central como en el disco prefijado si existe.
+     */
+    protected function deleteLogoFiles(string $logoPath): void
+    {
+        if ($logoPath === '' || str_starts_with($logoPath, 'http')) {
+            return;
+        }
+
+        $relativePath = ltrim(str_replace('\\', '/', $logoPath), '/');
+        if (str_contains($relativePath, '..')) {
+            return;
+        }
+
+        $centralAbsolute = base_path('storage/app/public/' . $relativePath);
+        if (is_file($centralAbsolute)) {
+            @unlink($centralAbsolute);
+        }
+
+        try {
+            Storage::disk('public')->delete($relativePath);
+        } catch (\Throwable) {
+            // Ignorar si no existe o falla el borrado en disco prefijado
+        }
     }
 
     /**

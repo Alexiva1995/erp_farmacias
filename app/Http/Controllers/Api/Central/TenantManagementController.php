@@ -152,6 +152,21 @@ class TenantManagementController extends Controller
     }
 
     /**
+     * Servir el logo público de un cliente para visualización en consola SaaS.
+     */
+    public function showLogo(string $id): \Symfony\Component\HttpFoundation\Response
+    {
+        $filePath = $this->managementService->resolveLogoFilePath($id);
+        if (!$filePath) {
+            return response()->json(['message' => 'Logo no encontrado.'], 404);
+        }
+
+        return response()->file($filePath, [
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
+    }
+
+    /**
      * Subir o reemplazar el logo del cliente para uso exclusivo en consola SaaS.
      */
     public function uploadLogo(UploadTenantLogoRequest $request, string $id): JsonResponse

@@ -90,7 +90,7 @@ class TenantResource extends JsonResource
             'logo_url' => !empty($this->logo_path)
                 ? (str_starts_with((string) $this->logo_path, 'http')
                     ? (string) $this->logo_path
-                    : \Illuminate\Support\Facades\Storage::disk('public')->url((string) $this->logo_path))
+                    : '/api/public/tenants/' . urlencode((string) $this->id) . '/logo?v=' . substr(md5((string) $this->logo_path), 0, 8))
                 : null,
             'database' => $isRemote ? null : $this->database()->getName(),
             'is_remote' => $isRemote,
