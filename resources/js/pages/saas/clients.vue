@@ -841,19 +841,19 @@ onUnmounted(() => {
           <div class="py-2 saas-company-cell">
             <div class="d-flex align-center ga-3">
               <VAvatar
-                size="34"
+                size="52"
                 rounded="lg"
-                color="primary"
-                variant="tonal"
+                :color="(item.logo_url ?? item.raw?.logo_url) ? undefined : 'primary'"
+                :variant="(item.logo_url ?? item.raw?.logo_url) ? 'flat' : 'tonal'"
                 class="flex-shrink-0"
               >
                 <VImg
                   v-if="item.logo_url ?? item.raw?.logo_url"
                   :src="item.logo_url ?? item.raw?.logo_url"
                   :alt="item.company_name ?? item.raw?.company_name"
-                  cover
+                  contain
                 />
-                <span v-else class="text-caption font-weight-bold">
+                <span v-else class="text-body-2 font-weight-bold">
                   {{ getCompanyInitials(item) }}
                 </span>
               </VAvatar>

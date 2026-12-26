@@ -439,19 +439,19 @@ watch(
         <div class="d-flex align-start justify-space-between ga-3">
           <div class="d-flex align-center ga-3 overflow-hidden">
             <VAvatar
-              size="48"
+              size="72"
               rounded="lg"
-              color="primary"
-              variant="tonal"
+              :color="subscription?.logo_url ? undefined : 'primary'"
+              :variant="subscription?.logo_url ? 'flat' : 'tonal'"
               class="flex-shrink-0"
             >
               <VImg
                 v-if="subscription?.logo_url"
                 :src="subscription.logo_url"
                 :alt="subscription?.company_name || tenantId"
-                cover
+                contain
               />
-              <span v-else class="text-subtitle-1 font-weight-bold">
+              <span v-else class="text-h6 font-weight-bold">
                 {{ companyInitials }}
               </span>
             </VAvatar>
@@ -558,14 +558,19 @@ watch(
             >
               <div class="d-flex align-center justify-space-between ga-3 flex-wrap">
                 <div class="d-flex align-center ga-3">
-                  <VAvatar size="56" rounded="lg" color="primary" variant="tonal">
+                  <VAvatar
+                    size="84"
+                    rounded="lg"
+                    :color="subscription.logo_url ? undefined : 'primary'"
+                    :variant="subscription.logo_url ? 'flat' : 'tonal'"
+                  >
                     <VImg
                       v-if="subscription.logo_url"
                       :src="subscription.logo_url"
                       :alt="form.company_name || tenantId"
-                      cover
+                      contain
                     />
-                    <span v-else class="text-h6 font-weight-bold">
+                    <span v-else class="text-h5 font-weight-bold">
                       {{ companyInitials }}
                     </span>
                   </VAvatar>
