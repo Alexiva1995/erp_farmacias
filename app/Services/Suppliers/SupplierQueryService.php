@@ -303,17 +303,31 @@ class SupplierQueryService
     }
 
     /**
-     * Filtra ítems con código de barras válido y despacha Jobs asíncronos para registrarlos en el Master.
+     * Filtra ítems con código de barras válido y despacha Jobs asíncronos para registrarlos en el Master
+     * y actualizar el consolidado del último catálogo por proveedor y formato.
      *
      * @param array<int, array<string, mixed>> $batchRows
+     * @param array<int, string> $catalogFormats
      */
-    private function dispatchMasterCatalogSync(array $batchRows): void
+    private function dispatchMasterCatalogSync(array $batchRows, ?Supplier $supplier = null, array $catalogFormats = []): void
     {
         try {
             $syncService = app(\App\Services\Catalog\SyncProductSuppliersToMasterService::class);
             $masterItems = [];
+            $detectedFormats = [];
+            $latestCatalogDate = null;
 
             foreach ($batchRows as $row) {
+                $fmt = !empty($row['catalog_format']) ? (string) $row['catalog_format'] : 'primary';
+                $detectedFormats[$fmt] = true;
+
+                if (!empty($row['connection_date'])) {
+                    $connDate = (string) $row['connection_date'];
+                    if ($latestCatalogDate === null || $connDate > $latestCatalogDate) {
+                        $latestCatalogDate = $connDate;
+                    }
+                }
+
                 $barcode = $syncService->normalizeBarcode($row['barcode_match'] ?? null);
                 $name = trim((string) ($row['name'] ?? ''));
 
@@ -331,12 +345,28 @@ class SupplierQueryService
                 }
             }
 
-            if (empty($masterItems)) {
-                return;
+            if (!empty($masterItems)) {
+                foreach (array_chunk(array_values($masterItems), 500) as $chunk) {
+                    \App\Jobs\SyncProductSuppliersToMasterJob::dispatch($chunk);
+                }
             }
 
-            foreach (array_chunk(array_values($masterItems), 500) as $chunk) {
-                \App\Jobs\SyncProductSuppliersToMasterJob::dispatch($chunk);
+            // Despachar actualización consolidada del último catálogo de ofertas hacia tovaerp_master
+            $formatsToSync = !empty($catalogFormats)
+                ? array_values(array_unique(array_filter($catalogFormats)))
+                : array_keys($detectedFormats);
+
+            if ($supplier && !empty($formatsToSync)) {
+                $tenantId = function_exists('tenant') && tenant() ? (string) tenant('id') : null;
+                $sourceBranch = $tenantId ?: (string) config('database.connections.' . config('database.default') . '.database', '');
+
+                \App\Jobs\SyncSupplierOffersToMasterJob::dispatch(
+                    localSupplierId: (int) $supplier->id,
+                    catalogFormats: $formatsToSync,
+                    catalogDate: $latestCatalogDate ?: now()->toDateTimeString(),
+                    sourceBranch: $sourceBranch,
+                    tenantId: $tenantId
+                );
             }
         } catch (\Throwable $e) {
             Log::warning("No se pudo despachar sincronización al Master Catalog: " . $e->getMessage());
@@ -608,8 +638,8 @@ class SupplierQueryService
             $this->writeDebugLog($logMessage);
             error_log($logMessage);
 
-            // Despachar en segundo plano al Catálogo Maestro los ítems con código de barras válido
-            $this->dispatchMasterCatalogSync($batchRows);
+            // Despachar en segundo plano al Catálogo Maestro los ítems con código de barras válido y sus ofertas
+            $this->dispatchMasterCatalogSync($batchRows, $supplier, $incomingFormats);
 
 
             // Procesar facturas de forma segura e individual

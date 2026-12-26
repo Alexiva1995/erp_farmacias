@@ -15,6 +15,7 @@ use App\Http\Resources\IncompleteProductResource;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use App\Services\Catalog\MasterCatalogBranchService;
+use App\Services\Catalog\MasterCatalogSupplierService;
 use App\Services\Products\ProductActionService;
 use App\Services\Products\ProductPermissionService;
 use App\Services\Products\ProductQueryService;
@@ -22,6 +23,7 @@ use App\Services\Products\ProductStatsService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Maatwebsite\Excel\Facades\Excel;
 
 class ProductController extends Controller
@@ -33,6 +35,7 @@ class ProductController extends Controller
         private ProductActionService $productActionService,
         private ProductStatsService $productStatsService,
         private MasterCatalogBranchService $masterCatalogBranchService,
+        private MasterCatalogSupplierService $masterCatalogSupplierService,
         private ProductPermissionService $productPermissionService
     ) {
     }
@@ -67,6 +70,7 @@ class ProductController extends Controller
             $items = $query->limit(self::MAX_ITEMS_PER_PAGE)->get();
             if ($isMasterContext) {
                 $this->masterCatalogBranchService->attachActiveBranches($items);
+                $this->masterCatalogSupplierService->attachSupplierAvailability($items);
             } elseif (!$isLightweight) {
                 ProductQueryService::attachMasterPhotos($items);
             }
@@ -77,6 +81,7 @@ class ProductController extends Controller
         $paginatedResult = $query->paginate($perPage);
         if ($isMasterContext) {
             $this->masterCatalogBranchService->attachActiveBranches($paginatedResult->items());
+            $this->masterCatalogSupplierService->attachSupplierAvailability($paginatedResult->items());
         } elseif (!$isLightweight) {
             ProductQueryService::attachMasterPhotos($paginatedResult->items());
         }
@@ -489,20 +494,27 @@ class ProductController extends Controller
     /**
      * Obtener estadísticas de ventas del producto.
      */
-    public function getStats(Product $product): JsonResponse
+    public function getStats(Request $request, Product $product): JsonResponse
     {
         try {
-            $stats = $this->productStatsService->getProductSalesStats($product);
+            $canViewPrice = $request->user()?->can('viewPrice', Product::class) ?? false;
+            $stats = $this->productStatsService->getProductSalesStats($product, $canViewPrice);
 
             return response()->json([
                 'success' => true,
                 'data' => $stats,
                 'message' => 'Estadísticas obtenidas exitosamente'
             ]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            Log::error('Error al obtener estadísticas del producto', [
+                'product_id' => $product->id,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Error al obtener estadísticas: ' . $e->getMessage()
+                'message' => 'Error interno al obtener estadísticas del producto.'
             ], 500);
         }
     }
@@ -521,6 +533,42 @@ class ProductController extends Controller
             'success' => true,
             'data' => $result['data'],
             'summary' => $result['summary'],
+        ]);
+    }
+
+    /**
+     * Obtiene bajo demanda el resumen regulatorio y de riesgo de lotes del producto.
+     */
+    public function regulatorySummary(Request $request, Product $product): JsonResponse
+    {
+        $canViewCost = $request->user()?->can('viewCost', Product::class) ?? false;
+        $summary = $this->productStatsService->getProductRegulatorySummary($product, $canViewCost);
+
+        return response()->json([
+            'success' => true,
+            'data' => $summary,
+        ]);
+    }
+
+    /**
+     * Obtiene rentabilidad y comparativo de droguerías del producto (solo farmacia y con permiso de costo).
+     */
+    public function profitability(Request $request, Product $product): JsonResponse
+    {
+        $canViewCost = $request->user()?->can('viewCost', Product::class) ?? false;
+
+        if (!$canViewCost) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No autorizado para visualizar costos.',
+            ], 403);
+        }
+
+        $data = $this->productStatsService->getProfitabilityAndMarket($product);
+
+        return response()->json([
+            'success' => true,
+            'data' => $data,
         ]);
     }
 

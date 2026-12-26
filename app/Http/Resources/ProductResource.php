@@ -16,6 +16,8 @@ class ProductResource extends JsonResource
     {
         $canViewCost = app(\App\Services\Products\ProductPermissionService::class)
             ->hasCapability($request->user(), 'products.view_cost');
+        $canViewPrice = app(\App\Services\Products\ProductPermissionService::class)
+            ->hasCapability($request->user(), 'products.view_price');
 
         return [
             'id' => $this->id,
@@ -36,11 +38,11 @@ class ProductResource extends JsonResource
             'supplier_ids' => $this->whenLoaded('productSuppliers', function () {
                 return $this->productSuppliers->pluck('supplier_id')->map(fn ($id) => (int) $id)->values()->all();
             }, []),
-            'sale_price' => $this->sale_price,
-            'designated_price' => $this->designated_price !== null ? (float) $this->designated_price : null,
-            'designated_price_cop' => $this->designated_price_cop !== null ? (float) $this->designated_price_cop : null,
-            'price_cop' => (float) $this->price_cop,
-            'price_bs' => (float) $this->price_bs,
+            'sale_price' => $canViewPrice ? $this->sale_price : null,
+            'designated_price' => $canViewPrice ? ($this->designated_price !== null ? (float) $this->designated_price : null) : null,
+            'designated_price_cop' => $canViewPrice ? ($this->designated_price_cop !== null ? (float) $this->designated_price_cop : null) : null,
+            'price_cop' => $canViewPrice ? (float) $this->price_cop : null,
+            'price_bs' => $canViewPrice ? (float) $this->price_bs : null,
             'iva' => $this->iva,
             'is_colombian_origin' => (bool) $this->is_colombian_origin,
             'psychotropic' => (bool) $this->psychotropic,
@@ -58,7 +60,7 @@ class ProductResource extends JsonResource
             'allow_fractional_sale' => (bool) $this->allow_fractional_sale,
             'fraction_unit_name' => $this->fraction_unit_name,
             'fractions_per_box' => $this->fractions_per_box !== null ? (int) $this->fractions_per_box : null,
-            'fraction_sale_price' => $this->fraction_sale_price !== null ? (float) $this->fraction_sale_price : null,
+            'fraction_sale_price' => $canViewPrice ? ($this->fraction_sale_price !== null ? (float) $this->fraction_sale_price : null) : null,
             'is_active' => $this->is_active !== 0 && $this->is_active !== false,
             'no_pvp' => (bool) $this->no_pvp,
             'presentation' => $this->presentation,
@@ -76,6 +78,7 @@ class ProductResource extends JsonResource
             'lot_locations' => $this->whenLoaded('lots', fn () => $this->lot_locations, []),
             'photo_url' => $this->photo_url ?? $this->master_photo_url ?? null,
             'active_branches' => $this->active_branches ?? [],
+            'supplier_offers' => $this->supplier_offers ?? [],
             'category' => $this->whenLoaded('category', function () {
                 return $this->category ? [
                     'id' => $this->category->id,

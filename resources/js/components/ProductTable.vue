@@ -211,7 +211,15 @@ const headers = computed(() => {
         sortable: false,
         align: "center",
         visible: true,
-        width: "200px",
+        width: "130px",
+      },
+      {
+        title: "Proveedores",
+        key: "supplier_offers",
+        sortable: false,
+        align: "center",
+        visible: true,
+        width: "140px",
       },
       {
         title: "Acciones",
@@ -304,6 +312,16 @@ const formatBranchQty = (qty) => {
 const getBranchSummaryColor = (branches) => {
   if (!Array.isArray(branches) || branches.length === 0) return "secondary";
   return getTotalBranchStock(branches) > 0 ? "success" : "warning";
+};
+
+const getTotalSupplierStock = (offers) => {
+  if (!Array.isArray(offers)) return 0;
+  return offers.reduce((acc, o) => acc + Number(o?.quantity ?? 0), 0);
+};
+
+const getSupplierSummaryColor = (offers) => {
+  if (!Array.isArray(offers) || offers.length === 0) return "secondary";
+  return getTotalSupplierStock(offers) > 0 ? "success" : "warning";
 };
 
 const toggleFavorite = async (item) => {
@@ -450,7 +468,7 @@ defineExpose({
                   class="font-weight-black cursor-pointer hover-chip"
                 >
                   <VIcon icon="tabler-building-store" size="12" class="me-1" />
-                  {{ formatBranchQty(getTotalBranchStock(item.active_branches)) }} u. · {{ item.active_branches.length }} suc.
+                  {{ item.active_branches.length }} suc.
                   <VIcon icon="tabler-info-circle" size="12" class="ms-1" />
                 </VChip>
               </template>
@@ -500,6 +518,77 @@ defineExpose({
           </div>
           <VChip v-else size="x-small" variant="tonal" color="secondary" class="text-disabled font-weight-medium">
             Sin sucursales
+          </VChip>
+        </template>
+
+        <template #item.supplier_offers="{ item }">
+          <div v-if="item.supplier_offers && item.supplier_offers.length > 0" class="d-flex justify-center">
+            <VMenu
+              open-on-hover
+              open-on-click
+              location="bottom center"
+              offset="8px"
+            >
+              <template #activator="{ props: supplierMenuProps }">
+                <VChip
+                  v-bind="supplierMenuProps"
+                  :color="getSupplierSummaryColor(item.supplier_offers)"
+                  label
+                  size="x-small"
+                  variant="tonal"
+                  class="font-weight-black cursor-pointer hover-chip"
+                >
+                  <VIcon icon="tabler-truck-delivery" size="12" class="me-1" />
+                  {{ item.supplier_offers.length }} prov.
+                  <VIcon icon="tabler-info-circle" size="12" class="ms-1" />
+                </VChip>
+              </template>
+              <VCard min-width="300" max-width="360" class="rounded-xl border shadow-lg pa-3">
+                <div class="text-xs font-weight-black text-primary uppercase letter-spacing-1 mb-2 d-flex align-center justify-space-between gap-2">
+                  <span class="d-flex align-center gap-1">
+                    <VIcon icon="tabler-truck-delivery" size="14" />
+                    Desglose por Proveedor
+                  </span>
+                  <span class="text-medium-emphasis">{{ item.supplier_offers.length }} prov.</span>
+                </div>
+                <VDivider class="mb-2" />
+                <div style="max-height: 220px; overflow-y: auto;">
+                  <div
+                    v-for="offer in item.supplier_offers"
+                    :key="offer.supplier_id || offer.supplier_name"
+                    class="d-flex align-center justify-space-between py-1.5 border-bottom-light gap-3"
+                  >
+                    <div class="d-flex flex-column text-left">
+                      <span class="text-xs font-weight-bold text-high-emphasis">
+                        {{ offer.supplier_name }}
+                      </span>
+                      <span v-if="offer.catalog_date" class="text-super-xs text-medium-emphasis font-weight-medium">
+                        Catálogo: {{ offer.catalog_date }}
+                      </span>
+                    </div>
+                    <VChip
+                      size="x-small"
+                      label
+                      :color="Number(offer.quantity ?? 0) > 0 ? 'success' : 'error'"
+                      variant="flat"
+                      class="font-weight-black flex-shrink-0"
+                    >
+                      {{ formatBranchQty(offer.quantity) }} u.
+                    </VChip>
+                  </div>
+                </div>
+                <VDivider class="my-2" />
+                <div class="d-flex align-center justify-space-between text-xs font-weight-black">
+                  <span class="text-medium-emphasis">TOTAL</span>
+                  <span :class="getTotalSupplierStock(item.supplier_offers) > 0 ? 'text-success' : 'text-warning'">
+                    {{ formatBranchQty(getTotalSupplierStock(item.supplier_offers)) }} u.
+                  </span>
+                </div>
+              </VCard>
+            </VMenu>
+          </div>
+          <VChip v-else size="x-small" variant="tonal" color="secondary" class="text-disabled font-weight-medium">
+            Sin proveedores
           </VChip>
         </template>
 

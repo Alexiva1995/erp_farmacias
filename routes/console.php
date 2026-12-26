@@ -239,3 +239,9 @@ Schedule::command('saas:mark-overdue-invoices')
     ->dailyAt('00:20')
     ->withoutOverlapping();
 
+// Consolidación diaria de últimos catálogos de proveedores hacia tovaerp_master (red de seguridad)
+Schedule::command('master:sync-supplier-catalogs --days=30')
+    ->dailyAt('03:15')
+    ->withoutOverlapping()
+    ->runInBackground();
+

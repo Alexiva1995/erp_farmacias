@@ -7,6 +7,7 @@ namespace App\Services\Products;
 use App\Models\Product;
 use App\Models\ProductLot;
 use App\Services\Catalog\MasterCatalogBranchService;
+use App\Services\Catalog\MasterCatalogSupplierService;
 use App\Services\Resources\ResourceService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -1325,6 +1326,7 @@ class ProductQueryService
         $product->stock_calculado = $hasLotsTable ? $product->lots->sum('quantity') : 0;
         if ($isMasterContext) {
             app(MasterCatalogBranchService::class)->attachActiveBranches([$product]);
+            app(MasterCatalogSupplierService::class)->attachSupplierAvailability([$product]);
         } else {
             self::attachMasterPhotos([$product]);
         }
