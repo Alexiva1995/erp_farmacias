@@ -555,9 +555,12 @@ class ProductActionService
                 }
             }
 
-            // En contexto tenant no sobrescribimos directamente campos maestros protegidos por aprobación
-            // (los cambios se envían como solicitud pendiente al Master).
+            // En contexto tenant aplicamos el cambio de nombre de inmediato localmente;
+            // los demás campos maestros siguen protegidos y se envían como solicitud pendiente al Master.
             foreach (array_keys($proposedMasterChanges) as $field) {
+                if ($field === 'name') {
+                    continue;
+                }
                 unset($validatedData[$field]);
             }
         }
