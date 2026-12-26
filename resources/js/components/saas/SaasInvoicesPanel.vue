@@ -74,10 +74,14 @@ const itemsPerPageOptions = [
   { value: 100, title: '100' },
 ]
 
-// Emitir factura (manual o desde suscripción)
+// Emitir factura (manual, suscripción individual o generación masiva)
 const isCreateDialogOpen = ref(false)
 const createMode = ref('subscription')
+const subscriptionScope = ref('all')
 const isSavingInvoice = ref(false)
+const isSimulatingRecurring = ref(false)
+const recurringDaysAhead = ref(5)
+const recurringSummary = ref(null)
 const invoiceErrors = ref({})
 const invoiceForm = reactive({
   tenant_id: '',
@@ -321,6 +325,9 @@ const onPaymentTableOptions = (options) => {
 
 const openCreateDialog = (mode = 'subscription') => {
   createMode.value = mode
+  subscriptionScope.value = 'all'
+  recurringDaysAhead.value = 5
+  recurringSummary.value = null
   invoiceErrors.value = {}
   Object.assign(invoiceForm, {
     tenant_id: '',
@@ -333,6 +340,41 @@ const openCreateDialog = (mode = 'subscription') => {
     notes: '',
   })
   isCreateDialogOpen.value = true
+}
+
+const isBulkSubscriptionMode = computed(() =>
+  createMode.value === 'subscription' && subscriptionScope.value === 'all',
+)
+
+const runRecurringGeneration = async (dryRun = false) => {
+  if (dryRun) {
+    isSimulatingRecurring.value = true
+  } else {
+    isSavingInvoice.value = true
+  }
+  invoiceErrors.value = {}
+  try {
+    const { data } = await axios.post('/central/saas/invoices/generate-recurring', {
+      days_ahead: Math.max(0, Math.min(90, Number(recurringDaysAhead.value ?? 5))),
+      dry_run: dryRun,
+    })
+    recurringSummary.value = data?.data || null
+    if (dryRun) {
+      toast.info(data?.message || 'Simulación completada.')
+    } else {
+      toast.success(data?.message || 'Facturas generadas exitosamente.')
+      await fetchInvoices(true)
+      emit('updated')
+    }
+  } catch (error) {
+    if (error?.response?.status === 422 && error?.response?.data?.errors) {
+      invoiceErrors.value = error.response.data.errors
+    }
+    toast.error(error?.response?.data?.message || 'No se pudieron generar las facturas recurrentes.')
+  } finally {
+    isSimulatingRecurring.value = false
+    isSavingInvoice.value = false
+  }
 }
 
 const onInvoiceTenantChange = (tenantId) => {
@@ -1197,7 +1239,67 @@ defineExpose({
         </VCardTitle>
         <VDivider />
         <VCardText class="pa-5">
-          <VRow>
+          <div v-if="createMode === 'subscription'" class="mb-4">
+            <VBtnToggle
+              v-model="subscriptionScope"
+              color="primary"
+              variant="outlined"
+              density="compact"
+              mandatory
+              class="w-100"
+            >
+              <VBtn value="all" class="flex-grow-1" prepend-icon="tabler-users">
+                Todas las suscripciones
+              </VBtn>
+              <VBtn value="single" class="flex-grow-1" prepend-icon="tabler-user">
+                Un solo cliente
+              </VBtn>
+            </VBtnToggle>
+          </div>
+
+          <!-- Modo masivo: todas las suscripciones -->
+          <template v-if="isBulkSubscriptionMode">
+            <VAlert type="info" variant="tonal" density="compact" class="mb-4">
+              Genera una factura por cada periodo vencido o dentro de los días de anticipación para todas las suscripciones activas o en mora. Omite clientes cancelados, de por vida, demos y periodos ya facturados.
+            </VAlert>
+
+            <VTextField
+              v-model.number="recurringDaysAhead"
+              label="Días de anticipación antes del corte"
+              type="number"
+              min="0"
+              max="90"
+              variant="outlined"
+              density="comfortable"
+              hint="Usa 5 para el corte próximo o 30 para emitir el mes completo."
+              persistent-hint
+              :error-messages="invoiceErrors.days_ahead"
+            />
+
+            <VAlert
+              v-if="recurringSummary"
+              :type="recurringSummary.dry_run ? 'warning' : 'success'"
+              variant="tonal"
+              density="compact"
+              class="mt-4"
+            >
+              <div class="text-body-2 font-weight-bold mb-1">
+                {{ recurringSummary.dry_run ? 'Resultado de la simulación' : 'Resultado de la generación' }}
+              </div>
+              <div class="text-caption">
+                Corte hasta: <strong>{{ recurringSummary.cutoff_date }}</strong> ·
+                Suscripciones evaluadas: <strong>{{ recurringSummary.evaluated_subscriptions }}</strong> ·
+                Omitidas: <strong>{{ recurringSummary.skipped_subscriptions }}</strong> ·
+                Facturas {{ recurringSummary.dry_run ? 'por generar' : 'generadas' }}: <strong>{{ recurringSummary.generated_invoices }}</strong>
+                <span v-if="!recurringSummary.dry_run">
+                  · Marcadas vencidas: <strong>{{ recurringSummary.marked_overdue ?? 0 }}</strong>
+                </span>
+              </div>
+            </VAlert>
+          </template>
+
+          <!-- Modo individual: manual o un cliente -->
+          <VRow v-else>
             <VCol cols="12">
               <VSelect
                 v-model="invoiceForm.tenant_id"
@@ -1286,8 +1388,32 @@ defineExpose({
         </VCardText>
         <VDivider />
         <VCardActions class="pa-4 justify-end ga-2">
-          <VBtn variant="outlined" @click="isCreateDialogOpen = false">Cancelar</VBtn>
+          <VBtn variant="outlined" :disabled="isSavingInvoice || isSimulatingRecurring" @click="isCreateDialogOpen = false">
+            Cancelar
+          </VBtn>
+          <template v-if="isBulkSubscriptionMode">
+            <VBtn
+              color="primary"
+              variant="tonal"
+              :loading="isSimulatingRecurring"
+              :disabled="isSavingInvoice || isSimulatingRecurring"
+              prepend-icon="tabler-eye"
+              @click="runRecurringGeneration(true)"
+            >
+              Simular
+            </VBtn>
+            <VBtn
+              color="primary"
+              :loading="isSavingInvoice"
+              :disabled="isSavingInvoice || isSimulatingRecurring"
+              prepend-icon="tabler-bolt"
+              @click="runRecurringGeneration(false)"
+            >
+              Generar Todas
+            </VBtn>
+          </template>
           <VBtn
+            v-else
             color="primary"
             :loading="isSavingInvoice"
             :disabled="isSavingInvoice"

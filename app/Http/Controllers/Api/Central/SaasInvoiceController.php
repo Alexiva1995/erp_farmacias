@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\Central;
 
 use App\Contracts\Tenancy\SaasInvoiceServiceInterface;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Central\GenerateSaasRecurringInvoicesRequest;
 use App\Http\Requests\Central\StoreSaasInvoicePaymentRequest;
 use App\Http\Requests\Central\StoreSaasInvoiceRequest;
 use App\Http\Requests\Central\VoidSaasInvoiceRequest;
@@ -110,6 +111,41 @@ class SaasInvoiceController extends Controller
                 'message' => 'Factura emitida exitosamente.',
                 'data' => new SaasInvoiceResource($invoice),
             ], 201);
+        } catch (DomainException | InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /**
+     * Emitir facturas recurrentes pendientes para todas las suscripciones elegibles.
+     */
+    public function generateRecurring(GenerateSaasRecurringInvoicesRequest $request): JsonResponse
+    {
+        try {
+            $validated = $request->validated();
+            $daysAhead = (int) ($validated['days_ahead'] ?? 5);
+            $dryRun = (bool) ($validated['dry_run'] ?? false);
+
+            $result = $this->invoiceService->generateRecurringInvoices(null, $daysAhead, $dryRun);
+            $markedOverdue = 0;
+
+            if (!$dryRun) {
+                $overdueResult = $this->invoiceService->markOverdueInvoices();
+                $markedOverdue = (int) ($overdueResult['marked_overdue'] ?? 0);
+            }
+
+            $result['marked_overdue'] = $markedOverdue;
+            $generated = (int) ($result['generated_invoices'] ?? 0);
+
+            $message = $dryRun
+                ? "Simulación completada: {$generated} factura(s) por generar."
+                : "Proceso completado: {$generated} factura(s) generada(s)"
+                    . ($markedOverdue > 0 ? " y {$markedOverdue} marcada(s) como vencida(s)." : '.');
+
+            return response()->json([
+                'message' => $message,
+                'data' => $result,
+            ]);
         } catch (DomainException | InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
