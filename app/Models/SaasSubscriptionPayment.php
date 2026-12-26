@@ -17,6 +17,7 @@ class SaasSubscriptionPayment extends Model
     protected $fillable = [
         'saas_subscription_id',
         'saas_invoice_id',
+        'transaction_id',
         'tenant_id',
         'plan_code',
         'receipt_number',
@@ -39,6 +40,7 @@ class SaasSubscriptionPayment extends Model
 
     protected $casts = [
         'saas_invoice_id' => 'integer',
+        'transaction_id' => 'integer',
         'amount_usd' => 'float',
         'exchange_rate' => 'float',
         'amount_paid_currency' => 'float',
@@ -61,5 +63,13 @@ class SaasSubscriptionPayment extends Model
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(SaasInvoice::class, 'saas_invoice_id');
+    }
+
+    /**
+     * Ingreso contable generado automáticamente en transactions.
+     */
+    public function transaction(): BelongsTo
+    {
+        return $this->belongsTo(Transaction::class, 'transaction_id');
     }
 }

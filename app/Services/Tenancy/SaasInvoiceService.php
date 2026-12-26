@@ -290,12 +290,54 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
     /**
      * @inheritDoc
      */
+    public function markAsReferencePaid(int $invoiceId, ?string $reason = null, ?int $userId = null): SaasInvoice
+    {
+        return DB::connection($this->centralConnection())->transaction(function () use ($invoiceId, $reason, $userId): SaasInvoice {
+            $invoice = $this->getInvoiceById($invoiceId);
+
+            if ($invoice->isVoided()) {
+                throw new DomainException('No se puede marcar como pagada una factura anulada.');
+            }
+
+            if ($invoice->isReferencePaid()) {
+                return $invoice;
+            }
+
+            if ($invoice->isPaid()) {
+                throw new DomainException('La factura ya se encuentra pagada.');
+            }
+
+            $approvedPaid = (float) SaasSubscriptionPayment::query()
+                ->where('saas_invoice_id', $invoice->id)
+                ->where('status', 'approved')
+                ->sum('amount_usd');
+
+            if ($approvedPaid > 0.009) {
+                throw new DomainException('No se puede marcar como pagada por referencia una factura que ya tiene pagos aprobados.');
+            }
+
+            // No crear SaasSubscriptionPayment ni alterar la suscripción: cero impacto en montos, caja o comisiones.
+            return $this->repository->update($invoice, [
+                'status' => SaasInvoiceStatusEnum::PAID->value,
+                'paid_usd' => 0.00,
+                'balance_usd' => 0.00,
+                'is_reference_paid' => true,
+                'reference_paid_at' => now(),
+                'reference_paid_by' => $userId,
+                'reference_paid_reason' => $reason ?: 'Marcada como pagada por referencia',
+            ]);
+        });
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function recalculateInvoice(int $invoiceId): SaasInvoice
     {
         return DB::connection($this->centralConnection())->transaction(function () use ($invoiceId): SaasInvoice {
             $invoice = $this->getInvoiceById($invoiceId);
 
-            if ($invoice->isVoided()) {
+            if ($invoice->isVoided() || $invoice->isReferencePaid()) {
                 return $invoice;
             }
 
@@ -599,6 +641,10 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
                 throw new DomainException('No se pueden registrar pagos sobre una factura anulada.');
             }
 
+            if ($invoice->isReferencePaid()) {
+                throw new DomainException('No se pueden registrar pagos sobre una factura marcada como pagada por referencia.');
+            }
+
             $amountUsd = round((float) ($data['amount_usd'] ?? 0), 2);
             if ($amountUsd <= 0) {
                 throw new InvalidArgumentException('El monto del pago en USD debe ser mayor a cero.');
@@ -648,7 +694,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
 
             $receiptNumber = 'SAAS-' . now()->format('Ymd') . '-' . strtoupper(Str::random(5));
 
-            $payment = $this->repository->createPayment([
+            $paymentPayload = [
                 'saas_subscription_id' => $subscription->id,
                 'saas_invoice_id' => $invoice->id,
                 'tenant_id' => $invoice->tenant_id,
@@ -668,7 +714,13 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
                 'reported_by' => $data['reported_by'] ?? ($autoApprove ? 'Administrador Central' : $subscription->company_name),
                 'approved_by' => $autoApprove ? $userId : null,
                 'notes' => $data['notes'] ?? null,
-            ]);
+            ];
+
+            if (Schema::connection($this->centralConnection())->hasColumn('saas_subscription_payments', 'payment_cycle_type')) {
+                $paymentPayload['payment_cycle_type'] = $this->resolvePaymentCycleType($invoice);
+            }
+
+            $payment = $this->repository->createPayment($paymentPayload);
 
             $updatedInvoice = $this->recalculateInvoice((int) $invoice->id);
 
@@ -681,10 +733,62 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
         });
 
         if ($autoApprove) {
+            app(SaasAccountingBridgeService::class)->syncPaymentIncome($payment, $userId);
             $this->subscriptionService->sendPaymentProcessedEmail($payment);
         }
 
         return $payment;
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function resolvePaymentCycleType(SaasInvoice $invoice): string
+    {
+        $tenantId = (string) ($invoice->tenant_id ?? '');
+        if ($tenantId === '') {
+            return 'recurring';
+        }
+
+        // 1. Verificar si existe una factura previa pagada (real o por referencia)
+        $hasPreviousPaidInvoice = SaasInvoice::query()
+            ->where('tenant_id', $tenantId)
+            ->where('id', '!=', $invoice->id)
+            ->where('status', SaasInvoiceStatusEnum::PAID->value)
+            ->where(static function ($q) use ($invoice): void {
+                if ($invoice->period_start) {
+                    $q->whereDate('period_start', '<', $invoice->period_start->format('Y-m-d'))
+                        ->orWhere(static function ($sub) use ($invoice): void {
+                            $sub->whereNull('period_start')->where('id', '<', $invoice->id);
+                        });
+                } else {
+                    $q->where('id', '<', $invoice->id);
+                }
+            })
+            ->exists();
+
+        if ($hasPreviousPaidInvoice) {
+            return 'recurring';
+        }
+
+        // 2. Verificar si existe algún pago aprobado previo perteneciente a otra factura o pago directo anterior
+        $hasPreviousApprovedPayment = SaasSubscriptionPayment::query()
+            ->where('tenant_id', $tenantId)
+            ->where('status', 'approved')
+            ->where(static function ($q) use ($invoice): void {
+                $q->where(static function ($other) use ($invoice): void {
+                    $other->whereNotNull('saas_invoice_id')
+                        ->where('saas_invoice_id', '!=', $invoice->id);
+                })->orWhere(static function ($direct) use ($invoice): void {
+                    $direct->whereNull('saas_invoice_id');
+                    if ($invoice->period_start) {
+                        $direct->whereDate('period_starts_at', '<', $invoice->period_start->format('Y-m-d'));
+                    }
+                });
+            })
+            ->exists();
+
+        return $hasPreviousApprovedPayment ? 'recurring' : 'first_month';
     }
 
     /**
@@ -845,6 +949,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
             ->all();
 
         $firstApprovedPaymentIds = [];
+        $tenantsWithReferencePaidInvoice = [];
         if (!empty($tenantIdsInPeriod)) {
             $firstApprovedPaymentIds = SaasSubscriptionPayment::query()
                 ->select(['id', 'tenant_id', 'paid_at'])
@@ -856,6 +961,16 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
                 ->groupBy('tenant_id')
                 ->map(static fn ($group): int => (int) $group->first()->id)
                 ->all();
+
+            if ($centralSchema->hasColumn('saas_invoices', 'is_reference_paid')) {
+                $tenantsWithReferencePaidInvoice = SaasInvoice::query()
+                    ->whereIn('tenant_id', $tenantIdsInPeriod)
+                    ->where('is_reference_paid', true)
+                    ->pluck('tenant_id')
+                    ->map(static fn ($id): string => (string) $id)
+                    ->flip()
+                    ->all();
+            }
         }
 
         $collectedInPeriod = 0.0;
@@ -883,7 +998,8 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
                         $isFirstMonth = false;
                     } else {
                         $tid = (string) ($payment->tenant_id ?? '');
-                        $isFirstMonth = $tid !== '' && (($firstApprovedPaymentIds[$tid] ?? 0) === (int) $payment->id);
+                        $hasRefPaid = $tid !== '' && array_key_exists($tid, $tenantsWithReferencePaidInvoice);
+                        $isFirstMonth = !$hasRefPaid && $tid !== '' && (($firstApprovedPaymentIds[$tid] ?? 0) === (int) $payment->id);
                     }
 
                     if ($isFirstMonth) {

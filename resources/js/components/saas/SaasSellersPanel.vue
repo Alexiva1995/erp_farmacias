@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 import SaasCompensationConfigDialog from '@/components/saas/SaasCompensationConfigDialog.vue'
+import SaasSellerPayoutDialog from '@/components/saas/SaasSellerPayoutDialog.vue'
 import SaasSellerFormDialog from '@/components/saas/SaasSellerFormDialog.vue'
 
 const props = defineProps({
@@ -44,7 +45,14 @@ const itemsPerPageOptions = [
 
 // Configurador global de compensación
 const isCompensationConfigOpen = ref(false)
+const isPayoutDialogOpen = ref(false)
+const payoutTargetSeller = ref(null)
 const globalCompensationRules = ref(null)
+
+const openPayoutDialog = (seller) => {
+  payoutTargetSeller.value = seller
+  isPayoutDialogOpen.value = true
+}
 
 // Contraseña generada (copia única)
 const isPasswordModalOpen = ref(false)
@@ -667,6 +675,14 @@ defineExpose({
                 @click="openCompensationSummary(item)"
               />
               <VBtn
+                icon="tabler-cash-banknote"
+                variant="text"
+                size="small"
+                color="primary"
+                title="Liquidar comisiones (Gasto / Egreso)"
+                @click="openPayoutDialog(item)"
+              />
+              <VBtn
                 icon="tabler-briefcase"
                 variant="text"
                 size="small"
@@ -919,7 +935,16 @@ defineExpose({
           </template>
         </VCardText>
         <VDivider />
-        <VCardActions class="pa-4 justify-end">
+        <VCardActions class="pa-4 justify-end ga-2">
+          <VBtn
+            v-if="selectedSeller"
+            color="primary"
+            variant="tonal"
+            prepend-icon="tabler-cash-banknote"
+            @click="isSummaryDialogOpen = false; openPayoutDialog(selectedSeller)"
+          >
+            Liquidar comisiones
+          </VBtn>
           <VBtn variant="outlined" @click="isSummaryDialogOpen = false">
             Cerrar
           </VBtn>
@@ -1064,6 +1089,12 @@ defineExpose({
     <SaasCompensationConfigDialog
       v-model="isCompensationConfigOpen"
       @saved="handleGlobalRulesSaved"
+    />
+
+    <SaasSellerPayoutDialog
+      v-model="isPayoutDialogOpen"
+      :seller="payoutTargetSeller"
+      @saved="fetchSellers"
     />
   </VCardText>
 </template>

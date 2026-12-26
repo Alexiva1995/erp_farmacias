@@ -494,7 +494,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 ? (float) $data['amount_paid_currency']
                 : round($amountUsd * $exchangeRate, 2);
 
-            $payment = $this->repository->createPayment([
+            $paymentPayload = [
                 'saas_subscription_id' => $subscription->id,
                 'saas_invoice_id' => !empty($data['saas_invoice_id']) ? (int) $data['saas_invoice_id'] : null,
                 'tenant_id' => $subscription->tenant_id,
@@ -513,11 +513,37 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 'reported_by' => $data['reported_by'] ?? ($autoApprove ? 'Administrador Central' : $subscription->company_name),
                 'approved_by' => $autoApprove ? $userId : null,
                 'notes' => $data['notes'] ?? null,
-            ]);
+            ];
+
+            if (Schema::connection($this->centralConnection())->hasColumn('saas_subscription_payments', 'payment_cycle_type')) {
+                $cycleType = null;
+                if (!empty($paymentPayload['saas_invoice_id'])) {
+                    $linkedInv = \App\Models\SaasInvoice::find((int) $paymentPayload['saas_invoice_id']);
+                    if ($linkedInv) {
+                        $cycleType = app(SaasInvoiceServiceInterface::class)->resolvePaymentCycleType($linkedInv);
+                    }
+                }
+                if ($cycleType === null) {
+                    $hasPriorApproved = SaasSubscriptionPayment::query()
+                        ->where('tenant_id', $subscription->tenant_id)
+                        ->where('status', 'approved')
+                        ->exists();
+                    $hasPriorPaidInvoice = Schema::connection($this->centralConnection())->hasTable('saas_invoices')
+                        && \App\Models\SaasInvoice::query()
+                            ->where('tenant_id', $subscription->tenant_id)
+                            ->where('status', 'paid')
+                            ->exists();
+                    $cycleType = ($hasPriorApproved || $hasPriorPaidInvoice) ? 'recurring' : 'first_month';
+                }
+                $paymentPayload['payment_cycle_type'] = $cycleType;
+            }
+
+            $payment = $this->repository->createPayment($paymentPayload);
 
             if ($autoApprove) {
                 $agreedMonthlyPrice = $amountUsd > 0 ? round($amountUsd / max(1, $monthsToAdd), 2) : null;
                 $this->applyRenewalToSubscription($subscription, $planModel, $planCode, $newEnd, $agreedMonthlyPrice);
+                app(SaasAccountingBridgeService::class)->syncPaymentIncome($payment, $userId);
             }
 
             $this->syncLinkedInvoiceBalance($payment->saas_invoice_id ? (int) $payment->saas_invoice_id : null);
@@ -584,6 +610,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             }
 
             $shouldNotify = true;
+            app(SaasAccountingBridgeService::class)->syncPaymentIncome($payment, $userId);
 
             return $payment->fresh(['subscription']);
         });
@@ -610,6 +637,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             'notes' => $notes ?: $payment->notes,
         ]);
 
+        app(SaasAccountingBridgeService::class)->removePaymentIncome($payment);
         $this->syncLinkedInvoiceBalance($payment->saas_invoice_id ? (int) $payment->saas_invoice_id : null);
 
         return $payment->fresh(['subscription']);
@@ -694,6 +722,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 $becameApproved = true;
             }
 
+            app(SaasAccountingBridgeService::class)->syncPaymentIncome($payment);
+
             return $payment->fresh(['subscription']);
         });
 
@@ -726,6 +756,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             if ($shouldRevert) {
                 $this->revertSubscriptionToPeriodDate($subscription, $payment->period_starts_at->format('Y-m-d'));
             }
+
+            app(SaasAccountingBridgeService::class)->removePaymentIncome($payment);
 
             $linkedInvoiceId = $payment->saas_invoice_id ? (int) $payment->saas_invoice_id : null;
             $deleted = (bool) $payment->delete();

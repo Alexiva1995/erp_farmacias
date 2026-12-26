@@ -33,6 +33,10 @@ class SaasInvoice extends Model
         'paid_usd',
         'balance_usd',
         'status',
+        'is_reference_paid',
+        'reference_paid_at',
+        'reference_paid_by',
+        'reference_paid_reason',
         'notes',
         'void_reason',
         'voided_at',
@@ -51,6 +55,9 @@ class SaasInvoice extends Model
         'total_usd' => 'float',
         'paid_usd' => 'float',
         'balance_usd' => 'float',
+        'is_reference_paid' => 'boolean',
+        'reference_paid_at' => 'datetime',
+        'reference_paid_by' => 'integer',
         'voided_at' => 'datetime',
         'issued_by' => 'integer',
         'voided_by' => 'integer',
@@ -105,12 +112,24 @@ class SaasInvoice extends Model
     }
 
     /**
+     * Indica si la factura fue marcada como pagada por referencia (sin ingreso ni comisión).
+     */
+    public function isReferencePaid(): bool
+    {
+        return (bool) $this->is_reference_paid;
+    }
+
+    /**
      * Determina el estado derivado según el monto pagado, total y fecha de vencimiento.
      */
     public function resolveStatus(float $paidUsd, float $totalUsd, ?Carbon $referenceDate = null): SaasInvoiceStatusEnum
     {
         if ($this->isVoided()) {
             return SaasInvoiceStatusEnum::VOIDED;
+        }
+
+        if ($this->isReferencePaid()) {
+            return SaasInvoiceStatusEnum::PAID;
         }
 
         $balance = round(max(0.0, $totalUsd - $paidUsd), 2);

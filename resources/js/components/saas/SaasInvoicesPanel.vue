@@ -100,6 +100,17 @@ const isVoiding = ref(false)
 const voidTarget = ref(null)
 const voidReason = ref('')
 
+// Marcar factura como pagada por referencia (sin ingresos ni comisiones)
+const isRefPaidDialogOpen = ref(false)
+const isMarkingRefPaid = ref(false)
+const refPaidTarget = ref(null)
+const refPaidReason = ref('')
+
+// Detalle de factura
+const isDetailDialogOpen = ref(false)
+const isLoadingDetail = ref(false)
+const detailInvoice = ref(null)
+
 // Registro de abono parcial/total con comprobante
 const isPayDialogOpen = ref(false)
 const isSavingPayment = ref(false)
@@ -168,8 +179,6 @@ const invoiceHeaders = [
   { title: 'Vendedor', key: 'seller_name', sortable: false },
   { title: 'Vencimiento', key: 'due_date', sortable: true },
   { title: 'Total', key: 'total_usd', align: 'end', sortable: true },
-  { title: 'Pagado', key: 'paid_usd', align: 'end', sortable: true },
-  { title: 'Saldo', key: 'balance_usd', align: 'end', sortable: true },
   { title: 'Estado', key: 'status', align: 'center', sortable: false },
   { title: 'Acciones', key: 'actions', align: 'end', sortable: false },
 ]
@@ -251,8 +260,63 @@ const formatPaymentMethodLabel = (method) => {
   return map[key] || method || 'Transferencia'
 }
 
+const getInvoiceDisplayNumber = (invoice) =>
+  invoice?.display_number || (invoice?.id ? `#${String(invoice.id).padStart(4, '0')}` : invoice?.invoice_number || '—')
+
 const canReceivePayment = (invoice) =>
   ['pending', 'partial', 'overdue'].includes(String(invoice?.status || ''))
+  && !invoice?.is_reference_paid
+
+const canMarkReferencePaid = (invoice) =>
+  ['pending', 'overdue'].includes(String(invoice?.status || ''))
+  && !invoice?.is_reference_paid
+  && Number(invoice?.paid_usd || 0) <= 0.009
+
+const canVoidInvoice = (invoice) =>
+  invoice?.status !== 'voided'
+  && !invoice?.is_reference_paid
+  && Number(invoice?.paid_usd || 0) <= 0.009
+
+const openDetailDialog = async (invoice) => {
+  detailInvoice.value = invoice
+  isDetailDialogOpen.value = true
+  isLoadingDetail.value = true
+  try {
+    const { data } = await axios.get(`/central/saas/invoices/${invoice.id}`)
+    detailInvoice.value = data?.data || invoice
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo cargar el detalle de la factura.')
+  } finally {
+    isLoadingDetail.value = false
+  }
+}
+
+const openRefPaidDialog = (invoice) => {
+  refPaidTarget.value = invoice
+  refPaidReason.value = ''
+  isRefPaidDialogOpen.value = true
+}
+
+const submitMarkReferencePaid = async () => {
+  if (!refPaidTarget.value) return
+  isMarkingRefPaid.value = true
+  try {
+    const { data } = await axios.post(`/central/saas/invoices/${refPaidTarget.value.id}/mark-reference-paid`, {
+      reason: refPaidReason.value || null,
+    })
+    toast.success(data?.message || 'Factura marcada como pagada por referencia.')
+    isRefPaidDialogOpen.value = false
+    if (isDetailDialogOpen.value && detailInvoice.value?.id === refPaidTarget.value.id) {
+      detailInvoice.value = data?.data || detailInvoice.value
+    }
+    await fetchInvoices()
+    emit('updated')
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo marcar la factura como pagada.')
+  } finally {
+    isMarkingRefPaid.value = false
+  }
+}
 
 const fetchInvoices = async (resetPage = false) => {
   if (resetPage) invoicePage.value = 1
@@ -941,19 +1005,19 @@ defineExpose({
           @update:options="onInvoiceTableOptions"
         >
           <template #item.invoice_number="{ item }">
-            <div class="d-flex flex-column py-1">
-              <span class="font-weight-bold text-primary">{{ item.invoice_number }}</span>
-              <span v-if="item.period_start || item.period_end" class="text-caption text-medium-emphasis">
-                {{ item.period_start || '—' }} → {{ item.period_end || '—' }}
-              </span>
-            </div>
+            <VBtn
+              variant="text"
+              color="primary"
+              size="small"
+              class="px-0 font-weight-bold text-none"
+              @click="openDetailDialog(item)"
+            >
+              {{ getInvoiceDisplayNumber(item) }}
+            </VBtn>
           </template>
 
           <template #item.company_name="{ item }">
-            <div class="d-flex flex-column">
-              <span class="font-weight-medium">{{ item.company_name || item.tenant_id }}</span>
-              <span class="text-caption text-medium-emphasis">{{ item.tenant_id }}</span>
-            </div>
+            <span class="font-weight-medium">{{ item.company_name || item.tenant_id }}</span>
           </template>
 
           <template #item.seller_name="{ item }">
@@ -962,17 +1026,7 @@ defineExpose({
           </template>
 
           <template #item.total_usd="{ item }">
-            {{ formatUsd(item.total_usd) }}
-          </template>
-
-          <template #item.paid_usd="{ item }">
-            <span class="text-success">{{ formatUsd(item.paid_usd) }}</span>
-          </template>
-
-          <template #item.balance_usd="{ item }">
-            <span :class="Number(item.balance_usd) > 0 ? 'font-weight-bold text-error' : 'text-medium-emphasis'">
-              {{ formatUsd(item.balance_usd) }}
-            </span>
+            <span class="font-weight-medium">{{ formatUsd(item.total_usd) }}</span>
           </template>
 
           <template #item.status="{ item }">
@@ -993,12 +1047,24 @@ defineExpose({
                   title="Acciones de la factura"
                 />
               </template>
-              <VList density="compact" min-width="210">
+              <VList density="compact" min-width="225">
+                <VListItem
+                  prepend-icon="tabler-eye"
+                  title="Ver detalle"
+                  @click="openDetailDialog(item)"
+                />
                 <VListItem
                   v-if="canReceivePayment(item)"
                   prepend-icon="tabler-cash-plus"
                   title="Registrar abono o pago"
                   @click="openPayDialog(item)"
+                />
+                <VListItem
+                  v-if="canMarkReferencePaid(item)"
+                  prepend-icon="tabler-circle-check"
+                  title="Marcar como pagada (Ref.)"
+                  base-color="success"
+                  @click="openRefPaidDialog(item)"
                 />
                 <VListItem
                   prepend-icon="tabler-mail-forward"
@@ -1010,7 +1076,7 @@ defineExpose({
                   title="Ver pagos asociados"
                   @click="filterPaymentsByInvoice(item)"
                 />
-                <template v-if="item.status !== 'voided' && Number(item.paid_usd || 0) <= 0">
+                <template v-if="canVoidInvoice(item)">
                   <VDivider class="my-1" />
                   <VListItem
                     prepend-icon="tabler-ban"
@@ -1640,6 +1706,212 @@ defineExpose({
             class="rounded"
           />
         </VCardText>
+      </VCard>
+    </VDialog>
+
+    <!-- MODAL: Detalle de Factura -->
+    <VDialog v-model="isDetailDialogOpen" max-width="640">
+      <VCard class="rounded-lg">
+        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+          <div class="d-flex align-center ga-2">
+            <span class="text-h6 font-weight-bold">
+              Factura {{ getInvoiceDisplayNumber(detailInvoice) }}
+            </span>
+            <VChip
+              v-if="detailInvoice"
+              size="small"
+              variant="tonal"
+              :color="detailInvoice.status_color || 'warning'"
+              class="font-weight-bold"
+            >
+              {{ detailInvoice.status_label || detailInvoice.status }}
+            </VChip>
+          </div>
+          <VBtn icon="tabler-x" variant="text" size="small" @click="isDetailDialogOpen = false" />
+        </VCardTitle>
+        <VDivider />
+        <VCardText v-if="isLoadingDetail" class="pa-8 text-center">
+          <VProgressCircular indeterminate color="primary" size="36" />
+        </VCardText>
+        <VCardText v-else-if="detailInvoice" class="pa-5">
+          <VAlert
+            v-if="detailInvoice.is_reference_paid"
+            type="success"
+            variant="tonal"
+            density="compact"
+            class="mb-4"
+          >
+            <strong>Pagada por referencia:</strong> no suma a ingresos, caja ni comisiones de vendedores.
+            <div v-if="detailInvoice.reference_paid_reason" class="text-caption mt-1">
+              Motivo: {{ detailInvoice.reference_paid_reason }}
+            </div>
+            <div v-if="detailInvoice.reference_paid_at" class="text-caption">
+              Fecha: {{ formatDateTime(detailInvoice.reference_paid_at) }}
+            </div>
+          </VAlert>
+
+          <VAlert
+            v-if="detailInvoice.status === 'voided'"
+            type="error"
+            variant="tonal"
+            density="compact"
+            class="mb-4"
+          >
+            <strong>Factura anulada.</strong>
+            <div v-if="detailInvoice.void_reason" class="text-caption mt-1">
+              Motivo: {{ detailInvoice.void_reason }}
+            </div>
+          </VAlert>
+
+          <VRow dense class="mb-4">
+            <VCol cols="12" sm="6">
+              <div class="text-caption text-medium-emphasis">Cliente</div>
+              <div class="text-body-2 font-weight-bold">
+                {{ detailInvoice.company_name || detailInvoice.tenant_id }}
+              </div>
+              <div class="text-caption text-medium-emphasis">{{ detailInvoice.tenant_id }}</div>
+            </VCol>
+            <VCol cols="12" sm="6">
+              <div class="text-caption text-medium-emphasis">Vendedor</div>
+              <div class="text-body-2 font-weight-medium">{{ detailInvoice.seller_name || '—' }}</div>
+            </VCol>
+            <VCol cols="12" sm="6">
+              <div class="text-caption text-medium-emphasis">Periodo facturado</div>
+              <div class="text-body-2 font-weight-medium">
+                {{ detailInvoice.period_start || '—' }} → {{ detailInvoice.period_end || '—' }}
+              </div>
+            </VCol>
+            <VCol cols="12" sm="6">
+              <div class="text-caption text-medium-emphasis">Vencimiento</div>
+              <div class="text-body-2 font-weight-medium">{{ detailInvoice.due_date || '—' }}</div>
+            </VCol>
+            <VCol cols="12" sm="6">
+              <div class="text-caption text-medium-emphasis">Folio interno</div>
+              <div class="text-body-2">{{ detailInvoice.invoice_number }}</div>
+            </VCol>
+            <VCol cols="12" sm="6">
+              <div class="text-caption text-medium-emphasis">Plan / Ciclo</div>
+              <div class="text-body-2">{{ detailInvoice.plan_code || '—' }} · {{ detailInvoice.billing_cycle || '—' }}</div>
+            </VCol>
+          </VRow>
+
+          <VDivider class="my-3" />
+
+          <VRow dense class="mb-3">
+            <VCol cols="6" sm="4">
+              <div class="text-caption text-medium-emphasis">Subtotal</div>
+              <div class="text-body-2 font-weight-medium">{{ formatUsd(detailInvoice.subtotal_usd) }}</div>
+            </VCol>
+            <VCol cols="6" sm="4">
+              <div class="text-caption text-medium-emphasis">Descuento</div>
+              <div class="text-body-2 font-weight-medium">{{ formatUsd(detailInvoice.discount_usd) }}</div>
+            </VCol>
+            <VCol cols="12" sm="4">
+              <div class="text-caption text-medium-emphasis">Total</div>
+              <div class="text-subtitle-1 font-weight-bold">{{ formatUsd(detailInvoice.total_usd) }}</div>
+            </VCol>
+            <VCol cols="6" sm="4">
+              <div class="text-caption text-medium-emphasis">Pagado</div>
+              <div class="text-body-2 font-weight-bold text-success">{{ formatUsd(detailInvoice.paid_usd) }}</div>
+            </VCol>
+            <VCol cols="6" sm="4">
+              <div class="text-caption text-medium-emphasis">Saldo pendiente</div>
+              <div
+                class="text-body-2 font-weight-bold"
+                :class="Number(detailInvoice.balance_usd) > 0 ? 'text-error' : 'text-medium-emphasis'"
+              >
+                {{ formatUsd(detailInvoice.balance_usd) }}
+              </div>
+            </VCol>
+          </VRow>
+
+          <div v-if="detailInvoice.notes" class="mb-3">
+            <div class="text-caption text-medium-emphasis">Notas</div>
+            <div class="text-body-2">{{ detailInvoice.notes }}</div>
+          </div>
+
+          <div v-if="Array.isArray(detailInvoice.payments) && detailInvoice.payments.length > 0" class="mt-4">
+            <div class="text-subtitle-2 font-weight-bold mb-2">Pagos asociados</div>
+            <VList density="compact" class="border rounded">
+              <VListItem
+                v-for="p in detailInvoice.payments"
+                :key="p.id"
+                :title="`${p.receipt_number || `#${p.id}`} · ${formatPaymentMethodLabel(p.payment_method)}`"
+                :subtitle="formatDateTime(p.paid_at || p.created_at)"
+              >
+                <template #append>
+                  <div class="d-flex align-center ga-2">
+                    <span class="font-weight-bold text-success">{{ formatUsd(p.amount_usd) }}</span>
+                    <VChip size="x-small" variant="tonal" :color="getPaymentStatusColor(p.status)">
+                      {{ getPaymentStatusLabel(p.status) }}
+                    </VChip>
+                  </div>
+                </template>
+              </VListItem>
+            </VList>
+          </div>
+          <div v-else class="text-caption text-medium-emphasis mt-3">
+            Sin pagos registrados para esta factura.
+          </div>
+        </VCardText>
+        <VDivider />
+        <VCardActions class="pa-4 justify-end ga-2">
+          <VBtn variant="outlined" @click="isDetailDialogOpen = false">Cerrar</VBtn>
+          <VBtn
+            v-if="detailInvoice && canMarkReferencePaid(detailInvoice)"
+            color="success"
+            variant="tonal"
+            prepend-icon="tabler-circle-check"
+            @click="openRefPaidDialog(detailInvoice)"
+          >
+            Marcar pagada (Ref.)
+          </VBtn>
+          <VBtn
+            v-if="detailInvoice && canReceivePayment(detailInvoice)"
+            color="primary"
+            prepend-icon="tabler-cash-plus"
+            @click="isDetailDialogOpen = false; openPayDialog(detailInvoice)"
+          >
+            Registrar abono
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
+
+    <!-- MODAL: Marcar como Pagada por Referencia -->
+    <VDialog v-model="isRefPaidDialogOpen" max-width="480" persistent>
+      <VCard class="rounded-lg">
+        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+          <span class="text-h6 font-weight-bold text-success">Marcar como pagada (Referencial)</span>
+          <VBtn icon="tabler-x" variant="text" size="small" :disabled="isMarkingRefPaid" @click="isRefPaidDialogOpen = false" />
+        </VCardTitle>
+        <VDivider />
+        <VCardText class="pa-5">
+          <VAlert type="info" variant="tonal" density="compact" class="mb-4">
+            La factura <strong>{{ getInvoiceDisplayNumber(refPaidTarget) }}</strong> quedará marcada como <strong>Pagada (Ref.)</strong>. No creará ningún pago, ni sumará a ingresos, caja ni comisiones de vendedores.
+          </VAlert>
+          <VTextarea
+            v-model="refPaidReason"
+            label="Motivo / observación (opcional)"
+            placeholder="Ej. Cobrada antes de la migración"
+            rows="3"
+            variant="outlined"
+            density="comfortable"
+          />
+        </VCardText>
+        <VDivider />
+        <VCardActions class="pa-4 justify-end ga-2">
+          <VBtn variant="outlined" :disabled="isMarkingRefPaid" @click="isRefPaidDialogOpen = false">Cancelar</VBtn>
+          <VBtn
+            color="success"
+            :loading="isMarkingRefPaid"
+            :disabled="isMarkingRefPaid"
+            prepend-icon="tabler-circle-check"
+            @click="submitMarkReferencePaid"
+          >
+            Confirmar
+          </VBtn>
+        </VCardActions>
       </VCard>
     </VDialog>
 

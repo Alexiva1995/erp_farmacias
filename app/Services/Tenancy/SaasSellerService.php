@@ -606,6 +606,7 @@ class SaasSellerService implements SaasSellerServiceInterface
 
             // Determinar el primer pago aprobado cronológicamente por tenant para clasificar first_month vs recurring
             $firstApprovedPaymentIds = [];
+            $tenantsWithReferencePaidInvoice = [];
             if (!empty($tenantIdsInPeriod)) {
                 $firstApprovedPaymentIds = SaasSubscriptionPayment::query()
                     ->select(['id', 'tenant_id', 'paid_at'])
@@ -617,6 +618,16 @@ class SaasSellerService implements SaasSellerServiceInterface
                     ->groupBy('tenant_id')
                     ->map(static fn ($group): int => (int) $group->first()->id)
                     ->all();
+
+                if ($centralSchema->hasTable('saas_invoices') && $centralSchema->hasColumn('saas_invoices', 'is_reference_paid')) {
+                    $tenantsWithReferencePaidInvoice = \App\Models\SaasInvoice::query()
+                        ->whereIn('tenant_id', $tenantIdsInPeriod)
+                        ->where('is_reference_paid', true)
+                        ->pluck('tenant_id')
+                        ->map(static fn ($id): string => (string) $id)
+                        ->flip()
+                        ->all();
+                }
             }
 
             $firstMonthTenants = [];
@@ -631,7 +642,8 @@ class SaasSellerService implements SaasSellerServiceInterface
                     $isFirstMonth = false;
                 } else {
                     $tid = (string) ($payment->tenant_id ?? '');
-                    $isFirstMonth = $tid !== '' && (($firstApprovedPaymentIds[$tid] ?? 0) === (int) $payment->id);
+                    $hasRefPaid = $tid !== '' && array_key_exists($tid, $tenantsWithReferencePaidInvoice);
+                    $isFirstMonth = !$hasRefPaid && $tid !== '' && (($firstApprovedPaymentIds[$tid] ?? 0) === (int) $payment->id);
                 }
 
                 if ($isFirstMonth) {

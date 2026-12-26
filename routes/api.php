@@ -1655,6 +1655,16 @@ Route::prefix('central/saas/sellers')->middleware(['auth:sanctum', 'master_conte
     Route::get('/{id}/compensation', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'compensationSummary'])
         ->whereNumber('id')
         ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/{id}/payouts', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'payouts'])
+        ->whereNumber('id')
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::post('/{id}/payouts', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'storePayout'])
+        ->whereNumber('id')
+        ->middleware('can:manageCompensation,App\Models\SaasSeller');
+    Route::delete('/{id}/payouts/{payoutId}', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'destroyPayout'])
+        ->whereNumber('id')
+        ->whereNumber('payoutId')
+        ->middleware('can:manageCompensation,App\Models\SaasSeller');
     Route::post('/{id}/reset-access-password', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'resetAccessPassword'])
         ->whereNumber('id')
         ->middleware('can:manageAccess,App\Models\SaasSeller');
@@ -1698,6 +1708,9 @@ Route::prefix('central/saas/invoices')->middleware(['auth:sanctum', 'master_cont
     Route::post('/{id}/void', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'void'])
         ->whereNumber('id')
         ->middleware('can:void,App\Models\SaasInvoice');
+    Route::post('/{id}/mark-reference-paid', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'markReferencePaid'])
+        ->whereNumber('id')
+        ->middleware('can:update,App\Models\SaasInvoice');
     Route::post('/{id}/recalculate', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'recalculate'])
         ->whereNumber('id')
         ->middleware('can:update,App\Models\SaasInvoice');

@@ -18,9 +18,12 @@ class SaasInvoiceResource extends JsonResource
     public function toArray(Request $request): array
     {
         $statusEnum = SaasInvoiceStatusEnum::tryFrom((string) $this->status) ?? SaasInvoiceStatusEnum::PENDING;
+        $isReferencePaid = (bool) ($this->is_reference_paid ?? false);
+        $displayNumber = '#' . str_pad((string) $this->id, 4, '0', STR_PAD_LEFT);
 
         return [
             'id' => $this->id,
+            'display_number' => $displayNumber,
             'invoice_number' => $this->invoice_number,
             'tenant_id' => $this->tenant_id,
             'saas_subscription_id' => $this->saas_subscription_id,
@@ -46,8 +49,12 @@ class SaasInvoiceResource extends JsonResource
             'paid_usd' => (float) $this->paid_usd,
             'balance_usd' => (float) $this->balance_usd,
             'status' => $statusEnum->value,
-            'status_label' => $statusEnum->label(),
+            'status_label' => $isReferencePaid ? 'Pagada (Ref.)' : $statusEnum->label(),
             'status_color' => $statusEnum->color(),
+            'is_reference_paid' => $isReferencePaid,
+            'reference_paid_at' => $this->reference_paid_at?->toIso8601String(),
+            'reference_paid_by' => $this->reference_paid_by,
+            'reference_paid_reason' => $this->reference_paid_reason,
             'notes' => $this->notes,
             'void_reason' => $this->void_reason,
             'voided_at' => $this->voided_at?->toIso8601String(),

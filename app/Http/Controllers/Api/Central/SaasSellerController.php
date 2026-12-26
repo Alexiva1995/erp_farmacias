@@ -10,18 +10,22 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Central\AssignTenantSellerRequest;
 use App\Http\Requests\Central\ReportSellerPaymentRequest;
 use App\Http\Requests\Central\ResetSaasSellerPasswordRequest;
+use App\Http\Requests\Central\StoreSaasSellerPayoutRequest;
 use App\Http\Requests\Central\StoreSaasSellerRequest;
 use App\Http\Requests\Central\StoreSellerRouteLogRequest;
 use App\Http\Requests\Central\UpdateSaasCompensationRulesRequest;
 use App\Http\Requests\Central\UpdateSaasSellerRequest;
 use App\Http\Resources\Central\SaasInvoiceResource;
 use App\Http\Resources\Central\SaasSellerAssignmentResource;
+use App\Http\Resources\Central\SaasSellerPayoutResource;
 use App\Http\Resources\Central\SaasSellerResource;
 use App\Http\Resources\Central\SaasSellerRouteLogResource;
 use App\Http\Resources\Central\SaasSubscriptionPaymentResource;
 use App\Http\Resources\TenantResource;
 use App\Models\SaasSeller;
+use App\Models\SaasSellerPayout;
 use App\Models\SaasSellerRouteLog;
+use App\Services\Tenancy\SaasAccountingBridgeService;
 use App\Services\Tenancy\SaasCommercialCompensationService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
@@ -556,5 +560,95 @@ class SaasSellerController extends Controller
         $paginator = $this->sellerService->getAssignmentHistory($filters, $perPage);
 
         return SaasSellerAssignmentResource::collection($paginator)->response();
+    }
+
+    /**
+     * Historial paginado de liquidaciones de comisiones pagadas a un vendedor.
+     */
+    public function payouts(Request $request, int $id): JsonResponse
+    {
+        try {
+            $seller = $this->sellerService->getSellerById($id);
+            if ($denied = $this->authorizeSellerScope($request, $seller)) {
+                return $denied;
+            }
+
+            $perPage = max(1, min((int) $request->input('per_page', 15), 100));
+            $query = SaasSellerPayout::query()
+                ->with('seller:id,name,code')
+                ->where('seller_id', $seller->id);
+
+            if ($request->filled('from')) {
+                $query->whereDate('period_to', '>=', (string) $request->input('from'));
+            }
+            if ($request->filled('to')) {
+                $query->whereDate('period_from', '<=', (string) $request->input('to'));
+            }
+
+            $paidInPeriod = (float) (clone $query)->sum('total_usd');
+            $paginator = $query->orderBy('paid_at', 'desc')->orderBy('id', 'desc')->paginate($perPage);
+
+            return SaasSellerPayoutResource::collection($paginator)
+                ->additional(['meta' => ['paid_total_usd' => round($paidInPeriod, 2)]])
+                ->response();
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 404);
+        }
+    }
+
+    /**
+     * Registrar pago/liquidación de comisiones a un vendedor y generar gasto + egreso automáticamente.
+     */
+    public function storePayout(StoreSaasSellerPayoutRequest $request, int $id, SaasAccountingBridgeService $accountingBridge): JsonResponse
+    {
+        try {
+            $seller = $this->sellerService->getSellerById($id);
+            $validated = $request->validated();
+            $userId = $request->user()?->id ? (int) $request->user()->id : null;
+
+            $payout = SaasSellerPayout::create([
+                'seller_id' => $seller->id,
+                'period_from' => $validated['period_from'],
+                'period_to' => $validated['period_to'],
+                'first_month_usd' => round((float) ($validated['first_month_usd'] ?? 0), 2),
+                'recurring_usd' => round((float) ($validated['recurring_usd'] ?? 0), 2),
+                'bonuses_usd' => round((float) ($validated['bonuses_usd'] ?? 0), 2),
+                'total_usd' => round((float) $validated['total_usd'], 2),
+                'payment_method' => (string) $validated['payment_method'],
+                'reference_number' => $validated['reference_number'] ?? null,
+                'paid_at' => !empty($validated['paid_at']) ? \Carbon\Carbon::parse((string) $validated['paid_at']) : now(),
+                'notes' => $validated['notes'] ?? null,
+                'paid_by' => $userId,
+            ]);
+
+            $accountingBridge->createSellerPayoutAccounting($payout, $userId);
+
+            return response()->json([
+                'message' => 'Pago al vendedor registrado y contabilizado como gasto y egreso.',
+                'data' => new SaasSellerPayoutResource($payout->fresh('seller:id,name,code')),
+            ], 201);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 404);
+        } catch (DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /**
+     * Eliminar una liquidación de vendedor y revertir su gasto/egreso contable.
+     */
+    public function destroyPayout(int $id, int $payoutId, SaasAccountingBridgeService $accountingBridge): JsonResponse
+    {
+        $payout = SaasSellerPayout::where('seller_id', $id)->find($payoutId);
+        if (!$payout) {
+            return response()->json(['message' => 'Liquidación no encontrada.'], 404);
+        }
+
+        $accountingBridge->removeSellerPayoutAccounting($payout);
+        $payout->delete();
+
+        return response()->json([
+            'message' => 'Liquidación eliminada y gasto/egreso revertido.',
+        ]);
     }
 }

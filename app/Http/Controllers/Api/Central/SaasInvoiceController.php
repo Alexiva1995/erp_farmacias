@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\Central;
 use App\Contracts\Tenancy\SaasInvoiceServiceInterface;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Central\GenerateSaasRecurringInvoicesRequest;
+use App\Http\Requests\Central\MarkReferencePaidSaasInvoiceRequest;
 use App\Http\Requests\Central\StoreSaasInvoicePaymentRequest;
 use App\Http\Requests\Central\StoreSaasInvoiceRequest;
 use App\Http\Requests\Central\VoidSaasInvoiceRequest;
@@ -192,6 +193,25 @@ class SaasInvoiceController extends Controller
 
             return response()->json([
                 'message' => 'Factura anulada exitosamente.',
+                'data' => new SaasInvoiceResource($invoice),
+            ]);
+        } catch (DomainException | InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /**
+     * Marcar una factura SaaS como pagada por referencia sin sumar a ingresos ni comisiones.
+     */
+    public function markReferencePaid(MarkReferencePaidSaasInvoiceRequest $request, int $id): JsonResponse
+    {
+        try {
+            $userId = $request->user()?->id ? (int) $request->user()->id : null;
+            $reason = $request->validated('reason');
+            $invoice = $this->invoiceService->markAsReferencePaid($id, $reason ? (string) $reason : null, $userId);
+
+            return response()->json([
+                'message' => 'Factura marcada como pagada por referencia (sin afectar ingresos ni comisiones).',
                 'data' => new SaasInvoiceResource($invoice),
             ]);
         } catch (DomainException | InvalidArgumentException $e) {

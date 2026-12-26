@@ -33,6 +33,10 @@ class SaasInvoiceRepository implements SaasInvoiceRepositoryInterface
                 'paid_usd',
                 'balance_usd',
                 'status',
+                'is_reference_paid',
+                'reference_paid_at',
+                'reference_paid_by',
+                'reference_paid_reason',
                 'notes',
                 'void_reason',
                 'voided_at',
@@ -78,14 +82,22 @@ class SaasInvoiceRepository implements SaasInvoiceRepositoryInterface
         }
 
         if (!empty($filters['search'])) {
-            $term = '%' . trim((string) $filters['search']) . '%';
-            $query->where(function ($q) use ($term) {
+            $rawSearch = trim((string) $filters['search']);
+            $term = '%' . $rawSearch . '%';
+            $numericId = ltrim($rawSearch, '#');
+            $numericId = ctype_digit($numericId) ? (int) $numericId : null;
+
+            $query->where(function ($q) use ($term, $numericId) {
                 $q->where('invoice_number', 'like', $term)
                     ->orWhere('tenant_id', 'like', $term)
                     ->orWhere('seller_name', 'like', $term)
                     ->orWhereHas('subscription', function ($sq) use ($term) {
                         $sq->where('company_name', 'like', $term);
                     });
+
+                if ($numericId !== null && $numericId > 0) {
+                    $q->orWhere('id', $numericId);
+                }
             });
         }
 
@@ -148,6 +160,7 @@ class SaasInvoiceRepository implements SaasInvoiceRepositoryInterface
                 'id',
                 'saas_subscription_id',
                 'saas_invoice_id',
+                'transaction_id',
                 'tenant_id',
                 'plan_code',
                 'receipt_number',
@@ -159,6 +172,7 @@ class SaasInvoiceRepository implements SaasInvoiceRepositoryInterface
                 'reference_number',
                 'proof_path',
                 'status',
+                'payment_cycle_type',
                 'period_starts_at',
                 'period_ends_at',
                 'paid_at',
