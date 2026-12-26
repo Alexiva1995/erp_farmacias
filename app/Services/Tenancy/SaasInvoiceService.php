@@ -377,7 +377,72 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
         $hasRefCol = $schema->hasColumn('saas_invoices', 'is_reference_paid');
 
         $result = DB::connection($centralConn)->transaction(function () use ($today, $hasRefCol): array {
-            $updatedDueDates = SaasInvoice::query()
+            $updatedCount = 0;
+
+            // 1. Re-alinear en cascada las facturas no anuladas de cada tenant desde starts_at real de su suscripción
+            $subscriptions = SaasSubscription::query()
+                ->select(['id', 'tenant_id', 'billing_cycle', 'starts_at'])
+                ->whereNotNull('tenant_id')
+                ->whereNotNull('starts_at')
+                ->get();
+
+            foreach ($subscriptions as $subscription) {
+                $cycle = SaasBillingCycleEnum::tryFrom((string) $subscription->billing_cycle) ?? SaasBillingCycleEnum::MONTHLY;
+                if (!$cycle->isRecurring()) {
+                    continue;
+                }
+                $months = max(1, $cycle->monthsCount());
+
+                $invoices = SaasInvoice::query()
+                    ->where('tenant_id', (string) $subscription->tenant_id)
+                    ->where('status', '!=', SaasInvoiceStatusEnum::VOIDED->value)
+                    ->whereNotNull('period_start')
+                    ->whereNotNull('period_end')
+                    ->orderBy('period_start', 'asc')
+                    ->orderBy('id', 'asc')
+                    ->get();
+
+                if ($invoices->isEmpty()) {
+                    continue;
+                }
+
+                $cursor = Carbon::parse($subscription->starts_at)->startOfDay();
+
+                foreach ($invoices as $invoice) {
+                    $isPaidOrRef = (string) $invoice->status === SaasInvoiceStatusEnum::PAID->value
+                        || ($hasRefCol && (bool) $invoice->is_reference_paid)
+                        || (float) $invoice->paid_usd > 0.009;
+
+                    $expectedStart = (clone $cursor)->format('Y-m-d');
+                    $expectedEndDate = (clone $cursor)->addMonthsNoOverflow($months);
+                    $expectedEnd = $expectedEndDate->format('Y-m-d');
+
+                    if ($isPaidOrRef) {
+                        // Respetar facturas ya pagadas/referenciales y continuar desde su cierre si existe
+                        $currentEnd = $invoice->period_end ? Carbon::parse($invoice->period_end)->startOfDay() : $expectedEndDate;
+                        $cursor = $currentEnd;
+                        continue;
+                    }
+
+                    $needsUpdate = ($invoice->period_start?->format('Y-m-d') !== $expectedStart)
+                        || ($invoice->period_end?->format('Y-m-d') !== $expectedEnd)
+                        || ($invoice->due_date?->format('Y-m-d') !== $expectedEnd);
+
+                    if ($needsUpdate) {
+                        $invoice->update([
+                            'period_start' => $expectedStart,
+                            'period_end' => $expectedEnd,
+                            'due_date' => $expectedEnd,
+                        ]);
+                        $updatedCount++;
+                    }
+
+                    $cursor = $expectedEndDate;
+                }
+            }
+
+            // 2. Asegurar due_date = period_end en cualquier factura manual o sin starts_at
+            $fallbackUpdated = SaasInvoice::query()
                 ->where('status', '!=', SaasInvoiceStatusEnum::VOIDED->value)
                 ->whereNotNull('period_start')
                 ->whereNotNull('period_end')
@@ -387,6 +452,9 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
                     'updated_at' => now(),
                 ]);
 
+            $updatedCount += (int) $fallbackUpdated;
+
+            // 3. Devolver a pending las facturas sin pagos y no referenciales cuyo vencimiento es hoy o futuro
             $restoreQuery = SaasInvoice::query()
                 ->where('status', SaasInvoiceStatusEnum::OVERDUE->value)
                 ->where('paid_usd', '<=', 0.009)
@@ -405,7 +473,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
             ]);
 
             return [
-                'updated_due_dates' => (int) $updatedDueDates,
+                'updated_due_dates' => $updatedCount,
                 'restored_to_pending' => (int) $restoredToPending,
             ];
         });
