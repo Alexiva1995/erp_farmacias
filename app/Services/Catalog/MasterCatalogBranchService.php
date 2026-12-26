@@ -58,6 +58,8 @@ class MasterCatalogBranchService
                 $hasDeletedAt = Schema::connection($connKey)->hasColumn('products', 'deleted_at');
                 $hasIsPending = Schema::connection($connKey)->hasColumn('products', 'is_pending_approval');
                 $hasBarcode = !empty($barcodes) && Schema::connection($connKey)->hasColumn('products', 'barcode');
+                $hasLotsTable = Schema::connection($connKey)->hasTable('product_lots');
+                $hasLotStatus = $hasLotsTable && Schema::connection($connKey)->hasColumn('product_lots', 'status');
 
                 $query = DB::connection($connKey)->table('products');
 
@@ -68,12 +70,6 @@ class MasterCatalogBranchService
                 if ($hasIsPending) {
                     $query->where(function ($q) {
                         $q->where('is_pending_approval', 0)->orWhereNull('is_pending_approval');
-                    });
-                }
-
-                if ($hasIsActive) {
-                    $query->where(function ($q) {
-                        $q->where('is_active', 1)->orWhereNull('is_active');
                     });
                 }
 
@@ -88,28 +84,75 @@ class MasterCatalogBranchService
                 if ($hasBarcode) {
                     $selectCols[] = 'barcode';
                 }
+                if ($hasIsActive) {
+                    $selectCols[] = 'is_active';
+                }
 
                 $rows = $query->select($selectCols)->get();
-                $matchedMasterIds = [];
+                if ($rows->isEmpty()) {
+                    continue;
+                }
+
+                // Mapear qué IDs locales corresponden a cada ID maestro en esta sucursal
+                $localToMaster = [];
+                $matchedMasterState = [];
 
                 foreach ($rows as $row) {
                     $rId = (int) $row->id;
+                    $isRowActive = !$hasIsActive || $row->is_active === null || (bool) $row->is_active;
+
+                    $matchedIds = [];
                     if (in_array($rId, $productIds, true)) {
-                        $matchedMasterIds[$rId] = true;
+                        $matchedIds[] = $rId;
                     }
 
                     if ($hasBarcode && !empty($row->barcode)) {
                         $b = trim((string) $row->barcode);
                         if (isset($barcodeMap[$b])) {
-                            $matchedMasterIds[$barcodeMap[$b]] = true;
+                            $matchedIds[] = $barcodeMap[$b];
+                        }
+                    }
+
+                    foreach (array_unique($matchedIds) as $mId) {
+                        $localToMaster[$rId][] = $mId;
+                        if (!isset($matchedMasterState[$mId])) {
+                            $matchedMasterState[$mId] = [
+                                'is_active' => $isRowActive,
+                                'stock' => 0.0,
+                            ];
+                        } elseif ($isRowActive) {
+                            $matchedMasterState[$mId]['is_active'] = true;
                         }
                     }
                 }
 
-                foreach (array_keys($matchedMasterIds) as $mId) {
+                // Obtener el stock disponible por producto local desde product_lots
+                if ($hasLotsTable && !empty($localToMaster)) {
+                    $localIds = array_keys($localToMaster);
+                    $lotQuery = DB::connection($connKey)->table('product_lots')
+                        ->select(['product_id', DB::raw('SUM(quantity) as total_qty')])
+                        ->whereIn('product_id', $localIds);
+
+                    if ($hasLotStatus) {
+                        $lotQuery->where('status', 'available');
+                    }
+
+                    $lotRows = $lotQuery->groupBy('product_id')->get();
+                    foreach ($lotRows as $lotRow) {
+                        $lId = (int) $lotRow->product_id;
+                        $qty = (float) ($lotRow->total_qty ?? 0);
+                        foreach ($localToMaster[$lId] ?? [] as $mId) {
+                            $matchedMasterState[$mId]['stock'] += $qty;
+                        }
+                    }
+                }
+
+                foreach ($matchedMasterState as $mId => $state) {
                     $productBranches[$mId][] = [
                         'id' => $branch['id'],
                         'name' => $branch['name'],
+                        'stock' => round((float) $state['stock'], 2),
+                        'is_active' => (bool) $state['is_active'],
                     ];
                 }
             } catch (\Throwable) {
@@ -118,7 +161,14 @@ class MasterCatalogBranchService
         }
 
         foreach ($products as $p) {
-            $p->active_branches = $productBranches[(int) $p->id] ?? [];
+            $list = $productBranches[(int) $p->id] ?? [];
+            usort($list, static function (array $a, array $b): int {
+                if ($b['stock'] !== $a['stock']) {
+                    return $b['stock'] <=> $a['stock'];
+                }
+                return strcmp((string) $a['name'], (string) $b['name']);
+            });
+            $p->active_branches = $list;
         }
     }
 
@@ -130,7 +180,7 @@ class MasterCatalogBranchService
      */
     public function getAvailableBranches(): array
     {
-        return Cache::remember('master_catalog_active_branches_list_v4', 300, function () {
+        return Cache::remember('master_catalog_active_branches_list_v5', 300, function () {
             $branches = [];
             $configuredDatabases = [];
 
@@ -156,11 +206,13 @@ class MasterCatalogBranchService
                     $suffix = config('tenancy.database.suffix', '');
 
                     foreach ($tenants as $t) {
-                        $tDb = $prefix . $t->id . $suffix;
+                        $data = json_decode((string) ($t->data ?? '{}'), true) ?: [];
+                        $tDb = !empty($data['tenancy_db_name'])
+                            ? (string) $data['tenancy_db_name']
+                            : ($prefix . $t->id . $suffix);
                         if (!isset($configuredDatabases[$tDb])) {
                             $connKey = 'branch_t_' . preg_replace('/[^a-zA-Z0-9_]/', '_', (string) $t->id);
                             if ($this->configureConnection($connKey, $tDb, null, $centralConn)) {
-                                $data = json_decode((string) ($t->data ?? '{}'), true);
                                 $branches[] = [
                                     'id' => (string) $t->id,
                                     'name' => $data['company_name'] ?? $data['name'] ?? ucfirst((string) $t->id),
@@ -211,11 +263,13 @@ class MasterCatalogBranchService
                             $prefix = 'tovaerp_tenant_';
 
                             foreach ($sTenants as $st) {
-                                $stDb = $prefix . $st->id;
+                                $stData = json_decode((string) ($st->data ?? '{}'), true) ?: [];
+                                $stDb = !empty($stData['tenancy_db_name'])
+                                    ? (string) $stData['tenancy_db_name']
+                                    : ($prefix . $st->id);
                                 if (!isset($configuredDatabases[$stDb])) {
                                     $stConnKey = 'branch_st_' . preg_replace('/[^a-zA-Z0-9_]/', '_', (string) $st->id);
                                     if ($this->configureConnection($stConnKey, $stDb, $info['env'], $centralConn)) {
-                                        $stData = json_decode((string) ($st->data ?? '{}'), true);
                                         $branches[] = [
                                             'id' => (string) $st->id,
                                             'name' => $stData['company_name'] ?? $stData['name'] ?? ucfirst((string) $st->id),

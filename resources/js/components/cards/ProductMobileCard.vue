@@ -35,6 +35,16 @@ const emit = defineEmits([
 const brandingStore = useBrandingStore();
 const { canViewPrice, canViewCost, canEdit, canEditPrice, canDelete, canMerge } = useProductPermissions();
 
+const activeBranches = computed(() => (Array.isArray(props.item?.active_branches) ? props.item.active_branches : []));
+const totalBranchStock = computed(() => activeBranches.value.reduce((acc, b) => acc + Number(b?.stock ?? 0), 0));
+const branchSummaryColor = computed(() => (totalBranchStock.value > 0 ? "success" : "warning"));
+
+const formatBranchQty = (qty) => {
+  const num = Number(qty ?? 0);
+  if (!Number.isFinite(num)) return "0";
+  return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, "");
+};
+
 const {
   isPharmacy,
   isRestaurant,
@@ -192,21 +202,54 @@ const isLossSale = computed(() => {
         </div>
       </div>
 
-      <!-- Modo Maestro: Sucursales activas -->
+      <!-- Modo Maestro: Sucursales activas con desglose de stock -->
       <div v-if="mode === 'master'" class="d-flex align-center justify-space-between bg-var-theme-background px-2 py-1 mt-2 rounded border-dashed-thin">
         <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">Sucursales:</span>
-        <div v-if="item.active_branches && item.active_branches.length > 0" class="d-flex flex-wrap gap-1">
-          <VChip
-            v-for="branch in item.active_branches"
-            :key="branch.id || branch.name"
-            size="x-small"
-            variant="tonal"
-            color="success"
-            class="font-weight-bold text-uppercase text-super-xs"
-          >
-            {{ branch.name || branch.id }}
-          </VChip>
-        </div>
+        <VMenu
+          v-if="activeBranches.length > 0"
+          location="bottom end"
+          offset="4px"
+        >
+          <template #activator="{ props: branchMenuProps }">
+            <VChip
+              v-bind="branchMenuProps"
+              size="x-small"
+              variant="tonal"
+              :color="branchSummaryColor"
+              class="font-weight-bold cursor-pointer"
+            >
+              <VIcon icon="tabler-building-store" size="12" class="me-1" />
+              {{ formatBranchQty(totalBranchStock) }} u. · {{ activeBranches.length }} suc.
+              <VIcon icon="tabler-info-circle" size="12" class="ms-1" />
+            </VChip>
+          </template>
+          <VCard min-width="250" class="rounded-lg border shadow-lg pa-2">
+            <div class="text-xs font-weight-black text-primary mb-1 d-flex align-center gap-1">
+              <VIcon icon="tabler-building-store" size="14" />
+              Desglose por Sucursal
+            </div>
+            <VDivider class="mb-1" />
+            <div
+              v-for="branch in activeBranches"
+              :key="branch.id || branch.name"
+              class="d-flex align-center justify-space-between py-1 gap-2"
+            >
+              <div class="d-flex flex-column text-left">
+                <span class="text-xs font-weight-bold">{{ branch.name || branch.id }}</span>
+                <span v-if="branch.is_active === false" class="text-super-xs text-warning">Inactivo</span>
+              </div>
+              <VChip
+                size="x-small"
+                label
+                :color="Number(branch.stock ?? 0) > 0 ? 'success' : 'error'"
+                variant="flat"
+                class="font-weight-black"
+              >
+                {{ formatBranchQty(branch.stock) }} u.
+              </VChip>
+            </div>
+          </VCard>
+        </VMenu>
         <span v-else class="text-xs text-disabled">Sin sucursales</span>
       </div>
 
@@ -357,16 +400,16 @@ const isLossSale = computed(() => {
         >
           <VIcon icon="tabler-edit" size="18" />
         </VBtn>
-        <VDivider v-if="canMerge && brandingStore.settings.enable_merge !== false" vertical class="border-opacity-10" />
+        <VDivider v-if="canMerge" vertical class="border-opacity-10" />
         <VBtn 
-          v-if="canMerge && brandingStore.settings.enable_merge !== false" 
+          v-if="canMerge" 
           color="info" 
           variant="text" 
           class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
           height="38"
           @click="emit('merge', item)"
         >
-          <VIcon icon="tabler-package" size="18" />
+          <VIcon icon="tabler-git-merge" size="18" />
         </VBtn>
         <VDivider v-if="canDelete" vertical class="border-opacity-10" />
         <VBtn 

@@ -290,6 +290,22 @@ const openMergeModal = (product) => {
   isMergeDialogVisible.value = true;
 };
 
+const getTotalBranchStock = (branches) => {
+  if (!Array.isArray(branches)) return 0;
+  return branches.reduce((acc, b) => acc + Number(b?.stock ?? 0), 0);
+};
+
+const formatBranchQty = (qty) => {
+  const num = Number(qty ?? 0);
+  if (!Number.isFinite(num)) return "0";
+  return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, "");
+};
+
+const getBranchSummaryColor = (branches) => {
+  if (!Array.isArray(branches) || branches.length === 0) return "secondary";
+  return getTotalBranchStock(branches) > 0 ? "success" : "warning";
+};
+
 const toggleFavorite = async (item) => {
   try {
     const { data } = await axios.post(`/public/ecommerce/products/${item.id}/toggle-favorite`);
@@ -416,37 +432,71 @@ defineExpose({
           <span v-else class="text-disabled text-xs">—</span>
         </template>
 
-                <template #item.active_branches="{ item }">
-          <div v-if="item.active_branches && item.active_branches.length > 0" class="d-flex flex-wrap align-center justify-center gap-1">
-            <template v-if="item.active_branches.length <= 2">
-              <VChip
-                v-for="branch in item.active_branches"
-                :key="branch.id || branch.name"
-                size="x-small"
-                variant="tonal"
-                color="success"
-                class="font-weight-bold text-uppercase"
-              >
-                {{ branch.name || branch.id }}
-              </VChip>
-            </template>
-            <template v-else>
-              <VChip
-                size="x-small"
-                variant="tonal"
-                color="success"
-                class="font-weight-bold"
-              >
-                {{ item.active_branches.length }} sucursales
-                <VTooltip activator="parent" location="top">
-                  <div class="text-xs py-1">
-                    <div v-for="b in item.active_branches" :key="b.id || b.name" class="font-weight-bold">
-                      • {{ b.name || b.id }}
+        <template #item.active_branches="{ item }">
+          <div v-if="item.active_branches && item.active_branches.length > 0" class="d-flex justify-center">
+            <VMenu
+              open-on-hover
+              open-on-click
+              location="bottom center"
+              offset="8px"
+            >
+              <template #activator="{ props: branchMenuProps }">
+                <VChip
+                  v-bind="branchMenuProps"
+                  :color="getBranchSummaryColor(item.active_branches)"
+                  label
+                  size="x-small"
+                  variant="tonal"
+                  class="font-weight-black cursor-pointer hover-chip"
+                >
+                  <VIcon icon="tabler-building-store" size="12" class="me-1" />
+                  {{ formatBranchQty(getTotalBranchStock(item.active_branches)) }} u. · {{ item.active_branches.length }} suc.
+                  <VIcon icon="tabler-info-circle" size="12" class="ms-1" />
+                </VChip>
+              </template>
+              <VCard min-width="290" max-width="340" class="rounded-xl border shadow-lg pa-3">
+                <div class="text-xs font-weight-black text-primary uppercase letter-spacing-1 mb-2 d-flex align-center justify-space-between gap-2">
+                  <span class="d-flex align-center gap-1">
+                    <VIcon icon="tabler-building-store" size="14" />
+                    Desglose por Sucursal
+                  </span>
+                  <span class="text-medium-emphasis">{{ item.active_branches.length }} suc.</span>
+                </div>
+                <VDivider class="mb-2" />
+                <div style="max-height: 220px; overflow-y: auto;">
+                  <div
+                    v-for="branch in item.active_branches"
+                    :key="branch.id || branch.name"
+                    class="d-flex align-center justify-space-between py-1.5 border-bottom-light gap-3"
+                  >
+                    <div class="d-flex flex-column text-left">
+                      <span class="text-xs font-weight-bold text-high-emphasis">
+                        {{ branch.name || branch.id }}
+                      </span>
+                      <span v-if="branch.is_active === false" class="text-super-xs text-warning font-weight-medium">
+                        Inactivo en sucursal
+                      </span>
                     </div>
+                    <VChip
+                      size="x-small"
+                      label
+                      :color="Number(branch.stock ?? 0) > 0 ? 'success' : 'error'"
+                      variant="flat"
+                      class="font-weight-black flex-shrink-0"
+                    >
+                      {{ formatBranchQty(branch.stock) }} u.
+                    </VChip>
                   </div>
-                </VTooltip>
-              </VChip>
-            </template>
+                </div>
+                <VDivider class="my-2" />
+                <div class="d-flex align-center justify-space-between text-xs font-weight-black">
+                  <span class="text-medium-emphasis">TOTAL</span>
+                  <span :class="getTotalBranchStock(item.active_branches) > 0 ? 'text-success' : 'text-warning'">
+                    {{ formatBranchQty(getTotalBranchStock(item.active_branches)) }} u.
+                  </span>
+                </div>
+              </VCard>
+            </VMenu>
           </div>
           <VChip v-else size="x-small" variant="tonal" color="secondary" class="text-disabled font-weight-medium">
             Sin sucursales
@@ -809,12 +859,12 @@ defineExpose({
                 <VTooltip activator="parent">Editar Ficha Maestra</VTooltip>
               </IconBtn>
               <IconBtn
-                v-if="canMerge && brandingStore.settings.enable_merge !== false"
+                v-if="canMerge"
                 color="info"
                 size="small"
                 @click="openMergeModal(item)"
               >
-                <VIcon icon="tabler-package" size="18" />
+                <VIcon icon="tabler-git-merge" size="18" />
                 <VTooltip activator="parent">Fusionar Productos</VTooltip>
               </IconBtn>
               <IconBtn
