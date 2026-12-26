@@ -623,6 +623,7 @@ class SaasSellerService implements SaasSellerServiceInterface
                     $tenantsWithReferencePaidInvoice = \App\Models\SaasInvoice::query()
                         ->whereIn('tenant_id', $tenantIdsInPeriod)
                         ->where('is_reference_paid', true)
+                        ->where('status', '!=', \App\Enums\SaasInvoiceStatusEnum::VOIDED->value)
                         ->pluck('tenant_id')
                         ->map(static fn ($id): string => (string) $id)
                         ->flip()

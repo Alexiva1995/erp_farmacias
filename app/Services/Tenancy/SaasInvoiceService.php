@@ -189,7 +189,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
 
         $dueDate = !empty($overrides['due_date'])
             ? Carbon::parse((string) $overrides['due_date'])->startOfDay()
-            : clone $periodStart;
+            : clone $periodEnd;
 
         $planListPrice = (float) ($subscription->plan?->price_usd
             ?? SaasPlan::where('code', strtolower((string) $subscription->plan_code))->value('price_usd')
@@ -601,7 +601,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
                             'seller_name' => $subscription->seller_name,
                             'period_start' => $pStart,
                             'period_end' => $pEnd,
-                            'due_date' => $pStart,
+                            'due_date' => $pEnd,
                             'subtotal_usd' => $subtotalUsd,
                             'discount_usd' => $discountUsd,
                             'notes' => "Cargo automático de licencia {$subscription->plan_code} ({$cursorStart->format('d/m/Y')} - {$cursorEnd->format('d/m/Y')})",
@@ -908,9 +908,13 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
         $paymentsQuery = SaasSubscriptionPayment::query()
             ->select($paymentSelect)
             ->with([
-                'invoice:id,seller_id,seller_name',
+                'invoice:id,seller_id,seller_name,status',
                 'subscription:id,seller_id,seller_name',
             ])
+            ->where(static function ($q): void {
+                $q->whereNull('saas_invoice_id')
+                    ->orWhereHas('invoice', static fn ($iq) => $iq->where('status', '!=', SaasInvoiceStatusEnum::VOIDED->value));
+            })
             ->whereBetween('paid_at', [$from, $to]);
 
         if (!empty($masterTenantIds)) {
@@ -966,6 +970,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
                 $tenantsWithReferencePaidInvoice = SaasInvoice::query()
                     ->whereIn('tenant_id', $tenantIdsInPeriod)
                     ->where('is_reference_paid', true)
+                    ->where('status', '!=', SaasInvoiceStatusEnum::VOIDED->value)
                     ->pluck('tenant_id')
                     ->map(static fn ($id): string => (string) $id)
                     ->flip()

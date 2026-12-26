@@ -71,6 +71,9 @@ class SaasInvoiceRepository implements SaasInvoiceRepositoryInterface
 
         if (!empty($filters['status'])) {
             $query->where('status', (string) $filters['status']);
+        } else {
+            // Excluir facturas anuladas del listado y conteo por defecto; solo visibles filtrando por 'voided'
+            $query->where('status', '!=', \App\Enums\SaasInvoiceStatusEnum::VOIDED->value);
         }
 
         if (!empty($filters['due_from'])) {
@@ -219,6 +222,12 @@ class SaasInvoiceRepository implements SaasInvoiceRepositoryInterface
                 });
             }
         }
+
+        // Excluir pagos vinculados a facturas anuladas
+        $query->where(static function ($q): void {
+            $q->whereNull('saas_invoice_id')
+                ->orWhereHas('invoice', static fn ($iq) => $iq->where('status', '!=', \App\Enums\SaasInvoiceStatusEnum::VOIDED->value));
+        });
 
         if (!empty($filters['status'])) {
             $query->where('status', (string) $filters['status']);

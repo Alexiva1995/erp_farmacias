@@ -515,6 +515,13 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 'notes' => $data['notes'] ?? null,
             ];
 
+            if (!empty($data['saas_invoice_id'])) {
+                $targetInvoice = \App\Models\SaasInvoice::find((int) $data['saas_invoice_id']);
+                if ($targetInvoice && $targetInvoice->isVoided()) {
+                    throw new \DomainException('No se pueden registrar pagos sobre una factura anulada.');
+                }
+            }
+
             if (Schema::connection($this->centralConnection())->hasColumn('saas_subscription_payments', 'payment_cycle_type')) {
                 $cycleType = null;
                 if (!empty($paymentPayload['saas_invoice_id'])) {
