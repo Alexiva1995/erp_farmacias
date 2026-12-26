@@ -1703,6 +1703,8 @@ Route::prefix('central/saas/invoices')->middleware(['auth:sanctum', 'master_cont
         ->middleware('can:create,App\Models\SaasInvoice');
     Route::post('/generate-recurring', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'generateRecurring'])
         ->middleware('can:create,App\Models\SaasInvoice');
+    Route::post('/fix-due-dates', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'fixDueDates'])
+        ->middleware('can:update,App\Models\SaasInvoice');
     Route::post('/from-subscription/{tenantOrSubscription}', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'storeFromSubscription'])
         ->middleware('can:create,App\Models\SaasInvoice');
     Route::post('/{id}/void', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'void'])

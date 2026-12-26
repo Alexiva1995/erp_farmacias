@@ -260,6 +260,29 @@ const formatPaymentMethodLabel = (method) => {
   return map[key] || method || 'Transferencia'
 }
 
+const isFixingDueDates = ref(false)
+
+const handleFixDueDates = async () => {
+  const confirmed = await confirmDialog({
+    title: 'Corregir fechas de vencimiento',
+    text: 'Se actualizará la fecha de vencimiento al fin del periodo en todas las facturas no anuladas que tengan vencimiento igual al inicio, y se recalculará su estado (Pendiente / Vencida).',
+    confirmButtonText: 'Corregir',
+  })
+  if (!confirmed) return
+
+  isFixingDueDates.value = true
+  try {
+    const { data } = await axios.post('/central/saas/invoices/fix-due-dates')
+    toast.success(data?.message || 'Vencimientos corregidos correctamente.')
+    await fetchInvoices(true)
+    emit('updated')
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudieron corregir los vencimientos.')
+  } finally {
+    isFixingDueDates.value = false
+  }
+}
+
 const getInvoiceDisplayNumber = (invoice) =>
   invoice?.display_number || (invoice?.id ? `#${String(invoice.id).padStart(4, '0')}` : invoice?.invoice_number || '—')
 
@@ -1002,7 +1025,16 @@ defineExpose({
               @update:model-value="fetchInvoices(true)"
             />
           </VCol>
-          <VCol cols="12" sm="6" md="1" class="d-flex justify-end">
+          <VCol cols="12" sm="6" md="1" class="d-flex justify-end ga-1">
+            <VBtn
+              icon="tabler-calendar-check"
+              color="warning"
+              variant="tonal"
+              :loading="isFixingDueDates"
+              :disabled="isFixingDueDates"
+              title="Corregir fechas de vencimiento al fin del periodo"
+              @click="handleFixDueDates"
+            />
             <VBtn
               icon="tabler-refresh"
               color="primary"

@@ -153,6 +153,22 @@ class SaasInvoiceController extends Controller
     }
 
     /**
+     * Corregir en lote las facturas cuya fecha de vencimiento quedó igual al inicio del periodo.
+     */
+    public function fixDueDates(): JsonResponse
+    {
+        $result = $this->invoiceService->fixInvoiceDueDates();
+        $updated = (int) ($result['updated_due_dates'] ?? 0);
+        $restored = (int) ($result['restored_to_pending'] ?? 0);
+        $marked = (int) ($result['marked_overdue'] ?? 0);
+
+        return response()->json([
+            'message' => "Vencimientos corregidos: {$updated} actualizados, {$restored} devueltos a pendiente, {$marked} marcados vencidos.",
+            'data' => $result,
+        ]);
+    }
+
+    /**
      * Emitir una factura tomando los datos de la suscripción de un tenant o ID de suscripción.
      */
     public function storeFromSubscription(Request $request, string $tenantOrSubscription): JsonResponse

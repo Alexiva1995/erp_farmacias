@@ -361,6 +361,67 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
     /**
      * @inheritDoc
      */
+    public function fixInvoiceDueDates(): array
+    {
+        $centralConn = $this->centralConnection();
+        $schema = Schema::connection($centralConn);
+        if (!$schema->hasTable('saas_invoices')) {
+            return [
+                'updated_due_dates' => 0,
+                'restored_to_pending' => 0,
+                'marked_overdue' => 0,
+            ];
+        }
+
+        $today = Carbon::today()->format('Y-m-d');
+        $hasRefCol = $schema->hasColumn('saas_invoices', 'is_reference_paid');
+
+        $result = DB::connection($centralConn)->transaction(function () use ($today, $hasRefCol): array {
+            $updatedDueDates = SaasInvoice::query()
+                ->where('status', '!=', SaasInvoiceStatusEnum::VOIDED->value)
+                ->whereNotNull('period_start')
+                ->whereNotNull('period_end')
+                ->whereColumn('due_date', 'period_start')
+                ->update([
+                    'due_date' => DB::raw('period_end'),
+                    'updated_at' => now(),
+                ]);
+
+            $restoreQuery = SaasInvoice::query()
+                ->where('status', SaasInvoiceStatusEnum::OVERDUE->value)
+                ->where('paid_usd', '<=', 0.009)
+                ->whereNotNull('due_date')
+                ->whereDate('due_date', '>=', $today);
+
+            if ($hasRefCol) {
+                $restoreQuery->where(static function ($q): void {
+                    $q->where('is_reference_paid', false)->orWhereNull('is_reference_paid');
+                });
+            }
+
+            $restoredToPending = $restoreQuery->update([
+                'status' => SaasInvoiceStatusEnum::PENDING->value,
+                'updated_at' => now(),
+            ]);
+
+            return [
+                'updated_due_dates' => (int) $updatedDueDates,
+                'restored_to_pending' => (int) $restoredToPending,
+            ];
+        });
+
+        $overdueResult = $this->markOverdueInvoices();
+
+        return [
+            'updated_due_dates' => $result['updated_due_dates'],
+            'restored_to_pending' => $result['restored_to_pending'],
+            'marked_overdue' => (int) ($overdueResult['marked_overdue'] ?? 0),
+        ];
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function markOverdueInvoices(?Carbon $referenceDate = null): array
     {
         $today = ($referenceDate ? clone $referenceDate : Carbon::today())->startOfDay();

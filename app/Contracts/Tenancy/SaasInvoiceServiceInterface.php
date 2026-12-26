@@ -53,6 +53,13 @@ interface SaasInvoiceServiceInterface
     public function recalculateInvoice(int $invoiceId): SaasInvoice;
 
     /**
+     * Corrige en lote las facturas cuya fecha de vencimiento quedó igual al inicio del periodo y recalcula estados.
+     *
+     * @return array{updated_due_dates: int, restored_to_pending: int, marked_overdue: int}
+     */
+    public function fixInvoiceDueDates(): array;
+
+    /**
      * Marcar como vencidas (overdue) las facturas pendientes cuya fecha límite ya expiró.
      *
      * @return array{marked_overdue: int, reference_date: string}
