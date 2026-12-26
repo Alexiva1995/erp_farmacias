@@ -468,6 +468,7 @@ defineExpose({
                   class="font-weight-black cursor-pointer hover-chip px-2"
                 >
                   {{ item.active_branches.length }}
+                  <VIcon icon="tabler-info-circle" size="12" class="ms-1" />
                 </VChip>
               </template>
               <VCard min-width="290" max-width="340" class="rounded-xl border shadow-lg pa-3">
@@ -537,6 +538,7 @@ defineExpose({
                   class="font-weight-black cursor-pointer hover-chip px-2"
                 >
                   {{ item.supplier_offers.length }}
+                  <VIcon icon="tabler-info-circle" size="12" class="ms-1" />
                 </VChip>
               </template>
               <VCard min-width="300" max-width="360" class="rounded-xl border shadow-lg pa-3">
