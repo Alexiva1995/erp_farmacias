@@ -6,7 +6,6 @@ import { toast } from '@/plugins/sweetalert'
 import { useBrandingStore } from '@/stores/useBrandingStore'
 import SaasClientDrawer from '@/components/saas/SaasClientDrawer.vue'
 import SaasTenantFormDialog from '@/components/saas/SaasTenantFormDialog.vue'
-import SaasLinkOrphanDialog from '@/components/saas/SaasLinkOrphanDialog.vue'
 import SaasDeleteTenantDialog from '@/components/saas/SaasDeleteTenantDialog.vue'
 import {
   DEFAULT_VERTICAL_OPTIONS,
@@ -37,10 +36,8 @@ const isRestrictedTenant = computed(() => Boolean(brandingStore.settings.is_tena
 // Datos de la vista (cargados bajo demanda desde backend paginado)
 const isLoading = ref(false)
 const isLoadingMetrics = ref(false)
-const isLoadingOrphans = ref(false)
 const hasLoadedOnce = ref(false)
 const tenants = ref([])
-const orphanTenants = ref([])
 const saasPlans = ref([])
 const saasSellers = ref([])
 const verticalOptions = ref([...DEFAULT_VERTICAL_OPTIONS])
@@ -70,7 +67,6 @@ const sellerFilter = ref('all')
 const verticalFilter = ref('all')
 const isHydratingQuery = ref(false)
 const isMoreFiltersOpen = ref(false)
-const isOrphansExpanded = ref(false)
 
 let searchDebounceTimer = null
 
@@ -78,8 +74,6 @@ let searchDebounceTimer = null
 const isCreateDialogOpen = ref(false)
 const isDeleteDialogOpen = ref(false)
 const tenantToDelete = ref(null)
-const isLinkDialogOpen = ref(false)
-const tenantToLink = ref(null)
 const isClientDrawerOpen = ref(false)
 const clientDrawerTenantId = ref('')
 const clientDrawerTenantRow = ref(null)
@@ -401,29 +395,8 @@ const fetchMetrics = async () => {
   }
 }
 
-// Detección dedicada de bases de datos físicas sin vincular (ejecuta SHOW DATABASES solo con status=orphan)
-const fetchOrphanTenants = async () => {
-  isLoadingOrphans.value = true
-  try {
-    const response = await axios.get('/central/tenants', {
-      params: { status: 'orphan', per_page: 100 },
-    })
-    const data = response.data?.data ?? response.data
-    orphanTenants.value = Array.isArray(data) ? data : []
-  } catch {
-    orphanTenants.value = []
-  } finally {
-    isLoadingOrphans.value = false
-  }
-}
-
 const refreshAll = async () => {
   await Promise.all([fetchTenants(), fetchMetrics()])
-}
-
-// Tras vincular una BD huérfana se refresca el listado comercial, métricas y la detección de huérfanas
-const handleOrphanLinked = async () => {
-  await Promise.all([fetchTenants(), fetchMetrics(), fetchOrphanTenants()])
 }
 
 const handleTableOptionsUpdate = (options) => {
@@ -523,11 +496,6 @@ const openTenantInvoices = (item) => {
   })
 }
 
-const openLinkDialog = (item) => {
-  tenantToLink.value = item
-  isLinkDialogOpen.value = true
-}
-
 const confirmDeleteTenant = (tenant) => {
   tenantToDelete.value = tenant
   isDeleteDialogOpen.value = true
@@ -607,7 +575,7 @@ onUnmounted(() => {
     <div class="d-flex flex-column flex-md-row align-stretch align-md-center justify-space-between mb-5 ga-3">
       <div class="d-flex align-center ga-2 flex-wrap">
         <h1 class="text-h5 font-weight-bold text-high-emphasis mb-0">
-          Clientes y Licencias
+          Clientes
         </h1>
         <VChip
           size="x-small"
@@ -620,17 +588,6 @@ onUnmounted(() => {
       </div>
 
       <div class="d-flex align-center flex-wrap ga-2 justify-start justify-md-end">
-        <VBtn
-          color="warning"
-          variant="outlined"
-          prepend-icon="tabler-database-search"
-          :loading="isLoadingOrphans"
-          class="font-weight-medium text-none"
-          @click="fetchOrphanTenants"
-        >
-          Detectar BDs sin vincular
-        </VBtn>
-
         <VBtn
           color="primary"
           variant="flat"
@@ -700,74 +657,7 @@ onUnmounted(() => {
       </VCol>
     </VRow>
 
-    <!-- Banner superior para Bases de Datos sin vincular -->
-    <VAlert
-      v-if="orphanTenants.length > 0"
-      type="warning"
-      variant="tonal"
-      border="start"
-      icon="tabler-database-exclamation"
-      class="mb-5 rounded-lg"
-    >
-      <div class="d-flex flex-column flex-sm-row align-start align-sm-center justify-space-between ga-2">
-        <div>
-          <div class="text-subtitle-2 font-weight-bold">
-            {{ orphanTenants.length === 1
-              ? '1 base de datos sin vincular detectada'
-              : `${orphanTenants.length} bases de datos sin vincular detectadas`
-            }}
-          </div>
-          <div class="text-caption">
-            Se muestran fuera del listado comercial para vincularlas manualmente a un tenant.
-          </div>
-        </div>
-        <VBtn
-          variant="tonal"
-          color="warning"
-          size="small"
-          class="text-none flex-shrink-0"
-          :append-icon="isOrphansExpanded ? 'tabler-chevron-up' : 'tabler-chevron-down'"
-          @click="isOrphansExpanded = !isOrphansExpanded"
-        >
-          {{ isOrphansExpanded ? 'Ocultar bases' : 'Revisar y vincular' }}
-        </VBtn>
-      </div>
-
-      <VExpandTransition>
-        <div v-if="isOrphansExpanded" class="mt-3 pt-3 border-t">
-          <div class="d-flex flex-wrap ga-2">
-            <VSheet
-              v-for="orphan in orphanTenants"
-              :key="orphan.id || orphan.database || orphan.company_name"
-              border
-              rounded="lg"
-              class="px-3 py-2 d-flex align-center ga-3 bg-surface"
-            >
-              <div class="d-flex flex-column">
-                <span class="text-body-2 font-weight-semibold text-high-emphasis">
-                  {{ orphan.company_name || orphan.database || orphan.id }}
-                </span>
-                <span v-if="orphan.database" class="text-caption text-medium-emphasis">
-                  BD: {{ orphan.database }}
-                </span>
-              </div>
-              <VBtn
-                variant="tonal"
-                color="success"
-                size="x-small"
-                prepend-icon="tabler-link"
-                class="text-none"
-                @click="openLinkDialog(orphan)"
-              >
-                Vincular
-              </VBtn>
-            </VSheet>
-          </div>
-        </div>
-      </VExpandTransition>
-    </VAlert>
-
-    <!-- Tarjeta principal: barra de filtros + tabla de 6 columnas -->
+    <!-- Tarjeta principal: barra de filtros + tabla -->
     <VCard class="rounded-lg border shadow-sm overflow-hidden">
       <VCardText class="pa-4">
         <div class="d-flex flex-column flex-md-row align-stretch align-md-center justify-space-between ga-3">
@@ -1160,12 +1050,6 @@ onUnmounted(() => {
       :plan-options="planOptions"
       :seller-select-options="sellerSelectOptions"
       @saved="refreshAll"
-    />
-
-    <SaasLinkOrphanDialog
-      v-model="isLinkDialogOpen"
-      :tenant="tenantToLink"
-      @saved="handleOrphanLinked"
     />
 
     <SaasDeleteTenantDialog

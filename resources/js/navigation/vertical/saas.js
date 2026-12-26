@@ -10,7 +10,7 @@ export default [
         to: 'saas-dashboard',
       },
       {
-        title: 'Clientes y Licencias',
+        title: 'Clientes',
         to: 'saas-clients',
       },
       {
