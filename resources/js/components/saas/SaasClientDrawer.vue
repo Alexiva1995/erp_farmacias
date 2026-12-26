@@ -40,18 +40,12 @@ const isSaving = ref(false)
 const isUploadingLogo = ref(false)
 const isDeletingLogo = ref(false)
 const isDraggingLogo = ref(false)
-const isAddingDomain = ref(false)
-const isDeletingDomain = ref(false)
 const isTogglingStatus = ref(false)
 const isReplicatingDemo = ref(false)
 
 const errors = ref({})
 const subscription = ref(null)
 const logoInputRef = ref(null)
-
-// Estado de pestaña Dominios
-const newDomainInput = ref('')
-const domainError = ref('')
 
 const statusOptions = [
   { title: 'En prueba', value: 'trial' },
@@ -131,10 +125,6 @@ const primaryUrl = computed(() => {
   return fallback.startsWith('http') ? fallback : `https://${fallback}`
 })
 
-const activeDomains = computed(() =>
-  Array.isArray(subscription.value?.domains) ? subscription.value.domains : [],
-)
-
 const statusBadgeMeta = computed(() => {
   const status = String(subscription.value?.status || form.status || 'active').toLowerCase()
   const map = {
@@ -182,8 +172,6 @@ const loadClient = async (id) => {
   if (!id) return
   isLoading.value = true
   errors.value = {}
-  newDomainInput.value = ''
-  domainError.value = ''
   subscription.value = null
   try {
     const { data } = await axios.get(`/central/saas/subscriptions/${id}`)
@@ -350,50 +338,6 @@ const handleDeleteLogo = async () => {
     toast.error(error?.response?.data?.message || 'No se pudo eliminar el logo.')
   } finally {
     isDeletingLogo.value = false
-  }
-}
-
-// Pestaña Dominios
-const handleAddDomain = async () => {
-  const domain = newDomainInput.value.trim().toLowerCase()
-  if (!domain) {
-    domainError.value = 'Ingresa un dominio o subdominio válido.'
-    return
-  }
-  if (!props.tenantId) return
-
-  isAddingDomain.value = true
-  domainError.value = ''
-  try {
-    const { data } = await axios.post(`/central/tenants/${props.tenantId}/domains`, { domain })
-    toast.success(data?.message || 'Dominio agregado exitosamente.')
-    newDomainInput.value = ''
-    await loadClient(props.tenantId)
-    emit('saved', subscription.value)
-  } catch (error) {
-    domainError.value = error?.response?.data?.errors?.domain?.[0]
-      || error?.response?.data?.message
-      || 'Error al agregar el dominio.'
-    toast.error(domainError.value)
-  } finally {
-    isAddingDomain.value = false
-  }
-}
-
-const handleRemoveDomain = async (domainItem) => {
-  const domainId = domainItem?.id || domainItem?.domain
-  if (!props.tenantId || !domainId) return
-
-  isDeletingDomain.value = true
-  try {
-    const { data } = await axios.delete(`/central/tenants/${props.tenantId}/domains/${domainId}`)
-    toast.success(data?.message || 'Dominio eliminado exitosamente.')
-    await loadClient(props.tenantId)
-    emit('saved', subscription.value)
-  } catch (error) {
-    toast.error(error?.response?.data?.message || 'Error al eliminar el dominio.')
-  } finally {
-    isDeletingDomain.value = false
   }
 }
 
@@ -570,9 +514,6 @@ watch(
       >
         <VTab value="general" prepend-icon="tabler-settings" class="text-none">
           General
-        </VTab>
-        <VTab value="domains" prepend-icon="tabler-world" class="text-none">
-          Dominios
         </VTab>
         <VTab
           v-if="!isMaster"
@@ -853,80 +794,7 @@ watch(
             </VRow>
           </VWindowItem>
 
-          <!-- Pestaña 2: Dominios -->
-          <VWindowItem value="domains">
-            <div class="mb-4">
-              <div class="text-subtitle-2 font-weight-bold mb-2">
-                Dominios y subdominios activos
-              </div>
-              <div v-if="activeDomains.length > 0" class="d-flex flex-column ga-2">
-                <div
-                  v-for="d in activeDomains"
-                  :key="d.id || d.domain"
-                  class="d-flex align-center justify-space-between pa-3 border rounded-lg"
-                >
-                  <div class="d-flex align-center ga-2 overflow-hidden">
-                    <VIcon icon="tabler-world" size="18" color="primary" />
-                    <a
-                      :href="'https://' + d.domain"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-decoration-none text-primary font-weight-bold text-body-2 text-truncate"
-                    >
-                      {{ d.domain }}
-                    </a>
-                  </div>
-                  <VBtn
-                    v-if="activeDomains.length > 1"
-                    icon="tabler-trash"
-                    size="x-small"
-                    variant="text"
-                    color="error"
-                    aria-label="Eliminar dominio"
-                    :disabled="isDeletingDomain"
-                    @click="handleRemoveDomain(d)"
-                  />
-                </div>
-              </div>
-              <div v-else class="text-caption text-medium-emphasis">
-                Responde por defecto a {{ tenantId }}.tovaerp.com.
-              </div>
-            </div>
-
-            <VDivider class="my-4" />
-
-            <div>
-              <div class="text-subtitle-2 font-weight-bold mb-2">
-                Agregar dominio personalizado
-              </div>
-              <div class="d-flex flex-column flex-sm-row ga-2 align-stretch align-sm-start">
-                <VTextField
-                  v-model="newDomainInput"
-                  label="Nuevo dominio o subdominio"
-                  placeholder="mifarmacia.com"
-                  variant="outlined"
-                  density="compact"
-                  prepend-inner-icon="tabler-plus"
-                  class="flex-grow-1"
-                  :error-messages="domainError"
-                  @keyup.enter="handleAddDomain"
-                />
-                <VBtn
-                  color="primary"
-                  variant="flat"
-                  prepend-icon="tabler-plus"
-                  class="text-none"
-                  :loading="isAddingDomain"
-                  :disabled="isAddingDomain || !newDomainInput.trim()"
-                  @click="handleAddDomain"
-                >
-                  Agregar
-                </VBtn>
-              </div>
-            </div>
-          </VWindowItem>
-
-          <!-- Pestaña 4: Acciones y Control -->
+          <!-- Pestaña 2: Acciones y Control -->
           <VWindowItem value="actions">
             <div class="d-flex flex-column ga-4">
               <VSheet border rounded="lg" class="pa-4">
