@@ -960,6 +960,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
     Route::resource("suppliers", SupplierController::class)->except(["create", "edit", "show"]);
     Route::get("/suppliers/lookup", [SupplierController::class, "lookup"]);
     Route::prefix("suppliers")->group(function () {
+        Route::post('/bulk-delete', [SupplierController::class, 'bulkDestroy']);
         Route::get("/{supplier}/connection", [SupplierController::class, "connectionServiceSupplier"]);
         Route::post("/{supplier}/connection", [SupplierController::class, "saveConnectionConfig"]);
         Route::get("/supplier-connection-statuses", [SupplierController::class, "getConnectionStatus"]);

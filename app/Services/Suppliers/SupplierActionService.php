@@ -237,6 +237,64 @@ class SupplierActionService
     }
 
     /**
+     * Elimina múltiples proveedores validando en lote cuáles mantienen facturas pendientes por pagar.
+     *
+     * @param array<int, int|string> $supplierIds
+     * @return array{deleted_ids: array<int, int>, deleted_count: int, failed: array<int, array{id: int, name: string, reason: string}>, failed_count: int}
+     */
+    public function bulkDeleteSuppliers(array $supplierIds): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $supplierIds)));
+        $isMasterContext = request()->header('X-Master-Catalog-Context') === '1' || request()->boolean('is_master');
+
+        $suppliers = Supplier::query()
+            ->select(['id', 'name'])
+            ->whereIn('id', $ids)
+            ->get();
+
+        // Consultar en una sola sentencia qué proveedores tienen facturas pendientes para evitar N+1
+        $blockedSupplierIds = [];
+        if (!$isMasterContext && Schema::hasTable('invoices') && $suppliers->isNotEmpty()) {
+            $blockedSupplierIds = DB::table('invoices')
+                ->whereIn('supplier_id', $suppliers->pluck('id')->all())
+                ->where('status', '!=', 'deleted')
+                ->where(function ($q) {
+                    $q->whereNull('status_payment')
+                        ->orWhere('status_payment', '!=', 1);
+                })
+                ->distinct()
+                ->pluck('supplier_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+        }
+
+        $blockedMap = array_flip($blockedSupplierIds);
+        $deletedIds = [];
+        $failed = [];
+
+        foreach ($suppliers as $supplier) {
+            if (isset($blockedMap[(int) $supplier->id])) {
+                $failed[] = [
+                    'id' => (int) $supplier->id,
+                    'name' => (string) ($supplier->name ?? "Proveedor #{$supplier->id}"),
+                    'reason' => 'Mantiene facturas pendientes por pagar.',
+                ];
+                continue;
+            }
+
+            $this->supplierRepository->delete($supplier);
+            $deletedIds[] = (int) $supplier->id;
+        }
+
+        return [
+            'deleted_ids' => $deletedIds,
+            'deleted_count' => count($deletedIds),
+            'failed' => $failed,
+            'failed_count' => count($failed),
+        ];
+    }
+
+    /**
      * Actualiza o crea una regla de pago para un proveedor.
      *
      * @param Supplier $supplier

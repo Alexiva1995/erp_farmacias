@@ -136,4 +136,38 @@ class SupplierManagementTest extends TestCase
             'username' => 'bot_user',
         ]);
     }
+
+    public function test_can_bulk_delete_suppliers_and_validates_payload(): void
+    {
+        $first = \App\Models\Supplier::create([
+            'id' => 2001,
+            'name' => 'PROVEEDOR UNO',
+            'rif' => 'J-20000001-1',
+            'dispatch_days' => [],
+            'order_days' => [],
+            'is_active' => true,
+        ]);
+
+        $second = \App\Models\Supplier::create([
+            'id' => 2002,
+            'name' => 'PROVEEDOR DOS',
+            'rif' => 'J-20000002-2',
+            'dispatch_days' => [],
+            'order_days' => [],
+            'is_active' => true,
+        ]);
+
+        $this->postJson('/api/suppliers/bulk-delete', [
+            'supplier_ids' => [],
+        ])->assertStatus(422);
+
+        $this->postJson('/api/suppliers/bulk-delete', [
+            'supplier_ids' => [$first->id, $second->id],
+        ])->assertOk()
+            ->assertJsonPath('data.deleted_count', 2)
+            ->assertJsonPath('data.failed_count', 0);
+
+        $this->assertSoftDeleted('suppliers', ['id' => $first->id]);
+        $this->assertSoftDeleted('suppliers', ['id' => $second->id]);
+    }
 }

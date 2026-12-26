@@ -16,11 +16,56 @@ const props = defineProps({
   orderBy: { type: String, default: 'asc' },
   checkingApiId: { type: Number, default: null },
   deletingSupplierIds: { type: Array, default: () => [] },
+  selectedSupplierIds: { type: Array, default: () => [] },
+  bulkDeleting: { type: Boolean, default: false },
   isMaster: { type: Boolean, default: false },
 });
 
 const isDeletingSupplier = (id) => {
   return props.deletingSupplierIds.some((itemId) => Number(itemId) === Number(id));
+};
+
+const isSupplierSelected = (id) => {
+  return props.selectedSupplierIds.some((itemId) => Number(itemId) === Number(id));
+};
+
+const selectedCount = computed(() => props.selectedSupplierIds.length);
+
+const pageSupplierIds = computed(() =>
+  props.suppliers.map((item) => item?.id).filter((id) => id !== undefined && id !== null),
+);
+
+const allPageSelected = computed(() => {
+  if (pageSupplierIds.value.length === 0) return false;
+  return pageSupplierIds.value.every((id) => isSupplierSelected(id));
+});
+
+const somePageSelected = computed(() => {
+  if (pageSupplierIds.value.length === 0) return false;
+  const matched = pageSupplierIds.value.filter((id) => isSupplierSelected(id)).length;
+  return matched > 0 && matched < pageSupplierIds.value.length;
+});
+
+const toggleSelectSupplier = (id, checked) => {
+  const numericId = Number(id);
+  const current = props.selectedSupplierIds.filter((itemId) => Number(itemId) !== numericId);
+  if (checked) {
+    emit("update:selected-supplier-ids", [...current, id]);
+  } else {
+    emit("update:selected-supplier-ids", current);
+  }
+};
+
+const toggleSelectAllPage = (checked) => {
+  if (!checked) {
+    emit("update:selected-supplier-ids", []);
+    return;
+  }
+  emit("update:selected-supplier-ids", [...pageSupplierIds.value]);
+};
+
+const clearSelection = () => {
+  emit("update:selected-supplier-ids", []);
 };
 
 const getRowProps = ({ item }) => {
@@ -42,6 +87,8 @@ const canManageSuppliers = computed(() => authStore.isAdmin || authStore.isSuper
 
 const emit = defineEmits([
   "update:options",
+  "update:selected-supplier-ids",
+  "bulk-delete",
   "edit-supplier",
   "delete-supplier",
   "commercial-panel",
@@ -174,7 +221,46 @@ const headers = computed(() => {
 <template>
   <div class="supplier-table-container">
     <VCard v-if="!mobile" class="rounded-lg border shadow-sm">
+      <!-- Barra de acciones en lote -->
+      <div
+        v-if="canManageSuppliers && selectedCount > 0"
+        class="d-flex align-center justify-space-between flex-wrap gap-3 px-4 py-3 border-b bg-light-surface"
+      >
+        <div class="d-flex align-center gap-2">
+          <VIcon icon="tabler-checkbox" color="primary" size="20" />
+          <span class="text-sm font-weight-bold text-high-emphasis">
+            {{ selectedCount }} {{ selectedCount === 1 ? 'proveedor seleccionado' : 'proveedores seleccionados' }}
+          </span>
+        </div>
+
+        <div class="d-flex align-center gap-2">
+          <VBtn
+            variant="text"
+            color="secondary"
+            size="small"
+            :disabled="props.bulkDeleting"
+            @click="clearSelection"
+          >
+            Limpiar selección
+          </VBtn>
+          <VBtn
+            color="error"
+            variant="flat"
+            size="small"
+            prepend-icon="tabler-trash"
+            :loading="props.bulkDeleting"
+            :disabled="props.bulkDeleting"
+            @click="emit('bulk-delete')"
+          >
+            Eliminar seleccionados ({{ selectedCount }})
+          </VBtn>
+        </div>
+      </div>
+
       <VDataTableServer
+        :model-value="props.selectedSupplierIds"
+        :show-select="canManageSuppliers"
+        item-value="id"
         :items-per-page="props.itemsPerPage"
         :page="props.page"
         :headers="headers"
@@ -184,6 +270,7 @@ const headers = computed(() => {
         :sort-by="sortByModel"
         :row-props="getRowProps"
         class="text-no-wrap premium-data-table"
+        @update:model-value="(val) => emit('update:selected-supplier-ids', val)"
         @update:options="(options) => emit('update:options', options)"
       >
         <template #no-data>
@@ -676,6 +763,35 @@ const headers = computed(() => {
       </div>
 
       <template v-else>
+        <!-- Barra de selección múltiple en móvil -->
+        <VCard
+          v-if="canManageSuppliers && props.suppliers.length > 0"
+          class="rounded-lg border shadow-sm"
+        >
+          <VCardText class="pa-3 d-flex align-center justify-space-between flex-wrap gap-2">
+            <VCheckbox
+              :model-value="allPageSelected"
+              :indeterminate="somePageSelected"
+              density="compact"
+              hide-details
+              label="Seleccionar todos"
+              @update:model-value="toggleSelectAllPage"
+            />
+            <VBtn
+              v-if="selectedCount > 0"
+              color="error"
+              variant="flat"
+              size="small"
+              prepend-icon="tabler-trash"
+              :loading="props.bulkDeleting"
+              :disabled="props.bulkDeleting"
+              @click="emit('bulk-delete')"
+            >
+              Eliminar ({{ selectedCount }})
+            </VBtn>
+          </VCardText>
+        </VCard>
+
         <VCard
           v-for="item in props.suppliers"
           :key="item.id"
@@ -685,6 +801,15 @@ const headers = computed(() => {
           <VCardText class="pa-4">
             <div class="d-flex justify-space-between align-start mb-3">
               <div class="d-flex align-center gap-3">
+                <VCheckbox
+                  v-if="canManageSuppliers"
+                  :model-value="isSupplierSelected(item.id)"
+                  density="compact"
+                  hide-details
+                  class="flex-shrink-0 ma-0 pa-0"
+                  :disabled="props.bulkDeleting || isDeletingSupplier(item.id)"
+                  @update:model-value="(val) => toggleSelectSupplier(item.id, val)"
+                />
                 <VAvatar size="38" color="primary" variant="tonal" rounded="lg" class="flex-shrink-0">
                   <VImg v-if="item.logo_url" :src="item.logo_url" cover />
                   <span v-else class="text-xs font-weight-bold">{{ getInitials(item.name) }}</span>

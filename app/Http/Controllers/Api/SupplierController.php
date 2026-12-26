@@ -6,6 +6,7 @@ use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreSupplierRequest;
 use App\Http\Requests\UpdateSupplierRequest;
+use App\Http\Requests\Suppliers\BulkDeleteSuppliersRequest;
 use App\Http\Requests\Suppliers\MergeSuppliersRequest;
 use App\Http\Requests\Suppliers\PropagateSupplierMergeRequest;
 use App\Jobs\UpdateAllSuppliersJob;
@@ -138,6 +139,43 @@ class SupplierController extends Controller
     {
         $this->supplierActionService->deleteSupplier($supplier);
         return response()->noContent();
+    }
+
+    /**
+     * Elimina múltiples proveedores seleccionados en una sola operación.
+     *
+     * @param BulkDeleteSuppliersRequest $request
+     * @return \Illuminate\Http\JsonResponse
+     */
+    public function bulkDestroy(BulkDeleteSuppliersRequest $request)
+    {
+        $result = $this->supplierActionService->bulkDeleteSuppliers(
+            $request->validated('supplier_ids')
+        );
+
+        if ($result['deleted_count'] === 0 && $result['failed_count'] > 0) {
+            return response()->json([
+                'message' => 'No se pudo eliminar ninguno de los proveedores seleccionados porque mantienen facturas pendientes por pagar.',
+                'data' => $result,
+            ], 422);
+        }
+
+        $message = $result['failed_count'] > 0
+            ? sprintf(
+                'Se eliminaron %d proveedores. %d no pudieron eliminarse por tener facturas pendientes.',
+                $result['deleted_count'],
+                $result['failed_count']
+            )
+            : sprintf(
+                'Se eliminaron %d %s con éxito.',
+                $result['deleted_count'],
+                $result['deleted_count'] === 1 ? 'proveedor' : 'proveedores'
+            );
+
+        return response()->json([
+            'message' => $message,
+            'data' => $result,
+        ]);
     }
 
     /**

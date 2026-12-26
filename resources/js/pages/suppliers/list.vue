@@ -121,6 +121,8 @@ const isCommercialPanelVisible = ref(false);
 
 const checkingApiSupplierId = ref(null);
 const deletingSupplierIds = ref([]);
+const selectedSupplierIds = ref([]);
+const isBulkDeleting = ref(false);
 
 const router = useRouter();
 
@@ -438,6 +440,81 @@ const handleDeleteSupplier = async (id) => {
   }
 };
 
+const handleBulkDeleteSuppliers = async () => {
+  if (isBulkDeleting.value || selectedSupplierIds.value.length === 0) {
+    return;
+  }
+
+  const count = selectedSupplierIds.value.length;
+  const result = await Swal.fire({
+    title: `¿Eliminar ${count} ${count === 1 ? "proveedor" : "proveedores"}?`,
+    text: "Se eliminarán los proveedores seleccionados. Si alguno mantiene facturas pendientes por pagar, se omitirá y se te informará.",
+    icon: "warning",
+    showCancelButton: true,
+    cancelButtonText: "Cancelar",
+    confirmButtonText: `Sí, eliminar (${count})`,
+    confirmButtonColor: "#d33",
+    reverseButtons: true,
+  });
+
+  if (!result.isConfirmed) return;
+
+  isBulkDeleting.value = true;
+  const idsToDelete = [...selectedSupplierIds.value];
+  deletingSupplierIds.value = Array.from(new Set([...deletingSupplierIds.value, ...idsToDelete]));
+
+  try {
+    const { data } = await axios.post(
+      "/suppliers/bulk-delete",
+      { supplier_ids: idsToDelete },
+      masterRequestConfig.value,
+    );
+
+    const deletedIds = data?.data?.deleted_ids || [];
+    const failed = data?.data?.failed || [];
+    const deletedSet = new Set(deletedIds.map((id) => Number(id)));
+
+    if (deletedIds.length > 0) {
+      suppliers.value = suppliers.value.filter((supplier) => !deletedSet.has(Number(supplier.id)));
+      totalSupplier.value = Math.max(0, totalSupplier.value - deletedIds.length);
+      selectedSupplierIds.value = selectedSupplierIds.value.filter((id) => !deletedSet.has(Number(id)));
+    }
+
+    if (failed.length > 0) {
+      const failedNames = failed.slice(0, 5).map((item) => item.name).join(", ");
+      const extra = failed.length > 5 ? ` y ${failed.length - 5} más` : "";
+      await Swal.fire({
+        title: "Eliminación parcial",
+        text: `${data?.message || "Algunos proveedores no se pudieron eliminar."} Omitidos: ${failedNames}${extra}.`,
+        icon: "warning",
+        confirmButtonText: "Entendido",
+      });
+    } else {
+      toast.success(data?.message || "Proveedores eliminados con éxito.");
+    }
+
+    if (suppliers.value.length === 0 && page.value > 1) {
+      page.value -= 1;
+    } else {
+      await fetchSuppliers();
+    }
+
+    fetchStats({ silent: true });
+  } catch (error) {
+    console.error("Error al eliminar proveedores en lote:", error);
+    const serverMsg =
+      error.response?.data?.message ||
+      error.response?.data?.errors?.supplier_ids?.[0] ||
+      "No se pudieron eliminar los proveedores seleccionados.";
+    toast.error(serverMsg);
+  } finally {
+    isBulkDeleting.value = false;
+    deletingSupplierIds.value = deletingSupplierIds.value.filter(
+      (itemId) => !idsToDelete.some((id) => Number(id) === Number(itemId)),
+    );
+  }
+};
+
 const supplierConnectionStore = useSupplierConnectionStore();
 
 watch(
@@ -671,6 +748,11 @@ watch(
 
 watch([searchQuery, debtFilter, minScore, typeFilter, businessTypeFilter], () => {
   page.value = 1;
+  selectedSupplierIds.value = [];
+});
+
+watch(page, () => {
+  selectedSupplierIds.value = [];
 });
 
 const updateTableOptions = (options) => {
@@ -736,8 +818,12 @@ defineExpose({ fetchSuppliers, fetchStats });
         :order-by="orderBy"
         :checking-api-id="checkingApiSupplierId"
         :deleting-supplier-ids="deletingSupplierIds"
+        :selected-supplier-ids="selectedSupplierIds"
+        :bulk-deleting="isBulkDeleting"
         :is-master="isMasterMode"
         @update:options="updateTableOptions"
+        @update:selected-supplier-ids="(ids) => (selectedSupplierIds = ids)"
+        @bulk-delete="handleBulkDeleteSuppliers"
         @edit-supplier="handleEditSupplier"
         @delete-supplier="handleDeleteSupplier"
         @merge-supplier="handleMergeSupplier"
