@@ -19,6 +19,8 @@ class PurgeProductsWithoutTraceabilityCommand extends Command
      */
     protected $signature = 'products:purge-without-traceability
                             {--tenant= : ID del tenant sobre el cual ejecutar la limpieza (omitir para la BD actual)}
+                            {--only-kardex : Verifica únicamente la tabla inventory_movements (Kardex) ignorando el resto de tablas}
+                            {--ignore-stock : Permite eliminar productos aunque tengan stock positivo en la columna products.stock}
                             {--dry-run : Solo analiza y muestra los productos que se eliminarían sin modificar la BD}
                             {--hard-delete : Elimina físicamente los registros en lugar de aplicar borrado lógico (SoftDeletes)}
                             {--force : Omite la confirmación interactiva}';
@@ -115,6 +117,12 @@ class PurgeProductsWithoutTraceabilityCommand extends Command
         }
 
         $activeTables = $this->resolveExistingTraceabilityTables();
+
+        if ($this->option('only-kardex') && empty($activeTables)) {
+            $this->error("La tabla 'inventory_movements' (con columna 'product_id') no existe en '{$currentDb}'.");
+            return self::FAILURE;
+        }
+
         $totalActiveProducts = DB::table('products')->whereNull('deleted_at')->count();
 
         $query = $this->buildOrphanProductsQuery($activeTables);
@@ -219,9 +227,13 @@ class PurgeProductsWithoutTraceabilityCommand extends Command
      */
     private function resolveExistingTraceabilityTables(): array
     {
+        $sourceTables = $this->option('only-kardex')
+            ? ['inventory_movements']
+            : self::TRACEABILITY_TABLES;
+
         $existing = [];
 
-        foreach (self::TRACEABILITY_TABLES as $table) {
+        foreach ($sourceTables as $table) {
             if (Schema::hasTable($table) && Schema::hasColumn($table, 'product_id')) {
                 $existing[] = $table;
             }
@@ -239,8 +251,8 @@ class PurgeProductsWithoutTraceabilityCommand extends Command
     {
         $query = DB::table('products')->whereNull('products.deleted_at');
 
-        // Proteger productos que aún reflejen stock positivo
-        if (Schema::hasColumn('products', 'stock')) {
+        // Proteger productos que aún reflejen stock positivo salvo que se use --ignore-stock
+        if (!$this->option('ignore-stock') && Schema::hasColumn('products', 'stock')) {
             $query->where(function ($q): void {
                 $q->whereNull('products.stock')
                     ->orWhere('products.stock', '<=', 0);
