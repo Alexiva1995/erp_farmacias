@@ -40,16 +40,25 @@ const formatPlanLabel = (codeOrName) => {
   return codeOrName || 'Esencial'
 }
 
-// Carga la tasa COP por defecto desde la configuración global SaaS
+// Carga la tasa COP desde las tasas configuradas del sistema (con respaldo en Configuración Global SaaS)
 const loadDefaultCopRate = async () => {
   isLoadingRate.value = true
   try {
-    const { data } = await axios.get('/central/saas/settings')
-    const configuredRate = Number(data?.data?.default_cop_rate)
+    const { data } = await axios.get('/public/exchange-rates')
+    const rates = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : [])
+    const copRow = rates.find(r => String(r?.currency_code || r?.code || '').toUpperCase() === 'COP')
+    const systemRate = Number(copRow?.rate)
+    if (Number.isFinite(systemRate) && systemRate > 0) {
+      form.rate = systemRate
+      return
+    }
+
+    const fallbackResp = await axios.get('/central/saas/settings')
+    const configuredRate = Number(fallbackResp?.data?.data?.default_cop_rate)
     form.rate = Number.isFinite(configuredRate) && configuredRate > 0 ? configuredRate : null
   } catch {
     form.rate = null
-    toast.error('No se pudo cargar la tasa COP desde la configuración global SaaS')
+    toast.error('No se pudo cargar la tasa COP desde las tasas del sistema')
   } finally {
     isLoadingRate.value = false
   }
@@ -149,7 +158,7 @@ const submit = async () => {
               density="comfortable"
               :loading="isLoadingRate"
               :disabled="isLoadingRate || isSending"
-              hint="Precargada desde Configuración Global SaaS."
+              hint="Precargada desde las tasas configuradas del sistema."
               persistent-hint
             />
           </VCol>

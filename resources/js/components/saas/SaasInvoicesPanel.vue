@@ -3,6 +3,7 @@ import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
+import SaasBillingEmailDialog from '@/components/saas/SaasBillingEmailDialog.vue'
 
 const props = defineProps({
   tenants: {
@@ -31,6 +32,11 @@ const router = useRouter()
 const activeSubTab = ref(props.initialSubTab || 'invoices')
 const hasLoadedInvoices = ref(false)
 const hasLoadedPayments = ref(false)
+
+// Tasas de cambio configuradas del sistema (/public/exchange-rates)
+const systemExchangeRates = ref({})
+const isBillingEmailDialogOpen = ref(false)
+const billingEmailTarget = ref(null)
 
 // Listado de facturas (paginación server-side)
 const invoices = ref([])
@@ -483,15 +489,59 @@ const handleDeletePayment = async (payment) => {
   }
 }
 
+const loadSystemExchangeRates = async () => {
+  try {
+    const { data } = await axios.get('/public/exchange-rates')
+    const rates = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : [])
+    const map = {}
+    rates.forEach((row) => {
+      const code = String(row?.currency_code || row?.code || '').toUpperCase()
+      const rate = Number(row?.rate)
+      if (code && Number.isFinite(rate) && rate > 0) {
+        map[code] = rate
+      }
+    })
+    systemExchangeRates.value = map
+  } catch {
+    systemExchangeRates.value = {}
+  }
+}
+
+const getSystemRateForCurrency = (currency) => {
+  const code = String(currency || 'USD').toUpperCase()
+  if (code === 'USD') return 1
+  if (systemExchangeRates.value[code]) return systemExchangeRates.value[code]
+  if (code === 'BS' && systemExchangeRates.value.VES) return systemExchangeRates.value.VES
+  if (code === 'VES' && systemExchangeRates.value.BS) return systemExchangeRates.value.BS
+  return 1
+}
+
+const openBillingEmailDialog = (invoice) => {
+  const raw = invoice?.raw ?? invoice ?? {}
+  const tenantId = raw.tenant_id
+  const matchedTenant = props.tenants.find(t => String(t?.id ?? t?.raw?.id) === String(tenantId))
+  const tRaw = matchedTenant?.raw ?? matchedTenant ?? {}
+  billingEmailTarget.value = {
+    id: tenantId,
+    company_name: tRaw.company_name || raw.company_name || tenantId,
+    contact_email: tRaw.contact_email || raw.contact_email || '',
+    plan: tRaw.plan || raw.plan_code || 'basic',
+    monthly_price: Number(raw.balance_usd ?? raw.total_usd ?? tRaw.monthly_price ?? 30),
+    billing_date: raw.due_date || tRaw.billing_date || '',
+  }
+  isBillingEmailDialogOpen.value = true
+}
+
 const openPayDialog = (invoice) => {
   payTarget.value = invoice
   payErrors.value = {}
   proofFile.value = null
+  const amountUsd = Number(invoice.balance_usd || invoice.total_usd || 0)
   Object.assign(payForm, {
-    amount_usd: Number(invoice.balance_usd || invoice.total_usd || 0),
+    amount_usd: amountUsd,
     currency: 'USD',
-    exchange_rate: 1,
-    amount_paid_currency: Number(invoice.balance_usd || invoice.total_usd || 0),
+    exchange_rate: getSystemRateForCurrency('USD'),
+    amount_paid_currency: amountUsd,
     payment_method: 'transfer',
     reference_number: '',
     paid_at: new Date().toISOString().slice(0, 10),
@@ -670,7 +720,18 @@ watch(paymentFilters, () => {
   }
 }, { deep: true })
 
+watch(() => payForm.currency, (currency) => {
+  const rate = getSystemRateForCurrency(currency)
+  payForm.exchange_rate = rate
+  payForm.amount_paid_currency = Number((Number(payForm.amount_usd || 0) * rate).toFixed(2))
+})
+
+watch([() => payForm.amount_usd, () => payForm.exchange_rate], ([amount, rate]) => {
+  payForm.amount_paid_currency = Number((Number(amount || 0) * Number(rate || 1)).toFixed(2))
+})
+
 onMounted(async () => {
+  loadSystemExchangeRates()
   if (props.syncQuery) {
     hydrateFromQuery()
     if (activeSubTab.value === 'payments') {
@@ -890,6 +951,11 @@ defineExpose({
                   prepend-icon="tabler-cash-plus"
                   title="Registrar abono o pago"
                   @click="openPayDialog(item)"
+                />
+                <VListItem
+                  prepend-icon="tabler-mail-forward"
+                  title="Enviar correo de cobro"
+                  @click="openBillingEmailDialog(item)"
                 />
                 <VListItem
                   prepend-icon="tabler-receipt"
@@ -1447,5 +1513,11 @@ defineExpose({
         </VCardText>
       </VCard>
     </VDialog>
+
+    <SaasBillingEmailDialog
+      v-model="isBillingEmailDialogOpen"
+      :tenant="billingEmailTarget"
+      @sent="fetchInvoices"
+    />
   </VCardText>
 </template>

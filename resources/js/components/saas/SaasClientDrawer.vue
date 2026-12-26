@@ -1,6 +1,5 @@
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 import { getVerticalBadge, isDemoTenantRow } from '@/composables/useSaasHelpers'
@@ -30,8 +29,6 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'saved', 'request-delete'])
 
-const router = useRouter()
-
 const isOpen = computed({
   get: () => props.modelValue,
   set: (val) => emit('update:modelValue', val),
@@ -42,8 +39,7 @@ const isLoading = ref(false)
 const isSaving = ref(false)
 const isUploadingLogo = ref(false)
 const isDeletingLogo = ref(false)
-const isSendingEmail = ref(false)
-const isLoadingRate = ref(false)
+const isDraggingLogo = ref(false)
 const isAddingDomain = ref(false)
 const isDeletingDomain = ref(false)
 const isTogglingStatus = ref(false)
@@ -56,12 +52,6 @@ const logoInputRef = ref(null)
 // Estado de pestaña Dominios
 const newDomainInput = ref('')
 const domainError = ref('')
-
-// Estado de pestaña Cobro
-const billingEmailForm = reactive({
-  email: '',
-  rate: null,
-})
 
 const statusOptions = [
   { title: 'En prueba', value: 'trial' },
@@ -145,14 +135,6 @@ const activeDomains = computed(() =>
   Array.isArray(subscription.value?.domains) ? subscription.value.domains : [],
 )
 
-const openInvoicesCount = computed(() =>
-  Number(props.tenantRow?.open_invoices_count ?? props.tenantRow?.raw?.open_invoices_count ?? 0),
-)
-
-const overdueInvoicesCount = computed(() =>
-  Number(props.tenantRow?.overdue_invoices_count ?? props.tenantRow?.raw?.overdue_invoices_count ?? 0),
-)
-
 const statusBadgeMeta = computed(() => {
   const status = String(subscription.value?.status || form.status || 'active').toLowerCase()
   const map = {
@@ -196,19 +178,6 @@ const isSuspended = computed(() =>
   String(subscription.value?.status || form.status || 'active').toLowerCase() === 'suspended',
 )
 
-const loadDefaultCopRate = async () => {
-  isLoadingRate.value = true
-  try {
-    const { data } = await axios.get('/central/saas/settings')
-    const configuredRate = Number(data?.data?.default_cop_rate)
-    billingEmailForm.rate = Number.isFinite(configuredRate) && configuredRate > 0 ? configuredRate : null
-  } catch {
-    billingEmailForm.rate = null
-  } finally {
-    isLoadingRate.value = false
-  }
-}
-
 const loadClient = async (id) => {
   if (!id) return
   isLoading.value = true
@@ -244,7 +213,6 @@ const loadClient = async (id) => {
       notes: sub.notes || '',
     })
     originalSellerId.value = sub.seller_id ?? null
-    billingEmailForm.email = sub.contact_email || ''
   } catch (error) {
     toast.error(error?.response?.data?.message || 'No se pudo cargar la ficha del cliente.')
     isOpen.value = false
@@ -270,8 +238,6 @@ const saveGeneral = async () => {
       current_period_ends_at: form.current_period_ends_at || null,
       grace_ends_at: form.status === 'grace' ? (form.grace_ends_at || null) : null,
       grace_period_ends_at: form.status === 'grace' ? (form.grace_ends_at || null) : null,
-      max_branches: form.can_create_branches ? Number(form.max_branches || 1) : 1,
-      can_create_branches: Boolean(form.can_create_branches),
       contact_name: form.contact_name || null,
       contact_email: form.contact_email || null,
       contact_phone: form.contact_phone || null,
@@ -280,9 +246,7 @@ const saveGeneral = async () => {
       seller_assignment_reason: hasSellerChanged.value && form.seller_assignment_reason
         ? form.seller_assignment_reason
         : undefined,
-      auto_renew: Boolean(form.auto_renew),
       is_remote: Boolean(form.is_remote),
-      notes: form.notes || null,
     }
 
     const { data } = await axios.put(`/central/saas/subscriptions/${props.tenantId}`, payload)
@@ -290,7 +254,6 @@ const saveGeneral = async () => {
     subscription.value = data?.data || subscription.value
     originalSellerId.value = subscription.value?.seller_id ?? null
     form.seller_assignment_reason = ''
-    billingEmailForm.email = form.contact_email || billingEmailForm.email
     emit('saved', subscription.value)
   } catch (error) {
     if (error?.response?.status === 422 && error?.response?.data?.errors) {
@@ -308,9 +271,18 @@ const triggerLogoPicker = () => {
   logoInputRef.value?.click()
 }
 
-const handleLogoSelected = async (event) => {
-  const file = event?.target?.files?.[0]
-  if (!file || !props.tenantId) return
+const uploadLogoFile = async (file) => {
+  if (!file || !props.tenantId || isMaster.value || isUploadingLogo.value) return
+
+  const allowedTypes = ['image/png', 'image/jpeg', 'image/webp']
+  if (!allowedTypes.includes(file.type)) {
+    toast.error('El logo debe estar en formato PNG, JPG, JPEG o WEBP.')
+    return
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    toast.error('El logo no debe superar los 2 MB.')
+    return
+  }
 
   const formData = new FormData()
   formData.append('logo', file)
@@ -332,6 +304,27 @@ const handleLogoSelected = async (event) => {
     isUploadingLogo.value = false
     if (logoInputRef.value) logoInputRef.value.value = ''
   }
+}
+
+const handleLogoSelected = async (event) => {
+  const file = event?.target?.files?.[0]
+  await uploadLogoFile(file)
+}
+
+const handleLogoDragOver = () => {
+  if (isMaster.value || isUploadingLogo.value) return
+  isDraggingLogo.value = true
+}
+
+const handleLogoDragLeave = () => {
+  isDraggingLogo.value = false
+}
+
+const handleLogoDrop = async (event) => {
+  isDraggingLogo.value = false
+  if (isMaster.value || isUploadingLogo.value) return
+  const file = event?.dataTransfer?.files?.[0]
+  await uploadLogoFile(file)
 }
 
 const handleDeleteLogo = async () => {
@@ -357,47 +350,6 @@ const handleDeleteLogo = async () => {
     toast.error(error?.response?.data?.message || 'No se pudo eliminar el logo.')
   } finally {
     isDeletingLogo.value = false
-  }
-}
-
-// Pestaña Cobro y Facturación
-const openTenantInvoices = () => {
-  if (!props.tenantId) return
-  isOpen.value = false
-  router.push({
-    name: 'saas-invoices',
-    query: { tenant_id: props.tenantId },
-  })
-}
-
-const sendBillingEmail = async () => {
-  if (!props.tenantId) return
-  if (!billingEmailForm.email?.trim()) {
-    toast.error('Ingresa el correo electrónico de destino.')
-    return
-  }
-  const numericRate = billingEmailForm.rate !== null && billingEmailForm.rate !== ''
-    ? Number(billingEmailForm.rate)
-    : null
-  if (numericRate !== null && (!Number.isFinite(numericRate) || numericRate < 1)) {
-    toast.error('Ingresa una tasa de cambio COP válida.')
-    return
-  }
-
-  isSendingEmail.value = true
-  try {
-    const payload = {
-      email: billingEmailForm.email.trim(),
-      ...(numericRate !== null ? { rate: numericRate } : {}),
-    }
-    const { data } = await axios.post(`/central/tenants/${props.tenantId}/send-billing-email`, payload)
-    toast.success(data?.message || 'Correo de cobro enviado exitosamente.')
-    form.contact_email = billingEmailForm.email.trim()
-    emit('saved', subscription.value)
-  } catch (error) {
-    toast.error(error?.response?.data?.message || 'Error al enviar el correo de cobro.')
-  } finally {
-    isSendingEmail.value = false
   }
 }
 
@@ -527,12 +479,6 @@ watch(
     }
   },
 )
-
-watch(activeTab, (tab) => {
-  if (tab === 'billing' && billingEmailForm.rate === null && !isLoadingRate.value) {
-    loadDefaultCopRate()
-  }
-})
 </script>
 
 <template>
@@ -625,14 +571,6 @@ watch(activeTab, (tab) => {
         <VTab value="general" prepend-icon="tabler-settings" class="text-none">
           General
         </VTab>
-        <VTab
-          v-if="!isMaster"
-          value="billing"
-          prepend-icon="tabler-file-invoice"
-          class="text-none"
-        >
-          Cobro
-        </VTab>
         <VTab value="domains" prepend-icon="tabler-world" class="text-none">
           Dominios
         </VTab>
@@ -666,8 +604,17 @@ watch(activeTab, (tab) => {
               Sus parámetros comerciales no pueden suspenderse ni vencerse.
             </VAlert>
 
-            <!-- Logo exclusivo consola SaaS -->
-            <VSheet border rounded="lg" class="pa-3 mb-4">
+            <!-- Logo exclusivo consola SaaS con soporte drag & drop -->
+            <VSheet
+              border
+              rounded="lg"
+              class="pa-3 mb-4 saas-logo-dropzone"
+              :class="{ 'saas-logo-dropzone--active': isDraggingLogo }"
+              @dragenter.prevent="handleLogoDragOver"
+              @dragover.prevent="handleLogoDragOver"
+              @dragleave.prevent="handleLogoDragLeave"
+              @drop.prevent="handleLogoDrop"
+            >
               <div class="d-flex align-center justify-space-between ga-3 flex-wrap">
                 <div class="d-flex align-center ga-3">
                   <VAvatar size="56" rounded="lg" color="primary" variant="tonal">
@@ -686,7 +633,10 @@ watch(activeTab, (tab) => {
                       Logo del cliente
                     </div>
                     <div class="text-caption text-medium-emphasis">
-                      PNG, JPG o WEBP (máx. 2 MB). Solo visible en consola SaaS.
+                      {{ isDraggingLogo
+                        ? 'Suelta la imagen aquí para cargarla'
+                        : 'Arrastra una imagen aquí o usa el botón. PNG, JPG o WEBP (máx. 2 MB).'
+                      }}
                     </div>
                   </div>
                 </div>
@@ -900,141 +850,10 @@ watch(activeTab, (tab) => {
                   :error-messages="errors.seller_assignment_reason"
                 />
               </VCol>
-
-              <VCol cols="12" sm="6">
-                <VSwitch
-                  v-model="form.can_create_branches"
-                  label="Autorizar sucursales (Multisede)"
-                  color="primary"
-                  density="compact"
-                  hide-details
-                  :disabled="isMaster"
-                />
-              </VCol>
-
-              <VCol v-if="form.can_create_branches" cols="12" sm="6">
-                <VTextField
-                  v-model.number="form.max_branches"
-                  label="Límite de sucursales"
-                  type="number"
-                  min="1"
-                  variant="outlined"
-                  density="compact"
-                  :disabled="isMaster"
-                  :error-messages="errors.max_branches"
-                />
-              </VCol>
-
-              <VCol cols="12">
-                <VSwitch
-                  v-model="form.auto_renew"
-                  label="Renovación automática"
-                  color="primary"
-                  density="compact"
-                  hide-details
-                  :disabled="isMaster"
-                />
-              </VCol>
-
-              <VCol cols="12">
-                <VTextarea
-                  v-model="form.notes"
-                  label="Notas internas del cliente"
-                  rows="3"
-                  variant="outlined"
-                  density="compact"
-                  :error-messages="errors.notes"
-                />
-              </VCol>
             </VRow>
           </VWindowItem>
 
-          <!-- Pestaña 2: Cobro y Facturación -->
-          <VWindowItem value="billing">
-            <VSheet border rounded="lg" class="pa-4 mb-4">
-              <div class="d-flex flex-column flex-sm-row align-start align-sm-center justify-space-between ga-3">
-                <div>
-                  <div class="text-subtitle-2 font-weight-bold">
-                    Estado de facturación
-                  </div>
-                  <div class="text-body-2 text-medium-emphasis mt-1">
-                    Abiertas: <strong>{{ openInvoicesCount }}</strong> ·
-                    Vencidas: <strong :class="overdueInvoicesCount > 0 ? 'text-error' : ''">{{ overdueInvoicesCount }}</strong>
-                  </div>
-                </div>
-                <VBtn
-                  color="primary"
-                  variant="tonal"
-                  prepend-icon="tabler-file-invoice"
-                  class="text-none"
-                  @click="openTenantInvoices"
-                >
-                  Ver facturas
-                </VBtn>
-              </div>
-            </VSheet>
-
-            <VSheet border rounded="lg" class="pa-4">
-              <div class="d-flex align-center ga-2 mb-3">
-                <VIcon icon="tabler-mail-forward" color="info" />
-                <span class="text-subtitle-2 font-weight-bold">Enviar correo de cobro</span>
-              </div>
-
-              <VAlert type="info" variant="tonal" density="compact" class="mb-4">
-                Plan: <strong>{{ subscription.plan_name || form.plan_code }}</strong> ·
-                <strong>${{ Number(form.price_agreed_usd || 0).toFixed(2) }} USD</strong> ·
-                Vence: <strong>{{ form.current_period_ends_at || 'Sin definir' }}</strong>
-              </VAlert>
-
-              <VRow>
-                <VCol cols="12">
-                  <VTextField
-                    v-model="billingEmailForm.email"
-                    label="Correo electrónico de destino *"
-                    type="email"
-                    placeholder="cliente@empresa.com"
-                    prepend-inner-icon="tabler-mail"
-                    variant="outlined"
-                    density="compact"
-                    hint="Si lo modificas, quedará guardado como correo de cobro del cliente."
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12">
-                  <VTextField
-                    v-model.number="billingEmailForm.rate"
-                    label="Tasa de cambio (COP)"
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    prepend-inner-icon="tabler-currency-dollar"
-                    variant="outlined"
-                    density="compact"
-                    :loading="isLoadingRate"
-                    :disabled="isLoadingRate || isSendingEmail"
-                    hint="Precargada desde Configuración Global SaaS."
-                    persistent-hint
-                  />
-                </VCol>
-              </VRow>
-
-              <div class="d-flex justify-end mt-4">
-                <VBtn
-                  color="info"
-                  variant="flat"
-                  prepend-icon="tabler-send"
-                  class="text-none"
-                  :loading="isSendingEmail"
-                  :disabled="isSendingEmail || isLoadingRate"
-                  @click="sendBillingEmail"
-                >
-                  Enviar correo
-                </VBtn>
-              </div>
-            </VSheet>
-          </VWindowItem>
-
-          <!-- Pestaña 3: Dominios -->
+          <!-- Pestaña 2: Dominios -->
           <VWindowItem value="domains">
             <div class="mb-4">
               <div class="text-subtitle-2 font-weight-bold mb-2">
@@ -1233,5 +1052,15 @@ watch(activeTab, (tab) => {
 
 .border-error {
   border-color: rgba(var(--v-theme-error), 0.5) !important;
+}
+
+.saas-logo-dropzone {
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.saas-logo-dropzone--active {
+  border-style: dashed !important;
+  border-color: rgb(var(--v-theme-primary)) !important;
+  background-color: rgba(var(--v-theme-primary), 0.08);
 }
 </style>
