@@ -1,0 +1,400 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Catalog;
+
+use App\Enums\MasterChangeRequestStatusEnum;
+use App\Models\MasterProductChangeRequest;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use InvalidArgumentException;
+use RuntimeException;
+
+class MasterProductChangeRequestService
+{
+    /**
+     * Campos maestros permitidos para propuestas de cambio Tenant -> Master.
+     */
+    public const MASTER_FIELDS = [
+        'name',
+        'barcode',
+        'active_ingredient',
+        'laboratory_id',
+        'category_id',
+        'origin_id',
+        'presentation',
+        'unit_of_measure',
+        'photo_url',
+    ];
+
+    /**
+     * Obtiene la conexión del catálogo maestro sin fallback silencioso.
+     */
+    protected function getMasterConnection(): string
+    {
+        $conn = 'master_catalog';
+
+        try {
+            if (config("database.connections.{$conn}") && Schema::connection($conn)->hasTable('products')) {
+                return $conn;
+            }
+        } catch (\Throwable $e) {
+            Log::warning("MasterProductChangeRequestService: conexión '{$conn}' no disponible: " . $e->getMessage());
+            throw new RuntimeException("La conexión '{$conn}' no está disponible.");
+        }
+
+        throw new RuntimeException("La conexión '{$conn}' no está inicializada.");
+    }
+
+    /**
+     * Registra una solicitud de cambio pendiente desde un tenant hacia tovaerp_master.
+     *
+     * @param array<string, mixed> $previousValues
+     * @param array<string, mixed> $proposedChanges
+     */
+    public function submitChangeRequest(
+        ?string $tenantId,
+        ?int $masterProductId,
+        ?int $tenantProductId,
+        ?string $barcode,
+        array $previousValues,
+        array $proposedChanges,
+        ?string $reason = null,
+        ?int $requestedByUserId = null,
+        ?string $requestedByName = null
+    ): MasterProductChangeRequest {
+        $conn = $this->getMasterConnection();
+        if (!Schema::connection($conn)->hasTable('master_product_change_requests')) {
+            throw new RuntimeException("La tabla 'master_product_change_requests' no existe en '{$conn}'. Ejecuta la migración correspondiente.");
+        }
+
+        $filteredProposed = array_intersect_key($proposedChanges, array_flip(self::MASTER_FIELDS));
+        $filteredPrevious = array_intersect_key($previousValues, array_flip(self::MASTER_FIELDS));
+
+        if (empty($filteredProposed)) {
+            throw new InvalidArgumentException('No hay cambios en campos maestros para solicitar aprobación.');
+        }
+
+        return MasterProductChangeRequest::on($conn)->create([
+            'tenant_id' => $tenantId,
+            'master_product_id' => $masterProductId,
+            'tenant_product_id' => $tenantProductId,
+            'barcode' => $barcode !== null ? trim($barcode) : null,
+            'previous_values' => $filteredPrevious,
+            'proposed_changes' => $filteredProposed,
+            'reason' => $reason !== null ? trim($reason) : null,
+            'status' => MasterChangeRequestStatusEnum::Pending->value,
+            'requested_by_user_id' => $requestedByUserId,
+            'requested_by_name' => $requestedByName,
+        ]);
+    }
+
+    /**
+     * Listado paginado de solicitudes para el panel de administración Master.
+     *
+     * @param array<string, mixed> $filters
+     */
+    public function listRequests(array $filters = [], int $perPage = 20): LengthAwarePaginator
+    {
+        $conn = $this->getMasterConnection();
+        if (!Schema::connection($conn)->hasTable('master_product_change_requests')) {
+            throw new RuntimeException("La tabla 'master_product_change_requests' no existe en '{$conn}'.");
+        }
+
+        $query = MasterProductChangeRequest::on($conn)
+            ->select([
+                'id',
+                'tenant_id',
+                'master_product_id',
+                'tenant_product_id',
+                'barcode',
+                'previous_values',
+                'proposed_changes',
+                'reason',
+                'status',
+                'requested_by_user_id',
+                'requested_by_name',
+                'reviewed_by_user_id',
+                'reviewed_by_name',
+                'review_notes',
+                'reviewed_at',
+                'created_at',
+                'updated_at',
+            ])
+            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
+            ->orderByDesc('id');
+
+        if (!empty($filters['status']) && $filters['status'] !== 'all') {
+            $query->where('status', (string) $filters['status']);
+        }
+
+        if (!empty($filters['tenant_id'])) {
+            $query->where('tenant_id', (string) $filters['tenant_id']);
+        }
+
+        if (!empty($filters['q'])) {
+            $term = trim((string) $filters['q']);
+            $query->where(function ($sub) use ($term) {
+                $sub->where('barcode', 'like', "%{$term}%")
+                    ->orWhere('tenant_id', 'like', "%{$term}%")
+                    ->orWhere('reason', 'like', "%{$term}%");
+            });
+        }
+
+        return $query->paginate(max(1, min($perPage, 100)));
+    }
+
+    /**
+     * Aprueba una solicitud (opcionalmente con valores editados por el administrador Master),
+     * actualiza tovaerp_master, marca is_name_locked si cambió el nombre y dispara réplica controlada.
+     *
+     * @param array<string, mixed>|null $editedChanges
+     */
+    public function approveRequest(
+        int $requestId,
+        ?array $editedChanges,
+        ?string $reviewNotes,
+        ?int $reviewerId,
+        ?string $reviewerName
+    ): MasterProductChangeRequest {
+        $conn = $this->getMasterConnection();
+        $changeRequest = MasterProductChangeRequest::on($conn)->findOrFail($requestId);
+
+        if ($changeRequest->status !== MasterChangeRequestStatusEnum::Pending) {
+            throw new InvalidArgumentException('Solo se pueden aprobar solicitudes en estado pendiente.');
+        }
+
+        $finalChanges = !empty($editedChanges)
+            ? array_intersect_key($editedChanges, array_flip(self::MASTER_FIELDS))
+            : array_intersect_key((array) $changeRequest->proposed_changes, array_flip(self::MASTER_FIELDS));
+
+        if (empty($finalChanges)) {
+            throw new InvalidArgumentException('No hay atributos maestros válidos para aplicar.');
+        }
+
+        $masterProductId = $this->resolveMasterProductId($conn, $changeRequest);
+        if ($masterProductId <= 0) {
+            throw new InvalidArgumentException('No se encontró el producto maestro vinculado para aplicar los cambios.');
+        }
+
+        $prodCols = array_flip(Schema::connection($conn)->getColumnListing('products'));
+        $updatePayload = array_intersect_key($finalChanges, $prodCols);
+
+        // Autoridad del Master: al aprobar en Master el nombre siempre sobrescribe en tenants vinculados.
+        // is_name_locked solo protege contra comandos automáticos de estandarización, nunca contra réplica Master.
+        if (array_key_exists('name', $updatePayload) && isset($prodCols['is_name_locked'])) {
+            $updatePayload['is_name_locked'] = true;
+        }
+
+        // Centralizar imagen de tenant en el storage oficial del Master al aprobar (sin depender de un tenant suspendible)
+        if (array_key_exists('photo_url', $updatePayload)) {
+            $centralPhoto = $this->ingestPhotoToMasterStorage(
+                (string) ($updatePayload['photo_url'] ?? ''),
+                $changeRequest->tenant_id
+            );
+            if ($centralPhoto === null) {
+                Log::warning("MasterProductChangeRequest #{$changeRequest->id}: photo_url omitida (no accesible, formato inválido o esquema inseguro); se conserva foto oficial previa.");
+                unset($updatePayload['photo_url'], $finalChanges['photo_url']);
+            } else {
+                $updatePayload['photo_url'] = $centralPhoto;
+                $finalChanges['photo_url'] = $centralPhoto;
+            }
+        }
+
+        $updatePayload['updated_at'] = now();
+
+        DB::connection($conn)->transaction(function () use ($conn, $masterProductId, $updatePayload, $changeRequest, $finalChanges, $reviewNotes, $reviewerId, $reviewerName) {
+            DB::connection($conn)
+                ->table('products')
+                ->where('id', $masterProductId)
+                ->update($updatePayload);
+
+            $changeRequest->update([
+                'master_product_id' => $masterProductId,
+                'proposed_changes' => $finalChanges,
+                'status' => MasterChangeRequestStatusEnum::Approved->value,
+                'reviewed_by_user_id' => $reviewerId,
+                'reviewed_by_name' => $reviewerName,
+                'review_notes' => $reviewNotes !== null ? trim($reviewNotes) : null,
+                'reviewed_at' => now(),
+            ]);
+        });
+
+        // Disparar réplica controlada (encolada) hacia los tenants vinculados
+        app(MasterCatalogService::class)->propagateProductToTenants($masterProductId, $updatePayload);
+
+        return $changeRequest->fresh();
+    }
+
+    /**
+     * Rechaza una solicitud pendiente dejando constancia de auditoría y motivo.
+     */
+    public function rejectRequest(
+        int $requestId,
+        ?string $reviewNotes,
+        ?int $reviewerId,
+        ?string $reviewerName
+    ): MasterProductChangeRequest {
+        $conn = $this->getMasterConnection();
+        $changeRequest = MasterProductChangeRequest::on($conn)->findOrFail($requestId);
+
+        if ($changeRequest->status !== MasterChangeRequestStatusEnum::Pending) {
+            throw new InvalidArgumentException('Solo se pueden rechazar solicitudes en estado pendiente.');
+        }
+
+        $changeRequest->update([
+            'status' => MasterChangeRequestStatusEnum::Rejected->value,
+            'reviewed_by_user_id' => $reviewerId,
+            'reviewed_by_name' => $reviewerName,
+            'review_notes' => $reviewNotes !== null ? trim($reviewNotes) : null,
+            'reviewed_at' => now(),
+        ]);
+
+        return $changeRequest->fresh();
+    }
+
+    /**
+     * Resuelve el ID del producto maestro por master_product_id o barcode.
+     */
+    protected function resolveMasterProductId(string $conn, MasterProductChangeRequest $changeRequest): int
+    {
+        if (!empty($changeRequest->master_product_id)) {
+            $exists = DB::connection($conn)
+                ->table('products')
+                ->where('id', (int) $changeRequest->master_product_id)
+                ->exists();
+            if ($exists) {
+                return (int) $changeRequest->master_product_id;
+            }
+        }
+
+        $barcode = trim((string) ($changeRequest->barcode ?? ''));
+        if ($barcode !== '') {
+            $foundId = DB::connection($conn)
+                ->table('products')
+                ->where('barcode', $barcode)
+                ->value('id');
+            if ($foundId) {
+                return (int) $foundId;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * Valida y centraliza una imagen propuesta por un tenant en el storage público oficial del Master.
+     * Si la imagen no existe en disco, excede el tamaño o no es una imagen válida, retorna null.
+     */
+    public function ingestPhotoToMasterStorage(?string $rawUrl, ?string $tenantId = null): ?string
+    {
+        $url = trim((string) ($rawUrl ?? ''));
+        if ($url === '') {
+            return null;
+        }
+
+        $lower = strtolower($url);
+        if (str_starts_with($lower, 'javascript:') || str_starts_with($lower, 'data:')) {
+            return null;
+        }
+
+        $allowedMimes = [
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            'image/gif' => 'gif',
+        ];
+        $maxBytes = 5 * 1024 * 1024; // 5 MB
+
+        $parsedPath = parse_url($url, PHP_URL_PATH);
+        $pathToCheck = is_string($parsedPath) && $parsedPath !== '' ? $parsedPath : $url;
+
+        // Bloquear path traversal
+        if (str_contains($pathToCheck, '..')) {
+            return null;
+        }
+
+        $isTenantAsset = str_contains(strtolower($pathToCheck), '/tenancy/assets/')
+            || str_contains(strtolower($pathToCheck), '/storage/tenant');
+
+        // Si es URL externa HTTPS/HTTP que NO depende de storage local de tenant, validar y conservar
+        if (!$isTenantAsset && (str_starts_with($lower, 'http://') || str_starts_with($lower, 'https://'))) {
+            return filter_var($url, FILTER_VALIDATE_URL) !== false ? $url : null;
+        }
+
+        // Extraer ruta relativa dentro del disco público del tenant o central
+        $relativePath = ltrim($pathToCheck, '/');
+        if (preg_match('#tenancy/assets/(.+)$#i', $relativePath, $m) === 1) {
+            $relativePath = $m[1];
+        } elseif (preg_match('#storage/tenant[^/]+/(.+)$#i', $relativePath, $m) === 1) {
+            $relativePath = $m[1];
+        } elseif (str_starts_with($relativePath, 'storage/')) {
+            $relativePath = substr($relativePath, 8);
+        }
+
+        $relativePath = ltrim($relativePath, '/');
+        if ($relativePath === '' || str_contains($relativePath, '..')) {
+            return null;
+        }
+
+        // Si ya está alojada en el directorio central del Master, devolverla directamente
+        if (str_starts_with($relativePath, 'master/products/')) {
+            return Storage::disk('public')->exists($relativePath) ? $relativePath : null;
+        }
+
+        $candidatePaths = [];
+        if (!empty($tenantId)) {
+            $suffix = (string) config('tenancy.filesystem.suffix_base', 'tenant');
+            $cleanTenantId = preg_replace('/[^a-zA-Z0-9_-]/', '', $tenantId) ?? '';
+            if ($cleanTenantId !== '') {
+                $candidatePaths[] = storage_path("{$suffix}{$cleanTenantId}/app/public/{$relativePath}");
+                $candidatePaths[] = storage_path("tenant{$cleanTenantId}/app/public/{$relativePath}");
+            }
+        }
+        $candidatePaths[] = storage_path("app/public/{$relativePath}");
+
+        $sourceFile = null;
+        foreach ($candidatePaths as $candidate) {
+            if (is_file($candidate) && is_readable($candidate)) {
+                $sourceFile = $candidate;
+                break;
+            }
+        }
+
+        if ($sourceFile === null) {
+            Log::warning("ingestPhotoToMasterStorage: archivo origen no encontrado para '{$url}' (tenant: {$tenantId}).");
+            return null;
+        }
+
+        $size = filesize($sourceFile);
+        if ($size === false || $size <= 0 || $size > $maxBytes) {
+            Log::warning("ingestPhotoToMasterStorage: tamaño inválido ({$size} bytes) para '{$sourceFile}'.");
+            return null;
+        }
+
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $mime = (string) $finfo->file($sourceFile);
+        if (!isset($allowedMimes[$mime])) {
+            Log::warning("ingestPhotoToMasterStorage: MIME no permitido '{$mime}' para '{$sourceFile}'.");
+            return null;
+        }
+
+        $contents = file_get_contents($sourceFile);
+        if ($contents === false) {
+            return null;
+        }
+
+        $hash = hash('sha256', $contents);
+        $targetPath = "master/products/{$hash}.{$allowedMimes[$mime]}";
+
+        if (!Storage::disk('public')->exists($targetPath)) {
+            Storage::disk('public')->put($targetPath, $contents);
+        }
+
+        return $targetPath;
+    }
+}

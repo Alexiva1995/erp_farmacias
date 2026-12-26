@@ -411,7 +411,17 @@ class InvoicesJsonImportService
                                     $existingProduct->restore();
                                 }
                                 if ($existingProduct->is_pending_approval) {
-                                    $existingProduct->update(['is_pending_approval' => false]);
+                                    // Solo liberar cuarentena si el código ya existe homologado en master_catalog
+                                    $existsInMaster = false;
+                                    try {
+                                        $lookup = $this->masterCatalogService->lookupByBarcode($barcode);
+                                        $existsInMaster = !empty($lookup['found']) && !empty($lookup['product']);
+                                    } catch (\Throwable) {
+                                        $existsInMaster = false;
+                                    }
+                                    if ($existsInMaster) {
+                                        $existingProduct->update(['is_pending_approval' => false]);
+                                    }
                                 }
                             }
                             $productId = (int) $existingProduct->id;
@@ -536,14 +546,18 @@ class InvoicesJsonImportService
         float $unitCostUsd,
         bool $taxEnabled
     ): Product {
+        // Sanear barcode antes de consultar o guardar
+        $cleanBarcode = $this->sanitizeBarcode($barcode);
         $masterData = null;
-        try {
-            $lookup = $this->masterCatalogService->lookupByBarcode($barcode);
-            if (!empty($lookup['found']) && !empty($lookup['product'])) {
-                $masterData = $lookup['product'];
+        if ($cleanBarcode !== null) {
+            try {
+                $lookup = $this->masterCatalogService->lookupByBarcode($cleanBarcode);
+                if (!empty($lookup['found']) && !empty($lookup['product'])) {
+                    $masterData = $lookup['product'];
+                }
+            } catch (\Throwable) {
+                $masterData = null;
             }
-        } catch (\Throwable) {
-            $masterData = null;
         }
 
         $finalName = mb_strtoupper(trim($name));
@@ -555,8 +569,11 @@ class InvoicesJsonImportService
             ? mb_strtoupper($activeIngredient)
             : (!empty($masterData['active_ingredient']) ? mb_strtoupper((string) $masterData['active_ingredient']) : null);
 
+        // Si no existe en Master, dejar en cuarentena (is_pending_approval = true) hasta homologarse
+        $isPendingApproval = $masterData === null;
+
         return Product::create([
-            'barcode' => $barcode,
+            'barcode' => $cleanBarcode,
             'name' => $finalName,
             'active_ingredient' => $finalActiveIngredient,
             'unit_cost' => $unitCostUsd,
@@ -568,8 +585,22 @@ class InvoicesJsonImportService
             'unit_of_measure' => $masterData['unit_of_measure'] ?? 'und',
             'stock' => 0,
             'sales_average' => 0,
-            'is_pending_approval' => false,
+            'is_pending_approval' => $isPendingApproval,
         ]);
+    }
+
+    /**
+     * Limpia y normaliza un código de barras recibido en importación/carga manual.
+     */
+    private function sanitizeBarcode(?string $raw): ?string
+    {
+        $clean = trim((string) ($raw ?? ''));
+        $clean = preg_replace('/\s+/', '', $clean) ?? '';
+        if ($clean === '' || $clean === '.' || $clean === '0' || strtolower($clean) === 'null' || strtolower($clean) === 'n/a') {
+            return null;
+        }
+
+        return $clean;
     }
 
     /**

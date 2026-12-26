@@ -148,14 +148,29 @@ class ProductActionService
             $candidateId = !empty($masterId) ? (int) $masterId : 0;
 
             if ($candidateId <= 0) {
-                try {
-                    if (\Illuminate\Support\Facades\Schema::connection('master_catalog')->hasTable('products')) {
-                        $masterClient = app(\App\Services\Catalog\MasterCatalogClientService::class);
-                        $masterProduct = $masterClient->registerProductInMaster($this->buildMasterProductPayload($validatedData));
-                        $candidateId = (int) ($masterProduct['id'] ?? 0);
-                    }
-                } catch (\Throwable $e) {
-                    Log::warning('No se pudo sincronizar ID con Master Catalog: ' . $e->getMessage());
+                if (!config('database.connections.master_catalog') || !\Illuminate\Support\Facades\Schema::connection('master_catalog')->hasTable('products')) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'barcode' => ['El Catálogo Maestro no está disponible. No se permite crear productos huérfanos únicamente en el tenant.'],
+                    ]);
+                }
+
+                $masterClient = app(\App\Services\Catalog\MasterCatalogClientService::class);
+                $barcodeLookup = !empty($validatedData['barcode'])
+                    ? $masterClient->lookupByBarcode((string) $validatedData['barcode'])
+                    : ['found' => false, 'product' => null];
+
+                if (!empty($barcodeLookup['found']) && !empty($barcodeLookup['product']['id'])) {
+                    $candidateId = (int) $barcodeLookup['product']['id'];
+                } else {
+                    // Registrar en el diccionario global oficial; si falla, propagar error sin crear producto definitivo local
+                    $masterProduct = $masterClient->registerProductInMaster($this->buildMasterProductPayload($validatedData));
+                    $candidateId = (int) ($masterProduct['id'] ?? 0);
+                }
+
+                if ($candidateId <= 0) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'barcode' => ['No se pudo homologar el producto con el Catálogo Maestro. Operación cancelada para evitar productos huérfanos.'],
+                    ]);
                 }
             }
 
@@ -511,6 +526,42 @@ class ProductActionService
             $validatedData['fraction_sale_price'] = null;
         }
 
+        // Capturar snapshot maestro antes de actualizar para detectar cambios que requieren aprobación
+        $previousMasterSnapshot = [
+            'name' => $product->name,
+            'barcode' => $product->barcode,
+            'active_ingredient' => $product->active_ingredient,
+            'laboratory_id' => $product->laboratory_id,
+            'category_id' => $product->category_id,
+            'origin_id' => $product->origin_id,
+            'presentation' => $product->presentation,
+            'unit_of_measure' => $product->unit_of_measure,
+            'photo_url' => $product->getRawOriginal('photo_url'),
+        ];
+
+        $isMasterContext = DB::getDefaultConnection() === 'master_catalog';
+        $proposedMasterChanges = [];
+        if (!$isMasterContext) {
+            $masterFields = \App\Services\Catalog\MasterProductChangeRequestService::MASTER_FIELDS;
+            foreach ($masterFields as $field) {
+                if (array_key_exists($field, $validatedData)) {
+                    $newVal = $field === 'photo_url'
+                        ? $this->resolvePublicPhotoUrl($validatedData[$field])
+                        : $validatedData[$field];
+                    $oldVal = $previousMasterSnapshot[$field] ?? null;
+                    if ((string) ($newVal ?? '') !== (string) ($oldVal ?? '')) {
+                        $proposedMasterChanges[$field] = $newVal;
+                    }
+                }
+            }
+
+            // En contexto tenant no sobrescribimos directamente campos maestros protegidos por aprobación
+            // (los cambios se envían como solicitud pendiente al Master).
+            foreach (array_keys($proposedMasterChanges) as $field) {
+                unset($validatedData[$field]);
+            }
+        }
+
         // Extraer variantes antes de actualizar
         $variantsData = request()->input('variants') ? json_decode(request()->input('variants'), true) : [];
 
@@ -669,7 +720,13 @@ class ProductActionService
             $this->syncAlternateBarcodes($product, $alternateBarcodes);
         }
 
-        $product = $this->syncUpdatedProductWithMaster($product, $newPath !== null);
+        $product = $this->syncUpdatedProductWithMaster(
+            $product,
+            $newPath !== null,
+            $previousMasterSnapshot,
+            $proposedMasterChanges,
+            request()->input('change_reason')
+        );
 
         $relations = ['category', 'laboratory', 'origin', 'lots', 'group', 'productSuppliers', 'variants'];
         if (Schema::hasTable('product_barcodes')) {
@@ -765,10 +822,19 @@ class ProductActionService
     }
 
     /**
-     * Sincroniza cambios bidireccionalmente entre el Tenant y tovaerp_master tras actualizar un producto.
+     * Sincroniza cambios desde Master hacia Tenants (vía Job encolado) o registra una solicitud pendiente
+     * cuando un tenant propone cambios sobre campos maestros. Nunca sobrescribe tovaerp_master desde un tenant.
+     *
+     * @param array<string, mixed> $previousMasterSnapshot
+     * @param array<string, mixed> $proposedMasterChanges
      */
-    private function syncUpdatedProductWithMaster(Product $product, bool $photoWasUpdated): Product
-    {
+    private function syncUpdatedProductWithMaster(
+        Product $product,
+        bool $photoWasUpdated,
+        array $previousMasterSnapshot = [],
+        array $proposedMasterChanges = [],
+        ?string $changeReason = null
+    ): Product {
         $isMasterContext = DB::getDefaultConnection() === 'master_catalog';
 
         try {
@@ -779,13 +845,26 @@ class ProductActionService
             $publicPhoto = $this->resolvePublicPhotoUrl($product->getRawOriginal('photo_url'));
 
             if ($isMasterContext) {
+                $masterUpdate = [];
                 if ($photoWasUpdated && $publicPhoto && $product->getRawOriginal('photo_url') !== $publicPhoto) {
-                    DB::connection('master_catalog')->table('products')
-                        ->where('id', $product->id)
-                        ->update(['photo_url' => $publicPhoto]);
+                    $masterUpdate['photo_url'] = $publicPhoto;
                 }
 
-                app(\App\Services\Catalog\MasterCatalogService::class)->propagateProductToTenants($product->id, [
+                $nameChanged = ($previousMasterSnapshot['name'] ?? null) !== null
+                    && (string) $previousMasterSnapshot['name'] !== (string) $product->name;
+
+                // Un nombre editado oficialmente en Master queda protegido ante scripts automáticos de estandarización
+                if ($nameChanged && \Illuminate\Support\Facades\Schema::connection('master_catalog')->hasColumn('products', 'is_name_locked')) {
+                    $masterUpdate['is_name_locked'] = true;
+                }
+
+                if (!empty($masterUpdate)) {
+                    DB::connection('master_catalog')->table('products')
+                        ->where('id', $product->id)
+                        ->update($masterUpdate);
+                }
+
+                $propagatePayload = [
                     'name'              => $product->name,
                     'barcode'           => $product->barcode,
                     'active_ingredient' => $product->active_ingredient,
@@ -795,44 +874,41 @@ class ProductActionService
                     'presentation'      => $product->presentation,
                     'unit_of_measure'   => $product->unit_of_measure,
                     'photo_url'         => $publicPhoto,
-                ]);
+                ];
+                if ($nameChanged) {
+                    $propagatePayload['is_name_locked'] = true;
+                }
+
+                app(\App\Services\Catalog\MasterCatalogService::class)->propagateProductToTenants($product->id, $propagatePayload);
 
                 return $product;
             }
 
-            // En Tenant: enriquecer Master (incluyendo foto nueva) y alinear ID si cambió el barcode
-            $payload = $this->buildMasterProductPayload([
-                'name'               => $product->name,
-                'barcode'            => $product->barcode,
-                'active_ingredient'  => $product->active_ingredient,
-                'laboratory_id'      => $product->laboratory_id,
-                'category_id'        => $product->category_id,
-                'origin_id'          => $product->origin_id,
-                'description'        => $product->description,
-                'presentation'       => $product->presentation,
-                'unit_of_measure'    => $product->unit_of_measure,
-                'photo_url'          => $publicPhoto,
-                'force_photo_update' => $photoWasUpdated,
-            ]);
+            // En Tenant: NO mutar master_catalog directamente ni usar force_photo_update.
+            // Si hay cambios propuestos sobre campos maestros, crear solicitud pendiente de aprobación.
+            if (!empty($proposedMasterChanges)) {
+                $tenantId = (function_exists('tenancy') && tenancy()->initialized && tenancy()->tenant)
+                    ? (string) tenancy()->tenant->getTenantKey()
+                    : null;
 
-            $masterRes = app(\App\Services\Catalog\MasterCatalogService::class)->registerMasterProduct($payload);
-            $masterId = (int) ($masterRes['product']['id'] ?? 0);
+                $user = auth()->user();
 
-            if ($masterId > 0 && $masterId !== (int) $product->id && !empty($product->barcode)) {
-                $conn = DB::getDefaultConnection();
-                $targetOccupied = DB::connection($conn)->table('products')->where('id', $masterId)->exists();
-                if (!$targetOccupied) {
-                    $homologation = app(\App\Services\Catalog\ProductIdHomologationService::class);
-                    if ($homologation->relocateProductId($conn, (int) $product->id, $masterId)) {
-                        $reloaded = Product::find($masterId);
-                        if ($reloaded) {
-                            return $reloaded;
-                        }
-                    }
-                }
+                app(\App\Services\Catalog\MasterProductChangeRequestService::class)->submitChangeRequest(
+                    tenantId: $tenantId,
+                    masterProductId: (int) $product->id,
+                    tenantProductId: (int) $product->id,
+                    barcode: $product->barcode,
+                    previousValues: $previousMasterSnapshot,
+                    proposedChanges: $proposedMasterChanges,
+                    reason: $changeReason,
+                    requestedByUserId: $user?->id ? (int) $user->id : null,
+                    requestedByName: $user?->name ? (string) $user->name : null
+                );
+
+                Log::info("Solicitud de cambio maestro creada para producto #{$product->id} desde tenant {$tenantId}.");
             }
         } catch (\Throwable $e) {
-            Log::warning('Error sincronizando actualización de producto con Master Catalog: ' . $e->getMessage());
+            Log::warning('Error procesando sincronización/solicitud con Master Catalog: ' . $e->getMessage());
         }
 
         return $product;
@@ -841,19 +917,40 @@ class ProductActionService
     public function updateIncompleteFields(Product $product, array $data): bool
     {
         try {
+            $isMasterContext = DB::getDefaultConnection() === 'master_catalog';
+
+            // Snapshot previo de campos maestros para trazabilidad de solicitud
+            $previousMasterSnapshot = [
+                'name' => $product->name,
+                'barcode' => $product->barcode,
+                'active_ingredient' => $product->active_ingredient,
+                'laboratory_id' => $product->laboratory_id,
+                'category_id' => $product->category_id,
+                'origin_id' => $product->origin_id,
+                'presentation' => $product->presentation,
+                'unit_of_measure' => $product->unit_of_measure,
+                'photo_url' => $product->getRawOriginal('photo_url'),
+            ];
+
             $updateData = [];
-            if (isset($data['barcode'])) {
-                if (!empty($data['barcode'])) {
-                    $this->resolveBarcodeConflict($data['barcode'], $product->id);
+            $proposedMasterChanges = [];
+
+            // Campos maestros (barcode, laboratory_id, origin_id)
+            foreach (['barcode', 'laboratory_id', 'origin_id'] as $masterField) {
+                if (!isset($data[$masterField])) {
+                    continue;
                 }
-                $updateData['barcode'] = $data['barcode'];
+                if ($isMasterContext) {
+                    if ($masterField === 'barcode' && !empty($data['barcode'])) {
+                        $this->resolveBarcodeConflict($data['barcode'], $product->id);
+                    }
+                    $updateData[$masterField] = $data[$masterField];
+                } elseif ((string) ($data[$masterField] ?? '') !== (string) ($previousMasterSnapshot[$masterField] ?? '')) {
+                    $proposedMasterChanges[$masterField] = $data[$masterField];
+                }
             }
-            if (isset($data['laboratory_id'])) {
-                $updateData['laboratory_id'] = $data['laboratory_id'];
-            }
-            if (isset($data['origin_id'])) {
-                $updateData['origin_id'] = $data['origin_id'];
-            }
+
+            // Campos operativos locales (siempre editables en el tenant)
             if (array_key_exists('sale_price', $data) && $data['sale_price'] !== null) {
                 $updateData['sale_price'] = (float) $data['sale_price'];
             }
@@ -869,8 +966,20 @@ class ProductActionService
 
             if (!empty($updateData)) {
                 $product->update($updateData);
-                $this->syncUpdatedProductWithMaster($product, false);
             }
+
+            if ($isMasterContext && !empty($updateData)) {
+                $this->syncUpdatedProductWithMaster($product, false, $previousMasterSnapshot, []);
+            } elseif (!$isMasterContext && !empty($proposedMasterChanges)) {
+                $this->syncUpdatedProductWithMaster(
+                    $product,
+                    false,
+                    $previousMasterSnapshot,
+                    $proposedMasterChanges,
+                    'Actualización desde productos incompletos'
+                );
+            }
+
             return true;
         } catch (\Exception $e) {
             \Log::error('Error en updateIncompleteFields: ' . $e->getMessage());

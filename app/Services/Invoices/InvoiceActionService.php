@@ -221,6 +221,14 @@ class InvoiceActionService
                 }
 
                 $productId = $detail['product']['id'];
+                // Si el flujo manual envía barcode en el detalle, limpiarlo/sanearlo antes de persistir o consultar
+                if (array_key_exists('barcode', $detail['product'] ?? []) || array_key_exists('barcode', $detail)) {
+                    $rawManualBarcode = $detail['barcode'] ?? ($detail['product']['barcode'] ?? null);
+                    $sanitizedBarcode = $this->sanitizeManualBarcode(is_string($rawManualBarcode) ? $rawManualBarcode : null);
+                    if (array_key_exists('barcode', $detail)) {
+                        $detail['barcode'] = $sanitizedBarcode;
+                    }
+                }
                 $quantity = (float) $detail['quantity'];
                 $unitCostInInvoiceCurrency = (float) $detail['unit_cost'];
                 $taxEnabled = isset($detail['tax_enabled']) && $detail['tax_enabled'] === true;
@@ -340,51 +348,54 @@ class InvoiceActionService
     }
 
     /**
-     * Saca un producto de cuarentena e intenta homologarlo/registrarlo en master_catalog sin bloquear al tenant.
+     * Saca un producto de cuarentena únicamente si ya existe homologado en master_catalog.
+     * Si no existe en Master, se mantiene en cuarentena (is_pending_approval = true) sin mutar el Master en silencio.
      */
     private function activatePendingProduct(\App\Models\Product $product): void
     {
-        $product->update([
-            'is_pending_approval' => false,
-        ]);
-
         $barcode = trim((string) ($product->barcode ?? ''));
         if ($barcode === '' || !config('database.connections.master_catalog')) {
+            \Illuminate\Support\Facades\Log::warning("Producto pendiente #{$product->id} permanece en cuarentena: sin barcode o sin conexión master_catalog.");
             return;
         }
 
         try {
             if (!\Illuminate\Support\Facades\Schema::connection('master_catalog')->hasTable('products')) {
+                \Illuminate\Support\Facades\Log::warning("Producto pendiente #{$product->id} permanece en cuarentena: tabla products no disponible en master_catalog.");
                 return;
             }
 
-            $existsInMaster = DB::connection('master_catalog')
+            $masterProduct = DB::connection('master_catalog')
                 ->table('products')
+                ->select(['id', 'name'])
                 ->where('barcode', $barcode)
-                ->exists();
+                ->first();
 
-            if ($existsInMaster) {
+            if (!$masterProduct) {
+                \Illuminate\Support\Facades\Log::info("Producto pendiente #{$product->id} ({$barcode}) permanece en cuarentena: no existe aún en master_catalog.");
                 return;
             }
 
-            $product->loadMissing(['laboratory:id,name', 'category:id,name', 'origin:id,name']);
-
-            app(\App\Services\Catalog\MasterCatalogService::class)->registerMasterProduct([
-                'name' => $product->name,
-                'barcode' => $barcode,
-                'active_ingredient' => $product->active_ingredient,
-                'laboratory_name' => $product->laboratory?->name,
-                'category_name' => $product->category?->name,
-                'origin_name' => $product->origin?->name,
-                'presentation' => $product->presentation,
-                'unit_of_measure' => $product->unit_of_measure,
-                'psychotropic' => (bool) ($product->psychotropic ?? false),
-                'iva' => (float) ($product->iva ?? 0),
-                'photo_url' => $product->getRawOriginal('photo_url'),
+            $product->update([
+                'is_pending_approval' => false,
             ]);
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning("No se pudo homologar producto aprobado #{$product->id} ({$barcode}) en master_catalog: " . $e->getMessage());
+            \Illuminate\Support\Facades\Log::warning("Producto pendiente #{$product->id} ({$barcode}) permanece en cuarentena por error consultando master_catalog: " . $e->getMessage());
         }
+    }
+
+    /**
+     * Limpia y sanea un código de barras recibido en carga manual de facturas.
+     */
+    private function sanitizeManualBarcode(?string $raw): ?string
+    {
+        $clean = trim((string) ($raw ?? ''));
+        $clean = preg_replace('/\s+/', '', $clean) ?? '';
+        if ($clean === '' || $clean === '.' || $clean === '0' || strtolower($clean) === 'null' || strtolower($clean) === 'n/a') {
+            return null;
+        }
+
+        return $clean;
     }
     public function approveInvoice(Invoice $invoice, array $data): Invoice
     {

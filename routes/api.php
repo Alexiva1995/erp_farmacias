@@ -133,17 +133,20 @@ Route::get("/public/suppliers/upload/{token}", [SupplierPublicUploadController::
 Route::post("/public/suppliers/upload/{token}", [SupplierPublicUploadController::class, "upload"]);
 Route::get("/public/orders/{hash}", [SupplierOrderResponseController::class, "show"]);
 
-// Master Catalog API (Para comunicación entre Farmacia Principal y Esclavas)
+// Master Catalog API (Lecturas M2M para instancias esclavas; escrituras restringidas a contexto Maestro)
 Route::prefix('v1/master-catalog')->middleware('master_catalog')->group(function () {
     Route::get('/lookup', [\App\Http\Controllers\Api\MasterCatalogController::class, 'lookup']);
     Route::post('/lookup-bulk', [\App\Http\Controllers\Api\MasterCatalogController::class, 'lookupBulk']);
     Route::get('/bulk-export', [\App\Http\Controllers\Api\MasterCatalogController::class, 'bulkExport']);
-    Route::post('/products', [\App\Http\Controllers\Api\MasterCatalogController::class, 'store']);
-    Route::post('/laboratories', [\App\Http\Controllers\Api\MasterCatalogController::class, 'storeLaboratory']);
-    Route::post('/groups', [\App\Http\Controllers\Api\MasterCatalogController::class, 'storeGroup']);
-    Route::post('/suppliers', [\App\Http\Controllers\Api\MasterCatalogController::class, 'storeSupplier']);
-    Route::post('/origins', [\App\Http\Controllers\Api\MasterCatalogController::class, 'storeOrigin']);
-    Route::post('/categories', [\App\Http\Controllers\Api\MasterCatalogController::class, 'storeCategory']);
+
+    Route::middleware('master_context')->group(function () {
+        Route::post('/products', [\App\Http\Controllers\Api\MasterCatalogController::class, 'store']);
+        Route::post('/laboratories', [\App\Http\Controllers\Api\MasterCatalogController::class, 'storeLaboratory']);
+        Route::post('/groups', [\App\Http\Controllers\Api\MasterCatalogController::class, 'storeGroup']);
+        Route::post('/suppliers', [\App\Http\Controllers\Api\MasterCatalogController::class, 'storeSupplier']);
+        Route::post('/origins', [\App\Http\Controllers\Api\MasterCatalogController::class, 'storeOrigin']);
+        Route::post('/categories', [\App\Http\Controllers\Api\MasterCatalogController::class, 'storeCategory']);
+    });
 });
 Route::post("/public/orders/{hash}/respond", [SupplierOrderResponseController::class, "respond"]);
 
@@ -954,6 +957,16 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
     Route::post('/master-suppliers/sync-from-all-tenants', [\App\Http\Controllers\Api\SupplierMasterCatalogController::class, 'syncFromAllTenants'])->middleware('master_context');
     Route::post('/master-catalog/sync-farmatodo-images', [\App\Http\Controllers\Api\MasterCatalogController::class, 'syncFarmatodoImages'])->middleware('master_context');
     Route::post('/master-catalog/consolidate-homologate', [\App\Http\Controllers\Api\MasterCatalogController::class, 'consolidateHomologate'])->middleware('master_context');
+    Route::prefix('master-catalog/change-requests')->middleware('master_context')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'index'])
+            ->middleware('can:viewAny,App\Models\MasterProductChangeRequest');
+        Route::post('/{id}/approve', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'approve'])
+            ->whereNumber('id')
+            ->middleware('can:approve,App\Models\MasterProductChangeRequest');
+        Route::post('/{id}/reject', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'reject'])
+            ->whereNumber('id')
+            ->middleware('can:reject,App\Models\MasterProductChangeRequest');
+    });
 
     // Rutas de Proveedores
     Route::get('/suppliers/stats', [SupplierController::class, 'stats']);

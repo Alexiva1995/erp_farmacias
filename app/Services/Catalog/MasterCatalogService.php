@@ -223,59 +223,79 @@ class MasterCatalogService
             $catName = DB::connection($conn)->table('categories')->where('id', $categoryId)->value('name');
         }
 
-        // 4. Si ya existe un producto con este código de barras, enriquecer datos faltantes
+        // 4. Si ya existe un producto con este código de barras (o sin barcode por nombre+lab+presentación), enriquecer solo campos vacíos
+        $normalizedName = mb_strtolower(trim((string) ($data['name'] ?? '')));
+        $existing = null;
+
         if ($barcode) {
             $existing = DB::connection($conn)->table('products')->where('barcode', $barcode)->first();
+        } elseif ($normalizedName !== '') {
+            $dedupQuery = DB::connection($conn)->table('products')
+                ->whereRaw('LOWER(TRIM(name)) = ?', [$normalizedName]);
 
-            if ($existing) {
-                $updates = [];
-                if (empty($existing->laboratory_id) && $laboratoryId) {
-                    $updates['laboratory_id'] = $laboratoryId;
-                }
-                if (empty($existing->origin_id) && $originId) {
-                    $updates['origin_id'] = $originId;
-                }
-                if (empty($existing->category_id) && $categoryId) {
-                    $updates['category_id'] = $categoryId;
-                }
-                if (empty($existing->active_ingredient) && !empty($data['active_ingredient'])) {
-                    $updates['active_ingredient'] = $data['active_ingredient'];
-                }
-                if (empty($existing->description) && !empty($data['description'])) {
-                    $updates['description'] = $data['description'];
-                }
-                if ((empty($existing->photo_url) || !empty($data['force_photo_update'])) && !empty($data['photo_url'])) {
-                    $updates['photo_url'] = $data['photo_url'];
-                }
-                if (empty($existing->presentation) && !empty($data['presentation'])) {
-                    $updates['presentation'] = $data['presentation'];
-                }
-                if (empty($existing->unit_of_measure) && !empty($data['unit_of_measure'])) {
-                    $updates['unit_of_measure'] = $data['unit_of_measure'];
-                }
-
-                if (!empty($updates)) {
-                    $updates['updated_at'] = now();
-                    DB::connection($conn)->table('products')->where('id', $existing->id)->update($updates);
-                }
-
-                return [
-                    'created' => false,
-                    'product' => [
-                        'id'                => $existing->id,
-                        'name'              => $existing->name,
-                        'barcode'           => $existing->barcode,
-                        'active_ingredient' => $existing->active_ingredient ?? ($updates['active_ingredient'] ?? null),
-                        'laboratory_id'     => $updates['laboratory_id'] ?? $existing->laboratory_id,
-                        'laboratory_name'   => $labName,
-                        'category_id'       => $updates['category_id'] ?? $existing->category_id,
-                        'category_name'     => $catName,
-                        'origin_id'         => $updates['origin_id'] ?? $existing->origin_id,
-                        'origin_name'       => $origName,
-                        'photo_url'         => $updates['photo_url'] ?? $existing->photo_url,
-                    ],
-                ];
+            if ($laboratoryId) {
+                $dedupQuery->where('laboratory_id', $laboratoryId);
+            } else {
+                $dedupQuery->whereNull('laboratory_id');
             }
+
+            $normalizedPresentation = isset($data['presentation']) ? mb_strtolower(trim((string) $data['presentation'])) : '';
+            if ($normalizedPresentation !== '') {
+                $dedupQuery->whereRaw('LOWER(TRIM(COALESCE(presentation, \'\'))) = ?', [$normalizedPresentation]);
+            }
+
+            $existing = $dedupQuery->first();
+        }
+
+        if ($existing) {
+            $updates = [];
+            if (empty($existing->laboratory_id) && $laboratoryId) {
+                $updates['laboratory_id'] = $laboratoryId;
+            }
+            if (empty($existing->origin_id) && $originId) {
+                $updates['origin_id'] = $originId;
+            }
+            if (empty($existing->category_id) && $categoryId) {
+                $updates['category_id'] = $categoryId;
+            }
+            if (empty($existing->active_ingredient) && !empty($data['active_ingredient'])) {
+                $updates['active_ingredient'] = $data['active_ingredient'];
+            }
+            if (empty($existing->description) && !empty($data['description'])) {
+                $updates['description'] = $data['description'];
+            }
+            // Solo completar foto si el Master aún no tiene una (prohibido sobrescribir sin aprobación Master)
+            if (empty($existing->photo_url) && !empty($data['photo_url'])) {
+                $updates['photo_url'] = $data['photo_url'];
+            }
+            if (empty($existing->presentation) && !empty($data['presentation'])) {
+                $updates['presentation'] = $data['presentation'];
+            }
+            if (empty($existing->unit_of_measure) && !empty($data['unit_of_measure'])) {
+                $updates['unit_of_measure'] = $data['unit_of_measure'];
+            }
+
+            if (!empty($updates)) {
+                $updates['updated_at'] = now();
+                DB::connection($conn)->table('products')->where('id', $existing->id)->update($updates);
+            }
+
+            return [
+                'created' => false,
+                'product' => [
+                    'id'                => $existing->id,
+                    'name'              => $existing->name,
+                    'barcode'           => $existing->barcode,
+                    'active_ingredient' => $existing->active_ingredient ?? ($updates['active_ingredient'] ?? null),
+                    'laboratory_id'     => $updates['laboratory_id'] ?? $existing->laboratory_id,
+                    'laboratory_name'   => $labName,
+                    'category_id'       => $updates['category_id'] ?? $existing->category_id,
+                    'category_name'     => $catName,
+                    'origin_id'         => $updates['origin_id'] ?? $existing->origin_id,
+                    'origin_name'       => $origName,
+                    'photo_url'         => $updates['photo_url'] ?? $existing->photo_url,
+                ],
+            ];
         }
 
         // 5. Crear el nuevo producto en el Master obteniendo el ID oficial único
@@ -848,15 +868,24 @@ class MasterCatalogService
     }
 
     /**
-     * Propaga atributos maestros de un producto (incluida photo_url) desde tovaerp_master hacia los tenants activos.
+     * Despacha propagación controlada encolada de atributos maestros desde tovaerp_master hacia los tenants vinculados.
      */
     public function propagateProductToTenants(int $productId, array $attributes): void
+    {
+        \App\Jobs\PropagateMasterProductJob::dispatch($productId, $attributes);
+    }
+
+    /**
+     * Propaga atributos maestros por lotes hacia los tenants vinculados sin tocar campos operativos locales.
+     */
+    public function propagateProductToTenantsSync(int $productId, array $attributes, int $chunkSize = 25): void
     {
         $centralConn = config('tenancy.database.central_connection', 'mysql');
         if (!Schema::connection($centralConn)->hasTable('tenants')) {
             return;
         }
 
+        // Lista estricta de campos maestros permitidos (excluye stock, lotes, costos, precios, IVA, proveedores, psicotrópicos)
         $allowed = [
             'name',
             'barcode',
@@ -867,9 +896,25 @@ class MasterCatalogService
             'presentation',
             'unit_of_measure',
             'photo_url',
+            'is_name_locked',
         ];
         $payload = array_intersect_key($attributes, array_flip($allowed));
-        $payload = array_filter($payload, fn ($v) => $v !== null && $v !== '');
+        $payload = array_filter($payload, static fn ($v) => $v !== null && $v !== '');
+
+        // Evitar propagar URLs dependientes del storage local de un tenant suspendible
+        if (isset($payload['photo_url']) && is_string($payload['photo_url'])) {
+            $lowerPhoto = strtolower($payload['photo_url']);
+            if (
+                str_starts_with($lowerPhoto, 'javascript:')
+                || str_starts_with($lowerPhoto, 'data:')
+                || str_contains($lowerPhoto, '/tenancy/assets/')
+                || str_contains($lowerPhoto, '/storage/tenant')
+            ) {
+                \Illuminate\Support\Facades\Log::warning("propagateProductToTenantsSync: photo_url omitida para producto #{$productId} por apuntar a storage local de tenant o esquema inseguro.");
+                unset($payload['photo_url']);
+            }
+        }
+
         if (empty($payload)) {
             return;
         }
@@ -888,54 +933,58 @@ class MasterCatalogService
         $previousDefault = DB::getDefaultConnection();
 
         try {
-            $tenants = \App\Models\Tenant::all();
-            foreach ($tenants as $tenant) {
-                try {
-                    $tenant->run(function () use ($productId, $payload, $labRow, $catRow, $origRow) {
-                        $tenantConn = DB::getDefaultConnection();
-                        if (!Schema::connection($tenantConn)->hasTable('products')) {
-                            return;
-                        }
+            \App\Models\Tenant::query()->orderBy('id')->chunk(max(1, $chunkSize), function ($tenants) use ($productId, $payload, $labRow, $catRow, $origRow) {
+                foreach ($tenants as $tenant) {
+                    try {
+                        $tenant->run(function () use ($productId, $payload, $labRow, $catRow, $origRow) {
+                            $tenantConn = DB::getDefaultConnection();
+                            if (!Schema::connection($tenantConn)->hasTable('products')) {
+                                return;
+                            }
 
-                        $existsById = DB::connection($tenantConn)->table('products')->where('id', $productId)->exists();
-                        $barcode = trim((string) ($payload['barcode'] ?? ''));
+                            $existsById = DB::connection($tenantConn)->table('products')->where('id', $productId)->exists();
+                            $barcode = trim((string) ($payload['barcode'] ?? ''));
 
-                        if (!$existsById && ($barcode === '' || !DB::connection($tenantConn)->table('products')->where('barcode', $barcode)->exists())) {
-                            return;
-                        }
+                            if (!$existsById && ($barcode === '' || !DB::connection($tenantConn)->table('products')->where('barcode', $barcode)->exists())) {
+                                return;
+                            }
 
-                        if ($labRow && Schema::connection($tenantConn)->hasTable('laboratories')) {
-                            DB::connection($tenantConn)->table('laboratories')->updateOrInsert(
-                                ['id' => $labRow->id],
-                                ['name' => $labRow->name, 'updated_at' => now()]
-                            );
-                        }
-                        if ($catRow && Schema::connection($tenantConn)->hasTable('categories')) {
-                            DB::connection($tenantConn)->table('categories')->updateOrInsert(
-                                ['id' => $catRow->id],
-                                ['name' => $catRow->name, 'updated_at' => now()]
-                            );
-                        }
-                        if ($origRow && Schema::connection($tenantConn)->hasTable('origins')) {
-                            DB::connection($tenantConn)->table('origins')->updateOrInsert(
-                                ['id' => $origRow->id],
-                                ['name' => $origRow->name, 'updated_at' => now()]
-                            );
-                        }
+                            if ($labRow && Schema::connection($tenantConn)->hasTable('laboratories')) {
+                                DB::connection($tenantConn)->table('laboratories')->updateOrInsert(
+                                    ['id' => $labRow->id],
+                                    ['name' => $labRow->name, 'updated_at' => now()]
+                                );
+                            }
+                            if ($catRow && Schema::connection($tenantConn)->hasTable('categories')) {
+                                DB::connection($tenantConn)->table('categories')->updateOrInsert(
+                                    ['id' => $catRow->id],
+                                    ['name' => $catRow->name, 'updated_at' => now()]
+                                );
+                            }
+                            if ($origRow && Schema::connection($tenantConn)->hasTable('origins')) {
+                                DB::connection($tenantConn)->table('origins')->updateOrInsert(
+                                    ['id' => $origRow->id],
+                                    ['name' => $origRow->name, 'updated_at' => now()]
+                                );
+                            }
 
-                        $updatePayload = $payload;
-                        $updatePayload['updated_at'] = now();
+                            $tenantCols = array_flip(Schema::connection($tenantConn)->getColumnListing('products'));
+                            $updatePayload = array_intersect_key($payload, $tenantCols);
+                            $updatePayload['updated_at'] = now();
 
-                        if ($existsById) {
-                            DB::connection($tenantConn)->table('products')->where('id', $productId)->update($updatePayload);
-                        } elseif ($barcode !== '') {
-                            DB::connection($tenantConn)->table('products')->where('barcode', $barcode)->update($updatePayload);
-                        }
-                    });
-                } catch (\Throwable) {
-                    // Continuar con el siguiente tenant si uno falla
+                            // Autoridad del Master: se sobrescribe directamente sin filtrar por is_name_locked.
+                            // is_name_locked solo impide que scripts automáticos de estandarización modifiquen el nombre.
+                            if ($existsById) {
+                                DB::connection($tenantConn)->table('products')->where('id', $productId)->update($updatePayload);
+                            } elseif ($barcode !== '') {
+                                DB::connection($tenantConn)->table('products')->where('barcode', $barcode)->update($updatePayload);
+                            }
+                        });
+                    } catch (\Throwable $e) {
+                        \Illuminate\Support\Facades\Log::warning("PropagateMasterProductJob: error en tenant {$tenant->id}: " . $e->getMessage());
+                    }
                 }
-            }
+            });
         } finally {
             DB::setDefaultConnection($previousDefault);
         }

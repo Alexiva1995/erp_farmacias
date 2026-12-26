@@ -138,96 +138,8 @@ class Product extends Model
             }
         });
 
-        static::updated(function (Product $product): void {
-            if (!$product->wasChanged('group_id')) {
-                return;
-            }
-            if (!function_exists('tenancy') || !tenancy()->initialized) {
-                return;
-            }
-            try {
-                $masterConn = 'master_catalog';
-                if (!config("database.connections.{$masterConn}") || !\Illuminate\Support\Facades\Schema::connection($masterConn)->hasTable('products')) {
-                    return;
-                }
-
-                // Exigir coincidencia por código de barra para evitar pisar un producto ajeno por colisión de ID
-                $barcode = trim((string) ($product->barcode ?? ''));
-                if ($barcode === '') {
-                    \Illuminate\Support\Facades\Log::warning("Product::updated omitió sincronizar group_id hacia master_catalog: producto #{$product->id} sin barcode.");
-                    return;
-                }
-
-                $masterProduct = \Illuminate\Support\Facades\DB::connection($masterConn)
-                    ->table('products')
-                    ->where('id', (int) $product->id)
-                    ->first(['id', 'barcode']);
-
-                $targetMasterId = null;
-                if ($masterProduct && trim((string) ($masterProduct->barcode ?? '')) === $barcode) {
-                    $targetMasterId = (int) $masterProduct->id;
-                } else {
-                    $matchedByBarcode = \Illuminate\Support\Facades\DB::connection($masterConn)
-                        ->table('products')
-                        ->where('barcode', $barcode)
-                        ->value('id');
-                    if ($matchedByBarcode) {
-                        $targetMasterId = (int) $matchedByBarcode;
-                    }
-                }
-
-                if ($targetMasterId === null) {
-                    return;
-                }
-
-                $masterGroupId = null;
-                $localGroupId = $product->group_id !== null ? (int) $product->group_id : null;
-                if ($localGroupId !== null && \Illuminate\Support\Facades\Schema::connection($masterConn)->hasTable('groups_products')) {
-                    $localGroup = \Illuminate\Support\Facades\DB::table('groups_products')->where('id', $localGroupId)->first();
-                    if ($localGroup) {
-                        $normalizedName = mb_substr(trim((string) $localGroup->name), 0, 255);
-                        $lowerName = mb_strtolower($normalizedName);
-
-                        $masterGroupByName = \Illuminate\Support\Facades\DB::connection($masterConn)
-                            ->table('groups_products')
-                            ->whereRaw('LOWER(TRIM(name)) = ?', [$lowerName])
-                            ->first(['id']);
-
-                        if ($masterGroupByName) {
-                            $masterGroupId = (int) $masterGroupByName->id;
-                        } else {
-                            $existingGroupById = \Illuminate\Support\Facades\DB::connection($masterConn)
-                                ->table('groups_products')
-                                ->where('id', (int) $localGroup->id)
-                                ->first(['id', 'name']);
-
-                            if ($existingGroupById) {
-                                \Illuminate\Support\Facades\Log::warning("Colisión de ID en master_catalog.groups_products para id={$localGroup->id} (local='{$normalizedName}', master='{$existingGroupById->name}').");
-                                return;
-                            }
-
-                            $masterGroupId = (int) \Illuminate\Support\Facades\DB::connection($masterConn)
-                                ->table('groups_products')
-                                ->insertGetId([
-                                    'name' => $normalizedName,
-                                    'created_at' => now(),
-                                    'updated_at' => now(),
-                                ]);
-                        }
-                    }
-                }
-
-                \Illuminate\Support\Facades\DB::connection($masterConn)
-                    ->table('products')
-                    ->where('id', $targetMasterId)
-                    ->update([
-                        'group_id' => $masterGroupId,
-                        'updated_at' => now(),
-                    ]);
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning("Error sincronizando group_id de producto #{$product->id} hacia master_catalog: " . $e->getMessage());
-            }
-        });
+        // La sincronización de group_id y demás atributos hacia master_catalog desde un tenant está prohibida.
+        // Los cambios maestros deben gestionarse mediante solicitudes de aprobación en MasterProductChangeRequestService.
     }
 
     /**
@@ -417,18 +329,33 @@ class Product extends Model
             get: function () {
                 $url = $this->attributes['photo_url'] ?? null;
                 if (!$url) return null;
+                $url = trim((string) $url);
+                if ($url === '') return null;
                 if (str_starts_with($url, 'http://') || str_starts_with($url, 'https://')) {
                     return $url;
                 }
                 // Limpiar prefijo de storage si ya existe para evitar duplicación
-                if (str_starts_with($url, '/storage/')) {
-                    $url = substr($url, 9);
-                } elseif (str_starts_with($url, 'storage/')) {
+                $url = ltrim($url, '/');
+                if (str_starts_with($url, 'storage/')) {
                     $url = substr($url, 8);
                 }
 
+                if ($url === '' || str_contains($url, '..')) {
+                    return null;
+                }
+
                 if (function_exists('tenancy') && tenancy()->initialized && function_exists('tenant_asset')) {
-                    return tenant_asset($url);
+                    // Priorizar el archivo dentro del storage propio del tenant
+                    if (is_file(storage_path('app/public/' . $url))) {
+                        return tenant_asset($url);
+                    }
+
+                    // Fallback al storage público central para imágenes compartidas del catálogo
+                    if (is_file(base_path('storage/app/public/' . $url))) {
+                        return asset('storage/' . $url);
+                    }
+
+                    return null;
                 }
 
                 return \Illuminate\Support\Facades\Storage::url($url);
