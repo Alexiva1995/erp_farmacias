@@ -360,6 +360,211 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
     /**
      * @inheritDoc
      */
+    public function generateRecurringInvoices(?Carbon $referenceDate = null, int $daysAhead = 5, bool $dryRun = false): array
+    {
+        $today = ($referenceDate ? clone $referenceDate : Carbon::today())->startOfDay();
+        $safeDaysAhead = max(0, $daysAhead);
+        $cutoffDate = (clone $today)->addDays($safeDaysAhead)->startOfDay();
+
+        $summary = [
+            'evaluated_subscriptions' => 0,
+            'generated_invoices' => 0,
+            'skipped_subscriptions' => 0,
+            'reference_date' => $today->format('Y-m-d'),
+            'cutoff_date' => $cutoffDate->format('Y-m-d'),
+            'dry_run' => $dryRun,
+        ];
+
+        $centralSchema = Schema::connection($this->centralConnection());
+        if (!$centralSchema->hasTable('saas_invoices') || !$centralSchema->hasTable('saas_subscriptions')) {
+            return $summary;
+        }
+
+        // Excluir tenants maestros y bases no comerciales
+        $nonCommercialIds = array_values(array_unique(array_filter(array_map(
+            static fn (mixed $id): string => strtolower(trim((string) $id)),
+            array_merge(['tovaerp_master', 'master', 'central'], (array) config('saas.non_commercial_tenants', []))
+        ))));
+
+        $masterTenantIds = [];
+        $activeTenantIds = null;
+        if ($centralSchema->hasTable('tenants')) {
+            $hasMasterCol = $centralSchema->hasColumn('tenants', 'is_master');
+            if ($hasMasterCol) {
+                $masterTenantIds = Tenant::withTrashed()
+                    ->where('is_master', true)
+                    ->pluck('id')
+                    ->map(static fn ($id): string => strtolower((string) $id))
+                    ->all();
+            }
+
+            $activeTenantIds = Tenant::query()
+                ->select(['id'])
+                ->pluck('id')
+                ->map(static fn ($id): string => (string) $id)
+                ->all();
+        }
+
+        $excludedIds = array_values(array_unique(array_merge($nonCommercialIds, $masterTenantIds)));
+
+        $subscriptions = SaasSubscription::query()
+            ->select([
+                'id',
+                'tenant_id',
+                'saas_plan_id',
+                'plan_code',
+                'billing_cycle',
+                'status',
+                'price_agreed_usd',
+                'starts_at',
+                'trial_ends_at',
+                'current_period_ends_at',
+                'seller_id',
+                'seller_name',
+            ])
+            ->with(['plan:id,code,price_usd,billing_cycle'])
+            ->whereNotNull('tenant_id')
+            ->where('tenant_id', '!=', '')
+            ->where('status', '!=', SaasSubscriptionStatusEnum::CANCELLED->value)
+            ->get();
+
+        // Precargar la última fecha period_end facturada (no anulada) por tenant en una sola consulta
+        $latestPeriodEndByTenant = SaasInvoice::query()
+            ->selectRaw('tenant_id, MAX(period_end) as max_period_end')
+            ->where('status', '!=', SaasInvoiceStatusEnum::VOIDED->value)
+            ->whereNotNull('period_end')
+            ->groupBy('tenant_id')
+            ->pluck('max_period_end', 'tenant_id')
+            ->all();
+
+        foreach ($subscriptions as $subscription) {
+            $tenantId = (string) $subscription->tenant_id;
+            if (in_array(strtolower($tenantId), $excludedIds, true)) {
+                $summary['skipped_subscriptions']++;
+                continue;
+            }
+
+            // Excluir suscripciones de tenants eliminados con SoftDeletes
+            if ($activeTenantIds !== null && !in_array($tenantId, $activeTenantIds, true)) {
+                $summary['skipped_subscriptions']++;
+                continue;
+            }
+
+            $cycle = SaasBillingCycleEnum::tryFrom((string) $subscription->billing_cycle) ?? SaasBillingCycleEnum::MONTHLY;
+            if (!$cycle->isRecurring()) {
+                $summary['skipped_subscriptions']++;
+                continue;
+            }
+
+            $planListPrice = (float) ($subscription->plan?->price_usd ?? 0.0);
+            $agreedPrice = (float) ($subscription->price_agreed_usd > 0 ? $subscription->price_agreed_usd : $planListPrice);
+            if ($agreedPrice <= 0.009) {
+                $summary['skipped_subscriptions']++;
+                continue;
+            }
+
+            // Resolver fecha de inicio del próximo periodo a facturar
+            $latestInvoicedEnd = $latestPeriodEndByTenant[$tenantId] ?? null;
+            $baseDate = null;
+            if (!empty($latestInvoicedEnd)) {
+                $baseDate = Carbon::parse((string) $latestInvoicedEnd)->startOfDay();
+            } elseif ($subscription->current_period_ends_at) {
+                $baseDate = Carbon::parse($subscription->current_period_ends_at)->startOfDay();
+            } elseif ((string) $subscription->status === SaasSubscriptionStatusEnum::TRIAL->value && $subscription->trial_ends_at) {
+                $baseDate = Carbon::parse($subscription->trial_ends_at)->startOfDay();
+            }
+
+            if (!$baseDate) {
+                $summary['skipped_subscriptions']++;
+                continue;
+            }
+
+            $summary['evaluated_subscriptions']++;
+
+            $months = max(1, $cycle->monthsCount());
+            $subtotalUsd = round(max($planListPrice, $agreedPrice), 2);
+            $discountUsd = round(max(0.0, $subtotalUsd - $agreedPrice), 2);
+
+            $cursorStart = clone $baseDate;
+            $maxCyclesPerRun = 24;
+            $cyclesProcessed = 0;
+
+            // Generar una factura por cada periodo vencido o dentro de la ventana de anticipación
+            while ($cursorStart->lte($cutoffDate) && $cyclesProcessed < $maxCyclesPerRun) {
+                $cursorEnd = (clone $cursorStart)->addMonthsNoOverflow($months);
+                $pStart = $cursorStart->format('Y-m-d');
+                $pEnd = $cursorEnd->format('Y-m-d');
+
+                if ($dryRun) {
+                    $alreadyExists = SaasInvoice::query()
+                        ->where('tenant_id', $tenantId)
+                        ->where('status', '!=', SaasInvoiceStatusEnum::VOIDED->value)
+                        ->whereNotNull('period_start')
+                        ->whereNotNull('period_end')
+                        ->whereDate('period_start', '<', $pEnd)
+                        ->whereDate('period_end', '>', $pStart)
+                        ->exists();
+
+                    if (!$alreadyExists) {
+                        $summary['generated_invoices']++;
+                    }
+                } else {
+                    $created = DB::connection($this->centralConnection())->transaction(function () use (
+                        $subscription,
+                        $tenantId,
+                        $cursorStart,
+                        $cursorEnd,
+                        $pStart,
+                        $pEnd,
+                        $subtotalUsd,
+                        $discountUsd
+                    ): bool {
+                        $existing = SaasInvoice::query()
+                            ->where('tenant_id', $tenantId)
+                            ->where('status', '!=', SaasInvoiceStatusEnum::VOIDED->value)
+                            ->whereNotNull('period_start')
+                            ->whereNotNull('period_end')
+                            ->whereDate('period_start', '<', $pEnd)
+                            ->whereDate('period_end', '>', $pStart)
+                            ->lockForUpdate()
+                            ->first();
+
+                        if ($existing) {
+                            return false;
+                        }
+
+                        $this->createInvoice([
+                            'tenant_id' => $tenantId,
+                            'saas_subscription_id' => $subscription->id,
+                            'seller_id' => $subscription->seller_id,
+                            'seller_name' => $subscription->seller_name,
+                            'period_start' => $pStart,
+                            'period_end' => $pEnd,
+                            'due_date' => $pStart,
+                            'subtotal_usd' => $subtotalUsd,
+                            'discount_usd' => $discountUsd,
+                            'notes' => "Cargo automático de licencia {$subscription->plan_code} ({$cursorStart->format('d/m/Y')} - {$cursorEnd->format('d/m/Y')})",
+                        ], null);
+
+                        return true;
+                    });
+
+                    if ($created) {
+                        $summary['generated_invoices']++;
+                    }
+                }
+
+                $cursorStart = $cursorEnd;
+                $cyclesProcessed++;
+            }
+        }
+
+        return $summary;
+    }
+
+    /**
+     * @inheritDoc
+     */
     public function registerInvoicePayment(
         int $invoiceId,
         array $data,
@@ -834,6 +1039,7 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
 
     /**
      * Extiende la suscripción del tenant únicamente cuando la factura queda pagada totalmente.
+     * Si el cliente aún mantiene otras facturas vencidas sin pagar, conserva su estado de mora.
      */
     protected function applyPaidInvoicePeriodToSubscription(SaasSubscription $subscription, SaasInvoice $invoice): void
     {
@@ -842,25 +1048,43 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
             ? Carbon::parse($subscription->current_period_ends_at)->startOfDay()
             : null;
 
-        if ($currentEnd && $newEnd->lt($currentEnd)) {
-            return;
-        }
+        $hasOtherOverdueInvoices = SaasInvoice::query()
+            ->where('tenant_id', $subscription->tenant_id)
+            ->where('id', '!=', $invoice->id)
+            ->where('status', SaasInvoiceStatusEnum::OVERDUE->value)
+            ->where('balance_usd', '>', 0.009)
+            ->exists();
+
+        $shouldAdvancePeriod = !$currentEnd || $newEnd->gt($currentEnd);
+        $effectiveEnd = $shouldAdvancePeriod ? $newEnd : $currentEnd;
 
         $graceDays = (int) ($subscription->plan?->grace_days ?? $this->settingsService->defaultGraceDays());
-        $graceEnd = (clone $newEnd)->addDays($graceDays);
+        $graceEnd = $effectiveEnd ? (clone $effectiveEnd)->addDays($graceDays) : null;
 
-        $subscription->update([
-            'status' => SaasSubscriptionStatusEnum::ACTIVE->value,
-            'current_period_ends_at' => $newEnd->format('Y-m-d'),
-            'grace_period_ends_at' => $graceEnd->format('Y-m-d'),
-            'suspended_at' => null,
-        ]);
+        $updatePayload = [];
+        if ($effectiveEnd) {
+            $updatePayload['current_period_ends_at'] = $effectiveEnd->format('Y-m-d');
+            $updatePayload['grace_period_ends_at'] = $graceEnd?->format('Y-m-d');
+        }
+
+        if (!$hasOtherOverdueInvoices) {
+            $updatePayload['status'] = SaasSubscriptionStatusEnum::ACTIVE->value;
+            $updatePayload['suspended_at'] = null;
+        }
+
+        if (!empty($updatePayload)) {
+            $subscription->update($updatePayload);
+        }
 
         if ($subscription->tenant_id) {
             $tenant = Tenant::find($subscription->tenant_id);
             if ($tenant) {
-                $tenant->billing_date = $newEnd->format('Y-m-d');
-                $tenant->is_branch_active = true;
+                if ($effectiveEnd) {
+                    $tenant->billing_date = $effectiveEnd->format('Y-m-d');
+                }
+                if (!$hasOtherOverdueInvoices) {
+                    $tenant->is_branch_active = true;
+                }
                 $tenant->save();
             }
 

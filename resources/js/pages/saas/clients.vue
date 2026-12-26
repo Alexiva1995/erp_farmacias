@@ -5,7 +5,6 @@ import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 import { useBrandingStore } from '@/stores/useBrandingStore'
 import SaasLicenseDrawer from '@/components/saas/SaasLicenseDrawer.vue'
-import SaasRegisterPaymentDialog from '@/components/saas/SaasRegisterPaymentDialog.vue'
 import SaasTenantFormDialog from '@/components/saas/SaasTenantFormDialog.vue'
 import SaasTenantDomainsDialog from '@/components/saas/SaasTenantDomainsDialog.vue'
 import SaasLinkOrphanDialog from '@/components/saas/SaasLinkOrphanDialog.vue'
@@ -14,15 +13,13 @@ import SaasBillingEmailDialog from '@/components/saas/SaasBillingEmailDialog.vue
 import {
   DEFAULT_VERTICAL_OPTIONS,
   STATUS_FILTER_OPTIONS,
-  PAYMENT_METHOD_OPTIONS,
   buildPlanOptions,
   formatBillingCycleSuffix,
   formatPlanLabel,
   getSubscriptionStatusMeta,
-  getTenantDomain,
   getTenantUrl,
-  getVerticalBadge,
   isDemoTenantRow,
+  isExpiringSoonTenant,
   isMasterRow,
   normalizeQueryString,
 } from '@/composables/useSaasHelpers'
@@ -83,8 +80,6 @@ let searchDebounceTimer = null
 
 // Estados de diálogos y drawer exclusivos de esta vista
 const isCreateDialogOpen = ref(false)
-const isPaymentDialogOpen = ref(false)
-const paymentInitialTenant = ref(null)
 const isDeleteDialogOpen = ref(false)
 const tenantToDelete = ref(null)
 const isLinkDialogOpen = ref(false)
@@ -96,11 +91,10 @@ const billingEmailTarget = ref(null)
 const isLicenseDrawerOpen = ref(false)
 const licenseDrawerTenantId = ref('')
 
-// Tabla compacta de 6 columnas para evitar scroll horizontal en 1366px
+// Tabla compacta de 5 columnas (estado integrado por semáforo en Plan / Tarifa)
 const headers = [
-  { title: 'Empresa / Dominio', key: 'company_name', sortable: true },
+  { title: 'Empresa', key: 'company_name', sortable: true },
   { title: 'Plan / Tarifa', key: 'plan', sortable: true },
-  { title: 'Estado', key: 'subscription_status', sortable: true },
   { title: 'Vencimiento', key: 'billing_date', sortable: true },
   { title: 'Vendedor', key: 'seller_name', sortable: true },
   { title: 'Acciones', key: 'actions', sortable: false, align: 'end' },
@@ -138,13 +132,6 @@ const verticalFilterItems = computed(() => [
 // Empresas vinculadas que devuelve la página actual del backend
 const manageableTenants = computed(() =>
   tenants.value.filter(t => !(t.is_orphan ?? t.raw?.is_orphan)),
-)
-
-// Clientes comerciales de la página actual como respaldo para el diálogo de pagos
-const nonOrphanTenants = computed(() =>
-  tenants.value.filter(
-    t => !(t.is_orphan ?? t.raw?.is_orphan) && !(t.is_master ?? t.raw?.is_master),
-  ),
 )
 
 // KPIs globales del SaaS sincronizados con /central/saas/metrics
@@ -237,6 +224,51 @@ const isLifetimeBilling = (item) => {
   const raw = item?.raw ?? item ?? {}
   return String(raw.billing_cycle || 'monthly').toLowerCase() === 'lifetime'
 }
+
+// Semáforo de Plan / Tarifa: verde al día, amarillo en riesgo, rojo en mora
+const getPlanTrafficLightMeta = (item) => {
+  const raw = item?.raw ?? item ?? {}
+  if (raw.is_master) {
+    return { color: 'primary', label: 'Instancia Principal' }
+  }
+
+  const status = String(raw.subscription_status || 'active').toLowerCase()
+  const statusMeta = getSubscriptionStatusMeta(raw)
+  const overdueCount = Number(raw.overdue_invoices_count || 0)
+
+  if (status === 'cancelled') {
+    return { color: 'secondary', label: statusMeta.label }
+  }
+
+  if (status === 'past_due' || status === 'suspended' || overdueCount > 0) {
+    const suffix = overdueCount > 0 ? ` · ${overdueCount} factura(s) vencida(s)` : ''
+    return { color: 'error', label: `En mora (${statusMeta.label})${suffix}` }
+  }
+
+  if (status === 'grace' || status === 'trial' || isExpiringSoonTenant(raw)) {
+    const label = isExpiringSoonTenant(raw) && status === 'active'
+      ? 'En riesgo (Por vencer ≤7d)'
+      : `En riesgo (${statusMeta.label})`
+    return { color: 'warning', label }
+  }
+
+  return { color: 'success', label: 'Al día' }
+}
+
+// Etiqueta compacta en una sola línea: Plan · $Tarifa/ciclo
+const formatPlanPriceInline = (item) => {
+  const raw = item?.raw ?? item ?? {}
+  const planName = raw.plan_label ?? formatPlanLabel(raw.plan)
+  const amount = Number(raw.monthly_price ?? (isLifetimeBilling(raw) ? 0 : 30)).toFixed(2)
+  if (isLifetimeBilling(raw)) {
+    return `${planName} · $${amount} Vitalicia`
+  }
+  return `${planName} · $${amount}${formatBillingCycleSuffix(raw.billing_cycle)}`
+}
+
+const getOpenInvoicesCount = (item) => Number((item?.raw ?? item)?.open_invoices_count || 0)
+
+const getOverdueInvoicesCount = (item) => Number((item?.raw ?? item)?.overdue_invoices_count || 0)
 
 const getDaysRemainingMeta = (item) => {
   const raw = item?.raw ?? item ?? {}
@@ -478,9 +510,14 @@ const openLicenseDrawer = (item) => {
   }
 }
 
-const openPaymentDialog = (item = null) => {
-  paymentInitialTenant.value = item
-  isPaymentDialogOpen.value = true
+const openTenantInvoices = (item) => {
+  const raw = item?.raw ?? item
+  const tenantId = String(raw?.id || '')
+  if (!tenantId) return
+  router.push({
+    name: 'saas-invoices',
+    query: { tenant_id: tenantId },
+  })
 }
 
 const openSendBillingEmailDialog = (item) => {
@@ -980,25 +1017,10 @@ onUnmounted(() => {
         class="elevation-0 saas-clients-table"
         @update:options="handleTableOptionsUpdate"
       >
-        <!-- Columna 1: Empresa / Dominio -->
+        <!-- Columna 1: Empresa -->
         <template #item.company_name="{ item }">
           <div class="py-2 saas-company-cell">
             <div class="d-flex align-center ga-2">
-              <VTooltip
-                :text="getVerticalBadge(item.vertical ?? item.raw?.vertical, verticalOptions).label"
-                location="top"
-              >
-                <template #activator="{ props: tooltipProps }">
-                  <VIcon
-                    v-bind="tooltipProps"
-                    :icon="getVerticalBadge(item.vertical ?? item.raw?.vertical, verticalOptions).icon"
-                    :color="getVerticalBadge(item.vertical ?? item.raw?.vertical, verticalOptions).color"
-                    size="18"
-                    class="flex-shrink-0"
-                  />
-                </template>
-              </VTooltip>
-
               <a
                 :href="getTenantUrl(item)"
                 target="_blank"
@@ -1027,56 +1049,40 @@ onUnmounted(() => {
                 </template>
               </VTooltip>
             </div>
-            <div class="text-caption text-medium-emphasis text-truncate ps-6">
-              {{ getTenantDomain(item) }}
-            </div>
           </div>
         </template>
 
-        <!-- Columna 2: Plan / Tarifa -->
+        <!-- Columna 2: Plan / Tarifa en una sola línea con semáforo de estado -->
         <template #item.plan="{ item }">
-          <div v-if="isMasterRow(item)" class="d-flex flex-column">
-            <span class="text-body-2 font-weight-medium text-high-emphasis">Corporativo</span>
-            <span class="text-caption text-medium-emphasis">Sin cargo</span>
-          </div>
-          <div v-else class="d-flex flex-column">
-            <div class="d-flex align-center ga-1">
-              <VChip
-                size="x-small"
-                variant="tonal"
-                :color="String(item.plan ?? item.raw?.plan ?? 'basic').toLowerCase() === 'pro' ? 'secondary' : 'primary'"
-                class="font-weight-bold"
-              >
-                {{ item.plan_label ?? item.raw?.plan_label ?? formatPlanLabel(item.plan ?? item.raw?.plan) }}
-              </VChip>
-            </div>
-            <div class="text-body-2 font-weight-semibold text-high-emphasis mt-1 text-no-wrap">
-              <template v-if="isLifetimeBilling(item)">
-                <span>${{ Number(item.monthly_price ?? item.raw?.monthly_price ?? 0).toFixed(2) }}</span>
-                <span class="text-caption text-medium-emphasis font-weight-regular ms-1">· Vitalicia</span>
-              </template>
-              <template v-else>
-                <span>${{ Number(item.monthly_price ?? item.raw?.monthly_price ?? 30).toFixed(2) }}</span>
-                <span class="text-caption text-medium-emphasis font-weight-regular">{{ formatBillingCycleSuffix(item.billing_cycle ?? item.raw?.billing_cycle) }}</span>
-              </template>
-            </div>
-          </div>
-        </template>
-
-        <!-- Columna 3: Estado -->
-        <template #item.subscription_status="{ item }">
           <VChip
+            v-if="isMasterRow(item)"
             size="small"
             variant="tonal"
-            :color="getSubscriptionStatusMeta(item).color"
-            :prepend-icon="getSubscriptionStatusMeta(item).icon"
+            color="primary"
             class="font-weight-bold text-no-wrap"
           >
-            {{ getSubscriptionStatusMeta(item).label }}
+            Corporativo · Sin cargo
           </VChip>
+          <VTooltip
+            v-else
+            :text="getPlanTrafficLightMeta(item).label"
+            location="top"
+          >
+            <template #activator="{ props: planTooltip }">
+              <VChip
+                v-bind="planTooltip"
+                size="small"
+                variant="tonal"
+                :color="getPlanTrafficLightMeta(item).color"
+                class="font-weight-bold text-no-wrap"
+              >
+                {{ formatPlanPriceInline(item) }}
+              </VChip>
+            </template>
+          </VTooltip>
         </template>
 
-        <!-- Columna 4: Vencimiento -->
+        <!-- Columna 3: Vencimiento -->
         <template #item.billing_date="{ item }">
           <div v-if="isMasterRow(item)" class="text-caption text-medium-emphasis">
             Permanente
@@ -1099,49 +1105,47 @@ onUnmounted(() => {
           </div>
         </template>
 
-        <!-- Columna 5: Vendedor (o Contacto) -->
+        <!-- Columna 4: Vendedor (solo nombre) -->
         <template #item.seller_name="{ item }">
           <div class="saas-seller-cell">
-            <template v-if="item.seller_name ?? item.raw?.seller_name">
-              <div class="text-body-2 font-weight-medium text-high-emphasis text-truncate">
-                {{ item.seller_name ?? item.raw?.seller_name }}
-              </div>
-              <div
-                v-if="item.contact_email ?? item.raw?.contact_email"
-                class="text-caption text-medium-emphasis text-truncate"
-              >
-                {{ item.contact_email ?? item.raw?.contact_email }}
-              </div>
-            </template>
-            <template v-else-if="(item.contact_name ?? item.raw?.contact_name) || (item.contact_email ?? item.raw?.contact_email)">
-              <div class="text-body-2 text-high-emphasis text-truncate">
-                {{ item.contact_name ?? item.raw?.contact_name ?? item.contact_email ?? item.raw?.contact_email }}
-              </div>
-              <div
-                v-if="(item.contact_name ?? item.raw?.contact_name) && (item.contact_email ?? item.raw?.contact_email)"
-                class="text-caption text-medium-emphasis text-truncate"
-              >
-                {{ item.contact_email ?? item.raw?.contact_email }}
-              </div>
-            </template>
+            <span
+              v-if="item.seller_name ?? item.raw?.seller_name"
+              class="text-body-2 font-weight-medium text-high-emphasis text-truncate d-block"
+            >
+              {{ item.seller_name ?? item.raw?.seller_name }}
+            </span>
             <span v-else class="text-caption text-medium-emphasis">Sin asignar</span>
           </div>
         </template>
 
-        <!-- Columna 6: Acciones -->
+        <!-- Columna 5: Acciones -->
         <template #item.actions="{ item }">
           <div class="d-flex justify-end align-center ga-1 text-no-wrap">
-            <VTooltip v-if="!isMasterRow(item)" text="Registrar cobro" location="top">
+            <VTooltip
+              v-if="!isMasterRow(item)"
+              :text="getOpenInvoicesCount(item) > 0
+                ? `Ver facturas (${getOpenInvoicesCount(item)} pendiente${getOpenInvoicesCount(item) === 1 ? '' : 's'})`
+                : 'Ver facturas de esta empresa'"
+              location="top"
+            >
               <template #activator="{ props: tipProps }">
-                <VBtn
-                  v-bind="tipProps"
-                  icon="tabler-cash-banknote"
-                  variant="text"
-                  color="success"
-                  size="small"
-                  aria-label="Registrar cobro"
-                  @click="openPaymentDialog(item)"
-                />
+                <VBadge
+                  :model-value="getOpenInvoicesCount(item) > 0"
+                  :content="getOpenInvoicesCount(item)"
+                  :color="getOverdueInvoicesCount(item) > 0 ? 'error' : 'warning'"
+                  offset-x="4"
+                  offset-y="4"
+                >
+                  <VBtn
+                    v-bind="tipProps"
+                    icon="tabler-file-invoice"
+                    variant="text"
+                    :color="getOverdueInvoicesCount(item) > 0 ? 'error' : 'primary'"
+                    size="small"
+                    aria-label="Ver facturas"
+                    @click="openTenantInvoices(item)"
+                  />
+                </VBadge>
               </template>
             </VTooltip>
 
@@ -1254,15 +1258,6 @@ onUnmounted(() => {
     </VCard>
 
     <!-- Diálogos y drawer exclusivos de Clientes y Licencias -->
-    <SaasRegisterPaymentDialog
-      v-model="isPaymentDialogOpen"
-      :tenants="nonOrphanTenants"
-      :plan-options="planOptions"
-      :payment-method-options="PAYMENT_METHOD_OPTIONS"
-      :initial-tenant="paymentInitialTenant"
-      @saved="refreshAll"
-    />
-
     <SaasTenantFormDialog
       v-model="isCreateDialogOpen"
       :vertical-options="verticalOptions"

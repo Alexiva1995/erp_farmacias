@@ -229,6 +229,11 @@ Schedule::call(function () {
     ->name('generate-fiscal-books-current-period')
     ->withoutOverlapping();
 
+// Generación automática diaria de facturas SaaS pendientes (5 días antes del corte)
+Schedule::command('saas:generate-recurring-invoices --days-ahead=5')
+    ->dailyAt('00:10')
+    ->withoutOverlapping();
+
 // Ciclo de vida de suscripciones SaaS (respeta SAAS_ENFORCE_SUSPENSIONS=false por defecto)
 Schedule::command('saas:process-subscriptions')
     ->dailyAt('00:15')

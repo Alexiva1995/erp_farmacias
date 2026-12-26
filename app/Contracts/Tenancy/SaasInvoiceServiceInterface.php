@@ -55,6 +55,13 @@ interface SaasInvoiceServiceInterface
     public function markOverdueInvoices(?\Carbon\Carbon $referenceDate = null): array;
 
     /**
+     * Generar automáticamente facturas pendientes por cada periodo vencido o próximo a vencer (con anticipación configurable).
+     *
+     * @return array{evaluated_subscriptions: int, generated_invoices: int, skipped_subscriptions: int, reference_date: string, cutoff_date: string, dry_run: bool}
+     */
+    public function generateRecurringInvoices(?\Carbon\Carbon $referenceDate = null, int $daysAhead = 5, bool $dryRun = false): array;
+
+    /**
      * Registrar un pago total o abono parcial contra una factura de licencia.
      *
      * @param array<string, mixed> $data

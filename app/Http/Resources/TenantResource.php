@@ -122,6 +122,8 @@ class TenantResource extends JsonResource
             'parent_tenant_id' => $this->parent_tenant_id,
             'parent_company_name' => $this->whenLoaded('parentTenant', fn() => $this->parentTenant?->company_name ?? $this->parentTenant?->id),
             'branches_count' => $this->whenCounted('branches', fn() => (int) $this->branches_count, 0),
+            'open_invoices_count' => (int) ($this->open_invoices_count ?? 0),
+            'overdue_invoices_count' => (int) ($this->overdue_invoices_count ?? 0),
             'branch_code' => $this->branch_code,
             'can_create_branches' => (bool) ($this->can_create_branches ?? false),
             'max_branches' => (int) ($this->max_branches ?? $subscription?->max_branches ?? 5),

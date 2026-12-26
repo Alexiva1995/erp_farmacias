@@ -41,7 +41,7 @@ const nonOrphanTenants = computed(() =>
 
 const fetchTenants = async () => {
   try {
-    const response = await axios.get('/central/tenants')
+    const response = await axios.get('/central/tenants', { params: { per_page: 100 } })
     const data = response.data?.data ?? response.data
     tenants.value = Array.isArray(data) ? data : []
   } catch {

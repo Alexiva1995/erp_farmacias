@@ -70,27 +70,35 @@ class TenantManagementService
         $hasSubscriptionsTable = Schema::connection($centralConn)->hasTable('saas_subscriptions');
         $hasSellersTable = Schema::connection($centralConn)->hasTable('saas_sellers');
         $hasDomainsTable = Schema::connection($centralConn)->hasTable('domains');
+        $hasInvoicesTable = Schema::connection($centralConn)->hasTable('saas_invoices');
+
+        $selectColumns = [
+            'tenants.id',
+            'tenants.parent_tenant_id',
+            'tenants.company_name',
+            'tenants.branch_code',
+            'tenants.branch_address',
+            'tenants.branch_phone',
+            'tenants.can_create_branches',
+            'tenants.max_branches',
+            'tenants.is_branch_active',
+            'tenants.is_master',
+            'tenants.seller_id',
+            'tenants.vertical',
+            'tenants.plan_id',
+            'tenants.data',
+            'tenants.created_at',
+            'tenants.updated_at',
+            'tenants.deleted_at',
+        ];
+
+        if ($hasInvoicesTable) {
+            $selectColumns[] = DB::raw('COALESCE(inv_stats.open_invoices_count, 0) as open_invoices_count');
+            $selectColumns[] = DB::raw('COALESCE(inv_stats.overdue_invoices_count, 0) as overdue_invoices_count');
+        }
 
         $query = Tenant::on($centralConn)
-            ->select([
-                'tenants.id',
-                'tenants.parent_tenant_id',
-                'tenants.company_name',
-                'tenants.branch_code',
-                'tenants.branch_address',
-                'tenants.branch_phone',
-                'tenants.can_create_branches',
-                'tenants.max_branches',
-                'tenants.is_branch_active',
-                'tenants.is_master',
-                'tenants.seller_id',
-                'tenants.vertical',
-                'tenants.plan_id',
-                'tenants.data',
-                'tenants.created_at',
-                'tenants.updated_at',
-                'tenants.deleted_at',
-            ])
+            ->select($selectColumns)
             ->where(function ($q): void {
                 $q->where('tenants.is_master', false)
                     ->orWhereNull('tenants.is_master');
@@ -119,6 +127,19 @@ class TenantManagementService
 
         if ($hasSellersTable) {
             $query->leftJoin('saas_sellers', 'saas_sellers.id', '=', 'tenants.seller_id');
+        }
+
+        if ($hasInvoicesTable) {
+            // Conteo agregado de facturas abiertas y vencidas por tenant sin subconsultas correlacionadas
+            $invoiceStatsSub = DB::connection($centralConn)
+                ->table('saas_invoices')
+                ->selectRaw("tenant_id, SUM(CASE WHEN status IN ('pending', 'partial', 'overdue') THEN 1 ELSE 0 END) as open_invoices_count, SUM(CASE WHEN status = 'overdue' THEN 1 ELSE 0 END) as overdue_invoices_count")
+                ->whereNull('deleted_at')
+                ->groupBy('tenant_id');
+
+            $query->leftJoinSub($invoiceStatsSub, 'inv_stats', function ($join): void {
+                $join->on('inv_stats.tenant_id', '=', 'tenants.id');
+            });
         }
 
         // Filtro por estado de suscripción (incluye filtros compuestos de KPIs)
