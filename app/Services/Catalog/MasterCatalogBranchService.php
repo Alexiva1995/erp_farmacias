@@ -155,7 +155,8 @@ class MasterCatalogBranchService
                         'is_active' => (bool) $state['is_active'],
                     ];
                 }
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
+                Log::warning("MasterCatalogBranchService: no se pudieron consultar sucursales en '{$connKey}': " . $e->getMessage());
                 continue;
             }
         }
@@ -176,15 +177,16 @@ class MasterCatalogBranchService
      * Detecta y configura las conexiones de todas las sucursales conocidas
      * (base local, bases hermanas en VPS y tenants multi-empresa).
      *
-     * @return array<int, array{id: string, name: string, conn_key: string}>
+     * @return array<int, array{id: string, name: string, conn_key: string, database?: string|null, env?: string|null}>
      */
     public function getAvailableBranches(): array
     {
-        return Cache::remember('master_catalog_active_branches_list_v5', 300, function () {
+        $centralConn = config('tenancy.database.central_connection', 'mysql');
+
+        $branches = Cache::remember('master_catalog_active_branches_list_v6', 300, function () use ($centralConn) {
             $branches = [];
             $configuredDatabases = [];
 
-            $centralConn = config('tenancy.database.central_connection', 'mysql');
             $localDb = config("database.connections.{$centralConn}.database");
 
             // 1. Sucursal local / actual (ej. Farmacia BS o Zorca según el dominio)
@@ -194,6 +196,8 @@ class MasterCatalogBranchService
                     'id' => $localDb,
                     'name' => $localName,
                     'conn_key' => $centralConn,
+                    'database' => $localDb,
+                    'env' => null,
                 ];
                 $configuredDatabases[$localDb] = true;
             }
@@ -201,7 +205,11 @@ class MasterCatalogBranchService
             // 2. Tenants registrados en la base central actual
             try {
                 if (Schema::connection($centralConn)->hasTable('tenants')) {
-                    $tenants = DB::connection($centralConn)->table('tenants')->get();
+                    $tenantsQuery = DB::connection($centralConn)->table('tenants');
+                    if (Schema::connection($centralConn)->hasColumn('tenants', 'deleted_at')) {
+                        $tenantsQuery->whereNull('deleted_at');
+                    }
+                    $tenants = $tenantsQuery->get();
                     $prefix = config('tenancy.database.prefix', 'tovaerp_tenant_');
                     $suffix = config('tenancy.database.suffix', '');
 
@@ -213,17 +221,23 @@ class MasterCatalogBranchService
                         if (!isset($configuredDatabases[$tDb])) {
                             $connKey = 'branch_t_' . preg_replace('/[^a-zA-Z0-9_]/', '_', (string) $t->id);
                             if ($this->configureConnection($connKey, $tDb, null, $centralConn)) {
+                                $branchName = !empty($t->company_name)
+                                    ? (string) $t->company_name
+                                    : ($data['company_name'] ?? $data['name'] ?? ucfirst((string) $t->id));
                                 $branches[] = [
                                     'id' => (string) $t->id,
-                                    'name' => $data['company_name'] ?? $data['name'] ?? ucfirst((string) $t->id),
+                                    'name' => $branchName,
                                     'conn_key' => $connKey,
+                                    'database' => $tDb,
+                                    'env' => null,
                                 ];
                                 $configuredDatabases[$tDb] = true;
                             }
                         }
                     }
                 }
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
+                Log::warning('MasterCatalogBranchService: error leyendo tenants centrales: ' . $e->getMessage());
             }
 
             // 3. Cuentas hermanas configuradas opcionalmente vía config('catalog.sibling_envs')
@@ -253,13 +267,19 @@ class MasterCatalogBranchService
                         'id' => $dbName,
                         'name' => $info['name'],
                         'conn_key' => $connKey,
+                        'database' => $dbName,
+                        'env' => $info['env'],
                     ];
                     $configuredDatabases[$dbName] = true;
 
                     // Si esta cuenta hermana tiene la tabla tenants, leer sus tenants también
                     try {
                         if (Schema::connection($connKey)->hasTable('tenants')) {
-                            $sTenants = DB::connection($connKey)->table('tenants')->get();
+                            $sTenantsQuery = DB::connection($connKey)->table('tenants');
+                            if (Schema::connection($connKey)->hasColumn('tenants', 'deleted_at')) {
+                                $sTenantsQuery->whereNull('deleted_at');
+                            }
+                            $sTenants = $sTenantsQuery->get();
                             $prefix = 'tovaerp_tenant_';
 
                             foreach ($sTenants as $st) {
@@ -270,17 +290,23 @@ class MasterCatalogBranchService
                                 if (!isset($configuredDatabases[$stDb])) {
                                     $stConnKey = 'branch_st_' . preg_replace('/[^a-zA-Z0-9_]/', '_', (string) $st->id);
                                     if ($this->configureConnection($stConnKey, $stDb, $info['env'], $centralConn)) {
+                                        $stName = !empty($st->company_name)
+                                            ? (string) $st->company_name
+                                            : ($stData['company_name'] ?? $stData['name'] ?? ucfirst((string) $st->id));
                                         $branches[] = [
                                             'id' => (string) $st->id,
-                                            'name' => $stData['company_name'] ?? $stData['name'] ?? ucfirst((string) $st->id),
+                                            'name' => $stName,
                                             'conn_key' => $stConnKey,
+                                            'database' => $stDb,
+                                            'env' => $info['env'],
                                         ];
                                         $configuredDatabases[$stDb] = true;
                                     }
                                 }
                             }
                         }
-                    } catch (\Throwable) {
+                    } catch (\Throwable $e) {
+                        Log::warning("MasterCatalogBranchService: error leyendo tenants en '{$connKey}': " . $e->getMessage());
                     }
                 }
             }
@@ -306,6 +332,8 @@ class MasterCatalogBranchService
                             'id' => $tDb,
                             'name' => $tName,
                             'conn_key' => $testConn,
+                            'database' => $tDb,
+                            'env' => null,
                         ];
                         $configuredDatabases[$tDb] = true;
                     }
@@ -314,6 +342,61 @@ class MasterCatalogBranchService
 
             return $branches;
         });
+
+        // Garantizar que las conexiones dinámicas estén registradas en config() en cada request,
+        // ya que Cache::remember() solo persiste metadatos y no la configuración en memoria de PHP.
+        foreach ($branches as $branch) {
+            $connKey = $branch['conn_key'] ?? '';
+            $database = $branch['database'] ?? '';
+            if ($connKey === '' || $connKey === $centralConn || $database === '') {
+                continue;
+            }
+
+            if (!config("database.connections.{$connKey}")) {
+                $this->registerConnectionConfig($connKey, $database, $branch['env'] ?? null, $centralConn);
+            }
+        }
+
+        return $branches;
+    }
+
+    /**
+     * Registra en tiempo de ejecución la configuración de una conexión dinámica
+     * sin abrir conexión PDO (útil al reconstruir conexiones desde caché).
+     */
+    protected function registerConnectionConfig(
+        string $connKey,
+        string $databaseName,
+        ?string $envPath,
+        string $baseConn
+    ): bool {
+        $baseConfig = config("database.connections.{$baseConn}") ?? config('database.connections.mysql');
+        if (!is_array($baseConfig)) {
+            return false;
+        }
+
+        $cfg = $baseConfig;
+        $cfg['database'] = $databaseName;
+
+        // Intentar primero con credenciales del .env hermano si existe
+        if (!empty($envPath) && is_readable($envPath)) {
+            $lines = file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+            foreach ($lines as $line) {
+                if (str_starts_with(trim($line), 'DB_USERNAME=')) {
+                    $cfg['username'] = trim(explode('=', $line, 2)[1] ?? '', " \t\n\r\0\x0B\"'");
+                }
+                if (str_starts_with(trim($line), 'DB_PASSWORD=')) {
+                    $cfg['password'] = trim(explode('=', $line, 2)[1] ?? '', " \t\n\r\0\x0B\"'");
+                }
+                if (str_starts_with(trim($line), 'DB_HOST=')) {
+                    $cfg['host'] = trim(explode('=', $line, 2)[1] ?? '', " \t\n\r\0\x0B\"'");
+                }
+            }
+        }
+
+        config(["database.connections.{$connKey}" => $cfg]);
+
+        return true;
     }
 
     /**
@@ -348,31 +431,10 @@ class MasterCatalogBranchService
         ?string $envPath,
         string $baseConn
     ): bool {
-        $baseConfig = config("database.connections.{$baseConn}") ?? config('database.connections.mysql');
-        if (!is_array($baseConfig)) {
+        if (!$this->registerConnectionConfig($connKey, $databaseName, $envPath, $baseConn)) {
             return false;
         }
 
-        $cfg = $baseConfig;
-        $cfg['database'] = $databaseName;
-
-        // Intentar primero con credenciales del .env hermano si existe
-        if (!empty($envPath) && is_readable($envPath)) {
-            $lines = file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-            foreach ($lines as $line) {
-                if (str_starts_with(trim($line), 'DB_USERNAME=')) {
-                    $cfg['username'] = trim(explode('=', $line, 2)[1] ?? '', " \t\n\r\0\x0B\"'");
-                }
-                if (str_starts_with(trim($line), 'DB_PASSWORD=')) {
-                    $cfg['password'] = trim(explode('=', $line, 2)[1] ?? '', " \t\n\r\0\x0B\"'");
-                }
-                if (str_starts_with(trim($line), 'DB_HOST=')) {
-                    $cfg['host'] = trim(explode('=', $line, 2)[1] ?? '', " \t\n\r\0\x0B\"'");
-                }
-            }
-        }
-
-        config(["database.connections.{$connKey}" => $cfg]);
         DB::purge($connKey);
 
         try {
@@ -381,9 +443,9 @@ class MasterCatalogBranchService
         } catch (\Throwable) {
             // Reintentar con credenciales base por si comparte usuario
             if (!empty($envPath)) {
-                $cfg['username'] = $baseConfig['username'] ?? '';
-                $cfg['password'] = $baseConfig['password'] ?? '';
-                $cfg['host'] = $baseConfig['host'] ?? '127.0.0.1';
+                $baseConfig = config("database.connections.{$baseConn}") ?? config('database.connections.mysql');
+                $cfg = $baseConfig;
+                $cfg['database'] = $databaseName;
                 config(["database.connections.{$connKey}" => $cfg]);
                 DB::purge($connKey);
                 try {
