@@ -18,6 +18,7 @@ class SaasSeller extends Model
     protected $fillable = [
         'code',
         'name',
+        'document_number',
         'email',
         'phone',
         'user_id',

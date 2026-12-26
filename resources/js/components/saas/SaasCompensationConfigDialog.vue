@@ -20,26 +20,38 @@ const rulesForm = reactive({
   closing: {
     enabled: true,
     type: 'percentage',
-    value: 50,
+    value: 100,
   },
   recurring: {
     enabled: true,
     base_rate_percent: 15,
-    tiers: [{ min_active_clients: 20, rate_percent: 20 }],
+    tiers: [{ min_active_clients: 30, rate_percent: 20 }],
   },
   milestones: {
     enabled: true,
     every_n_active_clients: 10,
-    bonus_usd: 100,
-    bonus_mode: 'per_milestone',
-    max_milestones: null,
+    bonus_usd: 50,
+    bonus_mode: 'cumulative',
+    max_milestones: 5,
+    steps: [
+      { min_active_clients: 10, bonus_usd: 50 },
+      { min_active_clients: 20, bonus_usd: 100 },
+      { min_active_clients: 30, bonus_usd: 150 },
+      { min_active_clients: 40, bonus_usd: 200 },
+      { min_active_clients: 50, bonus_usd: 250 },
+    ],
   },
   per_diem: {
-    enabled: false,
-    daily_amount_usd: 0,
+    enabled: true,
+    daily_amount_usd: 15,
     min_validated_visits: 5,
     min_active_clients_to_activate: 0,
-    activation_condition: '',
+    base_monthly_days_cap: 4,
+    monthly_cap_tiers: [
+      { min_active_clients: 20, max_days_per_month: 6 },
+      { min_active_clients: 30, max_days_per_month: 8 },
+    ],
+    activation_condition: 'Mínimo 5 farmacias visitadas en el mismo día, registradas con nombre, hora y foto/captura.',
   },
 })
 
@@ -55,8 +67,21 @@ const loadRules = async () => {
         ...(remote.recurring || {}),
         tiers: Array.isArray(remote.recurring?.tiers) ? remote.recurring.tiers.map(t => ({ ...t })) : [],
       }
-      rulesForm.milestones = { ...rulesForm.milestones, ...(remote.milestones || {}) }
-      rulesForm.per_diem = { ...rulesForm.per_diem, ...(remote.per_diem || {}) }
+      rulesForm.milestones = {
+        ...rulesForm.milestones,
+        ...(remote.milestones || {}),
+        steps: Array.isArray(remote.milestones?.steps) && remote.milestones.steps.length
+          ? remote.milestones.steps.map(s => ({ ...s }))
+          : rulesForm.milestones.steps,
+      }
+      rulesForm.per_diem = {
+        ...rulesForm.per_diem,
+        ...(remote.per_diem || {}),
+        base_monthly_days_cap: remote.per_diem?.base_monthly_days_cap ?? rulesForm.per_diem.base_monthly_days_cap,
+        monthly_cap_tiers: Array.isArray(remote.per_diem?.monthly_cap_tiers) && remote.per_diem.monthly_cap_tiers.length
+          ? remote.per_diem.monthly_cap_tiers.map(c => ({ ...c }))
+          : rulesForm.per_diem.monthly_cap_tiers,
+      }
     }
   } catch (error) {
     toast.error(error?.response?.data?.message || 'Error al cargar las reglas globales de compensación.')

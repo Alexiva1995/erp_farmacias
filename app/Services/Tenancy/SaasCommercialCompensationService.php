@@ -24,7 +24,7 @@ class SaasCommercialCompensationService
             'closing' => [
                 'enabled' => true,
                 'type' => 'percentage', // 'percentage' | 'fixed'
-                'value' => 50.0,
+                'value' => 100.0,
                 'applies_to' => 'first_paid_month',
             ],
             'recurring' => [
@@ -32,7 +32,7 @@ class SaasCommercialCompensationService
                 'base_rate_percent' => 15.0,
                 'tiers' => [
                     [
-                        'min_active_clients' => 20,
+                        'min_active_clients' => 30,
                         'rate_percent' => 20.0,
                     ],
                 ],
@@ -40,16 +40,28 @@ class SaasCommercialCompensationService
             'milestones' => [
                 'enabled' => true,
                 'every_n_active_clients' => 10,
-                'bonus_usd' => 100.0,
-                'bonus_mode' => 'per_milestone', // 'per_milestone' | 'cumulative'
-                'max_milestones' => null,
+                'bonus_usd' => 50.0,
+                'bonus_mode' => 'cumulative', // 'per_milestone' | 'cumulative'
+                'max_milestones' => 5,
+                'steps' => [
+                    ['min_active_clients' => 10, 'bonus_usd' => 50.0],
+                    ['min_active_clients' => 20, 'bonus_usd' => 100.0],
+                    ['min_active_clients' => 30, 'bonus_usd' => 150.0],
+                    ['min_active_clients' => 40, 'bonus_usd' => 200.0],
+                    ['min_active_clients' => 50, 'bonus_usd' => 250.0],
+                ],
             ],
             'per_diem' => [
-                'enabled' => false,
-                'daily_amount_usd' => 0.0,
+                'enabled' => true,
+                'daily_amount_usd' => 15.0,
                 'min_validated_visits' => 5,
                 'min_active_clients_to_activate' => 0,
-                'activation_condition' => 'Con al menos el mínimo de visitas validadas en la jornada.',
+                'base_monthly_days_cap' => 4,
+                'monthly_cap_tiers' => [
+                    ['min_active_clients' => 20, 'max_days_per_month' => 6],
+                    ['min_active_clients' => 30, 'max_days_per_month' => 8],
+                ],
+                'activation_condition' => 'Mínimo 5 farmacias visitadas en el mismo día, registradas con nombre, hora y foto/captura.',
             ],
         ];
     }
@@ -150,6 +162,49 @@ class SaasCommercialCompensationService
             ? null
             : max(1, (int) $maxMilestonesRaw);
 
+        // Normalizar escalera explícita de hitos de cartera activa
+        $stepsRaw = array_key_exists('steps', $milestonesIn) && is_array($milestonesIn['steps'])
+            ? $milestonesIn['steps']
+            : (is_array($defaults['milestones']['steps'] ?? null) ? $defaults['milestones']['steps'] : []);
+
+        $milestoneSteps = [];
+        foreach ($stepsRaw as $step) {
+            if (!is_array($step)) {
+                continue;
+            }
+            $minClients = max(1, (int) ($step['min_active_clients'] ?? 0));
+            $bonusUsd = max(0.0, round((float) ($step['bonus_usd'] ?? 0), 2));
+            $milestoneSteps[] = [
+                'min_active_clients' => $minClients,
+                'bonus_usd' => $bonusUsd,
+            ];
+        }
+        usort($milestoneSteps, static fn (array $a, array $b): int => $a['min_active_clients'] <=> $b['min_active_clients']);
+
+        // Normalizar topes mensuales configurables de viáticos por etapa
+        $baseCapRaw = $perDiemIn['base_monthly_days_cap'] ?? $defaults['per_diem']['base_monthly_days_cap'] ?? null;
+        $baseMonthlyDaysCap = ($baseCapRaw === null || $baseCapRaw === '')
+            ? null
+            : max(0, (int) $baseCapRaw);
+
+        $capTiersRaw = array_key_exists('monthly_cap_tiers', $perDiemIn) && is_array($perDiemIn['monthly_cap_tiers'])
+            ? $perDiemIn['monthly_cap_tiers']
+            : (is_array($defaults['per_diem']['monthly_cap_tiers'] ?? null) ? $defaults['per_diem']['monthly_cap_tiers'] : []);
+
+        $monthlyCapTiers = [];
+        foreach ($capTiersRaw as $capTier) {
+            if (!is_array($capTier)) {
+                continue;
+            }
+            $minClients = max(1, (int) ($capTier['min_active_clients'] ?? 0));
+            $maxDays = max(0, (int) ($capTier['max_days_per_month'] ?? 0));
+            $monthlyCapTiers[] = [
+                'min_active_clients' => $minClients,
+                'max_days_per_month' => $maxDays,
+            ];
+        }
+        usort($monthlyCapTiers, static fn (array $a, array $b): int => $a['min_active_clients'] <=> $b['min_active_clients']);
+
         $closingValue = max(0.0, round((float) ($closingIn['value'] ?? $defaults['closing']['value'] ?? 0), 2));
         if ($closingType === 'percentage') {
             $closingValue = min(100.0, $closingValue);
@@ -170,15 +225,18 @@ class SaasCommercialCompensationService
             'milestones' => [
                 'enabled' => (bool) ($milestonesIn['enabled'] ?? $defaults['milestones']['enabled'] ?? true),
                 'every_n_active_clients' => max(1, (int) ($milestonesIn['every_n_active_clients'] ?? $defaults['milestones']['every_n_active_clients'] ?? 10)),
-                'bonus_usd' => max(0.0, round((float) ($milestonesIn['bonus_usd'] ?? $defaults['milestones']['bonus_usd'] ?? 0), 2)),
+                'bonus_usd' => max(0.0, round((float) ($milestonesIn['bonus_usd'] ?? $defaults['milestones']['bonus_usd'] ?? 50), 2)),
                 'bonus_mode' => $bonusMode,
                 'max_milestones' => $maxMilestones,
+                'steps' => $milestoneSteps,
             ],
             'per_diem' => [
                 'enabled' => (bool) ($perDiemIn['enabled'] ?? $defaults['per_diem']['enabled'] ?? false),
                 'daily_amount_usd' => max(0.0, round((float) ($perDiemIn['daily_amount_usd'] ?? $defaults['per_diem']['daily_amount_usd'] ?? 0), 2)),
                 'min_validated_visits' => max(0, (int) ($perDiemIn['min_validated_visits'] ?? $defaults['per_diem']['min_validated_visits'] ?? 0)),
                 'min_active_clients_to_activate' => max(0, (int) ($perDiemIn['min_active_clients_to_activate'] ?? $defaults['per_diem']['min_active_clients_to_activate'] ?? 0)),
+                'base_monthly_days_cap' => $baseMonthlyDaysCap,
+                'monthly_cap_tiers' => $monthlyCapTiers,
                 'activation_condition' => trim((string) ($perDiemIn['activation_condition'] ?? $defaults['per_diem']['activation_condition'] ?? '')),
             ],
         ];
@@ -208,6 +266,30 @@ class SaasCommercialCompensationService
             'rate_percent' => round($rate, 2),
             'applied_tier_min_clients' => $appliedMin,
         ];
+    }
+
+    /**
+     * Determina el tope mensual de días de viáticos aplicable según la cartera activa.
+     *
+     * @param array<string, mixed> $perDiemRules
+     */
+    public function resolvePerDiemMonthlyCap(array $perDiemRules, int $activeClientsCount): ?int
+    {
+        $baseCap = $perDiemRules['base_monthly_days_cap'] ?? null;
+        $cap = ($baseCap === null || $baseCap === '') ? null : max(0, (int) $baseCap);
+
+        $tiers = is_array($perDiemRules['monthly_cap_tiers'] ?? null) ? $perDiemRules['monthly_cap_tiers'] : [];
+        foreach ($tiers as $tier) {
+            if (!is_array($tier)) {
+                continue;
+            }
+            $minClients = (int) ($tier['min_active_clients'] ?? 0);
+            if ($minClients > 0 && $activeClientsCount >= $minClients) {
+                $cap = max(0, (int) ($tier['max_days_per_month'] ?? 0));
+            }
+        }
+
+        return $cap;
     }
 
     /**
@@ -252,30 +334,51 @@ class SaasCommercialCompensationService
         $newMilestonesToPay = [];
         $milestoneBonusUsd = 0.0;
         if (!empty($rules['milestones']['enabled'])) {
-            $everyN = max(1, (int) ($rules['milestones']['every_n_active_clients'] ?? 10));
-            $milestonesReached = intdiv($activeClients, $everyN);
-            $maxMilestones = $rules['milestones']['max_milestones'] ?? null;
-            if ($maxMilestones !== null) {
-                $milestonesReached = min($milestonesReached, (int) $maxMilestones);
-            }
-            $bonusUnit = (float) ($rules['milestones']['bonus_usd'] ?? 0);
-            $isCumulative = ($rules['milestones']['bonus_mode'] ?? 'per_milestone') === 'cumulative';
+            $steps = is_array($rules['milestones']['steps'] ?? null) ? array_values($rules['milestones']['steps']) : [];
 
-            for ($m = 1; $m <= $milestonesReached; $m++) {
-                if (in_array($m, $alreadySettledNumbers, true)) {
-                    continue;
+            if (!empty($steps)) {
+                foreach ($steps as $index => $step) {
+                    $milestoneNumber = $index + 1;
+                    $minClients = (int) ($step['min_active_clients'] ?? 0);
+                    if ($minClients > 0 && $activeClients >= $minClients) {
+                        $milestonesReached = $milestoneNumber;
+                        if (in_array($milestoneNumber, $alreadySettledNumbers, true)) {
+                            continue;
+                        }
+                        $newMilestonesToPay[] = $milestoneNumber;
+                        $milestoneBonusUsd += (float) ($step['bonus_usd'] ?? 0);
+                    }
                 }
-                $newMilestonesToPay[] = $m;
-                $milestoneBonusUsd += $isCumulative ? ($bonusUnit * $m) : $bonusUnit;
+            } else {
+                $everyN = max(1, (int) ($rules['milestones']['every_n_active_clients'] ?? 10));
+                $milestonesReached = intdiv($activeClients, $everyN);
+                $maxMilestones = $rules['milestones']['max_milestones'] ?? null;
+                if ($maxMilestones !== null) {
+                    $milestonesReached = min($milestonesReached, (int) $maxMilestones);
+                }
+                $bonusUnit = (float) ($rules['milestones']['bonus_usd'] ?? 0);
+                $isCumulative = ($rules['milestones']['bonus_mode'] ?? 'per_milestone') === 'cumulative';
+
+                for ($m = 1; $m <= $milestonesReached; $m++) {
+                    if (in_array($m, $alreadySettledNumbers, true)) {
+                        continue;
+                    }
+                    $newMilestonesToPay[] = $m;
+                    $milestoneBonusUsd += $isCumulative ? ($bonusUnit * $m) : $bonusUnit;
+                }
             }
             $milestoneBonusUsd = round($milestoneBonusUsd, 2);
         }
 
-        // 4. Viáticos por día de ruta validado
+        // 4. Viáticos por día de ruta validado (aplicando tope mensual configurable por etapa)
         $perDiemMinClients = (int) ($rules['per_diem']['min_active_clients_to_activate'] ?? 0);
         $perDiemEligible = !empty($rules['per_diem']['enabled']) && $activeClients >= $perDiemMinClients;
+        $monthlyDaysCap = $this->resolvePerDiemMonthlyCap((array) ($rules['per_diem'] ?? []), $activeClients);
+        $cappedRouteDays = $monthlyDaysCap !== null
+            ? min($validatedRouteDays, $monthlyDaysCap)
+            : $validatedRouteDays;
         $perDiemUsd = $perDiemEligible
-            ? round($validatedRouteDays * (float) ($rules['per_diem']['daily_amount_usd'] ?? 0), 2)
+            ? round($cappedRouteDays * (float) ($rules['per_diem']['daily_amount_usd'] ?? 0), 2)
             : 0.0;
 
         $allianceTotalUsd = round($closingUsd + $recurringUsd + $milestoneBonusUsd + $perDiemUsd, 2);
@@ -308,6 +411,8 @@ class SaasCommercialCompensationService
                 'milestone_bonus_usd' => $milestoneBonusUsd,
                 'per_diem_eligible' => $perDiemEligible,
                 'validated_route_days' => $validatedRouteDays,
+                'monthly_days_cap' => $monthlyDaysCap,
+                'capped_route_days' => $cappedRouteDays,
                 'per_diem_usd' => $perDiemUsd,
                 'alliance_total_usd' => $allianceTotalUsd,
             ],

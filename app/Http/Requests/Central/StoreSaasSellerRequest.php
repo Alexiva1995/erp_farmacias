@@ -30,7 +30,8 @@ class StoreSaasSellerRequest extends FormRequest
         return [
             'code' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z0-9_-]+$/', Rule::unique("{$centralConn}.saas_sellers", 'code')],
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['nullable', 'email', 'max:150'],
+            'document_number' => ['required', 'string', 'min:6', 'max:30'],
+            'email' => ['required', 'email', 'max:150'],
             'phone' => ['nullable', 'string', 'max:50'],
             'commission_type' => ['required', 'string', Rule::in(SaasCommissionTypeEnum::values())],
             'commission_value' => ['required', 'numeric', 'min:0'],
@@ -67,11 +68,18 @@ class StoreSaasSellerRequest extends FormRequest
             'compensation_rules.milestones.bonus_usd' => ['nullable', 'numeric', 'min:0'],
             'compensation_rules.milestones.bonus_mode' => ['nullable', 'string', Rule::in(['per_milestone', 'cumulative'])],
             'compensation_rules.milestones.max_milestones' => ['nullable', 'integer', 'min:1'],
+            'compensation_rules.milestones.steps' => ['nullable', 'array', 'max:20'],
+            'compensation_rules.milestones.steps.*.min_active_clients' => ['required_with:compensation_rules.milestones.steps', 'integer', 'min:1'],
+            'compensation_rules.milestones.steps.*.bonus_usd' => ['required_with:compensation_rules.milestones.steps', 'numeric', 'min:0'],
             'compensation_rules.per_diem' => ['nullable', 'array'],
             'compensation_rules.per_diem.enabled' => ['nullable', 'boolean'],
             'compensation_rules.per_diem.daily_amount_usd' => ['nullable', 'numeric', 'min:0'],
             'compensation_rules.per_diem.min_validated_visits' => ['nullable', 'integer', 'min:0'],
             'compensation_rules.per_diem.min_active_clients_to_activate' => ['nullable', 'integer', 'min:0'],
+            'compensation_rules.per_diem.base_monthly_days_cap' => ['nullable', 'integer', 'min:0'],
+            'compensation_rules.per_diem.monthly_cap_tiers' => ['nullable', 'array', 'max:20'],
+            'compensation_rules.per_diem.monthly_cap_tiers.*.min_active_clients' => ['required_with:compensation_rules.per_diem.monthly_cap_tiers', 'integer', 'min:1'],
+            'compensation_rules.per_diem.monthly_cap_tiers.*.max_days_per_month' => ['required_with:compensation_rules.per_diem.monthly_cap_tiers', 'integer', 'min:0'],
             'compensation_rules.per_diem.activation_condition' => ['nullable', 'string', 'max:255'],
         ];
     }

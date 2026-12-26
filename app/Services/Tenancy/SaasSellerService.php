@@ -141,7 +141,35 @@ class SaasSellerService implements SaasSellerServiceInterface
     }
 
     /**
-     * Resuelve la creación o vinculación del usuario de acceso de un vendedor SaaS.
+     * Garantiza que el rol Asesor Comercial exista en la conexión actual de users
+     * antes de crear el acceso del vendedor.
+     */
+    protected function ensureAsesorComercialRoleExists(): void
+    {
+        $conn = (new User())->getConnectionName();
+        $schema = $conn ? Schema::connection($conn) : Schema::getFacadeRoot();
+        if (!$schema->hasTable('roles')) {
+            return;
+        }
+
+        $db = $conn ? DB::connection($conn) : DB::connection();
+        $roleId = RoleEnum::ASESOR_COMERCIAL->value;
+        if (!$db->table('roles')->where('id', $roleId)->exists()) {
+            $payload = [
+                'id' => $roleId,
+                'name' => RoleEnum::ASESOR_COMERCIAL->label(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
+            if ($schema->hasColumn('roles', 'menu_permissions')) {
+                $payload['menu_permissions'] = null;
+            }
+            $db->table('roles')->insert($payload);
+        }
+    }
+
+    /**
+     * Resuelve la creación o actualización del usuario de acceso de un vendedor SaaS.
      *
      * @param array<string, mixed> $data
      * @return array{user_id: int|null, access_enabled: bool, generated_password: string|null}
@@ -150,9 +178,9 @@ class SaasSellerService implements SaasSellerServiceInterface
     {
         $accessEnabled = array_key_exists('access_enabled', $data)
             ? (bool) $data['access_enabled']
-            : (bool) ($existingSeller?->access_enabled ?? false);
+            : (bool) ($existingSeller?->access_enabled ?? true);
 
-        $accessMode = (string) ($data['access_mode'] ?? 'none'); // none | create | link
+        $accessMode = (string) ($data['access_mode'] ?? ($existingSeller ? 'none' : 'create'));
         $currentUserId = $existingSeller?->user_id ? (int) $existingSeller->user_id : null;
         $generatedPassword = null;
 
@@ -190,16 +218,22 @@ class SaasSellerService implements SaasSellerServiceInterface
             }
 
             if (User::query()->where('email', $email)->exists()) {
-                throw new DomainException("Ya existe un usuario registrado con el correo '{$email}'. Use la opción de vincular usuario existente.");
+                throw new DomainException("Ya existe un usuario registrado con el correo '{$email}'.");
             }
 
-            $autoGenerate = (bool) ($data['generate_password'] ?? empty($data['access_password']));
-            $plainPassword = $autoGenerate
-                ? Str::password(14, letters: true, numbers: true, symbols: false)
-                : (string) $data['access_password'];
+            $rawDocument = trim((string) ($data['document_number'] ?? $existingSeller?->document_number ?? ''));
+            $cleanDocument = preg_replace('/\D+/', '', $rawDocument) ?: $rawDocument;
+            $explicitPassword = isset($data['access_password']) ? (string) $data['access_password'] : '';
 
-            if ($autoGenerate) {
+            if ($explicitPassword !== '') {
+                $plainPassword = $explicitPassword;
+            } elseif (!empty($data['generate_password'])) {
+                $plainPassword = Str::password(14, letters: true, numbers: true, symbols: false);
                 $generatedPassword = $plainPassword;
+            } elseif ($cleanDocument !== '' && strlen($cleanDocument) >= 6) {
+                $plainPassword = $cleanDocument;
+            } else {
+                throw new DomainException('Debe indicar una cédula válida (mínimo 6 caracteres) como contraseña inicial del vendedor.');
             }
 
             $username = $this->resolveUniqueUsername(
@@ -207,6 +241,8 @@ class SaasSellerService implements SaasSellerServiceInterface
                 (string) ($data['code'] ?? $existingSeller?->code ?? 'VEND'),
                 $email
             );
+
+            $this->ensureAsesorComercialRoleExists();
 
             $user = User::create([
                 'username' => $username,
@@ -252,6 +288,7 @@ class SaasSellerService implements SaasSellerServiceInterface
         $allowed = [
             'code',
             'name',
+            'document_number',
             'email',
             'phone',
             'commission_type',

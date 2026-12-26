@@ -48,6 +48,7 @@ class SaasSellerResource extends JsonResource
             'id' => $this->id,
             'code' => $this->code,
             'name' => $this->name,
+            'document_number' => $this->document_number,
             'email' => $this->email,
             'phone' => $this->phone,
             'user_id' => $this->user_id !== null ? (int) $this->user_id : null,

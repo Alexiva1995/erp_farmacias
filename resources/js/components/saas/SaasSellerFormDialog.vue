@@ -23,9 +23,6 @@ const emit = defineEmits(['update:modelValue', 'saved'])
 
 const isSaving = ref(false)
 const isResettingPassword = ref(false)
-const isLoadingUsers = ref(false)
-const showPassword = ref(false)
-const availableUsers = ref([])
 const errors = ref({})
 
 const commissionTypeOptions = [
@@ -34,18 +31,40 @@ const commissionTypeOptions = [
   { title: 'Alianza Comercial (Escalonado por Cartera)', value: 'tiered_portfolio' },
 ]
 
-const accessModeOptions = [
-  { title: 'Sin usuario de acceso', value: 'none' },
-  { title: 'Crear nuevo usuario de acceso', value: 'create' },
-  { title: 'Vincular usuario existente', value: 'link' },
-]
+const defaultMilestoneSteps = () => ([
+  { min_active_clients: 10, bonus_usd: 50 },
+  { min_active_clients: 20, bonus_usd: 100 },
+  { min_active_clients: 30, bonus_usd: 150 },
+  { min_active_clients: 40, bonus_usd: 200 },
+  { min_active_clients: 50, bonus_usd: 250 },
+])
+
+const defaultMonthlyCapTiers = () => ([
+  { min_active_clients: 20, max_days_per_month: 6 },
+  { min_active_clients: 30, max_days_per_month: 8 },
+])
 
 const cloneDefaultRules = (source = null) => {
   const base = source || props.globalCompensationRules || {
-    closing: { enabled: true, type: 'percentage', value: 50 },
-    recurring: { enabled: true, base_rate_percent: 15, tiers: [{ min_active_clients: 20, rate_percent: 20 }] },
-    milestones: { enabled: true, every_n_active_clients: 10, bonus_usd: 100, bonus_mode: 'per_milestone', max_milestones: null },
-    per_diem: { enabled: false, daily_amount_usd: 0, min_validated_visits: 5, min_active_clients_to_activate: 0, activation_condition: '' },
+    closing: { enabled: true, type: 'percentage', value: 100 },
+    recurring: { enabled: true, base_rate_percent: 15, tiers: [{ min_active_clients: 30, rate_percent: 20 }] },
+    milestones: {
+      enabled: true,
+      every_n_active_clients: 10,
+      bonus_usd: 50,
+      bonus_mode: 'cumulative',
+      max_milestones: 5,
+      steps: defaultMilestoneSteps(),
+    },
+    per_diem: {
+      enabled: true,
+      daily_amount_usd: 15,
+      min_validated_visits: 5,
+      min_active_clients_to_activate: 0,
+      base_monthly_days_cap: 4,
+      monthly_cap_tiers: defaultMonthlyCapTiers(),
+      activation_condition: 'Mínimo 5 farmacias visitadas en el mismo día, registradas con nombre, hora y foto/captura.',
+    },
   }
 
   return {
@@ -54,14 +73,25 @@ const cloneDefaultRules = (source = null) => {
       ...(base.recurring || {}),
       tiers: Array.isArray(base.recurring?.tiers) ? base.recurring.tiers.map(t => ({ ...t })) : [],
     },
-    milestones: { ...(base.milestones || {}) },
-    per_diem: { ...(base.per_diem || {}) },
+    milestones: {
+      ...(base.milestones || {}),
+      steps: Array.isArray(base.milestones?.steps) && base.milestones.steps.length
+        ? base.milestones.steps.map(s => ({ ...s }))
+        : defaultMilestoneSteps(),
+    },
+    per_diem: {
+      ...(base.per_diem || {}),
+      base_monthly_days_cap: base.per_diem?.base_monthly_days_cap ?? 4,
+      monthly_cap_tiers: Array.isArray(base.per_diem?.monthly_cap_tiers) && base.per_diem.monthly_cap_tiers.length
+        ? base.per_diem.monthly_cap_tiers.map(c => ({ ...c }))
+        : defaultMonthlyCapTiers(),
+    },
   }
 }
 
 const form = reactive({
-  code: '',
   name: '',
+  document_number: '',
   email: '',
   phone: '',
   commission_type: 'percentage',
@@ -69,13 +99,7 @@ const form = reactive({
   monthly_goal_usd: 0,
   is_active: true,
   notes: '',
-  access_mode: 'none',
   access_enabled: true,
-  user_id: null,
-  access_username: '',
-  access_email: '',
-  generate_password: false,
-  access_password: '',
   use_custom_compensation: false,
   compensation_rules: cloneDefaultRules(),
 })
@@ -84,18 +108,17 @@ const isEditing = computed(() => Boolean(props.seller?.id))
 
 const editingAccessUser = computed(() => props.seller?.access_user || null)
 
-const availableUserItems = computed(() =>
-  availableUsers.value.map(u => ({
-    title: `${u.username} (${u.email || 'sin correo'})`,
-    value: u.id,
-  })),
-)
-
 const commissionValueLabel = computed(() => {
   if (form.commission_type === 'fixed') return 'Monto fijo USD *'
   if (form.commission_type === 'tiered_portfolio') return 'Valor base (usa reglas)'
   return 'Porcentaje (%) *'
 })
+
+const compensationToggleHint = computed(() =>
+  form.use_custom_compensation
+    ? 'Activado: este asesor usará sus propias reglas de compensación.'
+    : 'Si está desactivado, aplica las reglas globales de compensación.',
+)
 
 const headerTitle = computed(() =>
   isEditing.value ? 'Editar Vendedor SaaS' : 'Nuevo Vendedor SaaS',
@@ -104,30 +127,16 @@ const headerTitle = computed(() =>
 const headerSubtitle = computed(() =>
   isEditing.value
     ? `Código: ${props.seller?.code || '—'} · Perfil comercial y acceso`
-    : 'Registro de asesor comercial, acceso y reglas de compensación',
+    : 'Registro de asesor comercial, acceso automático y reglas de compensación',
 )
-
-const fetchAvailableUsers = async (includeUserId = null) => {
-  isLoadingUsers.value = true
-  try {
-    const params = includeUserId ? { include_user_id: includeUserId } : {}
-    const { data } = await axios.get('/central/saas/sellers/available-users', { params })
-    availableUsers.value = data?.data || []
-  } catch {
-    availableUsers.value = []
-  } finally {
-    isLoadingUsers.value = false
-  }
-}
 
 const resetFormFromProps = () => {
   errors.value = {}
-  showPassword.value = false
 
   if (props.seller?.id) {
     Object.assign(form, {
-      code: props.seller.code || '',
       name: props.seller.name || '',
+      document_number: props.seller.document_number || '',
       email: props.seller.email || '',
       phone: props.seller.phone || '',
       commission_type: props.seller.commission_type || 'percentage',
@@ -135,20 +144,14 @@ const resetFormFromProps = () => {
       monthly_goal_usd: Number(props.seller.monthly_goal_usd || 0),
       is_active: Boolean(props.seller.is_active),
       notes: props.seller.notes || '',
-      access_mode: props.seller.user_id ? 'link' : 'none',
       access_enabled: Boolean(props.seller.access_enabled),
-      user_id: props.seller.user_id ?? null,
-      access_username: '',
-      access_email: props.seller.email || '',
-      generate_password: true,
-      access_password: '',
       use_custom_compensation: Boolean(props.seller.has_custom_compensation),
       compensation_rules: cloneDefaultRules(props.seller.compensation_rules),
     })
   } else {
     Object.assign(form, {
-      code: '',
       name: '',
+      document_number: '',
       email: '',
       phone: '',
       commission_type: 'percentage',
@@ -156,13 +159,7 @@ const resetFormFromProps = () => {
       monthly_goal_usd: 0,
       is_active: true,
       notes: '',
-      access_mode: 'none',
       access_enabled: true,
-      user_id: null,
-      access_username: '',
-      access_email: '',
-      generate_password: false,
-      access_password: '',
       use_custom_compensation: false,
       compensation_rules: cloneDefaultRules(),
     })
@@ -173,20 +170,14 @@ const close = () => {
   emit('update:modelValue', false)
 }
 
-const handleEmailSync = () => {
-  if (!isEditing.value && form.access_mode === 'create' && !form.access_email) {
-    form.access_email = form.email
-  }
-}
-
 const saveSeller = async () => {
   isSaving.value = true
   errors.value = {}
   try {
-    const trimmedCode = String(form.code || '').trim()
+    const cleanDocument = String(form.document_number || '').trim()
     const payload = {
-      code: trimmedCode !== '' ? trimmedCode : null,
       name: form.name,
+      document_number: cleanDocument || null,
       email: form.email || null,
       phone: form.phone || null,
       commission_type: form.commission_type,
@@ -194,22 +185,18 @@ const saveSeller = async () => {
       monthly_goal_usd: form.monthly_goal_usd,
       is_active: form.is_active,
       notes: form.notes || null,
-      access_mode: form.access_mode,
       access_enabled: form.access_enabled,
       use_custom_compensation: form.use_custom_compensation,
       compensation_rules: form.use_custom_compensation ? form.compensation_rules : null,
     }
 
-    if (form.access_mode === 'create') {
+    if (!isEditing.value) {
+      // Al crear, siempre se genera el usuario Asesor Comercial con correo y cédula
+      payload.access_mode = 'create'
       payload.create_access_user = true
-      payload.access_username = form.access_username || undefined
-      payload.access_email = form.access_email || form.email || undefined
-      payload.generate_password = form.generate_password
-      if (!form.generate_password && form.access_password) {
-        payload.access_password = form.access_password
-      }
-    } else if (form.access_mode === 'link') {
-      payload.user_id = form.user_id || null
+      payload.access_email = form.email
+      payload.access_password = cleanDocument.replace(/\D+/g, '') || cleanDocument
+      payload.generate_password = false
     }
 
     let responseData
@@ -227,7 +214,7 @@ const saveSeller = async () => {
     emit('saved', {
       seller: responseData,
       fallbackName: form.name,
-      fallbackEmail: form.access_email || form.email || '',
+      fallbackEmail: form.email || '',
     })
   } catch (error) {
     if (error?.response?.status === 422 && error?.response?.data?.errors) {
@@ -278,10 +265,9 @@ const resetSellerPassword = async () => {
 
 watch(
   () => props.modelValue,
-  async (open) => {
+  (open) => {
     if (!open) return
     resetFormFromProps()
-    await fetchAvailableUsers(props.seller?.user_id || null)
   },
 )
 </script>
@@ -341,19 +327,6 @@ watch(
             </div>
 
             <VRow dense>
-              <VCol cols="12" sm="4" class="mb-2">
-                <VTextField
-                  v-model="form.code"
-                  label="Código (opcional)"
-                  placeholder="Autogenerado (ej. VEND-01)"
-                  variant="outlined"
-                  density="comfortable"
-                  :disabled="isSaving"
-                  :error-messages="errors.code"
-                  hint="Si queda vacío, se asigna automáticamente."
-                  persistent-hint
-                />
-              </VCol>
               <VCol cols="12" sm="8" class="mb-2">
                 <VTextField
                   v-model="form.name"
@@ -366,18 +339,33 @@ watch(
                   hide-details="auto"
                 />
               </VCol>
+              <VCol cols="12" sm="4" class="mb-2">
+                <VTextField
+                  v-model="form.document_number"
+                  label="Cédula *"
+                  placeholder="Ej. 12345678"
+                  prepend-inner-icon="tabler-id"
+                  variant="outlined"
+                  density="comfortable"
+                  :disabled="isSaving"
+                  :error-messages="errors.document_number"
+                  hint="Contraseña inicial de acceso."
+                  persistent-hint
+                />
+              </VCol>
               <VCol cols="12" sm="6" class="mb-2">
                 <VTextField
                   v-model="form.email"
-                  label="Correo electrónico"
+                  label="Correo electrónico *"
                   placeholder="asesor@tovaerp.com"
                   type="email"
+                  prepend-inner-icon="tabler-mail"
                   variant="outlined"
                   density="comfortable"
                   :disabled="isSaving"
                   :error-messages="errors.email"
-                  hide-details="auto"
-                  @blur="handleEmailSync"
+                  hint="Será el usuario para iniciar sesión."
+                  persistent-hint
                 />
               </VCol>
               <VCol cols="12" sm="6" class="mb-2">
@@ -447,134 +435,51 @@ watch(
             <VDivider class="my-4" />
 
             <!-- Sección 2: Acceso de usuario (Asesor Comercial) -->
-            <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-3">
-              <div class="d-flex align-center ga-2">
-                <div class="header-indicator primary" />
-                <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
-                  Acceso de Usuario (Rol: Asesor Comercial)
-                </span>
-              </div>
-              <VSwitch
-                v-if="form.access_mode !== 'none'"
-                v-model="form.access_enabled"
-                color="success"
-                density="compact"
-                label="Acceso habilitado"
-                :disabled="isSaving"
-                hide-details
-              />
-            </div>
-
-            <VRow dense>
-              <VCol cols="12" sm="6" class="mb-2">
-                <VSelect
-                  v-model="form.access_mode"
-                  :items="accessModeOptions"
-                  label="Configuración de acceso"
-                  variant="outlined"
-                  density="comfortable"
-                  :disabled="isSaving"
-                  hide-details="auto"
-                />
-              </VCol>
-              <VCol
-                v-if="isEditing && editingAccessUser"
-                cols="12"
-                sm="6"
-                class="d-flex align-center justify-sm-end mb-2"
-              >
-                <VBtn
-                  size="small"
-                  variant="tonal"
-                  color="warning"
-                  prepend-icon="tabler-key"
-                  :loading="isResettingPassword"
-                  :disabled="isSaving || isResettingPassword"
-                  @click="resetSellerPassword"
-                >
-                  Restablecer contraseña
-                </VBtn>
-              </VCol>
-
-              <template v-if="form.access_mode === 'create'">
-                <VCol cols="12" sm="6" class="mb-2">
-                  <VTextField
-                    v-model="form.access_email"
-                    label="Correo de acceso (usuario / login) *"
-                    type="email"
-                    placeholder="Usa el correo del vendedor si queda vacío"
-                    prepend-inner-icon="tabler-mail"
-                    variant="outlined"
-                    density="comfortable"
-                    :disabled="isSaving"
-                    :error-messages="errors.access_email"
-                    hint="Será el correo para iniciar sesión como Asesor Comercial."
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" sm="6" class="mb-2">
-                  <VTextField
-                    v-model="form.access_username"
-                    label="Alias de usuario (opcional)"
-                    placeholder="Autogenerado desde el correo"
-                    prepend-inner-icon="tabler-at"
-                    variant="outlined"
-                    density="comfortable"
-                    :disabled="isSaving"
-                    :error-messages="errors.access_username"
-                    hint="Si queda vacío, se genera automáticamente."
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" sm="6" class="d-flex align-center mb-2">
-                  <VCheckbox
-                    v-model="form.generate_password"
-                    label="Generar contraseña aleatoria automática"
+            <template v-if="isEditing">
+              <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-3">
+                <div class="d-flex align-center ga-2">
+                  <div class="header-indicator primary" />
+                  <span class="text-xs font-weight-black text-primary uppercase letter-spacing-1">
+                    Acceso de Usuario (Asesor Comercial)
+                  </span>
+                </div>
+                <div class="d-flex align-center ga-3">
+                  <VSwitch
+                    v-model="form.access_enabled"
+                    color="success"
                     density="compact"
+                    label="Acceso habilitado"
                     :disabled="isSaving"
                     hide-details
                   />
-                </VCol>
-                <VCol v-if="!form.generate_password" cols="12" sm="6" class="mb-2">
-                  <VTextField
-                    v-model="form.access_password"
-                    label="Cédula / Contraseña inicial *"
-                    placeholder="Ej. 12345678"
-                    :type="showPassword ? 'text' : 'password'"
-                    prepend-inner-icon="tabler-id"
-                    :append-inner-icon="showPassword ? 'tabler-eye-off' : 'tabler-eye'"
-                    variant="outlined"
-                    density="comfortable"
-                    :disabled="isSaving"
-                    :error-messages="errors.access_password"
-                    hint="Mínimo 6 caracteres (puede ser la cédula del asesor)."
-                    persistent-hint
-                    @click:append-inner="showPassword = !showPassword"
-                  />
-                </VCol>
-              </template>
+                  <VBtn
+                    v-if="editingAccessUser"
+                    size="small"
+                    variant="tonal"
+                    color="warning"
+                    prepend-icon="tabler-key"
+                    :loading="isResettingPassword"
+                    :disabled="isSaving || isResettingPassword"
+                    @click="resetSellerPassword"
+                  >
+                    Restablecer contraseña
+                  </VBtn>
+                </div>
+              </div>
+              <VDivider class="my-4" />
+            </template>
 
-              <template v-if="form.access_mode === 'link'">
-                <VCol cols="12" class="mb-2">
-                  <VSelect
-                    v-model="form.user_id"
-                    :items="availableUserItems"
-                    :loading="isLoadingUsers"
-                    label="Seleccionar usuario existente"
-                    variant="outlined"
-                    density="comfortable"
-                    clearable
-                    :disabled="isSaving"
-                    :error-messages="errors.user_id"
-                    hide-details="auto"
-                  />
-                </VCol>
-              </template>
-            </VRow>
+            <VAlert
+              v-else
+              type="info"
+              variant="tonal"
+              density="compact"
+              class="mb-4"
+            >
+              Se creará automáticamente el usuario de acceso (rol <strong>Asesor Comercial</strong>) usando el correo electrónico como login y la cédula como contraseña inicial.
+            </VAlert>
 
-            <VDivider class="my-4" />
-
-            <!-- Sección 3: Override de compensación comercial -->
+            <!-- Sección 3: Reglas de compensación personalizadas -->
             <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-3">
               <div>
                 <div class="d-flex align-center ga-2">
@@ -584,14 +489,14 @@ watch(
                   </span>
                 </div>
                 <div class="text-caption text-medium-emphasis mt-1">
-                  Desactivado: hereda las reglas globales del Tenant Maestro.
+                  {{ compensationToggleHint }}
                 </div>
               </div>
               <VSwitch
                 v-model="form.use_custom_compensation"
                 color="primary"
                 density="compact"
-                label="Usar override"
+                label="Personalizar reglas"
                 :disabled="isSaving"
                 hide-details
               />
