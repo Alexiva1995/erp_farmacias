@@ -190,13 +190,19 @@ class ProductObserver
         $newSalePrice = app(\App\Services\ProfitabilityServices::class)
             ->calculateSalePriceForProduct($product, $newUnitCost);
 
-        Product::withoutEvents(function () use ($product, $stockAfter, $newUnitCost, $newSalePrice) {
-            $product->update([
-                'stock' => $stockAfter,
-                'unit_cost' => $newUnitCost,
-                'sale_price' => $newSalePrice,
-            ]);
-        });
+        // Evitar doble registro de historial entre el evento updated del modelo y el registro explícito de compra
+        $product->skipPriceHistory = true;
+        try {
+            Product::withoutEvents(function () use ($product, $stockAfter, $newUnitCost, $newSalePrice) {
+                $product->update([
+                    'stock' => $stockAfter,
+                    'unit_cost' => $newUnitCost,
+                    'sale_price' => $newSalePrice,
+                ]);
+            });
+        } finally {
+            $product->skipPriceHistory = false;
+        }
 
         // Registrar trazabilidad en historial de precios por cada compra aprobada (aunque el costo no cambie)
         try {

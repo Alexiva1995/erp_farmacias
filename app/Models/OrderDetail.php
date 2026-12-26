@@ -37,6 +37,9 @@ class OrderDetail extends Model
         'picked_quantity',
         'checked_quantity',
         'credit_days_applied',
+        'is_fractional',
+        'fractions_sold',
+        'box_equivalent_qty',
     ];
     
     protected $casts = [
@@ -50,6 +53,9 @@ class OrderDetail extends Model
         'picked_quantity' => 'decimal:2',
         'checked_quantity' => 'decimal:2',
         'credit_days_applied' => 'integer',
+        'is_fractional' => 'boolean',
+        'fractions_sold' => 'integer',
+        'box_equivalent_qty' => 'decimal:4',
     ];
 
     public function order(): BelongsTo

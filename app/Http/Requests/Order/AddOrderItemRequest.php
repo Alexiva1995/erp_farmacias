@@ -35,6 +35,9 @@ class AddOrderItemRequest extends FormRequest
             'currency_at_order' => ['required', 'string', 'in:USD,BS,COP'],
             'price_usd_unit' => ['required', 'numeric', 'min:0'],
             'pack_id' => ['nullable', 'integer', 'exists:product_packs,id'],
+            'is_fractional' => ['nullable', 'boolean'],
+            'fractions_sold' => ['nullable', 'integer', 'min:1'],
+            'box_equivalent_qty' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string'],
             'modifiers' => ['nullable', 'array'],
             'modifiers.*.modifier_option_id' => ['nullable', 'integer', 'exists:modifier_options,id'],
@@ -54,6 +57,8 @@ class AddOrderItemRequest extends FormRequest
             'quantity.required' => 'La cantidad es obligatoria',
             'price_at_product.required' => 'El precio del producto es obligatorio',
             'currency_at_order.required' => 'La moneda es obligatoria',
+            'fractions_sold.integer' => 'La cantidad de fracciones debe ser un número entero',
+            'fractions_sold.min' => 'La cantidad de fracciones debe ser al menos 1',
         ];
     }
 }

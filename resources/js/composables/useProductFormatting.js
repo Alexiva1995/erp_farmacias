@@ -2,7 +2,7 @@ import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { formatCurrency } from "@/utils/currencyFormatter";
-import { formatDateSimple } from "@/utils/formatters";
+import { formatDateSimple, parseLocalDate } from "@/utils/formatters";
 
 /**
  * Composable de formateo y presentación compartida para vistas de productos
@@ -184,17 +184,19 @@ export function useProductFormatting() {
     today.setHours(0, 0, 0, 0);
     const validLots = product.lots.filter((lot) => {
       if (!lot.expiration_date) return false;
-      const expirationDate = new Date(lot.expiration_date);
-      return !isNaN(expirationDate.getTime()) && expirationDate >= today;
+      if ((lot.status || "available") !== "available") return false;
+      if (Number(lot.quantity) <= 0) return false;
+      const expirationDate = parseLocalDate(lot.expiration_date);
+      return expirationDate !== null && expirationDate >= today;
     });
     if (validLots.length === 0) return product.ultima_fecha_vencimiento || "EXPIRADO";
-    validLots.sort((a, b) => new Date(a.expiration_date) - new Date(b.expiration_date));
-    const closestDate = new Date(validLots[0].expiration_date);
+    validLots.sort((a, b) => parseLocalDate(a.expiration_date) - parseLocalDate(b.expiration_date));
+    const closestDate = parseLocalDate(validLots[0].expiration_date);
     return formatDateSimple(closestDate);
   };
 
   /**
-   * Agrupa lotes equivalentes por número de lote, fecha de vencimiento y ubicación.
+   * Agrupa lotes equivalentes por número de lote, fecha de vencimiento, ubicación y estado.
    */
   const getMergedLots = (lots) => {
     if (!Array.isArray(lots) || lots.length === 0) return [];
@@ -205,17 +207,23 @@ export function useProductFormatting() {
       const lotNum = String(lot.lot_number || "").trim();
       const expDate = String(lot.expiration_date || "").split("T")[0].trim();
       const loc = String(lot.location || "").trim();
-      const key = `${lotNum}|${expDate}|${loc}`;
+      const status = String(lot.status || "available").trim().toLowerCase();
+      const key = `${lotNum}|${expDate}|${loc}|${status}`;
 
       if (map.has(key)) {
         const existing = map.get(key);
         existing.quantity = (Number(existing.quantity) || 0) + (Number(lot.quantity) || 0);
+        if (!existing.status_reason && lot.status_reason) {
+          existing.status_reason = lot.status_reason;
+        }
       } else {
         map.set(key, {
           id: lot.id,
           lot_number: lot.lot_number,
           expiration_date: lot.expiration_date,
           location: lot.location,
+          status,
+          status_reason: lot.status_reason ?? null,
           quantity: Number(lot.quantity) || 0,
         });
       }

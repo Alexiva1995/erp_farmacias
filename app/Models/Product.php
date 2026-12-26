@@ -24,6 +24,7 @@ class Product extends Model
      */
     public ?string $priceHistorySource = null;
     public ?string $priceHistoryNotes = null;
+    public bool $skipPriceHistory = false;
 
     /**
      * Asegura que las columnas de precio designado existan en la conexión activa (soporte multi-tenant).
@@ -74,20 +75,24 @@ class Product extends Model
         static::addGlobalScope('not_pending', function ($builder) {
             $model = $builder->getModel();
             $connectionName = $model->getConnectionName() ?: (string) config('database.default');
+            $tenantId = function_exists('tenancy') && tenancy()->initialized && tenancy()->tenant
+                ? (string) tenancy()->tenant->id
+                : 'central';
+            $cacheKey = $connectionName . ':' . $tenantId;
             static $hasColumnCache = [];
 
-            if (!isset($hasColumnCache[$connectionName])) {
+            if (!isset($hasColumnCache[$cacheKey])) {
                 try {
                     $hasColumn = \Illuminate\Support\Facades\Schema::connection($connectionName)
                         ->hasColumn($model->getTable(), 'is_pending_approval');
                     if ($hasColumn || !app()->runningUnitTests()) {
-                        $hasColumnCache[$connectionName] = $hasColumn;
+                        $hasColumnCache[$cacheKey] = $hasColumn;
                     }
                 } catch (\Throwable) {
                     $hasColumn = false;
                 }
             } else {
-                $hasColumn = $hasColumnCache[$connectionName];
+                $hasColumn = $hasColumnCache[$cacheKey];
             }
 
             if ($hasColumn) {
@@ -105,6 +110,14 @@ class Product extends Model
         });
 
         static::updated(function (Product $product) {
+            if ($product->skipPriceHistory) {
+                return;
+            }
+
+            if (!$product->wasChanged('unit_cost') && !$product->wasChanged('sale_price')) {
+                return;
+            }
+
             $oldCostRaw = $product->getOriginal('unit_cost');
             $newCostRaw = $product->getAttribute('unit_cost');
             $oldPriceRaw = $product->getOriginal('sale_price');

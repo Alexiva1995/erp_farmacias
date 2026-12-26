@@ -519,15 +519,60 @@ class OrderActionService
             }
 
             // HANDLE NORMAL PRODUCTS: Split based on Expiration Rules
+            $hasFractionalCols = \Illuminate\Support\Facades\Schema::hasColumn('order_details', 'is_fractional')
+                && \Illuminate\Support\Facades\Schema::hasColumn('order_details', 'fractions_sold')
+                && \Illuminate\Support\Facades\Schema::hasColumn('order_details', 'box_equivalent_qty');
+            $isFractional = (bool) ($validatedData['is_fractional'] ?? false);
+            $fractionsSoldTotal = null;
+            $fractionsPerBox = null;
 
+            if ($isFractional) {
+                $fractionsPerBox = (int) ($product->fractions_per_box ?? 0);
+                if (!$product->allow_fractional_sale || $fractionsPerBox < 2) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'is_fractional' => ['Este producto no está configurado para venta fraccionada.'],
+                    ]);
+                }
 
+                $fractionsSoldTotal = isset($validatedData['fractions_sold'])
+                    ? (int) $validatedData['fractions_sold']
+                    : (int) round((float) $requestedQuantity);
 
-            // 1. Remove existing non-pack items for this product (and variant if applicable)
+                if ($fractionsSoldTotal <= 0) {
+                    $requestedQuantity = 0;
+                } else {
+                    // Derivar cantidad equivalente en cajas desde backend para integridad de stock y analítica
+                    $requestedQuantity = round($fractionsSoldTotal / $fractionsPerBox, 4);
+
+                    // Convertir precio de fracción a precio equivalente por caja para que quantity * price sea exacto
+                    $fractionPriceUsd = (float) ($product->fraction_sale_price ?? 0);
+                    if ($fractionPriceUsd > 0) {
+                        $price_usd = round($fractionPriceUsd * $fractionsPerBox, 4);
+                        if ($order->currency === 'USD') {
+                            $unitPriceAtOrder = $price_usd;
+                        } else {
+                            $unitPriceAtOrder = round($unitPriceAtOrder * $fractionsPerBox, 4);
+                        }
+                    } else {
+                        $price_usd = round($price_usd * $fractionsPerBox, 4);
+                        $unitPriceAtOrder = round($unitPriceAtOrder * $fractionsPerBox, 4);
+                    }
+                }
+            }
+
+            // 1. Remove existing non-pack items for this product (and variant/modality if applicable)
             $deleteQuery = $order->details()->where('product_id', $validatedData['product_id'])->whereNull('pack_id');
             if ($hasOrderDetailVariantCol) {
                 $variantId
                     ? $deleteQuery->where('product_variant_id', $variantId)
                     : $deleteQuery->whereNull('product_variant_id');
+            }
+            if ($hasFractionalCols) {
+                $isFractional
+                    ? $deleteQuery->where('is_fractional', true)
+                    : $deleteQuery->where(function ($q) {
+                        $q->where('is_fractional', false)->orWhereNull('is_fractional');
+                    });
             }
             $deleteQuery->delete();
 
@@ -733,6 +778,13 @@ class OrderActionService
                 ];
                 if ($hasOrderDetailVariantCol) {
                     $detailCreateData['product_variant_id'] = $variantId;
+                }
+                if ($hasFractionalCols) {
+                    $detailCreateData['is_fractional'] = $isFractional;
+                    $detailCreateData['fractions_sold'] = $isFractional && $fractionsPerBox
+                        ? (int) round($qty * $fractionsPerBox)
+                        : null;
+                    $detailCreateData['box_equivalent_qty'] = $isFractional ? round((float) $qty, 4) : null;
                 }
                 $newItem = $order->details()->create($detailCreateData);
 

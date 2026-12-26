@@ -329,6 +329,8 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
     Route::patch('/products/without-group/{product}', [ProductController::class, 'updateProductGroup'])->middleware('can:update,product');
     Route::get('/products/{product}/stats', [ProductController::class, 'getStats'])->middleware('can:view,product');
     Route::get('/products/{product}/price-history', [ProductController::class, 'priceHistory'])->middleware('can:view,product');
+    Route::get('/products/{product}/regulatory-summary', [ProductController::class, 'regulatorySummary'])->middleware('can:view,product');
+    Route::get('/products/{product}/profitability', [ProductController::class, 'profitability'])->middleware(['can:view,product', 'can:viewCost,App\Models\Product']);
     Route::get('/products/{product}/next-lot-number', [ProductController::class, 'getNextLotNumber'])->middleware('can:view,product');
     Route::post('/products/bulk-actions', [ProductController::class, 'bulkActions']);
     Route::post('/products', [ProductController::class, 'store'])->middleware('can:create,App\Models\Product');

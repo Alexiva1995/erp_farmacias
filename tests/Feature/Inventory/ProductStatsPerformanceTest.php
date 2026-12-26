@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Inventory;
 
+use App\Http\Resources\ProductResource;
 use App\Models\Category;
 use App\Models\GeneralSetting;
 use App\Models\GroupsProduct;
@@ -15,6 +16,8 @@ use App\Models\User;
 use App\Services\Products\ProductStatsService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -31,6 +34,8 @@ class ProductStatsPerformanceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        Cache::flush();
 
         Role::firstOrCreate(['id' => 1], ['name' => 'Admin']);
 
@@ -116,7 +121,7 @@ class ProductStatsPerformanceTest extends TestCase
                 'message' => 'Estadísticas obtenidas exitosamente',
             ]);
 
-        // Route binding + policy + 4 queries de ProductStatsService
+        // Route binding + policy + consultas acotadas de ProductStatsService
         $this->assertLessThanOrEqual(8, $httpQueries, "Petición HTTP ejecutó {$httpQueries} queries.");
 
         $data = $response->json('data');
@@ -209,10 +214,10 @@ class ProductStatsPerformanceTest extends TestCase
         $response->assertOk();
         $data = $response->json('data');
 
-        // Total = 24, últimos 12 meses = 24 => promedio = 2.0, market_share = 24 / 48 * 100 = 50.0
+        // Total = 24, primer movimiento hace 3 meses => 4 meses activos => promedio = 24 / 4 = 6.0, market_share = 24 / 48 * 100 = 50.0
         $this->assertTrue($data['is_ingredient']);
         $this->assertEquals(24.0, $data['total_units_sold']);
-        $this->assertEquals(2.0, $data['monthly_average']);
+        $this->assertEquals(6.0, $data['monthly_average']);
         $this->assertEquals(50.0, $data['market_share']);
         $this->assertSame('USD', $data['last_sale']['currency']);
         $this->assertEquals(9.0, $data['last_sale']['quantity']);
@@ -245,6 +250,255 @@ class ProductStatsPerformanceTest extends TestCase
         $this->assertFalse($stats['is_ingredient']);
         $this->assertCount(1, $stats['trend_chart']['series']);
         $this->assertCount(7, $stats['trend_chart']['labels']);
+    }
+
+    public function test_permissions_mask_price_and_restrict_cost_endpoints(): void
+    {
+        $product = $this->createProduct('Ibuprofeno 400mg', null, false);
+        $this->insertCompletedOrder($product->id, 3, 6.00, now()->subDay(), 'USD');
+
+        DB::table('product_lots')->insert([
+            'product_id' => $product->id,
+            'lot_number' => 'LOT-PERM-01',
+            'expiration_date' => now()->addDays(30)->toDateString(),
+            'quantity' => 5,
+            'unit_cost' => 2.50,
+            'status' => 'available',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Rol sin products.view_price ni products.view_cost (solo products.view)
+        config(['product_permissions.roles.99' => ['products.view']]);
+        Role::firstOrCreate(['id' => 99], ['name' => 'Operador Solo Lectura']);
+
+        $restrictedUser = User::factory()->create([
+            'role_id' => 99,
+            'is_active' => true,
+            'require_2fa' => false,
+        ]);
+
+        Sanctum::actingAs($restrictedUser);
+
+        // Sin view_price: last_sale.price debe ser null en /stats
+        $statsResponse = $this->getJson("/api/products/{$product->id}/stats");
+        $statsResponse->assertOk();
+        $this->assertNull($statsResponse->json('data.last_sale.price'));
+
+        // Sin view_price: sale_price debe ser null en ProductResource
+        $request = Request::create("/api/products/{$product->id}", 'GET');
+        $request->setUserResolver(static fn () => $restrictedUser);
+        $resourcePayload = (new ProductResource($product))->toArray($request);
+        $this->assertNull($resourcePayload['sale_price']);
+
+        // Sin view_cost: 403 en /profitability
+        $this->getJson("/api/products/{$product->id}/profitability")
+            ->assertForbidden();
+
+        // Sin view_cost: capital_at_risk y total_capital_at_risk deben ser null en /regulatory-summary
+        $regulatoryResponse = $this->getJson("/api/products/{$product->id}/regulatory-summary");
+        $regulatoryResponse->assertOk();
+        $regulatoryData = $regulatoryResponse->json('data');
+
+        $this->assertNull($regulatoryData['total_capital_at_risk']);
+        $this->assertCount(1, $regulatoryData['lots_enrichment']);
+        $this->assertNull($regulatoryData['lots_enrichment'][0]['capital_at_risk']);
+    }
+
+    public function test_soft_deleted_and_quarantined_competitors_are_excluded_from_market_share_and_trend(): void
+    {
+        $group = GroupsProduct::create(['name' => 'Antibióticos']);
+
+        $mainProduct = $this->createProduct('Amoxicilina 500mg', $group->id, false);
+        $activeCompetitor = $this->createProduct('Amoxicilina Genérica', $group->id, false);
+        $deletedCompetitor = $this->createProduct('Competidor Eliminado', $group->id, false);
+        $quarantineCompetitor = $this->createProduct('Competidor Cuarentena', $group->id, false);
+
+        $this->insertCompletedOrder($mainProduct->id, 10, 8.00, now()->subDays(10), 'USD');
+        $this->insertCompletedOrder($activeCompetitor->id, 10, 7.00, now()->subDays(8), 'USD');
+        $this->insertCompletedOrder($deletedCompetitor->id, 50, 7.00, now()->subDays(5), 'USD');
+        $this->insertCompletedOrder($quarantineCompetitor->id, 50, 7.00, now()->subDays(3), 'USD');
+
+        // Aplicar borrado lógico y cuarentena respectivamente
+        $deletedCompetitor->delete();
+        DB::table('products')
+            ->where('id', $quarantineCompetitor->id)
+            ->update(['is_pending_approval' => true]);
+
+        $response = $this->getJson("/api/products/{$mainProduct->id}/stats");
+        $response->assertOk();
+
+        $data = $response->json('data');
+
+        // Solo participan main (10) + activeCompetitor (10) = 20 => market_share = 50.0%
+        $this->assertEquals(50.0, $data['market_share']);
+        $this->assertCount(2, $data['trend_chart']['series']);
+
+        $seriesNames = array_column($data['trend_chart']['series'], 'name');
+        foreach ($seriesNames as $name) {
+            $this->assertStringNotContainsString('ELIMINADO', strtoupper($name));
+            $this->assertStringNotContainsString('CUARENTENA', strtoupper($name));
+        }
+    }
+
+    public function test_profitability_excludes_cop_and_bs_orders_without_unit_price_usd_from_negative_profit(): void
+    {
+        $product = $this->createProduct('Losartán 50mg', null, false);
+
+        // Ventas en COP y BS sin unit_price_usd (insertOrder deja unit_price_usd = null cuando currency !== 'USD')
+        $this->insertCompletedOrder($product->id, 5, 20000.00, now()->subDays(5), 'COP');
+        $this->insertCompletedOrder($product->id, 3, 250.00, now()->subDays(2), 'BS');
+
+        $response = $this->getJson("/api/products/{$product->id}/profitability");
+        $response->assertOk();
+
+        $profitability = $response->json('data.profitability');
+
+        $this->assertTrue($response->json('data.enabled'));
+        $this->assertGreaterThanOrEqual(0.0, (float) $profitability['total_gross_profit_usd']);
+        $this->assertEquals(0.0, (float) $profitability['total_gross_profit_usd']);
+        $this->assertEquals(0.0, (float) $profitability['total_revenue_usd']);
+        $this->assertEquals(8.0, (float) $profitability['excluded_unpriced_units']);
+    }
+
+    public function test_regulatory_summary_calculates_capital_at_risk_only_for_risky_non_empty_lots(): void
+    {
+        $product = $this->createProduct('Omeprazol 20mg', null, false);
+
+        DB::table('product_lots')->insert([
+            // Lote sano a 2 años: NO suma al capital en riesgo
+            [
+                'product_id' => $product->id,
+                'lot_number' => 'LOT-HEALTHY',
+                'expiration_date' => now()->addYears(2)->toDateString(),
+                'location' => 'A1',
+                'status' => 'available',
+                'quantity' => 10,
+                'unit_cost' => 5.00,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            // Lote próximo a vencer (<= 90d): SÍ suma (4 * 5.00 = 20.00)
+            [
+                'product_id' => $product->id,
+                'lot_number' => 'LOT-SOON',
+                'expiration_date' => now()->addDays(45)->toDateString(),
+                'location' => 'A2',
+                'status' => 'available',
+                'quantity' => 4,
+                'unit_cost' => 5.00,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            // Lote en cuarentena: SÍ suma (3 * 6.00 = 18.00)
+            [
+                'product_id' => $product->id,
+                'lot_number' => 'LOT-QUARANTINE',
+                'expiration_date' => now()->addYear()->toDateString(),
+                'location' => 'Q1',
+                'status' => 'quarantine',
+                'quantity' => 3,
+                'unit_cost' => 6.00,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            // Lote con cantidad 0: debe excluirse completamente
+            [
+                'product_id' => $product->id,
+                'lot_number' => 'LOT-EMPTY',
+                'expiration_date' => now()->addDays(10)->toDateString(),
+                'location' => 'E1',
+                'status' => 'quarantine',
+                'quantity' => 0,
+                'unit_cost' => 10.00,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        $response = $this->getJson("/api/products/{$product->id}/regulatory-summary");
+        $response->assertOk();
+
+        $data = $response->json('data');
+        $lotsByNumber = collect($data['lots_enrichment'])->keyBy('lot_number');
+
+        $this->assertEquals(38.0, (float) $data['total_capital_at_risk']);
+        $this->assertCount(3, $data['lots_enrichment']);
+        $this->assertFalse($lotsByNumber->has('LOT-EMPTY'));
+
+        $this->assertFalse($lotsByNumber->get('LOT-HEALTHY')['is_at_risk']);
+        $this->assertEquals(0.0, (float) $lotsByNumber->get('LOT-HEALTHY')['capital_at_risk']);
+
+        $this->assertTrue($lotsByNumber->get('LOT-SOON')['is_at_risk']);
+        $this->assertEquals(20.0, (float) $lotsByNumber->get('LOT-SOON')['capital_at_risk']);
+
+        $this->assertTrue($lotsByNumber->get('LOT-QUARANTINE')['is_at_risk']);
+        $this->assertEquals(18.0, (float) $lotsByNumber->get('LOT-QUARANTINE')['capital_at_risk']);
+    }
+
+    public function test_fractional_product_stats_executes_bounded_queries_on_cache_miss_and_zero_aggregations_on_hit(): void
+    {
+        $warmupProduct = $this->createProduct('Producto Precalentamiento', null, false);
+        $warmupProduct->update([
+            'allow_fractional_sale' => true,
+            'fraction_unit_name' => 'Blíster',
+            'fractions_per_box' => 10,
+        ]);
+
+        /** @var ProductStatsService $service */
+        $service = app(ProductStatsService::class);
+        // Precalentar caché de GeneralSetting y Schema::hasColumn
+        $service->getProductSalesStats($warmupProduct);
+
+        $product = $this->createProduct('Acetaminofén Fraccionado', null, false);
+        $product->update([
+            'allow_fractional_sale' => true,
+            'fraction_unit_name' => 'Blíster',
+            'fractions_per_box' => 10,
+        ]);
+
+        $this->insertCompletedOrder($product->id, 4, 5.00, now()->subDays(5), 'USD');
+
+        // 1. Medir miss de caché: <= 5 queries
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        $missStats = $service->getProductSalesStats($product);
+
+        $missQueries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $this->assertArrayHasKey('fractional_breakdown', $missStats);
+        $this->assertLessThanOrEqual(
+            5,
+            count($missQueries),
+            'Cache miss con allow_fractional_sale ejecutó demasiadas consultas: ' . count($missQueries)
+        );
+
+        // 2. Medir hit de caché: 0 queries de agregación (solo lectura en vivo de stock en product_lots)
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        $hitStats = $service->getProductSalesStats($product);
+
+        $hitQueries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $aggregationQueries = array_filter($hitQueries, static function (array $entry): bool {
+            $sql = strtolower((string) ($entry['query'] ?? ''));
+
+            return str_contains($sql, 'order_details')
+                || str_contains($sql, 'orders')
+                || str_contains($sql, 'inventory_movements')
+                || str_contains($sql, 'group by');
+        });
+
+        $this->assertSame($missStats['total_units_sold'], $hitStats['total_units_sold']);
+        $this->assertCount(
+            0,
+            $aggregationQueries,
+            'Cache hit ejecutó consultas de agregación inesperadas.'
+        );
     }
 
     private function createProduct(string $name, ?int $groupId, bool $noPvp): Product
@@ -288,7 +542,8 @@ class ProductStatsPerformanceTest extends TestCase
             'product_type' => 'normal',
             'product_id' => $productId,
             'quantity' => $quantity,
-            'price' => $price,
+            'price' => $quantity * $price,
+            'unit_price_usd' => $currency === 'USD' ? $price : null,
             'unit_cost' => 2.00,
             'created_at' => now(),
             'updated_at' => now(),

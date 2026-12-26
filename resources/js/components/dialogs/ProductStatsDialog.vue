@@ -2,9 +2,9 @@
 import { computed, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import axios from "@/plugins/axios";
-import { formatPrice, formatDateSimple } from "@/utils/formatters";
+import { formatPrice, formatDateSimple, parseLocalDate } from "@/utils/formatters";
 import VueApexCharts from "vue3-apexcharts";
-import { useDisplay } from "vuetify";
+import { useDisplay, useTheme } from "vuetify";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductFormatting } from "@/composables/useProductFormatting";
 import { useProductPermissions } from "@/composables/useProductPermissions";
@@ -17,6 +17,8 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue"]);
 
 const { xs } = useDisplay();
+const theme = useTheme();
+const themeColors = computed(() => theme.current.value.colors);
 
 const brandingStore = useBrandingStore();
 const {
@@ -34,6 +36,7 @@ const {
   showLots,
   showLocations,
   formatPrimaryStock,
+  formatPriceWithCurrency,
   getMergedLots,
 } = useProductFormatting();
 
@@ -42,12 +45,26 @@ const { canViewPrice, canViewCost } = useProductPermissions();
 const activeTab = ref("resumen");
 const loading = ref(false);
 const stats = ref(null);
+const statsError = ref(null);
 
 // Estado para carga bajo demanda de Historial de Precios (cacheado por product.id mientras el modal esté abierto)
 const priceHistory = ref([]);
 const priceHistorySummary = ref(null);
 const loadingPriceHistory = ref(false);
+const priceHistoryError = ref(null);
 const loadedPriceHistoryForId = ref(null);
+
+// Estado para carga bajo demanda del Resumen Regulatorio (solo farmacia, pestaña 3)
+const regulatorySummary = ref(null);
+const loadingRegulatory = ref(false);
+const regulatoryError = ref(null);
+const loadedRegulatoryForId = ref(null);
+
+// Estado para carga bajo demanda de Rentabilidad y Comparativo de Droguerías (solo farmacia + canViewCost)
+const profitabilityData = ref(null);
+const loadingProfitability = ref(false);
+const profitabilityError = ref(null);
+const loadedProfitabilityForId = ref(null);
 
 const chartOptions = computed(() => ({
   chart: {
@@ -110,9 +127,16 @@ const chartOptions = computed(() => ({
     borderColor: "rgba(var(--v-border-color), 0.1)",
     strokeDashArray: 5,
   },
-  colors: ["#E20074", "#28c76f", "#ea5455", "#ff9f43", "#00cfe8", "#4b4b4b"],
+  colors: [
+    themeColors.value.primary,
+    themeColors.value.success,
+    themeColors.value.error,
+    themeColors.value.warning,
+    themeColors.value.info,
+    themeColors.value.secondary,
+  ],
   tooltip: {
-    theme: "dark",
+    theme: theme.current.value.dark ? "dark" : "light",
     shared: true,
     intersect: false,
   },
@@ -155,7 +179,7 @@ const marketShareOptions = computed(() => ({
   },
   stroke: { dashArray: 4 },
   labels: ["Mkt Share"],
-  colors: ["#E20074"],
+  colors: [themeColors.value.primary],
 }));
 
 const isIngredient = computed(() => {
@@ -187,6 +211,10 @@ const series = computed(() => {
   return rawSeries.map((s) => ({
     ...s,
     data: s.data.map((val) => Math.round(val * factor)),
+    monthly_average:
+      s.monthly_average !== null && s.monthly_average !== undefined
+        ? Math.round(Number(s.monthly_average) * factor * 100) / 100
+        : s.monthly_average,
   }));
 });
 
@@ -197,13 +225,26 @@ const mainOnlySeries = computed(() => {
 
 const competitorRows = computed(() => {
   return series.value.map((s) => {
-    const total = (s.data || []).reduce((acc, v) => acc + (Number(v) || 0), 0);
-    const months = (s.data || []).length || 1;
+    const data = Array.isArray(s.data) ? s.data : [];
+    const total = data.reduce((acc, v) => acc + (Number(v) || 0), 0);
+
+    let avg;
+    if (s.monthly_average !== null && s.monthly_average !== undefined) {
+      avg = Math.round(Number(s.monthly_average) * 100) / 100;
+    } else {
+      // Fallback sobre meses activos (tope 12) si la serie no trae monthly_average precalculado
+      const last12 = data.slice(-12);
+      const firstActiveIdx = last12.findIndex((v) => Number(v) > 0);
+      const activeMonths = firstActiveIdx === -1 ? 1 : Math.max(1, last12.length - firstActiveIdx);
+      const sumLast12 = last12.reduce((acc, v) => acc + (Number(v) || 0), 0);
+      avg = Math.round((sumLast12 / activeMonths) * 100) / 100;
+    }
+
     return {
       name: s.name,
       isMain: Boolean(s.is_main),
       total: Math.round(total * 100) / 100,
-      avg: Math.round((total / months) * 100) / 100,
+      avg,
     };
   });
 });
@@ -220,6 +261,28 @@ const showPriceHistoryTab = computed(() => {
   return canViewCost.value || canViewPrice.value;
 });
 
+const showPharmacyProfitability = computed(() => {
+  return isPharmacy.value && canViewCost.value;
+});
+
+const profitabilityMetrics = computed(() => profitabilityData.value?.profitability ?? null);
+const marketComparison = computed(() => profitabilityData.value?.market_comparison ?? null);
+
+const costGapColor = computed(() => {
+  const gap = marketComparison.value?.cost_gap_pct;
+  if (gap === null || gap === undefined) return "secondary";
+  if (gap < 0) return "success";
+  if (gap > 0) return "error";
+  return "secondary";
+});
+
+const costGapLabel = computed(() => {
+  const gap = marketComparison.value?.cost_gap_pct;
+  if (gap === null || gap === undefined) return "Sin referencia";
+  const sign = gap > 0 ? "+" : "";
+  return `${sign}${gap}% vs costo`;
+});
+
 const showDishesTab = computed(() => {
   return isRestaurant.value;
 });
@@ -228,16 +291,22 @@ const usedInDishes = computed(() => {
   return Array.isArray(stats.value?.used_in_dishes) ? stats.value.used_in_dishes : [];
 });
 
+const fractionalBreakdown = computed(() => {
+  return stats.value?.fractional_breakdown ?? null;
+});
+
 const marketShareSeries = computed(() => [stats.value?.market_share || 0]);
 
 const fetchStats = async () => {
   if (!props.product?.id) return;
   loading.value = true;
+  statsError.value = null;
   try {
     const response = await axios.get(`/products/${props.product.id}/stats`);
     stats.value = response.data.data;
   } catch (error) {
     console.error("Error al cargar estadísticas:", error);
+    statsError.value = error?.response?.data?.message || "No se pudieron cargar las estadísticas del producto.";
   } finally {
     loading.value = false;
   }
@@ -249,6 +318,7 @@ const fetchPriceHistory = async () => {
   if (loadedPriceHistoryForId.value === productId) return;
 
   loadingPriceHistory.value = true;
+  priceHistoryError.value = null;
   try {
     const { data } = await axios.get(`/products/${productId}/price-history`);
     priceHistory.value = Array.isArray(data?.data) ? data.data : [];
@@ -258,33 +328,97 @@ const fetchPriceHistory = async () => {
     console.error("Error al cargar historial de precios:", error);
     priceHistory.value = [];
     priceHistorySummary.value = null;
+    priceHistoryError.value = error?.response?.data?.message || "No se pudo cargar el historial de precios.";
   } finally {
     loadingPriceHistory.value = false;
   }
 };
 
-watch(
-  () => props.modelValue,
-  (val) => {
-    stats.value = null;
-    activeTab.value = "resumen";
-    priceHistory.value = [];
-    priceHistorySummary.value = null;
-    loadedPriceHistoryForId.value = null;
-    if (val) {
-      fetchStats();
-    }
-  }
-);
+const fetchProfitability = async () => {
+  const productId = props.product?.id;
+  if (!productId || !showPharmacyProfitability.value) return;
+  if (loadedProfitabilityForId.value === productId) return;
 
+  loadingProfitability.value = true;
+  profitabilityError.value = null;
+  try {
+    const { data } = await axios.get(`/products/${productId}/profitability`);
+    profitabilityData.value = data?.data?.enabled ? data.data : null;
+    loadedProfitabilityForId.value = productId;
+  } catch (error) {
+    console.error("Error al cargar rentabilidad y droguerías:", error);
+    profitabilityData.value = null;
+    profitabilityError.value = error?.response?.data?.message || "No se pudo cargar la rentabilidad y comparativo de droguerías.";
+  } finally {
+    loadingProfitability.value = false;
+  }
+};
+
+const fetchRegulatorySummary = async () => {
+  const productId = props.product?.id;
+  if (!productId || !isPharmacy.value) return;
+  if (loadedRegulatoryForId.value === productId) return;
+
+  loadingRegulatory.value = true;
+  regulatoryError.value = null;
+  try {
+    const { data } = await axios.get(`/products/${productId}/regulatory-summary`);
+    regulatorySummary.value = data?.data ?? null;
+    loadedRegulatoryForId.value = productId;
+  } catch (error) {
+    console.error("Error al cargar resumen regulatorio:", error);
+    regulatorySummary.value = null;
+    regulatoryError.value = error?.response?.data?.message || "No se pudo cargar el resumen regulatorio.";
+  } finally {
+    loadingRegulatory.value = false;
+  }
+};
+
+const resetDialogState = (resetTab = false) => {
+  stats.value = null;
+  statsError.value = null;
+  if (resetTab) {
+    activeTab.value = "resumen";
+  }
+  priceHistory.value = [];
+  priceHistorySummary.value = null;
+  priceHistoryError.value = null;
+  loadedPriceHistoryForId.value = null;
+  profitabilityData.value = null;
+  profitabilityError.value = null;
+  loadedProfitabilityForId.value = null;
+  regulatorySummary.value = null;
+  regulatoryError.value = null;
+  loadedRegulatoryForId.value = null;
+};
+
+// Consolida apertura y cambio de producto para evitar doble petición a GET /products/{id}/stats
 watch(
-  () => props.product?.id,
-  () => {
-    priceHistory.value = [];
-    priceHistorySummary.value = null;
-    loadedPriceHistoryForId.value = null;
-    if (props.modelValue && activeTab.value === "precios") {
-      fetchPriceHistory();
+  [() => props.modelValue, () => props.product?.id],
+  ([isOpen, productId], [prevOpen, prevProductId] = []) => {
+    const justOpened = isOpen && !prevOpen;
+    const productChanged = productId !== prevProductId;
+
+    if (!isOpen) {
+      resetDialogState(true);
+      return;
+    }
+
+    if (!productId) {
+      resetDialogState(justOpened);
+      return;
+    }
+
+    if (justOpened || productChanged) {
+      resetDialogState(justOpened);
+      fetchStats();
+      if (activeTab.value === "precios") {
+        fetchPriceHistory();
+        fetchProfitability();
+      }
+      if (activeTab.value === "lotes" && isPharmacy.value) {
+        fetchRegulatorySummary();
+      }
     }
   }
 );
@@ -292,11 +426,19 @@ watch(
 watch(activeTab, (tab) => {
   if (tab === "precios" && props.modelValue) {
     fetchPriceHistory();
+    fetchProfitability();
+  }
+  if (tab === "lotes" && props.modelValue && isPharmacy.value) {
+    fetchRegulatorySummary();
   }
 });
 
 const currentStock = computed(() => {
   return Number(props.product?.stock_calculado ?? props.product?.stock ?? 0);
+});
+
+const blockedStock = computed(() => {
+  return Number(props.product?.blocked_stock ?? 0);
 });
 
 const isLowReorder = computed(() => {
@@ -358,13 +500,14 @@ const formatIngredientExp = (item) => {
     today.setHours(0, 0, 0, 0);
     const validLots = item.lots.filter((lot) => {
       if (!lot.expiration_date) return false;
-      const expirationDate = new Date(lot.expiration_date);
-      return !isNaN(expirationDate.getTime()) && expirationDate >= today;
+      if ((lot.status || "available") !== "available") return false;
+      const expirationDate = parseLocalDate(lot.expiration_date);
+      return expirationDate !== null && expirationDate >= today;
     });
     if (validLots.length === 0) {
       rawDate = item.ultima_fecha_vencimiento || item.next_expiration || "EXPIRADO";
     } else {
-      validLots.sort((a, b) => new Date(a.expiration_date) - new Date(b.expiration_date));
+      validLots.sort((a, b) => parseLocalDate(a.expiration_date) - parseLocalDate(b.expiration_date));
       rawDate = validLots[0].expiration_date;
     }
   }
@@ -379,11 +522,16 @@ const formatIngredientExp = (item) => {
 const getExpirationColorClass = (rawDate) => {
   if (!rawDate || rawDate === "N/A") return "text-medium-emphasis";
   if (rawDate === "EXPIRADO") return "text-error font-weight-black";
-  const exp = new Date(rawDate);
-  if (Number.isNaN(exp.getTime())) return "text-medium-emphasis";
-  const diffDays = Math.ceil((exp.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-  if (diffDays <= 60) return "text-error font-weight-black";
-  if (diffDays <= 180) return "text-warning font-weight-bold";
+  const exp = parseLocalDate(rawDate);
+  if (!exp) return "text-medium-emphasis";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.round((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  // Semáforo farmacéutico: <=30d crítico, <=60d alto, <=90d alerta, <=180d preventivo
+  if (diffDays <= 30) return "text-error font-weight-black";
+  if (diffDays <= 60) return "text-deep-orange font-weight-black";
+  if (diffDays <= 90) return "text-warning font-weight-bold";
+  if (diffDays <= 180) return "text-info font-weight-medium";
   return "text-success font-weight-medium";
 };
 
@@ -398,11 +546,57 @@ const mergedLots = computed(() => {
   return getMergedLots(props.product.lots);
 });
 
+const getLotEnrichment = (lot) => {
+  const list = regulatorySummary.value?.lots_enrichment;
+  if (!Array.isArray(list) || list.length === 0) return null;
+
+  const lotNum = String(lot.lot_number || "").trim();
+  const expDate = String(lot.expiration_date || "").split("T")[0].trim();
+  const loc = String(lot.location || "").trim();
+  const status = String(lot.status || "available").trim().toLowerCase();
+
+  const matches = list.filter((item) => {
+    if (lot.id && item.lot_id === lot.id) return true;
+    return (
+      String(item.lot_number || "").trim() === lotNum &&
+      String(item.expiration_date || "").split("T")[0].trim() === expDate &&
+      String(item.location || "").trim() === loc &&
+      String(item.status || "available").trim().toLowerCase() === status
+    );
+  });
+
+  if (matches.length === 0) return null;
+
+  const activeOfferMatch = matches.find((m) => m.has_active_offer);
+  const totalCapital = canViewCost.value
+    ? matches.reduce((sum, m) => sum + (Number(m.capital_at_risk) || 0), 0)
+    : null;
+
+  return {
+    is_at_risk: matches.some((m) => Boolean(m.is_at_risk)),
+    has_active_offer: Boolean(activeOfferMatch),
+    offer_discount_percentage: activeOfferMatch?.offer_discount_percentage ?? null,
+    capital_at_risk: totalCapital !== null ? Math.round(totalCapital * 100) / 100 : null,
+  };
+};
+
+const lotStatusMeta = (status) => {
+  const normalized = String(status || "available").toLowerCase();
+  const map = {
+    available: { label: "Disponible", color: "success" },
+    quarantine: { label: "Cuarentena", color: "warning" },
+    blocked: { label: "Bloqueado", color: "error" },
+    expired: { label: "Vencido", color: "error" },
+    recalled: { label: "Retirado", color: "error" },
+  };
+  return map[normalized] || { label: status || "Disponible", color: "secondary" };
+};
+
 const formatDateTime = (iso) => {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("es-VE", {
+  return d.toLocaleString(undefined, {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -529,7 +723,27 @@ const closeDialog = () => {
           <VWindowItem value="resumen">
             <VProgressLinear v-if="loading" indeterminate color="primary" class="mb-4 rounded" height="4" />
 
-            <template v-if="stats">
+            <VAlert
+              v-if="statsError && !loading"
+              type="error"
+              variant="tonal"
+              class="mb-4 rounded-lg"
+            >
+              <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                <span>{{ statsError }}</span>
+                <VBtn
+                  color="error"
+                  variant="flat"
+                  size="small"
+                  prepend-icon="tabler-refresh"
+                  @click="fetchStats"
+                >
+                  Reintentar
+                </VBtn>
+              </div>
+            </VAlert>
+
+            <template v-else-if="stats">
               <VRow dense>
                 <VCol cols="12" md="4" class="d-flex flex-column gap-2">
                   <VCard variant="flat" class="pa-4 rounded-lg border shadow-sm bg-surface flex-grow-1 d-flex flex-column align-center justify-center">
@@ -569,6 +783,12 @@ const closeDialog = () => {
                           {{ formatIngredientStock(props.product) }}
                         </span>
                       </div>
+                      <div v-if="showStock && (blockedStock > 0 || props.product?.blocked_stock !== undefined)" class="d-flex justify-space-between align-center mt-1">
+                        <span>Stock Bloqueado:</span>
+                        <span :class="blockedStock > 0 ? 'text-error font-weight-black' : 'text-medium-emphasis font-weight-bold'">
+                          {{ formatIngredientStockQuantity(blockedStock) }}
+                        </span>
+                      </div>
                       <div v-if="showExpirations" class="d-flex justify-space-between align-center mt-1">
                         <span>Próx. Vencimiento:</span>
                         <span :class="getExpirationColorClass(nextExpirationFormatted)">
@@ -601,7 +821,7 @@ const closeDialog = () => {
                 </VCol>
 
                 <VCol cols="12" md="8">
-                  <VCard variant="flat" class="pa-4 rounded-lg border shadow-sm bg-surface h-100">
+                  <VCard variant="flat" class="pa-4 rounded-lg border shadow-sm bg-surface h-100 d-flex flex-column">
                     <div class="d-flex align-center justify-space-between mb-3">
                       <div class="d-flex align-center gap-2">
                         <div class="header-indicator primary" />
@@ -611,7 +831,17 @@ const closeDialog = () => {
                       </div>
                     </div>
 
-                    <div class="mx-n2">
+                    <div v-if="Number(stats.total_units_sold) === 0" class="flex-grow-1 d-flex flex-column align-center justify-center py-8 text-center">
+                      <VIcon icon="tabler-chart-area-line-off" size="40" color="disabled" class="mb-2" />
+                      <div class="text-body-2 font-weight-bold text-medium-emphasis">
+                        {{ isIngredient ? 'Sin consumos registrados' : 'Sin ventas registradas' }}
+                      </div>
+                      <div class="text-caption text-disabled mt-1">
+                        {{ isIngredient ? 'Este ingrediente aún no registra salidas en el período.' : 'Este producto aún no registra ventas completadas en el período.' }}
+                      </div>
+                    </div>
+
+                    <div v-else class="mx-n2">
                       <VueApexCharts
                         :key="`main-${props.product?.id}`"
                         type="area"
@@ -621,6 +851,44 @@ const closeDialog = () => {
                       />
                     </div>
                   </VCard>
+                </VCol>
+
+                <VCol cols="12">
+                  <VRow dense>
+                    <VCol cols="12" sm="4">
+                      <VCard variant="flat" class="pa-3 rounded-lg border shadow-sm bg-surface">
+                        <span class="text-super-xs font-weight-black text-disabled uppercase d-block mb-1">
+                          {{ isIngredient ? 'Consumo Últimos 30d' : 'Ventas Últimos 30d' }}
+                        </span>
+                        <div class="d-flex align-center gap-1">
+                          <span class="text-subtitle-1 font-weight-black text-info">
+                            {{ isIngredient ? formatIngredientStockQuantity(stats.sales_last_30d ?? 0) : (stats.sales_last_30d ?? 0) }}
+                          </span>
+                          <span v-if="!isIngredient && showStock" class="text-super-xs font-weight-bold text-disabled">UNDS</span>
+                        </div>
+                      </VCard>
+                    </VCol>
+                    <VCol cols="12" sm="4">
+                      <VCard variant="flat" class="pa-3 rounded-lg border shadow-sm bg-surface">
+                        <span class="text-super-xs font-weight-black text-disabled uppercase d-block mb-1">Cobertura (DOH)</span>
+                        <div class="d-flex align-center gap-1">
+                          <span class="text-subtitle-1 font-weight-black text-high-emphasis">
+                            {{ stats.days_of_inventory !== null && stats.days_of_inventory !== undefined ? `${stats.days_of_inventory} días` : '—' }}
+                          </span>
+                        </div>
+                      </VCard>
+                    </VCol>
+                    <VCol cols="12" sm="4">
+                      <VCard variant="flat" class="pa-3 rounded-lg border shadow-sm bg-surface">
+                        <span class="text-super-xs font-weight-black text-disabled uppercase d-block mb-1">Agotamiento Est.</span>
+                        <div class="d-flex align-center gap-1">
+                          <span class="text-subtitle-1 font-weight-black text-warning">
+                            {{ stats.estimated_stockout_date ? formatDateSimple(stats.estimated_stockout_date) : '—' }}
+                          </span>
+                        </div>
+                      </VCard>
+                    </VCol>
+                  </VRow>
                 </VCol>
 
                 <VCol cols="12">
@@ -650,6 +918,59 @@ const closeDialog = () => {
                     <span v-else class="text-xs font-weight-bold text-disabled italic">
                       {{ isIngredient ? 'No hay consumos previos' : 'No hay ventas previas' }}
                     </span>
+                  </VCard>
+                </VCol>
+
+                <!-- Desglose de Venta Fraccionada (Cajas vs. Blísteres/Fracciones) -->
+                <VCol v-if="isPharmacy && props.product.allow_fractional_sale && fractionalBreakdown" cols="12">
+                  <VCard variant="flat" class="pa-3 rounded-lg border shadow-sm bg-surface">
+                    <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
+                      <div class="d-flex align-center gap-2">
+                        <VIcon icon="tabler-cut" size="18" color="secondary" />
+                        <span class="text-xs font-weight-black text-high-emphasis uppercase letter-spacing-1">
+                          Desglose de Venta: Cajas vs. {{ fractionalBreakdown.fraction_unit_name }}
+                        </span>
+                      </div>
+                      <VChip size="x-small" color="secondary" variant="tonal" class="font-weight-bold">
+                        Total eq.: {{ fractionalBreakdown.total_box_equivalent }} cajas
+                      </VChip>
+                    </div>
+                    <VRow v-if="Number(fractionalBreakdown.total_box_equivalent) > 0" dense class="align-center">
+                      <VCol cols="12" sm="5">
+                        <div class="d-flex justify-space-between text-caption mb-1">
+                          <span class="font-weight-bold">Cajas completas</span>
+                          <span class="font-weight-black text-primary">
+                            {{ fractionalBreakdown.boxes_sold }} ({{ fractionalBreakdown.boxes_share_pct }}%)
+                          </span>
+                        </div>
+                        <VProgressLinear
+                          :model-value="fractionalBreakdown.boxes_share_pct"
+                          color="primary"
+                          height="8"
+                          rounded
+                        />
+                      </VCol>
+                      <VCol cols="12" sm="2" class="text-center text-caption text-disabled font-weight-bold d-none d-sm-block">
+                        VS
+                      </VCol>
+                      <VCol cols="12" sm="5">
+                        <div class="d-flex justify-space-between text-caption mb-1">
+                          <span class="font-weight-bold">{{ fractionalBreakdown.fraction_unit_name }}</span>
+                          <span class="font-weight-black text-secondary">
+                            {{ fractionalBreakdown.fractions_sold }} uds ({{ fractionalBreakdown.fractions_share_pct }}%)
+                          </span>
+                        </div>
+                        <VProgressLinear
+                          :model-value="fractionalBreakdown.fractions_share_pct"
+                          color="secondary"
+                          height="8"
+                          rounded
+                        />
+                      </VCol>
+                    </VRow>
+                    <div v-else class="text-caption text-medium-emphasis py-2 text-center">
+                      Aún no se registran ventas en cajas completas ni en {{ fractionalBreakdown.fraction_unit_name }} para este producto.
+                    </div>
                   </VCard>
                 </VCol>
               </VRow>
@@ -758,7 +1079,7 @@ const closeDialog = () => {
                       <VIcon icon="tabler-cut" size="14" class="me-1" />
                       {{ props.product.fraction_unit_name || 'Fracción' }} (x{{ props.product.fractions_per_box }})
                       <span v-if="canViewPrice && props.product.fraction_sale_price" class="ms-1">
-                        — ${{ Number(props.product.fraction_sale_price).toFixed(2) }}
+                        — {{ formatPriceWithCurrency(props.product.fraction_sale_price) }}
                       </span>
                     </VChip>
                   </div>
@@ -810,31 +1131,218 @@ const closeDialog = () => {
                 </VCard>
               </VCol>
 
+              <!-- Resumen Regulatorio (solo Farmacia: Psicotrópicos y Crónicos) -->
+              <VCol v-if="isPharmacy && (props.product.psychotropic || props.product.is_chronic)" cols="12">
+                <VCard variant="flat" class="pa-4 rounded-lg border shadow-sm bg-surface mb-3">
+                  <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
+                    <div class="d-flex align-center gap-2">
+                      <div class="header-indicator primary" />
+                      <span class="text-xs font-weight-black text-high-emphasis uppercase letter-spacing-1">
+                        Resumen Regulatorio (Farmacia)
+                      </span>
+                    </div>
+                    <VBtn
+                      v-if="props.product.psychotropic"
+                      :href="regulatorySummary?.psychotropic?.book_url || '/inventory/psychotropics'"
+                      target="_blank"
+                      color="warning"
+                      variant="tonal"
+                      size="small"
+                      prepend-icon="tabler-book-2"
+                      class="font-weight-bold"
+                    >
+                      Libro de Psicotrópicos
+                    </VBtn>
+                  </div>
+
+                  <VSkeletonLoader v-if="loadingRegulatory" type="list-item-two-line@2" />
+
+                  <VAlert
+                    v-else-if="regulatoryError"
+                    type="error"
+                    variant="tonal"
+                    class="rounded-lg"
+                  >
+                    <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                      <span>{{ regulatoryError }}</span>
+                      <VBtn
+                        color="error"
+                        variant="flat"
+                        size="small"
+                        prepend-icon="tabler-refresh"
+                        @click="fetchRegulatorySummary"
+                      >
+                        Reintentar
+                      </VBtn>
+                    </div>
+                  </VAlert>
+
+                  <template v-else>
+                    <div class="d-flex flex-wrap gap-3 mb-3">
+                      <VCard
+                        v-if="props.product.psychotropic && regulatorySummary?.psychotropic"
+                        variant="tonal"
+                        color="warning"
+                        class="px-3 py-2 rounded-lg"
+                      >
+                        <div class="text-super-xs font-weight-bold text-uppercase">Saldo en Psicotrópicos</div>
+                        <div class="text-subtitle-1 font-weight-black">
+                          {{ regulatorySummary.psychotropic.balance }} uds
+                        </div>
+                      </VCard>
+
+                      <VCard
+                        v-if="props.product.is_chronic"
+                        variant="tonal"
+                        color="purple"
+                        class="px-3 py-2 rounded-lg"
+                      >
+                        <div class="text-super-xs font-weight-bold text-uppercase">Clientes Crónicos Activos</div>
+                        <div class="text-subtitle-1 font-weight-black">
+                          {{ regulatorySummary?.chronic_clients_count ?? 0 }} pacientes
+                        </div>
+                      </VCard>
+                    </div>
+
+                    <template v-if="props.product.psychotropic && regulatorySummary?.psychotropic">
+                      <div class="text-caption font-weight-bold text-medium-emphasis mb-1">
+                        Últimos movimientos registrados en libro de psicotrópicos:
+                      </div>
+                      <VTable v-if="regulatorySummary.psychotropic.movements.length > 0" density="compact" class="border rounded">
+                        <thead>
+                          <tr>
+                            <th class="text-uppercase text-caption font-weight-black">Fecha</th>
+                            <th class="text-uppercase text-caption font-weight-black">Tipo</th>
+                            <th class="text-uppercase text-caption font-weight-black text-end">Cantidad</th>
+                            <th class="text-uppercase text-caption font-weight-black">Origen / Responsable</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr v-for="mov in regulatorySummary.psychotropic.movements" :key="mov.id">
+                            <td class="text-caption">{{ formatDateSimple(mov.movement_date) }}</td>
+                            <td>
+                              <VChip
+                                size="x-small"
+                                :color="mov.movement_type === 'purchase' ? 'success' : 'info'"
+                                variant="tonal"
+                                class="font-weight-bold"
+                              >
+                                {{ mov.movement_type === 'purchase' ? 'Entrada' : 'Salida' }}
+                              </VChip>
+                            </td>
+                            <td class="text-end font-weight-black">{{ mov.quantity }}</td>
+                            <td class="text-caption text-medium-emphasis">
+                              {{ mov.supplier_name || mov.user_name || '—' }}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </VTable>
+                      <div v-else class="text-caption text-disabled py-2">
+                        Sin movimientos registrados en control de psicotrópicos.
+                      </div>
+                    </template>
+                  </template>
+                </VCard>
+              </VCol>
+
               <!-- Tabla de lotes activos -->
               <VCol v-if="showLots" cols="12">
                 <VCard variant="flat" class="rounded-lg border shadow-sm bg-surface overflow-hidden">
-                  <div class="pa-3 border-b d-flex align-center justify-space-between">
+                  <div class="pa-3 border-b d-flex align-center justify-space-between flex-wrap gap-2">
                     <span class="text-xs font-weight-black uppercase">Lotes Activos</span>
-                    <VChip size="x-small" color="primary" variant="tonal" class="font-weight-black">
-                      {{ mergedLots.length }} LOTES
-                    </VChip>
+                    <div class="d-flex align-center gap-2">
+                      <VChip
+                        v-if="isPharmacy && canViewCost && regulatorySummary?.total_capital_at_risk !== null && regulatorySummary?.total_capital_at_risk !== undefined"
+                        size="x-small"
+                        color="error"
+                        variant="tonal"
+                        class="font-weight-black"
+                      >
+                        Capital en Riesgo: {{ formatPriceWithCurrency(regulatorySummary.total_capital_at_risk) }}
+                      </VChip>
+                      <VChip size="x-small" color="primary" variant="tonal" class="font-weight-black">
+                        {{ mergedLots.length }} LOTES
+                      </VChip>
+                    </div>
                   </div>
+                  <VAlert
+                    v-if="isPharmacy && !(props.product.psychotropic || props.product.is_chronic) && regulatoryError && !loadingRegulatory"
+                    type="error"
+                    variant="tonal"
+                    class="ma-3 rounded-lg"
+                  >
+                    <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                      <span>{{ regulatoryError }}</span>
+                      <VBtn
+                        color="error"
+                        variant="flat"
+                        size="small"
+                        prepend-icon="tabler-refresh"
+                        @click="fetchRegulatorySummary"
+                      >
+                        Reintentar
+                      </VBtn>
+                    </div>
+                  </VAlert>
                   <VTable v-if="mergedLots.length > 0" density="compact">
                     <thead>
                       <tr>
                         <th class="text-uppercase text-caption font-weight-black">N° Lote</th>
+                        <th class="text-uppercase text-caption font-weight-black">Estado</th>
                         <th class="text-uppercase text-caption font-weight-black text-end">Cantidad</th>
                         <th v-if="showLocations" class="text-uppercase text-caption font-weight-black">Ubicación</th>
                         <th v-if="showExpirations" class="text-uppercase text-caption font-weight-black">Vencimiento</th>
+                        <th v-if="isPharmacy && canViewCost" class="text-uppercase text-caption font-weight-black text-end">Capital en Riesgo</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr v-for="lot in mergedLots" :key="`${lot.lot_number}-${lot.expiration_date}-${lot.location}`">
-                        <td class="font-weight-bold">{{ lot.lot_number }}</td>
+                      <tr
+                        v-for="lot in mergedLots"
+                        :key="`${lot.lot_number}-${lot.expiration_date}-${lot.location}-${lot.status}`"
+                        :class="{ 'bg-warning-lighten-5': isPharmacy && getLotEnrichment(lot)?.has_active_offer }"
+                      >
+                        <td class="font-weight-bold">
+                          <div class="d-flex align-center flex-wrap gap-1">
+                            <span>{{ lot.lot_number }}</span>
+                            <VChip
+                              v-if="isPharmacy && getLotEnrichment(lot)?.has_active_offer"
+                              size="x-small"
+                              color="warning"
+                              variant="tonal"
+                              class="font-weight-black"
+                            >
+                              <VIcon icon="tabler-discount-2" size="12" class="me-1" />
+                              Oferta Venc.
+                              <span v-if="getLotEnrichment(lot)?.offer_discount_percentage">
+                                (-{{ getLotEnrichment(lot).offer_discount_percentage }}%)
+                              </span>
+                            </VChip>
+                          </div>
+                        </td>
+                        <td>
+                          <VChip
+                            size="x-small"
+                            :color="lotStatusMeta(lot.status).color"
+                            variant="tonal"
+                            class="font-weight-bold"
+                          >
+                            {{ lotStatusMeta(lot.status).label }}
+                          </VChip>
+                          <div v-if="lot.status_reason" class="text-super-xs text-medium-emphasis mt-1">
+                            {{ lot.status_reason }}
+                          </div>
+                        </td>
                         <td class="text-end font-weight-black">{{ formatPrimaryStock(props.product, lot.quantity) }}</td>
                         <td v-if="showLocations" class="text-medium-emphasis">{{ lot.location || '—' }}</td>
                         <td v-if="showExpirations" :class="getExpirationColorClass(lot.expiration_date)">
                           {{ formatDateSimple(lot.expiration_date) }}
+                        </td>
+                        <td v-if="isPharmacy && canViewCost" class="text-end font-weight-bold">
+                          <span v-if="loadingRegulatory">...</span>
+                          <span v-else-if="getLotEnrichment(lot)?.is_at_risk && Number(getLotEnrichment(lot)?.capital_at_risk) > 0">
+                            {{ formatPriceWithCurrency(getLotEnrichment(lot).capital_at_risk) }}
+                          </span>
+                          <span v-else>—</span>
                         </td>
                       </tr>
                     </tbody>
@@ -849,6 +1357,114 @@ const closeDialog = () => {
 
           <!-- PESTAÑA 4: HISTORIAL DE PRECIOS -->
           <VWindowItem v-if="showPriceHistoryTab" value="precios">
+            <!-- Sub-sección compacta de Rentabilidad y Comparativo de Droguerías (solo farmacia + canViewCost) -->
+            <VCard
+              v-if="showPharmacyProfitability"
+              variant="flat"
+              class="rounded-lg border shadow-sm bg-surface overflow-hidden mb-3"
+            >
+              <div class="pa-3 border-b d-flex align-center justify-space-between">
+                <span class="text-xs font-weight-black uppercase">Rentabilidad y Comparativo de Droguerías</span>
+                <VChip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
+                  USD
+                </VChip>
+              </div>
+
+              <div v-if="loadingProfitability" class="pa-3">
+                <VSkeletonLoader type="text@3" />
+              </div>
+
+              <VAlert
+                v-else-if="profitabilityError"
+                type="error"
+                variant="tonal"
+                class="ma-3 rounded-lg"
+              >
+                <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                  <span>{{ profitabilityError }}</span>
+                  <VBtn
+                    color="error"
+                    variant="flat"
+                    size="small"
+                    prepend-icon="tabler-refresh"
+                    @click="fetchProfitability"
+                  >
+                    Reintentar
+                  </VBtn>
+                </div>
+              </VAlert>
+
+              <VRow v-else-if="profitabilityData" dense class="pa-3">
+                <VCol cols="12" sm="6" md="3">
+                  <VCard variant="tonal" color="primary" class="pa-2 rounded-lg h-100">
+                    <div class="text-caption font-weight-bold text-uppercase">Ingresos / Utilidad</div>
+                    <div class="text-subtitle-2 font-weight-black">
+                      {{ formatPrice(profitabilityMetrics?.total_revenue_usd ?? 0, 'USD') }}
+                    </div>
+                    <div class="text-caption">
+                      Utilidad: <strong>{{ formatPrice(profitabilityMetrics?.total_gross_profit_usd ?? 0, 'USD') }}</strong>
+                      ({{ profitabilityMetrics?.total_margin_pct ?? 0 }}%)
+                    </div>
+                  </VCard>
+                </VCol>
+
+                <VCol cols="12" sm="6" md="3">
+                  <VCard variant="tonal" color="info" class="pa-2 rounded-lg h-100">
+                    <div class="text-caption font-weight-bold text-uppercase">Utilidad 30d / 90d</div>
+                    <div class="text-subtitle-2 font-weight-black">
+                      {{ formatPrice(profitabilityMetrics?.gross_profit_30d_usd ?? 0, 'USD') }}
+                      <span class="text-caption font-weight-medium">/ {{ formatPrice(profitabilityMetrics?.gross_profit_90d_usd ?? 0, 'USD') }}</span>
+                    </div>
+                    <div class="text-caption">
+                      Vol. con descuento: <strong>{{ profitabilityMetrics?.discount_volume_pct ?? 0 }}%</strong>
+                    </div>
+                  </VCard>
+                </VCol>
+
+                <VCol cols="12" sm="6" md="3">
+                  <VCard variant="tonal" :color="costGapColor" class="pa-2 rounded-lg h-100">
+                    <div class="text-caption font-weight-bold text-uppercase">Mejor Droguería</div>
+                    <div class="text-subtitle-2 font-weight-black">
+                      {{ marketComparison?.best_supplier_price_usd !== null && marketComparison?.best_supplier_price_usd !== undefined ? formatPrice(marketComparison.best_supplier_price_usd, 'USD') : '—' }}
+                    </div>
+                    <div class="text-caption text-truncate">
+                      {{ marketComparison?.suggested_supplier_name || 'Sin oferta activa' }}
+                    </div>
+                    <VChip
+                      v-if="marketComparison?.cost_gap_pct !== null && marketComparison?.cost_gap_pct !== undefined"
+                      size="x-small"
+                      variant="flat"
+                      :color="costGapColor"
+                      class="font-weight-bold mt-1"
+                    >
+                      {{ costGapLabel }}
+                    </VChip>
+                  </VCard>
+                </VCol>
+
+                <VCol cols="12" sm="6" md="3">
+                  <VCard variant="tonal" color="secondary" class="pa-2 rounded-lg h-100">
+                    <div class="text-caption font-weight-bold text-uppercase">Snapshot Mercado</div>
+                    <div class="text-subtitle-2 font-weight-black">
+                      {{ marketComparison?.market_min_usd !== null && marketComparison?.market_min_usd !== undefined ? `Mín ${formatPrice(marketComparison.market_min_usd, 'USD')}` : '—' }}
+                    </div>
+                    <div class="text-caption">
+                      <template v-if="marketComparison?.market_avg_usd !== null && marketComparison?.market_avg_usd !== undefined">
+                        Prom {{ formatPrice(marketComparison.market_avg_usd, 'USD') }} · {{ marketComparison.market_suppliers_count ?? 0 }} prov.
+                      </template>
+                      <template v-else>
+                        Sin snapshot semanal
+                      </template>
+                    </div>
+                  </VCard>
+                </VCol>
+              </VRow>
+
+              <div v-else class="pa-4 text-center text-caption text-medium-emphasis">
+                No hay datos suficientes de rentabilidad o droguerías para este producto.
+              </div>
+            </VCard>
+
             <VCard variant="flat" class="rounded-lg border shadow-sm bg-surface overflow-hidden">
               <div class="pa-3 border-b d-flex align-center justify-space-between">
                 <span class="text-xs font-weight-black uppercase">Últimos Cambios de Costo y P.V.P</span>
@@ -861,6 +1477,26 @@ const closeDialog = () => {
                 <VSkeletonLoader type="table-row-divider@4" />
               </div>
 
+              <VAlert
+                v-else-if="priceHistoryError"
+                type="error"
+                variant="tonal"
+                class="ma-3 rounded-lg"
+              >
+                <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                  <span>{{ priceHistoryError }}</span>
+                  <VBtn
+                    color="error"
+                    variant="flat"
+                    size="small"
+                    prepend-icon="tabler-refresh"
+                    @click="fetchPriceHistory"
+                  >
+                    Reintentar
+                  </VBtn>
+                </div>
+              </VAlert>
+
               <template v-else-if="priceHistory.length > 0">
                 <VRow
                   v-if="canViewCost && priceHistorySummary"
@@ -871,7 +1507,7 @@ const closeDialog = () => {
                     <VCard variant="tonal" color="success" class="pa-2 rounded-lg">
                       <div class="text-caption font-weight-bold text-uppercase">Costo más bajo</div>
                       <div class="text-subtitle-2 font-weight-black">
-                        {{ priceHistorySummary.lowest_cost ? formatPrice(priceHistorySummary.lowest_cost.cost) : '—' }}
+                        {{ priceHistorySummary.lowest_cost ? formatPriceWithCurrency(priceHistorySummary.lowest_cost.cost) : '—' }}
                       </div>
                       <div
                         v-if="priceHistorySummary.lowest_cost?.supplier_name"
@@ -886,7 +1522,7 @@ const closeDialog = () => {
                     <VCard variant="tonal" color="error" class="pa-2 rounded-lg">
                       <div class="text-caption font-weight-bold text-uppercase">Costo más alto</div>
                       <div class="text-subtitle-2 font-weight-black">
-                        {{ priceHistorySummary.highest_cost ? formatPrice(priceHistorySummary.highest_cost.cost) : '—' }}
+                        {{ priceHistorySummary.highest_cost ? formatPriceWithCurrency(priceHistorySummary.highest_cost.cost) : '—' }}
                       </div>
                       <div
                         v-if="priceHistorySummary.highest_cost?.supplier_name"
@@ -920,6 +1556,10 @@ const closeDialog = () => {
                       <th class="text-uppercase text-caption font-weight-black">Fecha</th>
                       <th class="text-uppercase text-caption font-weight-black">Proveedor</th>
                       <th v-if="canViewCost" class="text-uppercase text-caption font-weight-black text-end">Costo (Ant → Nvo)</th>
+                      <th v-if="canViewPrice" class="text-uppercase text-caption font-weight-black text-end">PVP (Ant → Nvo)</th>
+                      <th v-if="canViewCost && canViewPrice" class="text-uppercase text-caption font-weight-black text-end">Margen</th>
+                      <th class="text-uppercase text-caption font-weight-black">Origen</th>
+                      <th class="text-uppercase text-caption font-weight-black">Usuario</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -927,16 +1567,37 @@ const closeDialog = () => {
                       <td class="text-caption">{{ formatDateTime(entry.created_at) }}</td>
                       <td class="text-caption font-weight-bold">{{ entry.supplier_name || '—' }}</td>
                       <td v-if="canViewCost" class="text-end text-caption">
-                        <span>${{ Number(entry.old_unit_cost ?? 0).toFixed(2) }} → </span>
-                        <strong class="text-high-emphasis">${{ Number(entry.new_unit_cost ?? 0).toFixed(2) }}</strong>
+                        <span>{{ entry.old_unit_cost !== null ? formatPriceWithCurrency(entry.old_unit_cost) : '—' }} → </span>
+                        <strong class="text-high-emphasis">{{ entry.new_unit_cost !== null ? formatPriceWithCurrency(entry.new_unit_cost) : '—' }}</strong>
                         <span
-                          v-if="entry.cost_diff_pct !== null"
+                          v-if="entry.cost_diff_pct !== null && entry.cost_diff_pct !== undefined"
                           class="ms-1 text-super-xs font-weight-bold"
                           :class="entry.cost_diff_pct > 0 ? 'text-error' : (entry.cost_diff_pct < 0 ? 'text-success' : 'text-disabled')"
                         >
                           ({{ entry.cost_diff_pct > 0 ? '+' : '' }}{{ entry.cost_diff_pct }}%)
                         </span>
                       </td>
+                      <td v-if="canViewPrice" class="text-end text-caption">
+                        <span>{{ entry.old_sale_price !== null ? formatPriceWithCurrency(entry.old_sale_price) : '—' }} → </span>
+                        <strong class="text-high-emphasis">{{ entry.new_sale_price !== null ? formatPriceWithCurrency(entry.new_sale_price) : '—' }}</strong>
+                        <span
+                          v-if="entry.price_diff_pct !== null && entry.price_diff_pct !== undefined"
+                          class="ms-1 text-super-xs font-weight-bold"
+                          :class="entry.price_diff_pct > 0 ? 'text-primary' : (entry.price_diff_pct < 0 ? 'text-warning' : 'text-disabled')"
+                        >
+                          ({{ entry.price_diff_pct > 0 ? '+' : '' }}{{ entry.price_diff_pct }}%)
+                        </span>
+                      </td>
+                      <td v-if="canViewCost && canViewPrice" class="text-end text-caption">
+                        <span>{{ entry.margin_before !== null && entry.margin_before !== undefined ? `${entry.margin_before}%` : '—' }} → </span>
+                        <strong class="text-high-emphasis">{{ entry.margin_after !== null && entry.margin_after !== undefined ? `${entry.margin_after}%` : '—' }}</strong>
+                      </td>
+                      <td class="text-caption">
+                        <VChip size="x-small" color="secondary" variant="tonal" class="font-weight-bold">
+                          {{ sourceLabels[entry.source] || entry.source || 'Manual' }}
+                        </VChip>
+                      </td>
+                      <td class="text-caption text-medium-emphasis">{{ entry.user?.name || '—' }}</td>
                     </tr>
                   </tbody>
                 </VTable>
@@ -1035,15 +1696,15 @@ const closeDialog = () => {
 }
 
 .header-gradient {
-  background: linear-gradient(135deg, #7A0099 0%, #E20074 100%);
+  background: linear-gradient(135deg, rgb(var(--v-theme-secondary)) 0%, rgb(var(--v-theme-primary)) 100%);
 }
 
 .modal-avatar-icon {
-  color: #7A0099 !important;
+  color: rgb(var(--v-theme-secondary)) !important;
 }
 
 .bg-light {
-  background-color: #f8f9fa !important;
+  background-color: rgb(var(--v-theme-background)) !important;
 }
 
 .header-indicator {
@@ -1053,7 +1714,7 @@ const closeDialog = () => {
 }
 
 .header-indicator.primary {
-  background-color: #E20074;
+  background-color: rgb(var(--v-theme-primary));
 }
 
 .uppercase { text-transform: uppercase; }
@@ -1063,25 +1724,25 @@ const closeDialog = () => {
 .text-super-xs { font-size: 0.7rem; }
 
 :deep(.apexcharts-tooltip) {
-  background: #1e1e1e !important;
-  color: #ffffff !important;
-  border: 1px solid rgba(255, 255, 255, 0.1) !important;
-  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5) !important;
+  background: rgb(var(--v-theme-surface)) !important;
+  color: rgb(var(--v-theme-on-surface)) !important;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  box-shadow: 0 10px 15px -3px rgba(var(--v-shadow-key-umbra-opacity), 0.3) !important;
 }
 :deep(.apexcharts-tooltip-title) {
-  background: #2a2a2a !important;
-  color: #ffffff !important;
+  background: rgb(var(--v-theme-background)) !important;
+  color: rgb(var(--v-theme-on-surface)) !important;
   font-weight: bold !important;
 }
 :deep(.apexcharts-tooltip-text) {
-  color: #ffffff !important;
+  color: rgb(var(--v-theme-on-surface)) !important;
   font-weight: 600 !important;
 }
 :deep(.apexcharts-tooltip-series-group) {
-  background: #1e1e1e !important;
-  color: #ffffff !important;
+  background: rgb(var(--v-theme-surface)) !important;
+  color: rgb(var(--v-theme-on-surface)) !important;
 }
 :deep(.apexcharts-tooltip-y-value) {
-  color: #ffffff !important;
+  color: rgb(var(--v-theme-on-surface)) !important;
 }
 </style>
