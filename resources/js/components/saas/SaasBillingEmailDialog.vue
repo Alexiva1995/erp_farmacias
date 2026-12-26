@@ -45,9 +45,16 @@ const loadDefaultCopRate = async () => {
   isLoadingRate.value = true
   try {
     const { data } = await axios.get('/public/exchange-rates')
-    const rates = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : [])
-    const copRow = rates.find(r => String(r?.currency_code || r?.code || '').toUpperCase() === 'COP')
-    const systemRate = Number(copRow?.rate)
+    const rawList = Array.isArray(data)
+      ? data
+      : (Array.isArray(data?.data) ? data.data : (Array.isArray(data?.rates) ? data.rates : []))
+
+    // Tomar el registro más reciente de COP si el endpoint devuelve histórico
+    const copRows = rawList.filter(
+      r => String(r?.currency_code || r?.code || r?.currency || '').trim().toUpperCase() === 'COP',
+    )
+    const copRow = copRows.length > 0 ? copRows[copRows.length - 1] : null
+    const systemRate = Number(copRow?.rate ?? copRow?.value)
     if (Number.isFinite(systemRate) && systemRate > 0) {
       form.rate = systemRate
       return
@@ -117,17 +124,34 @@ const submit = async () => {
     persistent
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="rounded-xl">
-      <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-        <div class="d-flex align-center ga-2">
-          <VIcon icon="tabler-mail-forward" color="info" />
-          <span class="text-h6 font-weight-bold">Enviar Correo de Cobro</span>
+    <VCard class="rounded-xl overflow-hidden">
+      <div class="pa-5 d-flex align-center justify-space-between bg-surface">
+        <div class="d-flex align-center ga-3">
+          <VAvatar size="44" rounded="lg" color="info" variant="tonal">
+            <VIcon icon="tabler-mail-forward" size="24" />
+          </VAvatar>
+          <div>
+            <h3 class="text-h6 font-weight-bold text-high-emphasis mb-0">
+              Enviar Correo de Cobro
+            </h3>
+            <div class="text-caption text-medium-emphasis">
+              {{ form.company_name || 'Recordatorio de mensualidad SaaS' }}
+            </div>
+          </div>
         </div>
-        <VBtn icon="tabler-x" variant="text" size="small" :disabled="isSending" @click="close" />
-      </VCardTitle>
+        <VBtn
+          icon="tabler-x"
+          variant="tonal"
+          color="secondary"
+          size="small"
+          rounded="lg"
+          :disabled="isSending"
+          @click="close"
+        />
+      </div>
       <VDivider />
       <VCardText class="pa-5">
-        <VAlert type="info" variant="tonal" density="compact" class="mb-4">
+        <VAlert type="info" variant="tonal" density="compact" class="mb-4 rounded-lg">
           <strong>{{ form.company_name }}</strong> · Plan: <strong>{{ formatPlanLabel(form.plan) }}</strong> ·
           <strong>${{ Number(form.usd_amount).toFixed(2) }} USD</strong> · Vence: <strong>{{ form.billing_date || 'Sin definir' }}</strong>
         </VAlert>
@@ -165,18 +189,33 @@ const submit = async () => {
         </VRow>
       </VCardText>
       <VDivider />
-      <VCardActions class="pa-4 justify-end ga-2">
-        <VBtn variant="text" :disabled="isSending" @click="close">Cancelar</VBtn>
-        <VBtn
-          color="info"
-          variant="flat"
-          prepend-icon="tabler-send"
-          :loading="isSending"
-          :disabled="isSending || isLoadingRate"
-          @click="submit"
-        >
-          Enviar Correo
-        </VBtn>
+      <VCardActions class="pa-4">
+        <VRow dense class="w-100 ma-0">
+          <VCol cols="12" sm="5">
+            <VBtn
+              block
+              variant="outlined"
+              color="secondary"
+              :disabled="isSending"
+              @click="close"
+            >
+              Cancelar
+            </VBtn>
+          </VCol>
+          <VCol cols="12" sm="7">
+            <VBtn
+              block
+              color="primary"
+              variant="flat"
+              prepend-icon="tabler-send"
+              :loading="isSending"
+              :disabled="isSending || isLoadingRate"
+              @click="submit"
+            >
+              Enviar Correo
+            </VBtn>
+          </VCol>
+        </VRow>
       </VCardActions>
     </VCard>
   </VDialog>

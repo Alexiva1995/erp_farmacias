@@ -642,7 +642,7 @@ const openBillingEmailDialog = (invoice) => {
     company_name: tRaw.company_name || raw.company_name || tenantId,
     contact_email: tRaw.contact_email || raw.contact_email || '',
     plan: tRaw.plan || raw.plan_code || 'basic',
-    monthly_price: Number(raw.balance_usd ?? raw.total_usd ?? tRaw.monthly_price ?? 30),
+    monthly_price: Number(Number(raw.balance_usd || 0) > 0 ? raw.balance_usd : (raw.total_usd || tRaw.monthly_price || 30)),
     billing_date: raw.due_date || tRaw.billing_date || '',
   }
   isBillingEmailDialogOpen.value = true
