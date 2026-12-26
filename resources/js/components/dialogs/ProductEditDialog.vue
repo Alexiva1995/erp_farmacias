@@ -13,6 +13,7 @@ import ProductEditVariationsTab from "./product-edit/ProductEditVariationsTab.vu
 import ProductEditRelationsTab from "./product-edit/ProductEditRelationsTab.vue";
 import ProductCreateLaboratoryDialog from "./product-edit/ProductCreateLaboratoryDialog.vue";
 import ProductEcommercePreviewDialog from "./product-edit/ProductEcommercePreviewDialog.vue";
+import ProductBarcodeGate from "./product-edit/ProductBarcodeGate.vue";
 
 const { xs, smAndDown } = useDisplay();
 const brandingStore = useBrandingStore();
@@ -38,6 +39,7 @@ const emit = defineEmits([
   "save",
   "clearErrors",
   "laboratory-created",
+  "edit-existing",
 ]);
 
 const formData = ref({});
@@ -269,7 +271,92 @@ const onLaboratoryCreated = (lab) => {
 const isMasterSearching = ref(false);
 const masterFound = ref(false);
 const masterFoundProduct = ref(null);
+const barcodeGateCompleted = ref(false);
+const gateBarcode = ref("");
+const gateLookupStatus = ref("idle");
+const gateLookupProduct = ref(null);
+const gateErrorMessage = ref("");
 let barcodeSearchTimer = null;
+
+const showBarcodeGate = computed(
+  () => isNewProduct.value && !props.isMaster && !barcodeGateCompleted.value
+);
+
+const resetBarcodeGate = () => {
+  gateLookupStatus.value = "idle";
+  gateLookupProduct.value = null;
+  gateErrorMessage.value = "";
+};
+
+const normalizeCatalogName = (value) =>
+  String(value || "")
+    .trim()
+    .toLowerCase();
+
+const findCatalogItemId = (items, targetId, targetName) => {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  if (targetId !== null && targetId !== undefined && targetId !== "") {
+    const byId = items.find((item) => Number(item.id) === Number(targetId));
+    if (byId) return byId.id;
+  }
+  const normalized = normalizeCatalogName(targetName);
+  if (normalized) {
+    const byName = items.find((item) => normalizeCatalogName(item.name) === normalized);
+    if (byName) return byName.id;
+  }
+  return null;
+};
+
+const applyMasterProductToForm = (product, scannedBarcode = "") => {
+  if (!product) return;
+
+  const finalBarcode = String(scannedBarcode || product.barcode || formData.value.barcode || "").trim();
+  if (finalBarcode) {
+    formData.value.barcode = finalBarcode;
+  }
+  if (!formData.value.name || formData.value.name.trim() === "") {
+    formData.value.name = product.name || "";
+  }
+  if (!formData.value.active_ingredient && product.active_ingredient) {
+    formData.value.active_ingredient = product.active_ingredient;
+  }
+  if (!formData.value.presentation && product.presentation) {
+    formData.value.presentation = product.presentation;
+  }
+  if (!formData.value.unit_of_measure && product.unit_of_measure) {
+    formData.value.unit_of_measure = product.unit_of_measure;
+  }
+  if (!formData.value.description && product.description) {
+    formData.value.description = product.description;
+  }
+  if (!formData.value.photo_url && product.photo_url) {
+    formData.value.photo_url = product.photo_url;
+  }
+
+  const matchedLabId = findCatalogItemId(localLaboratories.value, product.laboratory_id, product.laboratory_name);
+  if (!formData.value.laboratory_id && matchedLabId) {
+    formData.value.laboratory_id = matchedLabId;
+  }
+
+  const matchedCatId = findCatalogItemId(props.categories, product.category_id, product.category_name);
+  if (!formData.value.category_id && matchedCatId) {
+    formData.value.category_id = matchedCatId;
+  }
+
+  const matchedOriginId = findCatalogItemId(props.origins, product.origin_id, product.origin_name);
+  if (!formData.value.origin_id && matchedOriginId) {
+    formData.value.origin_id = matchedOriginId;
+  }
+
+  if (product.psychotropic !== undefined && product.psychotropic !== null) {
+    formData.value.psychotropic = product.psychotropic ? 1 : 0;
+  }
+  if (product.iva !== undefined && product.iva !== null && Number(product.iva) > 0) {
+    formData.value.iva = 1;
+  }
+
+  formData.value.master_id = product.id;
+};
 
 const resetFormData = () => {
   formData.value = {
@@ -397,61 +484,123 @@ watch(
   { deep: true, immediate: true }
 );
 
-const checkBarcodeMasterCatalog = async (barcode) => {
-  if (!barcode || barcode.length < 4) {
+const checkBarcodeMasterCatalog = async (barcode, fromGate = false) => {
+  const cleanBarcode = String(barcode || "").trim();
+  const minLength = fromGate ? 3 : 4;
+  if (!cleanBarcode || cleanBarcode.length < minLength) {
     masterFound.value = false;
     masterFoundProduct.value = null;
+    if (fromGate) {
+      resetBarcodeGate();
+    }
     return;
   }
 
   isMasterSearching.value = true;
+  if (fromGate) {
+    gateErrorMessage.value = "";
+  }
+
   try {
-    const { data } = await axios.get("/master-products/search-barcode", {
-      params: { barcode: barcode.trim() },
+    const { data } = await axios.get("/catalog/master-lookup", {
+      params: { barcode: cleanBarcode },
     });
 
-    if (data.found && data.product) {
-      masterFound.value = true;
-      masterFoundProduct.value = data.product;
-
-      if (!formData.value.name || formData.value.name.trim() === "") {
-        formData.value.name = data.product.name;
-      }
-      if (!formData.value.active_ingredient && data.product.active_ingredient) {
-        formData.value.active_ingredient = data.product.active_ingredient;
-      }
-      if (!formData.value.presentation && data.product.presentation) {
-        formData.value.presentation = data.product.presentation;
-      }
-      if (!formData.value.unit_of_measure && data.product.unit_of_measure) {
-        formData.value.unit_of_measure = data.product.unit_of_measure;
-      }
-      if (!formData.value.description && data.product.description) {
-        formData.value.description = data.product.description;
-      }
-
-      formData.value.master_id = data.product.id;
-      toast.info(`${brandingStore.labels?.productSingular || "Producto"} homologado encontrado en el Catálogo Maestro (ID #${data.product.id})`);
-    } else {
+    if (data?.exists_locally && data?.product) {
       masterFound.value = false;
       masterFoundProduct.value = null;
       formData.value.master_id = null;
+
+      if (fromGate) {
+        gateLookupStatus.value = "found_local";
+        gateLookupProduct.value = data.product;
+      } else {
+        toast.warning(`El código ${cleanBarcode} ya está registrado en tu inventario (${data.product.name}).`);
+      }
+      return;
+    }
+
+    if (data?.found_in_master && data?.product) {
+      masterFound.value = true;
+      masterFoundProduct.value = data.product;
+
+      if (fromGate) {
+        gateLookupStatus.value = "found_master";
+        gateLookupProduct.value = data.product;
+      } else {
+        applyMasterProductToForm(data.product, cleanBarcode);
+        toast.info(`${brandingStore.labels?.productSingular || "Producto"} homologado encontrado en el Catálogo Maestro (ID #${data.product.id})`);
+      }
+      return;
+    }
+
+    masterFound.value = false;
+    masterFoundProduct.value = null;
+    formData.value.master_id = null;
+
+    if (fromGate) {
+      gateLookupStatus.value = "not_found";
+      gateLookupProduct.value = null;
     }
   } catch (error) {
     masterFound.value = false;
     masterFoundProduct.value = null;
+    if (fromGate) {
+      gateLookupStatus.value = "error";
+      gateLookupProduct.value = null;
+      gateErrorMessage.value = error?.response?.data?.message || "No se pudo consultar el Catálogo Maestro.";
+    }
   } finally {
     isMasterSearching.value = false;
   }
 };
 
+const handleGateSearch = (barcode) => {
+  gateBarcode.value = String(barcode || "").trim();
+  checkBarcodeMasterCatalog(gateBarcode.value, true);
+};
+
+const handleGateContinueMaster = (product) => {
+  const code = String(gateBarcode.value || product?.barcode || "").trim();
+  applyMasterProductToForm(product, code);
+  masterFound.value = true;
+  masterFoundProduct.value = product;
+  barcodeGateCompleted.value = true;
+};
+
+const handleGateContinueNew = (barcode) => {
+  const code = String(barcode || gateBarcode.value || "").trim();
+  if (code) {
+    formData.value.barcode = code;
+  }
+  formData.value.master_id = null;
+  masterFound.value = false;
+  masterFoundProduct.value = null;
+  barcodeGateCompleted.value = true;
+};
+
+const handleGateSkip = () => {
+  barcodeGateCompleted.value = true;
+};
+
+const handleGateEditExisting = (existingProduct) => {
+  if (!existingProduct?.id) return;
+  emit("edit-existing", existingProduct);
+};
+
+const reopenBarcodeGate = () => {
+  gateBarcode.value = formData.value.barcode || "";
+  resetBarcodeGate();
+  barcodeGateCompleted.value = false;
+};
+
 watch(
   () => formData.value.barcode,
   (newBarcode) => {
-    if (!isNewProduct.value) return;
+    if (!isNewProduct.value || showBarcodeGate.value) return;
     if (barcodeSearchTimer) clearTimeout(barcodeSearchTimer);
     barcodeSearchTimer = setTimeout(() => {
-      checkBarcodeMasterCatalog(newBarcode);
+      checkBarcodeMasterCatalog(newBarcode, false);
     }, 450);
   }
 );
@@ -477,15 +626,27 @@ watch(
   (newVal) => {
     if (newVal) {
       activeTab.value = 0;
+      resetBarcodeGate();
       if (!props.product || Object.keys(props.product).length === 0) {
         resetFormData();
-        if (props.prefillBarcode) {
-          formData.value.barcode = props.prefillBarcode;
-          checkBarcodeMasterCatalog(props.prefillBarcode);
-        }
-        if (props.prefillName) {
+        if (props.isMaster) {
+          barcodeGateCompleted.value = true;
+          gateBarcode.value = "";
+        } else if (props.prefillBarcode) {
+          gateBarcode.value = props.prefillBarcode;
+          barcodeGateCompleted.value = false;
+          checkBarcodeMasterCatalog(props.prefillBarcode, true);
+        } else if (props.prefillName) {
+          gateBarcode.value = "";
           formData.value.name = props.prefillName;
+          barcodeGateCompleted.value = true;
+        } else {
+          gateBarcode.value = "";
+          barcodeGateCompleted.value = false;
         }
+      } else {
+        barcodeGateCompleted.value = true;
+        gateBarcode.value = "";
       }
       fetchAllGroups();
     }
@@ -688,7 +849,13 @@ watch(
   { immediate: true },
 );
 
-onBeforeUnmount(revokeLocalObjectUrl);
+onBeforeUnmount(() => {
+  if (barcodeSearchTimer) {
+    clearTimeout(barcodeSearchTimer);
+    barcodeSearchTimer = null;
+  }
+  revokeLocalObjectUrl();
+});
 </script>
 
 <template>
@@ -747,6 +914,17 @@ onBeforeUnmount(revokeLocalObjectUrl);
 
           <VSpacer />
           <VBtn
+            v-if="isNewProduct && !props.isMaster && barcodeGateCompleted && !xs"
+            variant="tonal"
+            color="white"
+            size="small"
+            class="rounded-lg me-2 font-weight-bold text-none"
+            @click="reopenBarcodeGate"
+          >
+            <VIcon icon="tabler-scan" size="16" class="me-1" />
+            Escanear otro
+          </VBtn>
+          <VBtn
             icon="tabler-x"
             variant="tonal"
             color="white"
@@ -758,8 +936,26 @@ onBeforeUnmount(revokeLocalObjectUrl);
       </VCardTitle>
 
       <VCardText :class="['pa-0 bg-light d-flex flex-column flex-grow-1 overflow-hidden', xs ? 'overflow-y-auto' : 'justify-start']">
-        <!-- Pestañas -->
-        <VTabs
+        <!-- Paso inicial: escaneo de código de barras antes de abrir el formulario -->
+        <ProductBarcodeGate
+          v-if="showBarcodeGate"
+          v-model="gateBarcode"
+          :is-searching="isMasterSearching"
+          :lookup-status="gateLookupStatus"
+          :lookup-product="gateLookupProduct"
+          :error-message="gateErrorMessage"
+          :xs="xs"
+          @search="handleGateSearch"
+          @continue-master="handleGateContinueMaster"
+          @continue-new="handleGateContinueNew"
+          @edit-existing="handleGateEditExisting"
+          @skip="handleGateSkip"
+          @reset="resetBarcodeGate"
+        />
+
+        <template v-else>
+          <!-- Pestañas -->
+          <VTabs
           v-model="activeTab"
           grow
           color="primary"
@@ -962,9 +1158,10 @@ onBeforeUnmount(revokeLocalObjectUrl);
                 @group-selected="onGroupSelect"
                 @remove-group="removeGroup"
               />
-            </fieldset>
-          </VWindowItem>
-        </VWindow>
+              </fieldset>
+            </VWindowItem>
+          </VWindow>
+        </template>
       </VCardText>
 
       <VDivider />
@@ -985,7 +1182,7 @@ onBeforeUnmount(revokeLocalObjectUrl);
               Cancelar
             </VBtn>
           </div>
-          <div :class="smAndDown ? 'flex-grow-1' : ''">
+          <div v-if="!showBarcodeGate" :class="smAndDown ? 'flex-grow-1' : ''">
             <VBtn
               color="primary"
               variant="flat"

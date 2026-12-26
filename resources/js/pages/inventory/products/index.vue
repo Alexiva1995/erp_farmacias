@@ -410,6 +410,23 @@ const handleEditProduct = product => {
   isEditDialogVisible.value = true;
 };
 
+const handleEditExistingFromGate = async (existingProduct) => {
+  if (!existingProduct?.id) return;
+  const cached = products.value.find((p) => Number(p.id) === Number(existingProduct.id));
+  if (cached) {
+    handleEditProduct(cached);
+    return;
+  }
+
+  try {
+    const { data } = await axios.get(`/products/${existingProduct.id}`);
+    const fullProduct = data?.data || data || existingProduct;
+    handleEditProduct(fullProduct);
+  } catch (error) {
+    handleEditProduct(existingProduct);
+  }
+};
+
 const handleCreateFromSearch = (term) => {
   if (!canCreate.value) return;
   const clean = String(term || "").trim();
@@ -790,6 +807,7 @@ const handleSort = sortOptions => {
       @save="handleSaveProduct"
       @clear-errors="clearFormErrors"
       @laboratory-created="handleLaboratoryCreated"
+      @edit-existing="handleEditExistingFromGate"
     />
 
     <ProductStatsDialog
