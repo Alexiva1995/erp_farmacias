@@ -115,6 +115,7 @@ class MasterLaboratoryDeduplicationService
         $canonicalGroupsForFuzzy = [];
 
         foreach ($groupsByKey as $canonicalKey => $members) {
+            $canonicalKey = (string) $canonicalKey;
             // Ordenar para elegir ganador: más productos -> nombre más corto/limpio -> ID más bajo
             usort($members, static function (array $a, array $b): int {
                 if ($a['products_count'] !== $b['products_count']) {
@@ -589,23 +590,25 @@ class MasterLaboratoryDeduplicationService
 
         for ($i = 0; $i < $count; $i++) {
             $a = $groups[$i];
-            if (mb_strlen($a['key']) < 5) {
+            $keyA = (string) ($a['key'] ?? '');
+            if (mb_strlen($keyA) < 5) {
                 continue;
             }
 
             for ($j = $i + 1; $j < $count; $j++) {
                 $b = $groups[$j];
-                if (mb_strlen($b['key']) < 5) {
+                $keyB = (string) ($b['key'] ?? '');
+                if (mb_strlen($keyB) < 5) {
                     continue;
                 }
 
-                $lenDiff = abs(mb_strlen($a['key']) - mb_strlen($b['key']));
+                $lenDiff = abs(mb_strlen($keyA) - mb_strlen($keyB));
                 if ($lenDiff > 2) {
                     continue;
                 }
 
-                $distance = levenshtein($a['key'], $b['key']);
-                $maxDist = max(mb_strlen($a['key']), mb_strlen($b['key'])) >= 9 ? 2 : 1;
+                $distance = levenshtein($keyA, $keyB);
+                $maxDist = max(mb_strlen($keyA), mb_strlen($keyB)) >= 9 ? 2 : 1;
 
                 if ($distance > 0 && $distance <= $maxDist) {
                     $candidates[] = [

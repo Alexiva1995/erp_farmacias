@@ -146,13 +146,14 @@ class SaasSellerService implements SaasSellerServiceInterface
      */
     protected function ensureAsesorComercialRoleExists(): void
     {
-        $conn = (new User())->getConnectionName();
-        $schema = $conn ? Schema::connection($conn) : Schema::getFacadeRoot();
+        $conn = (new User())->getConnectionName() ?: DB::getDefaultConnection();
+        $db = DB::connection($conn);
+        $schema = $db->getSchemaBuilder();
+
         if (!$schema->hasTable('roles')) {
             return;
         }
 
-        $db = $conn ? DB::connection($conn) : DB::connection();
         $roleId = RoleEnum::ASESOR_COMERCIAL->value;
         if (!$db->table('roles')->where('id', $roleId)->exists()) {
             $payload = [
@@ -164,7 +165,7 @@ class SaasSellerService implements SaasSellerServiceInterface
             if ($schema->hasColumn('roles', 'menu_permissions')) {
                 $payload['menu_permissions'] = null;
             }
-            $db->table('roles')->insert($payload);
+            $db->table('roles')->insertOrIgnore($payload);
         }
     }
 
