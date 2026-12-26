@@ -138,29 +138,40 @@ class TenantProvisioningService
                 ? \Illuminate\Support\Facades\Hash::make($rawPassword)
                 : $rawPassword;
 
+            $hasRequire2faColumn = \Illuminate\Support\Facades\Schema::hasColumn('users', 'require_2fa');
+            $adminPayload = [
+                'email'         => $adminEmail,
+                'password_hash' => $hashedPassword,
+                'role_id'       => 1, // Rol Admin
+                'is_active'     => true,
+                'token_login'   => null,
+            ];
+            if ($hasRequire2faColumn) {
+                // El administrador inicial aprovisionado no debe exigir 2FA al iniciar sesión
+                $adminPayload['require_2fa'] = false;
+            }
+
             try {
                 User::updateOrCreate(
                     ['username' => $adminUsername],
-                    [
-                        'email'         => $adminEmail,
-                        'password_hash' => $hashedPassword,
-                        'role_id'       => 1, // Rol Admin
-                        'is_active'     => true,
-                        'token_login'   => null,
-                    ]
+                    $adminPayload
                 );
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning("Error creando usuario admin con Eloquent en {$data['tenant_id']}: " . $e->getMessage());
+                $fallbackAdminPayload = [
+                    'email'         => $adminEmail,
+                    'password_hash' => $hashedPassword,
+                    'role_id'       => 1,
+                    'is_active'     => 1,
+                    'created_at'    => now(),
+                    'updated_at'    => now(),
+                ];
+                if ($hasRequire2faColumn) {
+                    $fallbackAdminPayload['require_2fa'] = false;
+                }
                 \Illuminate\Support\Facades\DB::table('users')->updateOrInsert(
                     ['username' => $adminUsername],
-                    [
-                        'email'         => $adminEmail,
-                        'password_hash' => $hashedPassword,
-                        'role_id'       => 1,
-                        'is_active'     => 1,
-                        'created_at'    => now(),
-                        'updated_at'    => now(),
-                    ]
+                    $fallbackAdminPayload
                 );
             }
 
