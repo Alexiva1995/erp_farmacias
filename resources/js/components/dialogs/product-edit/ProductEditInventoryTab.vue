@@ -1,5 +1,5 @@
 <script setup>
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductPermissions } from "@/composables/useProductPermissions";
@@ -23,6 +23,53 @@ const showLocations = computed(() => brandingStore.settings?.enable_locations !=
 const showExpirations = computed(() => brandingStore.settings?.enable_expirations !== false);
 
 const fractionUnitSuggestions = ["Blíster", "Sobre", "Ampolla", "Unidad"];
+const purchaseUnitSuggestions = ["Bulto", "Caja", "Paquete", "Display"];
+
+const buysInBulk = ref(false);
+
+watch(
+  () => props.formData,
+  (fd) => {
+    buysInBulk.value = Number(fd?.units_per_inner_pack) > 1;
+  },
+  { immediate: true }
+);
+
+const onBulkToggle = (enabled) => {
+  buysInBulk.value = Boolean(enabled);
+  if (!buysInBulk.value) {
+    props.formData.units_per_inner_pack = 1;
+    props.formData.purchase_unit_name = "Unidad";
+  } else {
+    if (!props.formData.units_per_inner_pack || Number(props.formData.units_per_inner_pack) <= 1) {
+      props.formData.units_per_inner_pack = 2;
+    }
+    if (!props.formData.purchase_unit_name || props.formData.purchase_unit_name === "Unidad") {
+      props.formData.purchase_unit_name = "Bulto";
+    }
+  }
+};
+
+// Resumen en vivo de los 3 niveles: Empaque de compra → Unidad base de stock/lote → Fracción de venta
+const unitChainSummary = computed(() => {
+  const hasBulk = buysInBulk.value && Number(props.formData.units_per_inner_pack) > 1;
+  const hasFraction = Boolean(props.formData.allow_fractional_sale) && Number(props.formData.fractions_per_box) >= 2;
+  if (!hasBulk && !hasFraction) return null;
+
+  const purchaseUnit = props.formData.purchase_unit_name || "Bulto";
+  const innerUnits = Number(props.formData.units_per_inner_pack) || 1;
+  const fractionUnit = props.formData.fraction_unit_name || "fracciones";
+  const fractionsPerBase = Number(props.formData.fractions_per_box) || 1;
+
+  if (hasBulk && hasFraction) {
+    const totalFractions = Number((innerUnits * fractionsPerBase).toFixed(4));
+    return `1 ${purchaseUnit} = ${innerUnits} unidades base = ${totalFractions} ${fractionUnit}`;
+  }
+  if (hasBulk) {
+    return `1 ${purchaseUnit} = ${innerUnits} unidades base (stock/lote)`;
+  }
+  return `1 unidad base (stock/lote) = ${fractionsPerBase} ${fractionUnit}`;
+});
 
 const suggestedFractionPrice = computed(() => {
   const salePrice = Number(props.formData.sale_price);
@@ -589,8 +636,74 @@ watch(
             </VCol>
 
             <VCol v-if="isPharmacy" cols="12" class="mt-2">
-              <div class="pa-3 bg-light rounded-xl border-dashed-2">
+              <div class="pa-3 bg-light rounded-xl border-dashed-2 d-flex flex-column gap-3">
                 <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                  <div class="d-flex align-center gap-2">
+                    <VIcon icon="tabler-packages" size="18" color="primary" />
+                    <span class="text-caption font-weight-black text-high-emphasis uppercase letter-spacing-1">
+                      Empaque de Compra, Stock Base y Venta Fraccionada
+                    </span>
+                  </div>
+                  <VChip
+                    v-if="unitChainSummary"
+                    size="x-small"
+                    color="info"
+                    variant="tonal"
+                    class="font-weight-bold"
+                  >
+                    {{ unitChainSummary }}
+                  </VChip>
+                </div>
+
+                <!-- Nivel 1: Empaque de compra (entrada → unidad base) -->
+                <div>
+                  <VSwitch
+                    :model-value="buysInBulk"
+                    label="Compra por caja, bulto o paquete"
+                    :disabled="!canEdit"
+                    color="primary"
+                    density="compact"
+                    hide-details
+                    class="font-weight-black"
+                    @update:model-value="onBulkToggle"
+                  />
+                  <VRow v-if="buysInBulk" dense class="mt-2">
+                    <VCol cols="12" sm="6">
+                      <VCombobox
+                        v-model="formData.purchase_unit_name"
+                        :items="purchaseUnitSuggestions"
+                        label="Empaque de compra"
+                        placeholder="Ej: Bulto, Caja, Paquete"
+                        variant="outlined"
+                        density="compact"
+                        :disabled="!canEdit"
+                        :error-messages="formErrors.purchase_unit_name"
+                        class="bg-surface rounded-lg font-weight-bold"
+                        hide-details="auto"
+                      />
+                    </VCol>
+                    <VCol cols="12" sm="6">
+                      <VTextField
+                        v-model.number="formData.units_per_inner_pack"
+                        label="Unidades base que trae"
+                        type="number"
+                        step="any"
+                        min="2"
+                        variant="outlined"
+                        density="compact"
+                        :disabled="!canEdit"
+                        :error-messages="formErrors.units_per_inner_pack"
+                        class="bg-surface rounded-lg font-weight-bold"
+                        hide-details="auto"
+                      />
+                    </VCol>
+                  </VRow>
+                </div>
+
+                <VDivider />
+
+                <!-- Nivel 3: Venta fraccionada (unidad base → fracción de venta) -->
+                <div>
                   <VSwitch
                     v-model="formData.allow_fractional_sale"
                     label="Permitir venta fraccionada / por blíster"
@@ -602,77 +715,72 @@ watch(
                     hide-details
                     class="font-weight-black"
                   />
-                  <VChip
-                    v-if="formData.allow_fractional_sale && Number(formData.fractions_per_box) >= 2"
-                    size="x-small"
-                    color="info"
-                    variant="tonal"
-                    class="font-weight-bold"
-                  >
-                    1 caja = {{ formData.fractions_per_box }} {{ formData.fraction_unit_name || 'fracciones' }} (listo para IA/crónicos)
-                  </VChip>
+
+                  <VRow v-if="formData.allow_fractional_sale" dense class="mt-2">
+                    <VCol cols="12" sm="4">
+                      <VCombobox
+                        v-model="formData.fraction_unit_name"
+                        :items="fractionUnitSuggestions"
+                        label="Unidad de fracción"
+                        placeholder="Ej: Blíster, Sobre"
+                        variant="outlined"
+                        density="compact"
+                        :disabled="!canEdit"
+                        :error-messages="formErrors.fraction_unit_name"
+                        class="bg-surface rounded-lg font-weight-bold"
+                        hide-details="auto"
+                      />
+                    </VCol>
+                    <VCol cols="12" sm="4">
+                      <VTextField
+                        v-model.number="formData.fractions_per_box"
+                        label="Fracciones por unidad base"
+                        type="number"
+                        min="2"
+                        max="1000"
+                        variant="outlined"
+                        density="compact"
+                        :disabled="!canEdit"
+                        :error-messages="formErrors.fractions_per_box"
+                        class="bg-surface rounded-lg font-weight-bold"
+                        hide-details="auto"
+                      />
+                    </VCol>
+                    <VCol cols="12" sm="4">
+                      <VTextField
+                        v-model="formData.fraction_sale_price"
+                        label="Precio por fracción"
+                        type="number"
+                        step="any"
+                        min="0"
+                        prefix="$"
+                        variant="outlined"
+                        density="compact"
+                        :readonly="!canEditPrice"
+                        :error-messages="formErrors.fraction_sale_price"
+                        :hint="suggestedFractionPrice !== null ? `Sugerido: $${suggestedFractionPrice}` : undefined"
+                        :persistent-hint="suggestedFractionPrice !== null"
+                        class="bg-surface rounded-lg font-weight-bold"
+                        hide-details="auto"
+                      >
+                        <template v-if="suggestedFractionPrice !== null && canEditPrice" #append-inner>
+                          <VBtn
+                            icon="tabler-wand"
+                            variant="text"
+                            size="x-small"
+                            color="primary"
+                            title="Aplicar precio sugerido"
+                            @click="applySuggestedFractionPrice"
+                          />
+                        </template>
+                      </VTextField>
+                    </VCol>
+                  </VRow>
                 </div>
 
-                <VRow v-if="formData.allow_fractional_sale" dense class="mt-3">
-                  <VCol cols="12" sm="4">
-                    <VCombobox
-                      v-model="formData.fraction_unit_name"
-                      :items="fractionUnitSuggestions"
-                      label="Unidad de fracción"
-                      placeholder="Ej: Blíster, Sobre"
-                      variant="outlined"
-                      density="compact"
-                      :disabled="!canEdit"
-                      :error-messages="formErrors.fraction_unit_name"
-                      class="bg-surface rounded-lg font-weight-bold"
-                      hide-details="auto"
-                    />
-                  </VCol>
-                  <VCol cols="12" sm="4">
-                    <VTextField
-                      v-model.number="formData.fractions_per_box"
-                      label="Fracciones por caja"
-                      type="number"
-                      min="2"
-                      max="1000"
-                      variant="outlined"
-                      density="compact"
-                      :disabled="!canEdit"
-                      :error-messages="formErrors.fractions_per_box"
-                      class="bg-surface rounded-lg font-weight-bold"
-                      hide-details="auto"
-                    />
-                  </VCol>
-                  <VCol cols="12" sm="4">
-                    <VTextField
-                      v-model="formData.fraction_sale_price"
-                      label="Precio por fracción"
-                      type="number"
-                      step="any"
-                      min="0"
-                      prefix="$"
-                      variant="outlined"
-                      density="compact"
-                      :readonly="!canEditPrice"
-                      :error-messages="formErrors.fraction_sale_price"
-                      :hint="suggestedFractionPrice !== null ? `Sugerido: $${suggestedFractionPrice}` : undefined"
-                      :persistent-hint="suggestedFractionPrice !== null"
-                      class="bg-surface rounded-lg font-weight-bold"
-                      hide-details="auto"
-                    >
-                      <template v-if="suggestedFractionPrice !== null && canEditPrice" #append-inner>
-                        <VBtn
-                          icon="tabler-wand"
-                          variant="text"
-                          size="x-small"
-                          color="primary"
-                          title="Aplicar precio sugerido"
-                          @click="applySuggestedFractionPrice"
-                        />
-                      </template>
-                    </VTextField>
-                  </VCol>
-                </VRow>
+                <span class="text-caption text-medium-emphasis">
+                  El inventario y los lotes siempre se controlan en la <strong>unidad base</strong>.
+                </span>
               </div>
             </VCol>
           </template>

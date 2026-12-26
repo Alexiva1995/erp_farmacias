@@ -575,8 +575,8 @@ watch(
                 </div>
               </VCol>
             </template>
-            <!-- Empaque de compra opcional (Farmacia / Minimarket) -->
-            <VCol v-if="(isPharmacy || isMiniMarket) && section !== 'units'" cols="12" class="mt-1">
+            <!-- Empaque de compra opcional (Minimarket) -->
+            <VCol v-if="isMiniMarket && section !== 'units'" cols="12" class="mt-1">
               <div class="pa-3 rounded-lg border d-flex flex-column gap-2">
                 <VSwitch
                   :model-value="buysInBulk"
