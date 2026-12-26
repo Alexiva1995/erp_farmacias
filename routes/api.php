@@ -966,6 +966,19 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
         Route::post('/images/reset-cycle', [\App\Http\Controllers\Api\MasterNormalizationController::class, 'resetImageCycle']);
         Route::post('/names/standardize-batch', [\App\Http\Controllers\Api\MasterNormalizationController::class, 'runNameBatch']);
     });
+    Route::prefix('master-catalog/laboratories')->middleware('master_context')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'index']);
+        Route::get('/all', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'all']);
+        Route::get('/groups', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'groups']);
+        Route::post('/', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'store']);
+        Route::post('/groups', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'storeGroup']);
+        Route::delete('/groups/{id}', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'destroyGroup'])->whereNumber('id');
+        Route::post('/duplicates/analyze', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'analyzeDuplicates']);
+        Route::post('/merge', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'merge']);
+        Route::post('/purge-empty', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'purgeEmpty']);
+        Route::get('/{id}', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'show'])->whereNumber('id');
+        Route::delete('/{id}', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'destroy'])->whereNumber('id');
+    });
     Route::prefix('master-catalog/change-requests')->middleware('master_context')->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'index'])
             ->middleware('can:viewAny,App\Models\MasterProductChangeRequest');

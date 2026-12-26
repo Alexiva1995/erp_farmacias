@@ -71,7 +71,7 @@ class Laboratory extends Model
 
     public function suppliers(): BelongsToMany
     {
-        return $this->belongsToMany(Supplier::class, 'suppliers_laboratories');
+        return $this->belongsToMany(Supplier::class, 'supplier_laboratories');
     }
 
     public function supplierLinks(): HasMany

@@ -112,7 +112,7 @@ class Supplier extends Model
 
     public function laboratories(): BelongsToMany
     {
-        return $this->belongsToMany(Laboratory::class, 'suppliers_laboratories');
+        return $this->belongsToMany(Laboratory::class, 'supplier_laboratories');
     }
 
     public function autoOrders()

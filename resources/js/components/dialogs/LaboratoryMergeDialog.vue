@@ -20,6 +20,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  mergeEndpoint: {
+    type: String,
+    default: '/inventory/laboratories-manage/merge',
+  },
 })
 
 const emit = defineEmits(['update:isDialogVisible', 'merged'])
@@ -104,7 +108,7 @@ const handleMerge = async () => {
 
   isSubmitting.value = true
   try {
-    const response = await axios.post('/inventory/laboratories-manage/merge', {
+    const response = await axios.post(props.mergeEndpoint, {
       target_laboratory_id: targetLaboratoryId.value,
       source_laboratory_ids: sourceLaboratoryIds.value,
     })
