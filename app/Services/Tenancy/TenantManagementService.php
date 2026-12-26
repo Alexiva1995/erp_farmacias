@@ -61,16 +61,27 @@ class TenantManagementService
             $prefix = (string) config('tenancy.database.prefix', 'tovaerp_tenant_');
             $rawDatabases = collect(DB::connection($centralConn)->select('SHOW DATABASES'))->pluck('Database')->values();
 
+            // Excluir bases centrales/maestras y no comerciales para no listarlas como sin vincular
+            $centralDb = strtolower((string) config("database.connections.{$centralConn}.database", ''));
+            $excludedDbs = array_values(array_unique(array_filter(array_merge(
+                [$centralDb, 'tovaerp_master', 'tovaerp_central', 'information_schema', 'mysql', 'performance_schema', 'sys'],
+                array_map('strtolower', (array) config('saas.excluded_databases', []))
+            ))));
+
             // Filtrar bases de datos sospechosas de tenants del ERP
-            $tenantDatabases = $rawDatabases->filter(function (string $dbName) use ($prefix, $registeredDbNames): bool {
+            $tenantDatabases = $rawDatabases->filter(function (string $dbName) use ($prefix, $registeredDbNames, $excludedDbs): bool {
                 $lower = strtolower($dbName);
+                if (in_array($lower, $excludedDbs, true)) {
+                    return false;
+                }
+
                 return str_starts_with($lower, strtolower($prefix))
                     || str_starts_with($lower, 'tovaerp_')
                     || str_contains($lower, 'tenant')
                     || in_array($lower, $registeredDbNames, true);
             });
 
-            // 3. Agregar como elementos virtuales las bases de datos huérfanas
+            // 3. Agregar como elementos virtuales las bases de datos sin vincular
             foreach ($tenantDatabases as $dbName) {
                 if (!in_array(strtolower($dbName), $registeredDbNames, true)) {
                     // Deducir un identificador limpio
@@ -80,7 +91,7 @@ class TenantManagementService
 
                     $result[] = [
                         'id' => $cleanId,
-                        'company_name' => "BD Huérfana ({$dbName})",
+                        'company_name' => "Base sin vincular ({$dbName})",
                         'database' => $dbName,
                         'vertical' => 'orphan',
                         'is_orphan' => true,
@@ -252,7 +263,18 @@ class TenantManagementService
             ['domain' => $domain]
         );
 
-        // 3. Ejecutar migraciones pendientes en la base de datos vinculada
+        // 3. Sincronizar suscripción SaaS inmediatamente en la BD central
+        try {
+            $tenant->load('domains');
+            app(\App\Contracts\Tenancy\SaasSubscriptionServiceInterface::class)->syncTenantSubscription($tenant, [
+                'domain' => $domain,
+                'vertical' => $vertical,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning("Advertencia al sincronizar suscripción de '{$tenant->id}': " . $e->getMessage());
+        }
+
+        // 4. Ejecutar migraciones pendientes en la base de datos vinculada
         try {
             \Illuminate\Support\Facades\Artisan::call('tenants:migrate', [
                 '--tenants' => [$tenant->id],
@@ -265,7 +287,7 @@ class TenantManagementService
         return [
             'success' => true,
             'message' => "La empresa '{$companyName}' fue vinculada exitosamente a la base de datos '{$dbName}'.",
-            'tenant' => (new TenantResource($tenant))->resolve(),
+            'tenant' => (new TenantResource($tenant->fresh(['domains', 'subscription'])))->resolve(),
         ];
     }
 
@@ -368,6 +390,18 @@ class TenantManagementService
             Log::warning("Error sincronizando suscripción de tenant externo {$tenant->id}: " . $e->getMessage());
         }
 
+        // Registrar trazabilidad si se asignó vendedor en alta de tenant externo
+        if (!$tenant->isMaster() && $tenant->seller_id !== null) {
+            $this->recordSellerAssignment(
+                (string) $tenant->id,
+                null,
+                (int) $tenant->seller_id,
+                !empty($data['seller_assignment_reason'])
+                    ? (string) $data['seller_assignment_reason']
+                    : 'Asignación inicial en alta de empresa externa'
+            );
+        }
+
         return $tenant;
     }
 
@@ -380,6 +414,10 @@ class TenantManagementService
     public function updateTenantBilling(string $id, array $data): Tenant
     {
         $tenant = Tenant::with('domains')->findOrFail($id);
+        $previousSellerId = $tenant->seller_id ? (int) $tenant->seller_id : null;
+        $sellerFieldProvided = array_key_exists('seller_id', $data);
+        $newSellerId = $previousSellerId;
+
         $tenant->plan = (string) $data['plan'];
         $tenant->plan_id = (string) $data['plan'];
         $tenant->monthly_price = (float) $data['monthly_price'];
@@ -390,8 +428,16 @@ class TenantManagementService
         if (isset($data['can_create_branches'])) {
             $tenant->can_create_branches = (bool) $data['can_create_branches'];
         }
-        if (array_key_exists('seller_id', $data)) {
-            $tenant->seller_id = !empty($data['seller_id']) ? (int) $data['seller_id'] : null;
+        if ($sellerFieldProvided) {
+            $newSellerId = !empty($data['seller_id']) ? (int) $data['seller_id'] : null;
+            if ($tenant->isMaster() && $newSellerId !== null) {
+                throw new \DomainException('El Tenant Maestro no puede ser asignado a un vendedor ni a una cartera comercial.');
+            }
+            $tenant->seller_id = $newSellerId;
+            if ($newSellerId === null) {
+                // Limpiar seller_name al desasignar vendedor
+                $data['seller_name'] = null;
+            }
         }
         if (isset($data['status'])) {
             $statusEnum = \App\Enums\SaasSubscriptionStatusEnum::tryFrom((string) $data['status']);
@@ -409,6 +455,47 @@ class TenantManagementService
 
         app(\App\Contracts\Tenancy\SaasSubscriptionServiceInterface::class)->syncTenantSubscription($tenant, $data);
 
+        if (!$tenant->isMaster() && $sellerFieldProvided && $previousSellerId !== $newSellerId) {
+            $this->recordSellerAssignment(
+                (string) $tenant->id,
+                $previousSellerId,
+                $newSellerId,
+                !empty($data['seller_assignment_reason'])
+                    ? (string) $data['seller_assignment_reason']
+                    : 'Actualización desde facturación de empresa'
+            );
+        }
+
         return $tenant;
+    }
+
+    /**
+     * Registra en la tabla central saas_seller_assignments cualquier cambio de vendedor.
+     */
+    protected function recordSellerAssignment(
+        string $tenantId,
+        ?int $previousSellerId,
+        ?int $newSellerId,
+        string $reason
+    ): void {
+        try {
+            $centralConn = $this->centralConnection();
+            if (!Schema::connection($centralConn)->hasTable('saas_seller_assignments')) {
+                return;
+            }
+
+            $actor = auth()->user();
+            \App\Models\SaasSellerAssignment::create([
+                'tenant_id' => $tenantId,
+                'previous_seller_id' => $previousSellerId,
+                'new_seller_id' => $newSellerId,
+                'reason' => $reason,
+                'assigned_by' => $actor?->id ? (int) $actor->id : null,
+                'assigned_by_name' => $actor?->username ?? $actor?->name ?? $actor?->email ?? 'Sistema',
+                'assigned_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning("Error registrando asignación de vendedor para tenant {$tenantId}: " . $e->getMessage());
+        }
     }
 }

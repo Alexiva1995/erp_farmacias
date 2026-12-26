@@ -2,6 +2,8 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
+import SaasCompensationConfigDialog from '@/components/saas/SaasCompensationConfigDialog.vue'
+import SaasCompensationRulesFields from '@/components/saas/SaasCompensationRulesFields.vue'
 
 const props = defineProps({
   tenants: {
@@ -14,17 +16,70 @@ const emit = defineEmits(['updated', 'sellers-loaded'])
 
 const activeSubTab = ref('directory')
 
-// Directorio de vendedores
+// Directorio de vendedores (paginación server-side)
 const sellers = ref([])
+const sellerTotal = ref(0)
+const sellerPage = ref(1)
+const sellerPerPage = ref(25)
 const isLoadingSellers = ref(false)
 const sellerSearch = ref('')
 const sellerActiveFilter = ref('all')
 
+const itemsPerPageOptions = [
+  { value: 15, title: '15' },
+  { value: 25, title: '25' },
+  { value: 50, title: '50' },
+  { value: 100, title: '100' },
+]
+
+// Configurador global de compensación
+const isCompensationConfigOpen = ref(false)
+const globalCompensationRules = ref(null)
+
+// Usuarios disponibles para vincular
+const availableUsers = ref([])
+const isLoadingUsers = ref(false)
+
+// Contraseña generada (copia única)
+const isPasswordModalOpen = ref(false)
+const generatedCredentials = reactive({
+  name: '',
+  email: '',
+  username: '',
+  password: '',
+})
+
+// Modal de estimación de compensación por vendedor
+const isSummaryDialogOpen = ref(false)
+const isLoadingSummary = ref(false)
+const summaryData = ref(null)
+
 // Modal CRUD de vendedor
 const isSellerDialogOpen = ref(false)
 const isSavingSeller = ref(false)
+const isResettingPassword = ref(false)
 const editingSellerId = ref(null)
+const editingAccessUser = ref(null)
 const sellerErrors = ref({})
+
+const cloneDefaultRules = (source = null) => {
+  const base = source || globalCompensationRules.value || {
+    closing: { enabled: true, type: 'percentage', value: 50 },
+    recurring: { enabled: true, base_rate_percent: 15, tiers: [{ min_active_clients: 20, rate_percent: 20 }] },
+    milestones: { enabled: true, every_n_active_clients: 10, bonus_usd: 100, bonus_mode: 'per_milestone', max_milestones: null },
+    per_diem: { enabled: false, daily_amount_usd: 0, min_validated_visits: 5, min_active_clients_to_activate: 0, activation_condition: '' },
+  }
+  return {
+    closing: { ...(base.closing || {}) },
+    recurring: {
+      ...(base.recurring || {}),
+      tiers: Array.isArray(base.recurring?.tiers) ? base.recurring.tiers.map(t => ({ ...t })) : [],
+    },
+    milestones: { ...(base.milestones || {}) },
+    per_diem: { ...(base.per_diem || {}) },
+  }
+}
+
 const sellerForm = reactive({
   code: '',
   name: '',
@@ -35,6 +90,15 @@ const sellerForm = reactive({
   monthly_goal_usd: 0,
   is_active: true,
   notes: '',
+  access_mode: 'none',
+  access_enabled: false,
+  user_id: null,
+  access_username: '',
+  access_email: '',
+  generate_password: true,
+  access_password: '',
+  use_custom_compensation: false,
+  compensation_rules: cloneDefaultRules(),
 })
 
 // Cartera asignada por vendedor
@@ -53,8 +117,11 @@ const assignForm = reactive({
   reason: '',
 })
 
-// Historial de reasignaciones
+// Historial de reasignaciones (paginación server-side)
 const assignments = ref([])
+const assignmentTotal = ref(0)
+const assignmentPage = ref(1)
+const assignmentPerPage = ref(25)
 const isLoadingAssignments = ref(false)
 const historyTenantFilter = ref(null)
 const historySellerFilter = ref(null)
@@ -62,11 +129,19 @@ const historySellerFilter = ref(null)
 const commissionTypeOptions = [
   { title: 'Porcentaje sobre cobros (%)', value: 'percentage' },
   { title: 'Monto fijo por periodo (USD)', value: 'fixed' },
+  { title: 'Alianza Comercial (Escalonado por Cartera)', value: 'tiered_portfolio' },
+]
+
+const accessModeOptions = [
+  { title: 'Sin usuario de acceso', value: 'none' },
+  { title: 'Crear nuevo usuario de acceso', value: 'create' },
+  { title: 'Vincular usuario existente', value: 'link' },
 ]
 
 const sellerHeaders = [
   { title: 'Código', key: 'code', sortable: true },
   { title: 'Vendedor', key: 'name', sortable: true },
+  { title: 'Acceso', key: 'access_enabled', align: 'center', sortable: false },
   { title: 'Comisión', key: 'commission_value', sortable: false },
   { title: 'Meta Mensual', key: 'monthly_goal_usd', align: 'end', sortable: true },
   { title: 'Cartera', key: 'tenants_count', align: 'center', sortable: true },
@@ -109,8 +184,33 @@ const sellerSelectItems = computed(() =>
   })),
 )
 
+const availableUserItems = computed(() =>
+  availableUsers.value.map(u => ({
+    title: `${u.username} (${u.email || 'sin correo'})`,
+    value: u.id,
+  })),
+)
+
 const formatUsd = (val) =>
   `$${Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+const formatPlanLabel = (planCode) => {
+  const normalized = String(planCode || 'basic').toLowerCase()
+  if (normalized === 'basic' || normalized === 'esencial') return 'Esencial'
+  if (normalized === 'pro') return 'Pro'
+  return planCode
+}
+
+const formatVerticalLabel = (vertical) => {
+  const map = {
+    pharmacy: 'Farmacia',
+    restaurant: 'Restaurante',
+    minimarket: 'Minimarket',
+    sports_rental: 'Alquiler Deportivo',
+    saas_admin: 'Consola SaaS',
+  }
+  return map[vertical] || 'Farmacia'
+}
 
 const formatDateTime = (iso) => {
   if (!iso) return '—'
@@ -119,16 +219,57 @@ const formatDateTime = (iso) => {
   return date.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })
 }
 
-const fetchSellers = async () => {
+const commissionChipColor = (type) => {
+  if (type === 'fixed') return 'info'
+  if (type === 'tiered_portfolio') return 'success'
+  return 'primary'
+}
+
+const commissionSummaryLabel = (item) => {
+  if (item.commission_type === 'fixed') return `Fija: ${formatUsd(item.commission_value)}`
+  if (item.commission_type === 'tiered_portfolio') {
+    return item.has_custom_compensation ? 'Alianza (Personalizada)' : 'Alianza (Global)'
+  }
+  return `${Number(item.commission_value || 0).toFixed(2)}% sobre cobros`
+}
+
+const fetchGlobalRules = async () => {
+  try {
+    const { data } = await axios.get('/central/saas/sellers/compensation-rules')
+    globalCompensationRules.value = data?.data || null
+  } catch {
+    // Silencioso si el rol no tiene permiso
+  }
+}
+
+const fetchAvailableUsers = async (includeUserId = null) => {
+  isLoadingUsers.value = true
+  try {
+    const params = includeUserId ? { include_user_id: includeUserId } : {}
+    const { data } = await axios.get('/central/saas/sellers/available-users', { params })
+    availableUsers.value = data?.data || []
+  } catch {
+    availableUsers.value = []
+  } finally {
+    isLoadingUsers.value = false
+  }
+}
+
+const fetchSellers = async (resetPage = false) => {
+  if (resetPage) sellerPage.value = 1
   isLoadingSellers.value = true
   try {
-    const params = { per_page: 100 }
+    const params = {
+      page: sellerPage.value,
+      per_page: sellerPerPage.value,
+    }
     if (sellerSearch.value) params.search = sellerSearch.value
     if (sellerActiveFilter.value !== 'all') {
       params.is_active = sellerActiveFilter.value === 'active' ? 1 : 0
     }
     const { data } = await axios.get('/central/saas/sellers', { params })
     sellers.value = data?.data || []
+    sellerTotal.value = Number(data?.meta?.total ?? sellers.value.length)
     emit('sellers-loaded', sellers.value)
   } catch (error) {
     toast.error(error?.response?.data?.message || 'Error al cargar los vendedores SaaS.')
@@ -137,14 +278,30 @@ const fetchSellers = async () => {
   }
 }
 
-const fetchAssignments = async () => {
+const onSellerTableOptions = (options) => {
+  const nextPage = Number(options?.page || 1)
+  const nextPerPage = Number(options?.itemsPerPage || 25)
+  if (nextPage === sellerPage.value && nextPerPage === sellerPerPage.value && sellers.value.length > 0) {
+    return
+  }
+  sellerPage.value = nextPage
+  sellerPerPage.value = nextPerPage
+  fetchSellers()
+}
+
+const fetchAssignments = async (resetPage = false) => {
+  if (resetPage) assignmentPage.value = 1
   isLoadingAssignments.value = true
   try {
-    const params = { per_page: 50 }
+    const params = {
+      page: assignmentPage.value,
+      per_page: assignmentPerPage.value,
+    }
     if (historyTenantFilter.value) params.tenant_id = historyTenantFilter.value
     if (historySellerFilter.value) params.seller_id = historySellerFilter.value
     const { data } = await axios.get('/central/saas/sellers/assignments', { params })
     assignments.value = data?.data || []
+    assignmentTotal.value = Number(data?.meta?.total ?? assignments.value.length)
   } catch (error) {
     toast.error(error?.response?.data?.message || 'Error al cargar el historial de reasignaciones.')
   } finally {
@@ -152,8 +309,20 @@ const fetchAssignments = async () => {
   }
 }
 
-const openCreateSeller = () => {
+const onAssignmentTableOptions = (options) => {
+  const nextPage = Number(options?.page || 1)
+  const nextPerPage = Number(options?.itemsPerPage || 25)
+  if (nextPage === assignmentPage.value && nextPerPage === assignmentPerPage.value && assignments.value.length > 0) {
+    return
+  }
+  assignmentPage.value = nextPage
+  assignmentPerPage.value = nextPerPage
+  fetchAssignments()
+}
+
+const openCreateSeller = async () => {
   editingSellerId.value = null
+  editingAccessUser.value = null
   sellerErrors.value = {}
   Object.assign(sellerForm, {
     code: '',
@@ -165,12 +334,23 @@ const openCreateSeller = () => {
     monthly_goal_usd: 0,
     is_active: true,
     notes: '',
+    access_mode: 'none',
+    access_enabled: true,
+    user_id: null,
+    access_username: '',
+    access_email: '',
+    generate_password: true,
+    access_password: '',
+    use_custom_compensation: false,
+    compensation_rules: cloneDefaultRules(),
   })
   isSellerDialogOpen.value = true
+  await fetchAvailableUsers()
 }
 
-const openEditSeller = (seller) => {
+const openEditSeller = async (seller) => {
   editingSellerId.value = seller.id
+  editingAccessUser.value = seller.access_user || null
   sellerErrors.value = {}
   Object.assign(sellerForm, {
     code: seller.code || '',
@@ -182,8 +362,27 @@ const openEditSeller = (seller) => {
     monthly_goal_usd: Number(seller.monthly_goal_usd || 0),
     is_active: Boolean(seller.is_active),
     notes: seller.notes || '',
+    access_mode: seller.user_id ? 'link' : 'none',
+    access_enabled: Boolean(seller.access_enabled),
+    user_id: seller.user_id ?? null,
+    access_username: '',
+    access_email: seller.email || '',
+    generate_password: true,
+    access_password: '',
+    use_custom_compensation: Boolean(seller.has_custom_compensation),
+    compensation_rules: cloneDefaultRules(seller.compensation_rules),
   })
   isSellerDialogOpen.value = true
+  await fetchAvailableUsers(seller.user_id || null)
+}
+
+const copyToClipboard = async (text) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success('Contraseña copiada al portapapeles.')
+  } catch {
+    toast.error('No se pudo copiar automáticamente; selecciónala manualmente.')
+  }
 }
 
 const saveSeller = async () => {
@@ -191,19 +390,56 @@ const saveSeller = async () => {
   sellerErrors.value = {}
   try {
     const payload = {
-      ...sellerForm,
+      code: sellerForm.code,
+      name: sellerForm.name,
       email: sellerForm.email || null,
       phone: sellerForm.phone || null,
+      commission_type: sellerForm.commission_type,
+      commission_value: sellerForm.commission_value,
+      monthly_goal_usd: sellerForm.monthly_goal_usd,
+      is_active: sellerForm.is_active,
       notes: sellerForm.notes || null,
+      access_mode: sellerForm.access_mode,
+      access_enabled: sellerForm.access_enabled,
+      use_custom_compensation: sellerForm.use_custom_compensation,
+      compensation_rules: sellerForm.use_custom_compensation ? sellerForm.compensation_rules : null,
     }
+
+    if (sellerForm.access_mode === 'create') {
+      payload.create_access_user = true
+      payload.access_username = sellerForm.access_username || undefined
+      payload.access_email = sellerForm.access_email || sellerForm.email || undefined
+      payload.generate_password = sellerForm.generate_password
+      if (!sellerForm.generate_password && sellerForm.access_password) {
+        payload.access_password = sellerForm.access_password
+      }
+    } else if (sellerForm.access_mode === 'link') {
+      payload.user_id = sellerForm.user_id || null
+    }
+
+    let responseData
     if (editingSellerId.value) {
-      await axios.put(`/central/saas/sellers/${editingSellerId.value}`, payload)
+      const { data } = await axios.put(`/central/saas/sellers/${editingSellerId.value}`, payload)
+      responseData = data?.data
       toast.success('Vendedor actualizado exitosamente.')
     } else {
-      await axios.post('/central/saas/sellers', payload)
+      const { data } = await axios.post('/central/saas/sellers', payload)
+      responseData = data?.data
       toast.success('Vendedor creado exitosamente.')
     }
+
     isSellerDialogOpen.value = false
+
+    if (responseData?.generated_password) {
+      Object.assign(generatedCredentials, {
+        name: responseData.name || sellerForm.name,
+        email: responseData.access_user?.email || sellerForm.access_email || sellerForm.email || '',
+        username: responseData.access_user?.username || '',
+        password: responseData.generated_password,
+      })
+      isPasswordModalOpen.value = true
+    }
+
     await fetchSellers()
     emit('updated')
   } catch (error) {
@@ -213,6 +449,53 @@ const saveSeller = async () => {
     toast.error(error?.response?.data?.message || 'No se pudo guardar el vendedor.')
   } finally {
     isSavingSeller.value = false
+  }
+}
+
+const resetSellerPassword = async () => {
+  if (!editingSellerId.value) return
+  const confirmed = await confirmDialog({
+    title: 'Restablecer contraseña',
+    text: 'Se generará una nueva contraseña temporal para este vendedor. ¿Deseas continuar?',
+    confirmButtonText: 'Sí, generar',
+  })
+  if (!confirmed) return
+
+  isResettingPassword.value = true
+  try {
+    const { data } = await axios.post(`/central/saas/sellers/${editingSellerId.value}/reset-access-password`, {
+      generate_password: true,
+    })
+    const info = data?.data || {}
+    if (info.generated_password) {
+      Object.assign(generatedCredentials, {
+        name: sellerForm.name,
+        email: info.email || sellerForm.email || '',
+        username: info.username || '',
+        password: info.generated_password,
+      })
+      isPasswordModalOpen.value = true
+    }
+    toast.success('Contraseña de acceso restablecida exitosamente.')
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo restablecer la contraseña.')
+  } finally {
+    isResettingPassword.value = false
+  }
+}
+
+const openCompensationSummary = async (seller) => {
+  selectedSeller.value = seller
+  summaryData.value = null
+  isSummaryDialogOpen.value = true
+  isLoadingSummary.value = true
+  try {
+    const { data } = await axios.get(`/central/saas/sellers/${seller.id}/compensation`)
+    summaryData.value = data?.data || null
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo cargar la estimación de compensación.')
+  } finally {
+    isLoadingSummary.value = false
   }
 }
 
@@ -289,12 +572,16 @@ const submitAssignment = async () => {
   }
 }
 
+const handleGlobalRulesSaved = (rules) => {
+  globalCompensationRules.value = rules || null
+}
+
 onMounted(async () => {
-  await Promise.all([fetchSellers(), fetchAssignments()])
+  await Promise.all([fetchSellers(), fetchAssignments(), fetchGlobalRules()])
 })
 
 defineExpose({
-  reload: () => Promise.all([fetchSellers(), fetchAssignments()]),
+  reload: () => Promise.all([fetchSellers(), fetchAssignments(), fetchGlobalRules()]),
 })
 </script>
 
@@ -306,11 +593,19 @@ defineExpose({
           Vendedores y Asignación de Cartera
         </h3>
         <p class="text-caption text-medium-emphasis mb-0">
-          Gestiona vendedores SaaS, consulta sus clientes asignados y audita cada reasignación de cartera.
+          Gestiona vendedores SaaS, sus credenciales de acceso restringido, reglas de compensación comercial y reasignaciones.
         </p>
       </div>
 
       <div class="d-flex flex-wrap ga-2">
+        <VBtn
+          color="secondary"
+          variant="outlined"
+          prepend-icon="tabler-settings-dollar"
+          @click="isCompensationConfigOpen = true"
+        >
+          Reglas de Compensación
+        </VBtn>
         <VBtn
           color="primary"
           variant="outlined"
@@ -331,10 +626,10 @@ defineExpose({
 
     <VTabs v-model="activeSubTab" color="primary" density="compact" class="mb-4 border-b">
       <VTab value="directory" prepend-icon="tabler-users">
-        Directorio ({{ sellers.length }})
+        Directorio ({{ sellerTotal }})
       </VTab>
       <VTab value="history" prepend-icon="tabler-history">
-        Historial de Reasignaciones ({{ assignments.length }})
+        Historial de Reasignaciones ({{ assignmentTotal }})
       </VTab>
     </VTabs>
 
@@ -351,8 +646,8 @@ defineExpose({
               prepend-inner-icon="tabler-search"
               hide-details
               clearable
-              @keyup.enter="fetchSellers"
-              @click:clear="fetchSellers"
+              @keyup.enter="fetchSellers(true)"
+              @click:clear="fetchSellers(true)"
             />
           </VCol>
           <VCol cols="12" sm="4">
@@ -366,7 +661,7 @@ defineExpose({
               density="compact"
               variant="outlined"
               hide-details
-              @update:model-value="fetchSellers"
+              @update:model-value="fetchSellers(true)"
             />
           </VCol>
           <VCol cols="12" sm="3" class="d-flex justify-end">
@@ -375,20 +670,25 @@ defineExpose({
               color="primary"
               prepend-icon="tabler-refresh"
               :loading="isLoadingSellers"
-              @click="fetchSellers"
+              @click="fetchSellers(true)"
             >
               Actualizar
             </VBtn>
           </VCol>
         </VRow>
 
-        <VDataTable
+        <VDataTableServer
+          v-model:page="sellerPage"
+          v-model:items-per-page="sellerPerPage"
           :headers="sellerHeaders"
           :items="sellers"
+          :items-length="sellerTotal"
+          :items-per-page-options="itemsPerPageOptions"
           :loading="isLoadingSellers"
           density="comfortable"
           hover
           no-data-text="No hay vendedores SaaS registrados todavía."
+          @update:options="onSellerTableOptions"
         >
           <template #item.code="{ item }">
             <VChip size="x-small" variant="tonal" color="primary" class="font-weight-bold">
@@ -405,16 +705,36 @@ defineExpose({
             </div>
           </template>
 
+          <template #item.access_enabled="{ item }">
+            <VChip
+              v-if="item.user_id && item.access_enabled"
+              size="x-small"
+              color="success"
+              variant="tonal"
+              prepend-icon="tabler-key"
+            >
+              {{ item.access_user?.username || 'Activo' }}
+            </VChip>
+            <VChip
+              v-else-if="item.user_id"
+              size="x-small"
+              color="warning"
+              variant="tonal"
+            >
+              Bloqueado
+            </VChip>
+            <VChip v-else size="x-small" color="secondary" variant="text">
+              Sin acceso
+            </VChip>
+          </template>
+
           <template #item.commission_value="{ item }">
             <VChip
               size="small"
               variant="tonal"
-              :color="item.commission_type === 'fixed' ? 'info' : 'primary'"
+              :color="commissionChipColor(item.commission_type)"
             >
-              {{ item.commission_type === 'fixed'
-                ? `Fija: ${formatUsd(item.commission_value)}`
-                : `${Number(item.commission_value || 0).toFixed(2)}% sobre cobros`
-              }}
+              {{ commissionSummaryLabel(item) }}
             </VChip>
           </template>
 
@@ -447,6 +767,14 @@ defineExpose({
           <template #item.actions="{ item }">
             <div class="d-flex justify-end ga-1">
               <VBtn
+                icon="tabler-calculator"
+                variant="text"
+                size="small"
+                color="success"
+                title="Estimación de compensación"
+                @click="openCompensationSummary(item)"
+              />
+              <VBtn
                 icon="tabler-briefcase"
                 variant="text"
                 size="small"
@@ -472,7 +800,7 @@ defineExpose({
               />
             </div>
           </template>
-        </VDataTable>
+        </VDataTableServer>
       </VWindowItem>
 
       <!-- Subpestaña: Historial de reasignaciones -->
@@ -487,7 +815,7 @@ defineExpose({
               variant="outlined"
               clearable
               hide-details
-              @update:model-value="fetchAssignments"
+              @update:model-value="fetchAssignments(true)"
             />
           </VCol>
           <VCol cols="12" sm="4">
@@ -499,7 +827,7 @@ defineExpose({
               variant="outlined"
               clearable
               hide-details
-              @update:model-value="fetchAssignments"
+              @update:model-value="fetchAssignments(true)"
             />
           </VCol>
           <VCol cols="12" sm="3" class="d-flex justify-end">
@@ -508,20 +836,25 @@ defineExpose({
               color="primary"
               prepend-icon="tabler-refresh"
               :loading="isLoadingAssignments"
-              @click="fetchAssignments"
+              @click="fetchAssignments(true)"
             >
               Actualizar
             </VBtn>
           </VCol>
         </VRow>
 
-        <VDataTable
+        <VDataTableServer
+          v-model:page="assignmentPage"
+          v-model:items-per-page="assignmentPerPage"
           :headers="assignmentHeaders"
           :items="assignments"
+          :items-length="assignmentTotal"
+          :items-per-page-options="itemsPerPageOptions"
           :loading="isLoadingAssignments"
           density="comfortable"
           hover
           no-data-text="Sin movimientos de asignación de cartera registrados."
+          @update:options="onAssignmentTableOptions"
         >
           <template #item.assigned_at="{ item }">
             <span class="text-caption">{{ formatDateTime(item.assigned_at) }}</span>
@@ -555,12 +888,12 @@ defineExpose({
           <template #item.assigned_by_name="{ item }">
             <span class="text-caption text-medium-emphasis">{{ item.assigned_by_name || 'Sistema' }}</span>
           </template>
-        </VDataTable>
+        </VDataTableServer>
       </VWindowItem>
     </VWindow>
 
     <!-- MODAL: Crear / Editar Vendedor -->
-    <VDialog v-model="isSellerDialogOpen" max-width="600" persistent>
+    <VDialog v-model="isSellerDialogOpen" max-width="760" persistent>
       <VCard class="rounded-lg">
         <VCardTitle class="pa-5 d-flex align-center justify-space-between">
           <span class="text-h6 font-weight-bold">
@@ -622,7 +955,8 @@ defineExpose({
             <VCol cols="12" sm="6">
               <VTextField
                 v-model.number="sellerForm.commission_value"
-                :label="sellerForm.commission_type === 'fixed' ? 'Monto fijo USD *' : 'Porcentaje (%) *'"
+                :disabled="sellerForm.commission_type === 'tiered_portfolio'"
+                :label="sellerForm.commission_type === 'fixed' ? 'Monto fijo USD *' : (sellerForm.commission_type === 'tiered_portfolio' ? 'Valor base (usa reglas)' : 'Porcentaje (%) *')"
                 type="number"
                 min="0"
                 step="0.01"
@@ -651,6 +985,132 @@ defineExpose({
                 hide-details
               />
             </VCol>
+
+            <!-- Sección: Usuario de Acceso -->
+            <VCol cols="12">
+              <VDivider class="my-2" />
+              <div class="d-flex flex-wrap align-center justify-space-between mb-2">
+                <div class="text-subtitle-2 font-weight-bold">
+                  Acceso de Usuario (Rol: Asesor Comercial)
+                </div>
+                <VSwitch
+                  v-if="sellerForm.access_mode !== 'none'"
+                  v-model="sellerForm.access_enabled"
+                  color="success"
+                  density="compact"
+                  label="Acceso habilitado"
+                  hide-details
+                />
+              </div>
+
+              <VRow dense>
+                <VCol cols="12" sm="6">
+                  <VSelect
+                    v-model="sellerForm.access_mode"
+                    :items="accessModeOptions"
+                    label="Configuración de acceso"
+                    variant="outlined"
+                    density="compact"
+                  />
+                </VCol>
+                <VCol v-if="editingSellerId && editingAccessUser" cols="12" sm="6" class="d-flex align-center justify-end">
+                  <VBtn
+                    size="small"
+                    variant="tonal"
+                    color="warning"
+                    prepend-icon="tabler-key"
+                    :loading="isResettingPassword"
+                    @click="resetSellerPassword"
+                  >
+                    Restablecer contraseña
+                  </VBtn>
+                </VCol>
+
+                <template v-if="sellerForm.access_mode === 'create'">
+                  <VCol cols="12" sm="6">
+                    <VTextField
+                      v-model="sellerForm.access_username"
+                      label="Usuario (opcional, autogenerado si vacío)"
+                      variant="outlined"
+                      density="compact"
+                      :error-messages="sellerErrors.access_username"
+                    />
+                  </VCol>
+                  <VCol cols="12" sm="6">
+                    <VTextField
+                      v-model="sellerForm.access_email"
+                      label="Correo de acceso *"
+                      type="email"
+                      placeholder="Usa el correo del vendedor si vacío"
+                      variant="outlined"
+                      density="compact"
+                      :error-messages="sellerErrors.access_email"
+                    />
+                  </VCol>
+                  <VCol cols="12" sm="6" class="d-flex align-center">
+                    <VCheckbox
+                      v-model="sellerForm.generate_password"
+                      label="Generar contraseña segura automática"
+                      density="compact"
+                      hide-details
+                    />
+                  </VCol>
+                  <VCol v-if="!sellerForm.generate_password" cols="12" sm="6">
+                    <VTextField
+                      v-model="sellerForm.access_password"
+                      label="Contraseña inicial (mín. 8 caracteres) *"
+                      type="password"
+                      variant="outlined"
+                      density="compact"
+                      :error-messages="sellerErrors.access_password"
+                    />
+                  </VCol>
+                </template>
+
+                <template v-if="sellerForm.access_mode === 'link'">
+                  <VCol cols="12">
+                    <VSelect
+                      v-model="sellerForm.user_id"
+                      :items="availableUserItems"
+                      :loading="isLoadingUsers"
+                      label="Seleccionar usuario existente"
+                      variant="outlined"
+                      density="compact"
+                      clearable
+                      :error-messages="sellerErrors.user_id"
+                    />
+                  </VCol>
+                </template>
+              </VRow>
+            </VCol>
+
+            <!-- Sección: Override de Compensación Comercial -->
+            <VCol cols="12">
+              <VDivider class="my-2" />
+              <div class="d-flex align-center justify-space-between mb-2">
+                <div>
+                  <div class="text-subtitle-2 font-weight-bold">
+                    Reglas de Compensación Personalizadas
+                  </div>
+                  <div class="text-caption text-medium-emphasis">
+                    Desactivado: hereda las reglas globales del Tenant Maestro.
+                  </div>
+                </div>
+                <VSwitch
+                  v-model="sellerForm.use_custom_compensation"
+                  color="primary"
+                  density="compact"
+                  label="Usar override"
+                  hide-details
+                />
+              </div>
+              <SaasCompensationRulesFields
+                v-if="sellerForm.use_custom_compensation"
+                v-model="sellerForm.compensation_rules"
+                :disabled="isSavingSeller"
+              />
+            </VCol>
+
             <VCol cols="12">
               <VTextarea
                 v-model="sellerForm.notes"
@@ -675,6 +1135,141 @@ defineExpose({
             @click="saveSeller"
           >
             {{ editingSellerId ? 'Guardar Cambios' : 'Crear Vendedor' }}
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
+
+    <!-- MODAL: Contraseña generada (copia única) -->
+    <VDialog v-model="isPasswordModalOpen" max-width="460" persistent>
+      <VCard class="rounded-lg">
+        <VCardTitle class="pa-5 text-h6 font-weight-bold">
+          Credenciales de Acceso (Copia Única)
+        </VCardTitle>
+        <VDivider />
+        <VCardText class="pa-5">
+          <VAlert type="warning" variant="tonal" class="mb-4">
+            Guarda o comparte esta contraseña ahora. Por seguridad no se volverá a mostrar.
+          </VAlert>
+          <div class="mb-2">
+            <span class="text-caption text-medium-emphasis d-block">Vendedor</span>
+            <span class="font-weight-bold">{{ generatedCredentials.name }}</span>
+          </div>
+          <div class="mb-2">
+            <span class="text-caption text-medium-emphasis d-block">Usuario / Correo</span>
+            <span>{{ generatedCredentials.username }} · {{ generatedCredentials.email }}</span>
+          </div>
+          <VTextField
+            :model-value="generatedCredentials.password"
+            label="Contraseña temporal"
+            variant="outlined"
+            density="compact"
+            readonly
+            append-inner-icon="tabler-copy"
+            @click:append-inner="copyToClipboard(generatedCredentials.password)"
+          />
+        </VCardText>
+        <VDivider />
+        <VCardActions class="pa-4 justify-end">
+          <VBtn color="primary" @click="isPasswordModalOpen = false">
+            Entendido, ya la copié
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VDialog>
+
+    <!-- MODAL: Estimación de Compensación del Vendedor -->
+    <VDialog v-model="isSummaryDialogOpen" max-width="640">
+      <VCard class="rounded-lg">
+        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+          <div>
+            <div class="text-h6 font-weight-bold">
+              Estimación de Compensación — {{ selectedSeller?.name }}
+            </div>
+            <div class="text-caption text-medium-emphasis">
+              Código: {{ selectedSeller?.code }}
+            </div>
+          </div>
+          <VBtn icon="tabler-x" variant="text" size="small" @click="isSummaryDialogOpen = false" />
+        </VCardTitle>
+        <VDivider />
+        <VCardText class="pa-5">
+          <VSkeletonLoader v-if="isLoadingSummary" type="article, list-item-three-line" />
+          <template v-else-if="summaryData">
+            <VRow dense class="mb-4">
+              <VCol cols="6" sm="3">
+                <VCard variant="tonal" color="primary" class="pa-3 text-center">
+                  <div class="text-caption">Asignados</div>
+                  <div class="text-h6 font-weight-bold">{{ summaryData.metrics?.total_assigned_clients ?? 0 }}</div>
+                </VCard>
+              </VCol>
+              <VCol cols="6" sm="3">
+                <VCard variant="tonal" color="success" class="pa-3 text-center">
+                  <div class="text-caption">Activos</div>
+                  <div class="text-h6 font-weight-bold">{{ summaryData.metrics?.active_clients_count ?? 0 }}</div>
+                </VCard>
+              </VCol>
+              <VCol cols="6" sm="3">
+                <VCard variant="tonal" color="info" class="pa-3 text-center">
+                  <div class="text-caption">Cobrado mes</div>
+                  <div class="text-h6 font-weight-bold">{{ formatUsd(summaryData.metrics?.total_collected_usd) }}</div>
+                </VCard>
+              </VCol>
+              <VCol cols="6" sm="3">
+                <VCard variant="tonal" color="warning" class="pa-3 text-center">
+                  <div class="text-caption">Estimado</div>
+                  <div class="text-h6 font-weight-bold">{{ formatUsd(summaryData.compensation?.estimated_total_usd) }}</div>
+                </VCard>
+              </VCol>
+            </VRow>
+
+            <VList density="compact" class="border rounded mb-3">
+              <VListItem title="Esquema vigente">
+                <template #append>
+                  <VChip size="x-small" color="primary" variant="tonal">
+                    {{ summaryData.compensation?.commission_type_label }}
+                    {{ summaryData.compensation?.has_custom_override ? '(Override)' : '(Global)' }}
+                  </VChip>
+                </template>
+              </VListItem>
+              <VListItem title="Comisión cierre inicial">
+                <template #append>
+                  {{ formatUsd(summaryData.compensation?.alliance_breakdown?.closing_commission_usd) }}
+                </template>
+              </VListItem>
+              <VListItem :title="`Recurrente (${summaryData.compensation?.alliance_breakdown?.recurring_rate_percent ?? 0}%)`">
+                <template #append>
+                  {{ formatUsd(summaryData.compensation?.alliance_breakdown?.recurring_commission_usd) }}
+                </template>
+              </VListItem>
+              <VListItem :title="`Bonos por hitos (${summaryData.compensation?.alliance_breakdown?.milestones_reached ?? 0} alcanzados)`">
+                <template #append>
+                  {{ formatUsd(summaryData.compensation?.alliance_breakdown?.milestone_bonus_usd) }}
+                </template>
+              </VListItem>
+              <VListItem title="Viáticos por ruta validada">
+                <template #append>
+                  {{ formatUsd(summaryData.compensation?.alliance_breakdown?.per_diem_usd) }}
+                </template>
+              </VListItem>
+            </VList>
+
+            <VAlert type="info" variant="tonal" density="compact">
+              <div class="text-caption font-weight-bold mb-1">
+                Pendiente para cierre mensual formal:
+              </div>
+              <ul class="text-caption pl-4 mb-0">
+                <li v-for="(item, idx) in summaryData.compensation?.pending_for_monthly_close || []" :key="idx">
+                  {{ item }}
+                </li>
+              </ul>
+            </VAlert>
+          </template>
+        </VCardText>
+        <VDivider />
+        <VCardActions class="pa-4 justify-end">
+          <VBtn variant="outlined" @click="isSummaryDialogOpen = false">
+            Cerrar
           </VBtn>
         </VCardActions>
       </VCard>
@@ -708,6 +1303,16 @@ defineExpose({
                 <span class="font-weight-bold">{{ item.company_name || item.id }}</span>
                 <span class="text-caption text-medium-emphasis">{{ item.id }}</span>
               </div>
+            </template>
+
+            <template #item.vertical="{ item }">
+              <span class="text-body-2">{{ formatVerticalLabel(item.vertical) }}</span>
+            </template>
+
+            <template #item.plan="{ item }">
+              <VChip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
+                {{ item.plan_label || formatPlanLabel(item.plan) }}
+              </VChip>
             </template>
 
             <template #item.subscription_status="{ item }">
@@ -802,5 +1407,11 @@ defineExpose({
         </VCardActions>
       </VCard>
     </VDialog>
+
+    <!-- MODAL: Reglas Globales de Compensación Comercial -->
+    <SaasCompensationConfigDialog
+      v-model="isCompensationConfigOpen"
+      @saved="handleGlobalRulesSaved"
+    />
   </VCardText>
 </template>

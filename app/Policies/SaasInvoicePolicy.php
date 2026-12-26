@@ -39,7 +39,6 @@ class SaasInvoicePolicy
             RoleEnum::ADMIN->value,
             RoleEnum::ADMINISTRADOR->value,
             RoleEnum::SUPERVISOR->value,
-            RoleEnum::ASESOR_COMERCIAL->value,
             RoleEnum::COBRANZAS->value,
         ]);
     }

@@ -14,12 +14,15 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['updated'])
+const emit = defineEmits(['updated', 'register-payment', 'edit-payment'])
 
 const activeSubTab = ref('invoices')
 
-// Listado de facturas
+// Listado de facturas (paginación server-side)
 const invoices = ref([])
+const invoiceTotal = ref(0)
+const invoicePage = ref(1)
+const invoicePerPage = ref(25)
 const isLoadingInvoices = ref(false)
 const invoiceFilters = reactive({
   search: '',
@@ -30,8 +33,11 @@ const invoiceFilters = reactive({
   due_to: '',
 })
 
-// Listado de historial de pagos
+// Listado de historial de pagos (paginación server-side)
 const payments = ref([])
+const paymentTotal = ref(0)
+const paymentPage = ref(1)
+const paymentPerPage = ref(25)
 const isLoadingPayments = ref(false)
 const paymentFilters = reactive({
   search: '',
@@ -40,6 +46,13 @@ const paymentFilters = reactive({
   seller_id: null,
   status: null,
 })
+
+const itemsPerPageOptions = [
+  { value: 15, title: '15' },
+  { value: 25, title: '25' },
+  { value: 50, title: '50' },
+  { value: 100, title: '100' },
+]
 
 // Emitir factura (manual o desde suscripción)
 const isCreateDialogOpen = ref(false)
@@ -82,10 +95,20 @@ const payForm = reactive({
   notes: '',
 })
 
-// Preview de comprobante
+// Preview de comprobante (vía endpoint autenticado)
 const isProofPreviewOpen = ref(false)
+const isLoadingProof = ref(false)
 const proofPreviewUrl = ref('')
+const proofPreviewMime = ref('')
 const proofPreviewTitle = ref('')
+let activeProofObjectUrl = null
+
+const revokeProofObjectUrl = () => {
+  if (activeProofObjectUrl) {
+    URL.revokeObjectURL(activeProofObjectUrl)
+    activeProofObjectUrl = null
+  }
+}
 
 const recalculatingId = ref(null)
 
@@ -133,6 +156,7 @@ const paymentHeaders = [
   { title: 'Monto USD', key: 'amount_usd', align: 'end', sortable: true },
   { title: 'Estado', key: 'status', align: 'center', sortable: false },
   { title: 'Comprobante', key: 'proof_url', align: 'center', sortable: false },
+  { title: 'Acciones', key: 'actions', align: 'end', sortable: false },
 ]
 
 const billableTenants = computed(() =>
@@ -153,8 +177,14 @@ const sellerSelectItems = computed(() =>
   })),
 )
 
+const sellerFilterItems = computed(() => [
+  { title: 'Sin asignar', value: 'unassigned' },
+  ...sellerSelectItems.value,
+])
+
 const isPdfProof = computed(() =>
-  String(proofPreviewUrl.value || '').toLowerCase().endsWith('.pdf'),
+  String(proofPreviewMime.value || '').toLowerCase().includes('pdf')
+  || String(proofPreviewUrl.value || '').toLowerCase().endsWith('.pdf'),
 )
 
 const formatUsd = (val) =>
@@ -179,14 +209,31 @@ const getPaymentStatusLabel = (status) => {
   return 'Pendiente'
 }
 
+const formatPaymentMethodLabel = (method) => {
+  const map = {
+    transfer: 'Transferencia',
+    bank_transfer: 'Transferencia',
+    zelle: 'Zelle',
+    binance: 'Binance / USDT',
+    pago_movil: 'Pago Móvil',
+    cash: 'Efectivo',
+    cash_usd: 'Efectivo USD',
+    other: 'Otro',
+  }
+  const key = String(method || '').trim().toLowerCase()
+  return map[key] || method || 'Transferencia'
+}
+
 const canReceivePayment = (invoice) =>
   ['pending', 'partial', 'overdue'].includes(String(invoice?.status || ''))
 
-const fetchInvoices = async () => {
+const fetchInvoices = async (resetPage = false) => {
+  if (resetPage) invoicePage.value = 1
   isLoadingInvoices.value = true
   try {
     const params = {
-      per_page: 50,
+      page: invoicePage.value,
+      per_page: invoicePerPage.value,
       search: invoiceFilters.search || undefined,
       tenant_id: invoiceFilters.tenant_id || undefined,
       seller_id: invoiceFilters.seller_id || undefined,
@@ -196,6 +243,7 @@ const fetchInvoices = async () => {
     }
     const { data } = await axios.get('/central/saas/invoices', { params })
     invoices.value = data?.data || []
+    invoiceTotal.value = Number(data?.meta?.total ?? invoices.value.length)
   } catch (error) {
     toast.error(error?.response?.data?.message || 'Error al cargar facturas SaaS.')
   } finally {
@@ -203,11 +251,24 @@ const fetchInvoices = async () => {
   }
 }
 
-const fetchPayments = async () => {
+const onInvoiceTableOptions = (options) => {
+  const nextPage = Number(options?.page || 1)
+  const nextPerPage = Number(options?.itemsPerPage || 25)
+  if (nextPage === invoicePage.value && nextPerPage === invoicePerPage.value && invoices.value.length > 0) {
+    return
+  }
+  invoicePage.value = nextPage
+  invoicePerPage.value = nextPerPage
+  fetchInvoices()
+}
+
+const fetchPayments = async (resetPage = false) => {
+  if (resetPage) paymentPage.value = 1
   isLoadingPayments.value = true
   try {
     const params = {
-      per_page: 50,
+      page: paymentPage.value,
+      per_page: paymentPerPage.value,
       search: paymentFilters.search || undefined,
       tenant_id: paymentFilters.tenant_id || undefined,
       saas_invoice_id: paymentFilters.saas_invoice_id || undefined,
@@ -216,11 +277,23 @@ const fetchPayments = async () => {
     }
     const { data } = await axios.get('/central/saas/invoices/payments', { params })
     payments.value = data?.data || []
+    paymentTotal.value = Number(data?.meta?.total ?? payments.value.length)
   } catch (error) {
     toast.error(error?.response?.data?.message || 'Error al cargar historial de pagos.')
   } finally {
     isLoadingPayments.value = false
   }
+}
+
+const onPaymentTableOptions = (options) => {
+  const nextPage = Number(options?.page || 1)
+  const nextPerPage = Number(options?.itemsPerPage || 25)
+  if (nextPage === paymentPage.value && nextPerPage === paymentPerPage.value && payments.value.length > 0) {
+    return
+  }
+  paymentPage.value = nextPage
+  paymentPerPage.value = nextPerPage
+  fetchPayments()
 }
 
 const openCreateDialog = (mode = 'subscription') => {
@@ -318,7 +391,7 @@ const submitVoidInvoice = async () => {
 const handleRecalculate = async (invoice) => {
   const confirmed = await confirmDialog({
     title: 'Recalcular saldos',
-    text: `¿Recalcular paid_usd, balance_usd y estado de la factura ${invoice.invoice_number} (útil tras pagos aprobados por ruta legada)?`,
+    text: `¿Deseas recalcular el monto cobrado, el saldo pendiente y el estado de la factura ${invoice.invoice_number}?`,
     confirmButtonText: 'Recalcular',
   })
   if (!confirmed) return
@@ -333,6 +406,66 @@ const handleRecalculate = async (invoice) => {
     toast.error(error?.response?.data?.message || 'No se pudo recalcular la factura.')
   } finally {
     recalculatingId.value = null
+  }
+}
+
+const handleApprovePayment = async (payment) => {
+  const confirmed = await confirmDialog({
+    title: 'Aprobar pago',
+    text: `¿Aprobar el pago ${payment.receipt_number || `#${payment.id}`} por ${formatUsd(payment.amount_usd)}? Si la factura queda saldada, se renovará la vigencia.`,
+    confirmButtonText: 'Aprobar',
+  })
+  if (!confirmed) return
+
+  try {
+    const { data } = await axios.post(`/central/saas/payments/${payment.id}/approve`)
+    toast.success(data?.message || 'Pago aprobado correctamente.')
+    await Promise.all([fetchPayments(), fetchInvoices()])
+    emit('updated')
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo aprobar el pago.')
+  }
+}
+
+const handleRejectPayment = async (payment) => {
+  const confirmed = await confirmDialog({
+    title: 'Rechazar pago',
+    text: `¿Rechazar el pago ${payment.receipt_number || `#${payment.id}`}?`,
+    confirmButtonText: 'Rechazar',
+    icon: 'warning',
+  })
+  if (!confirmed) return
+
+  try {
+    const { data } = await axios.post(`/central/saas/payments/${payment.id}/reject`)
+    toast.success(data?.message || 'Pago rechazado.')
+    await Promise.all([fetchPayments(), fetchInvoices()])
+    emit('updated')
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo rechazar el pago.')
+  }
+}
+
+const handleDeletePayment = async (payment) => {
+  const raw = payment?.raw ?? payment
+  const confirmed = await confirmDialog({
+    title: `¿Eliminar pago "${raw.receipt_number || `#${raw.id}`}"?`,
+    text: raw.status === 'approved' && raw.period_starts_at
+      ? `Si corresponde al último pago aprobado, la fecha de vencimiento de "${raw.company_name || raw.tenant_id}" se revertirá a ${raw.period_starts_at}.`
+      : 'Se eliminará este registro del historial de pagos.',
+    icon: 'warning',
+    confirmButtonText: 'Sí, eliminar pago',
+    cancelButtonText: 'Cancelar',
+  })
+  if (!confirmed) return
+
+  try {
+    const { data } = await axios.delete(`/central/saas/payments/${raw.id}`)
+    toast.success(data?.message || 'Pago eliminado exitosamente.')
+    await Promise.all([fetchPayments(), fetchInvoices()])
+    emit('updated')
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'Error al eliminar el pago.')
   }
 }
 
@@ -399,13 +532,50 @@ const filterPaymentsByInvoice = (invoice) => {
   paymentFilters.saas_invoice_id = String(invoice.id)
   paymentFilters.tenant_id = invoice.tenant_id
   activeSubTab.value = 'payments'
-  fetchPayments()
+  fetchPayments(true)
 }
 
-const openProofPreview = (payment) => {
-  proofPreviewUrl.value = payment.proof_url || ''
+const fetchProtectedProofBlob = async (payment, download = false) => {
+  const endpoint = `/central/saas/payments/${payment.id}/proof`
+  const response = await axios.get(endpoint, {
+    responseType: 'blob',
+    params: download ? { download: 1 } : undefined,
+  })
+  return {
+    blob: response.data,
+    mime: response.headers?.['content-type'] || response.data?.type || '',
+  }
+}
+
+const openProofPreview = async (payment) => {
+  revokeProofObjectUrl()
+  proofPreviewUrl.value = ''
+  proofPreviewMime.value = ''
   proofPreviewTitle.value = payment.receipt_number || `Pago #${payment.id}`
   isProofPreviewOpen.value = true
+  isLoadingProof.value = true
+  try {
+    const { blob, mime } = await fetchProtectedProofBlob(payment, false)
+    activeProofObjectUrl = URL.createObjectURL(blob)
+    proofPreviewUrl.value = activeProofObjectUrl
+    proofPreviewMime.value = mime
+  } catch (error) {
+    isProofPreviewOpen.value = false
+    toast.error(error.response?.data?.message || 'No se pudo abrir el comprobante protegido')
+  } finally {
+    isLoadingProof.value = false
+  }
+}
+
+const openProofExternal = async (payment) => {
+  try {
+    const { blob } = await fetchProtectedProofBlob(payment, false)
+    const objectUrl = URL.createObjectURL(blob)
+    window.open(objectUrl, '_blank', 'noopener,noreferrer')
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60000)
+  } catch (error) {
+    toast.error(error.response?.data?.message || 'No se pudo abrir el comprobante protegido')
+  }
 }
 
 onMounted(async () => {
@@ -425,11 +595,19 @@ defineExpose({
           Facturación e Historial de Pagos SaaS
         </h3>
         <p class="text-caption text-medium-emphasis mb-0">
-          Emite cargos manuales o desde suscripción, registra abonos con comprobante y recalcula saldos de pagos legados.
+          Emite cargos manuales o desde suscripción, registra abonos con comprobante y aprueba o rechaza pagos reportados.
         </p>
       </div>
 
       <div class="d-flex flex-wrap ga-2">
+        <VBtn
+          color="primary"
+          variant="outlined"
+          prepend-icon="tabler-cash-banknote"
+          @click="emit('register-payment')"
+        >
+          Registrar Cobro
+        </VBtn>
         <VBtn
           color="primary"
           variant="outlined"
@@ -450,10 +628,10 @@ defineExpose({
 
     <VTabs v-model="activeSubTab" color="primary" density="compact" class="mb-4 border-b">
       <VTab value="invoices" prepend-icon="tabler-file-invoice">
-        Facturas y Cargos ({{ invoices.length }})
+        Facturas y Cargos ({{ invoiceTotal }})
       </VTab>
       <VTab value="payments" prepend-icon="tabler-receipt-2">
-        Historial de Pagos ({{ payments.length }})
+        Historial de Pagos ({{ paymentTotal }})
       </VTab>
     </VTabs>
 
@@ -470,8 +648,8 @@ defineExpose({
               prepend-inner-icon="tabler-search"
               clearable
               hide-details
-              @keyup.enter="fetchInvoices"
-              @click:clear="fetchInvoices"
+              @keyup.enter="fetchInvoices(true)"
+              @click:clear="fetchInvoices(true)"
             />
           </VCol>
           <VCol cols="12" sm="4" md="3">
@@ -483,19 +661,19 @@ defineExpose({
               variant="outlined"
               clearable
               hide-details
-              @update:model-value="fetchInvoices"
+              @update:model-value="fetchInvoices(true)"
             />
           </VCol>
           <VCol cols="12" sm="4" md="2">
             <VSelect
               v-model="invoiceFilters.seller_id"
-              :items="sellerSelectItems"
+              :items="sellerFilterItems"
               label="Vendedor"
               density="compact"
               variant="outlined"
               clearable
               hide-details
-              @update:model-value="fetchInvoices"
+              @update:model-value="fetchInvoices(true)"
             />
           </VCol>
           <VCol cols="12" sm="6" md="2">
@@ -507,7 +685,7 @@ defineExpose({
               variant="outlined"
               clearable
               hide-details
-              @update:model-value="fetchInvoices"
+              @update:model-value="fetchInvoices(true)"
             />
           </VCol>
           <VCol cols="12" sm="6" md="2" class="d-flex justify-end">
@@ -516,20 +694,25 @@ defineExpose({
               variant="tonal"
               prepend-icon="tabler-refresh"
               :loading="isLoadingInvoices"
-              @click="fetchInvoices"
+              @click="fetchInvoices(true)"
             >
               Filtrar
             </VBtn>
           </VCol>
         </VRow>
 
-        <VDataTable
+        <VDataTableServer
+          v-model:page="invoicePage"
+          v-model:items-per-page="invoicePerPage"
           :headers="invoiceHeaders"
           :items="invoices"
+          :items-length="invoiceTotal"
+          :items-per-page-options="itemsPerPageOptions"
           :loading="isLoadingInvoices"
           density="comfortable"
           hover
           no-data-text="No se encontraron facturas SaaS para los filtros seleccionados."
+          @update:options="onInvoiceTableOptions"
         >
           <template #item.invoice_number="{ item }">
             <div class="d-flex flex-column py-1">
@@ -573,45 +756,49 @@ defineExpose({
           </template>
 
           <template #item.actions="{ item }">
-            <div class="d-flex justify-end ga-1">
-              <VBtn
-                v-if="canReceivePayment(item)"
-                icon="tabler-cash-plus"
-                variant="text"
-                size="small"
-                color="success"
-                title="Registrar abono o pago total"
-                @click="openPayDialog(item)"
-              />
-              <VBtn
-                icon="tabler-calculator"
-                variant="text"
-                size="small"
-                color="info"
-                :loading="recalculatingId === item.id"
-                title="Recalcular saldos (pagos aprobados por ruta legada)"
-                @click="handleRecalculate(item)"
-              />
-              <VBtn
-                icon="tabler-receipt"
-                variant="text"
-                size="small"
-                color="primary"
-                title="Ver pagos de esta factura"
-                @click="filterPaymentsByInvoice(item)"
-              />
-              <VBtn
-                v-if="item.status !== 'voided' && Number(item.paid_usd || 0) <= 0"
-                icon="tabler-ban"
-                variant="text"
-                size="small"
-                color="error"
-                title="Anular factura"
-                @click="openVoidDialog(item)"
-              />
-            </div>
+            <VMenu location="bottom end">
+              <template #activator="{ props: menuProps }">
+                <VBtn
+                  v-bind="menuProps"
+                  icon="tabler-dots-vertical"
+                  variant="text"
+                  size="small"
+                  color="secondary"
+                  :loading="recalculatingId === item.id"
+                  title="Acciones de la factura"
+                />
+              </template>
+              <VList density="compact" min-width="210">
+                <VListItem
+                  v-if="canReceivePayment(item)"
+                  prepend-icon="tabler-cash-plus"
+                  title="Registrar abono o pago"
+                  @click="openPayDialog(item)"
+                />
+                <VListItem
+                  prepend-icon="tabler-receipt"
+                  title="Ver pagos asociados"
+                  @click="filterPaymentsByInvoice(item)"
+                />
+                <VListItem
+                  prepend-icon="tabler-calculator"
+                  title="Recalcular saldos"
+                  :disabled="recalculatingId === item.id"
+                  @click="handleRecalculate(item)"
+                />
+                <template v-if="item.status !== 'voided' && Number(item.paid_usd || 0) <= 0">
+                  <VDivider class="my-1" />
+                  <VListItem
+                    prepend-icon="tabler-ban"
+                    title="Anular factura"
+                    base-color="error"
+                    @click="openVoidDialog(item)"
+                  />
+                </template>
+              </VList>
+            </VMenu>
           </template>
-        </VDataTable>
+        </VDataTableServer>
       </VWindowItem>
 
       <!-- Subpestaña: Historial de pagos -->
@@ -626,8 +813,8 @@ defineExpose({
               prepend-inner-icon="tabler-search"
               clearable
               hide-details
-              @keyup.enter="fetchPayments"
-              @click:clear="fetchPayments"
+              @keyup.enter="fetchPayments(true)"
+              @click:clear="fetchPayments(true)"
             />
           </VCol>
           <VCol cols="12" sm="4" md="3">
@@ -639,7 +826,7 @@ defineExpose({
               variant="outlined"
               clearable
               hide-details
-              @update:model-value="fetchPayments"
+              @update:model-value="fetchPayments(true)"
             />
           </VCol>
           <VCol cols="12" sm="4" md="2">
@@ -650,20 +837,20 @@ defineExpose({
               variant="outlined"
               clearable
               hide-details
-              @keyup.enter="fetchPayments"
-              @click:clear="fetchPayments"
+              @keyup.enter="fetchPayments(true)"
+              @click:clear="fetchPayments(true)"
             />
           </VCol>
           <VCol cols="12" sm="4" md="2">
             <VSelect
               v-model="paymentFilters.seller_id"
-              :items="sellerSelectItems"
+              :items="sellerFilterItems"
               label="Vendedor"
               density="compact"
               variant="outlined"
               clearable
               hide-details
-              @update:model-value="fetchPayments"
+              @update:model-value="fetchPayments(true)"
             />
           </VCol>
           <VCol cols="12" sm="4" md="2">
@@ -676,26 +863,31 @@ defineExpose({
                 variant="outlined"
                 clearable
                 hide-details
-                @update:model-value="fetchPayments"
+                @update:model-value="fetchPayments(true)"
               />
               <VBtn
                 icon="tabler-refresh"
                 variant="tonal"
                 color="primary"
                 :loading="isLoadingPayments"
-                @click="fetchPayments"
+                @click="fetchPayments(true)"
               />
             </div>
           </VCol>
         </VRow>
 
-        <VDataTable
+        <VDataTableServer
+          v-model:page="paymentPage"
+          v-model:items-per-page="paymentPerPage"
           :headers="paymentHeaders"
           :items="payments"
+          :items-length="paymentTotal"
+          :items-per-page-options="itemsPerPageOptions"
           :loading="isLoadingPayments"
           density="comfortable"
           hover
           no-data-text="No se encontraron pagos para los filtros seleccionados."
+          @update:options="onPaymentTableOptions"
         >
           <template #item.receipt_number="{ item }">
             <span class="font-weight-bold">{{ item.receipt_number || `#${item.id}` }}</span>
@@ -703,7 +895,7 @@ defineExpose({
 
           <template #item.invoice_number="{ item }">
             <span v-if="item.invoice_number" class="text-primary font-weight-medium">{{ item.invoice_number }}</span>
-            <span v-else class="text-medium-emphasis">Ruta legada</span>
+            <span v-else class="text-medium-emphasis">Pago directo</span>
           </template>
 
           <template #item.company_name="{ item }">
@@ -719,7 +911,7 @@ defineExpose({
 
           <template #item.payment_method="{ item }">
             <div class="d-flex flex-column">
-              <span class="text-body-2">{{ item.payment_method }}</span>
+              <span class="text-body-2">{{ formatPaymentMethodLabel(item.payment_method) }}</span>
               <span v-if="item.reference_number" class="text-caption text-medium-emphasis">
                 Ref: {{ item.reference_number }}
               </span>
@@ -756,15 +948,56 @@ defineExpose({
                 variant="text"
                 size="small"
                 color="info"
-                :href="item.proof_url"
-                target="_blank"
-                rel="noopener"
                 title="Abrir comprobante en nueva pestaña"
+                @click="openProofExternal(item)"
               />
             </div>
             <span v-else class="text-caption text-medium-emphasis">—</span>
           </template>
-        </VDataTable>
+
+          <template #item.actions="{ item }">
+            <VMenu location="bottom end">
+              <template #activator="{ props: menuProps }">
+                <VBtn
+                  v-bind="menuProps"
+                  icon="tabler-dots-vertical"
+                  variant="text"
+                  size="small"
+                  color="secondary"
+                  title="Acciones del pago"
+                />
+              </template>
+              <VList density="compact" min-width="190">
+                <template v-if="item.status === 'pending'">
+                  <VListItem
+                    prepend-icon="tabler-check"
+                    title="Aprobar pago"
+                    base-color="success"
+                    @click="handleApprovePayment(item)"
+                  />
+                  <VListItem
+                    prepend-icon="tabler-x"
+                    title="Rechazar pago"
+                    base-color="error"
+                    @click="handleRejectPayment(item)"
+                  />
+                  <VDivider class="my-1" />
+                </template>
+                <VListItem
+                  prepend-icon="tabler-edit"
+                  title="Editar pago y fechas"
+                  @click="emit('edit-payment', item)"
+                />
+                <VListItem
+                  prepend-icon="tabler-trash"
+                  title="Eliminar pago"
+                  base-color="error"
+                  @click="handleDeletePayment(item)"
+                />
+              </VList>
+            </VMenu>
+          </template>
+        </VDataTableServer>
       </VWindowItem>
     </VWindow>
 
@@ -784,7 +1017,7 @@ defineExpose({
               <VSelect
                 v-model="invoiceForm.tenant_id"
                 :items="billableTenants"
-                label="Cliente (excluye Tenant Maestro) *"
+                label="Empresa / Cliente *"
                 variant="outlined"
                 density="comfortable"
                 :error-messages="invoiceErrors.tenant_id"
@@ -1077,8 +1310,11 @@ defineExpose({
         </VCardTitle>
         <VDivider />
         <VCardText class="pa-4 text-center">
+          <div v-if="isLoadingProof" class="py-10">
+            <VProgressCircular indeterminate color="primary" size="40" />
+          </div>
           <iframe
-            v-if="isPdfProof"
+            v-else-if="isPdfProof"
             :src="proofPreviewUrl"
             width="100%"
             height="520"

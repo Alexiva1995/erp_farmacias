@@ -27,6 +27,17 @@ class SaasSubscriptionResource extends JsonResource
         $graceDaysRemaining = $this->graceDaysRemaining();
         $effectiveModules = $this->effectiveModules();
 
+        $planCode = strtolower((string) ($this->plan_code ?: 'basic'));
+        $defaultPlanLabel = match ($planCode) {
+            'basic', 'esencial' => 'Esencial',
+            'pro' => 'Pro',
+            default => ucfirst($planCode),
+        };
+        $loadedPlanName = $this->relationLoaded('plan') ? $this->plan?->name : null;
+        $commercialPlanName = ($loadedPlanName && !in_array(strtolower(trim($loadedPlanName)), ['basic', 'plan basic', 'plan básico', 'básico'], true))
+            ? $loadedPlanName
+            : $defaultPlanLabel;
+
         return [
             'id' => $this->id,
             'tenant_id' => $this->tenant_id,
@@ -38,8 +49,8 @@ class SaasSubscriptionResource extends JsonResource
             'domain' => $this->domain,
             'vertical' => $this->vertical ?: 'pharmacy',
             'saas_plan_id' => $this->saas_plan_id,
-            'plan_code' => $this->plan_code ?: 'basic',
-            'plan_name' => $this->whenLoaded('plan', fn () => $this->plan?->name, strtoupper((string) ($this->plan_code ?: 'basic'))),
+            'plan_code' => $planCode,
+            'plan_name' => $commercialPlanName,
             'billing_cycle' => $cycleEnum->value,
             'billing_cycle_label' => $cycleEnum->label(),
             'license_key' => $this->license_key,

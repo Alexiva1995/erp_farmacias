@@ -28,6 +28,7 @@ class SaasSubscriptionPayment extends Model
         'reference_number',
         'proof_path',
         'status',
+        'payment_cycle_type',
         'period_starts_at',
         'period_ends_at',
         'paid_at',

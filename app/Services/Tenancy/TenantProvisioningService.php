@@ -240,6 +240,30 @@ class TenantProvisioningService
             \Illuminate\Support\Facades\Log::warning("Error registrando suscripción SaaS para tenant {$data['tenant_id']}: " . $e->getMessage());
         }
 
+        // 6. Registrar trazabilidad de vendedor si se asignó en el alta de empresa
+        if (
+            !$tenant->isMaster()
+            && $tenant->seller_id !== null
+            && \Illuminate\Support\Facades\Schema::connection($centralConn)->hasTable('saas_seller_assignments')
+        ) {
+            try {
+                $actor = auth()->user();
+                \App\Models\SaasSellerAssignment::create([
+                    'tenant_id' => (string) $tenant->id,
+                    'previous_seller_id' => null,
+                    'new_seller_id' => (int) $tenant->seller_id,
+                    'reason' => !empty($data['seller_assignment_reason'])
+                        ? (string) $data['seller_assignment_reason']
+                        : 'Asignación inicial en alta de empresa',
+                    'assigned_by' => $actor?->id ? (int) $actor->id : null,
+                    'assigned_by_name' => $actor?->username ?? $actor?->name ?? $actor?->email ?? 'Sistema',
+                    'assigned_at' => now(),
+                ]);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning("Error registrando asignación inicial de vendedor para tenant {$data['tenant_id']}: " . $e->getMessage());
+            }
+        }
+
         return $tenant;
     }
 }

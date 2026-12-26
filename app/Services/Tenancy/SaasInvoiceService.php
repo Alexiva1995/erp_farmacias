@@ -203,18 +203,57 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
             ? (float) $overrides['discount_usd']
             : max(0.0, round($subtotalUsd - $agreedPrice, 2));
 
-        return $this->createInvoice([
-            'tenant_id' => $subscription->tenant_id,
-            'saas_subscription_id' => $subscription->id,
-            'seller_id' => $overrides['seller_id'] ?? $subscription->seller_id,
-            'seller_name' => $overrides['seller_name'] ?? $subscription->seller_name,
-            'period_start' => $periodStart->format('Y-m-d'),
-            'period_end' => $periodEnd->format('Y-m-d'),
-            'due_date' => $dueDate->format('Y-m-d'),
-            'subtotal_usd' => $subtotalUsd,
-            'discount_usd' => $discountUsd,
-            'notes' => $overrides['notes'] ?? "Cargo de licencia {$subscription->plan_code} ({$periodStart->format('d/m/Y')} - {$periodEnd->format('d/m/Y')})",
-        ], $userId);
+        $pStart = $periodStart->format('Y-m-d');
+        $pEnd = $periodEnd->format('Y-m-d');
+
+        return DB::connection($this->centralConnection())->transaction(function () use (
+            $subscription,
+            $periodStart,
+            $periodEnd,
+            $pStart,
+            $pEnd,
+            $dueDate,
+            $subtotalUsd,
+            $discountUsd,
+            $overrides,
+            $userId
+        ): SaasInvoice {
+            // Bloquear emisión duplicada de facturas abiertas para el mismo tenant y periodo solapado
+            $overlappingInvoice = SaasInvoice::query()
+                ->where('tenant_id', $subscription->tenant_id)
+                ->whereIn('status', [
+                    SaasInvoiceStatusEnum::PENDING->value,
+                    SaasInvoiceStatusEnum::PARTIAL->value,
+                    SaasInvoiceStatusEnum::OVERDUE->value,
+                ])
+                ->whereNotNull('period_start')
+                ->whereNotNull('period_end')
+                ->whereDate('period_start', '<=', $pEnd)
+                ->whereDate('period_end', '>=', $pStart)
+                ->lockForUpdate()
+                ->first();
+
+            if ($overlappingInvoice) {
+                $existingStart = $overlappingInvoice->period_start?->format('d/m/Y') ?? '—';
+                $existingEnd = $overlappingInvoice->period_end?->format('d/m/Y') ?? '—';
+                throw new DomainException(
+                    "Ya existe una factura abierta ({$overlappingInvoice->invoice_number}) para este cliente con periodo solapado ({$existingStart} - {$existingEnd})."
+                );
+            }
+
+            return $this->createInvoice([
+                'tenant_id' => $subscription->tenant_id,
+                'saas_subscription_id' => $subscription->id,
+                'seller_id' => $overrides['seller_id'] ?? $subscription->seller_id,
+                'seller_name' => $overrides['seller_name'] ?? $subscription->seller_name,
+                'period_start' => $pStart,
+                'period_end' => $pEnd,
+                'due_date' => $dueDate->format('Y-m-d'),
+                'subtotal_usd' => $subtotalUsd,
+                'discount_usd' => $discountUsd,
+                'notes' => $overrides['notes'] ?? "Cargo de licencia {$subscription->plan_code} ({$periodStart->format('d/m/Y')} - {$periodEnd->format('d/m/Y')})",
+            ], $userId);
+        });
     }
 
     /**
@@ -456,12 +495,29 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
             ? Carbon::parse((string) $filters['to'])->endOfDay()
             : Carbon::today()->endOfMonth();
 
-        $sellerFilterId = !empty($filters['seller_id']) ? (int) $filters['seller_id'] : null;
+        $rawSeller = $filters['seller_id'] ?? null;
+        $filterUnassigned = $rawSeller === 'unassigned' || $rawSeller === 'null';
+        $sellerFilterId = (!$filterUnassigned && is_numeric($rawSeller) && (int) $rawSeller > 0)
+            ? (int) $rawSeller
+            : null;
+
+        $centralSchema = Schema::connection($this->centralConnection());
+        $masterTenantIds = ($centralSchema->hasTable('tenants') && $centralSchema->hasColumn('tenants', 'is_master'))
+            ? Tenant::withTrashed()->where('is_master', true)->pluck('id')->map(static fn ($id): string => (string) $id)->all()
+            : [];
 
         $invoiceQuery = SaasInvoice::query()
-            ->select(['id', 'seller_id', 'due_date', 'total_usd', 'paid_usd', 'balance_usd', 'status']);
+            ->select(['id', 'tenant_id', 'seller_id', 'due_date', 'total_usd', 'paid_usd', 'balance_usd', 'status']);
 
-        if ($sellerFilterId !== null) {
+        if (!empty($masterTenantIds)) {
+            $invoiceQuery->where(static function ($q) use ($masterTenantIds): void {
+                $q->whereNull('tenant_id')->orWhereNotIn('tenant_id', $masterTenantIds);
+            });
+        }
+
+        if ($filterUnassigned) {
+            $invoiceQuery->whereNull('seller_id');
+        } elseif ($sellerFilterId !== null) {
             $invoiceQuery->where('seller_id', $sellerFilterId);
         }
 
@@ -507,26 +563,76 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
         }
 
         // Pagos aprobados en el periodo para cobrado real y comisiones devengadas
+        $hasCycleCol = $centralSchema->hasTable('saas_subscription_payments')
+            && $centralSchema->hasColumn('saas_subscription_payments', 'payment_cycle_type');
+        $paymentSelect = ['id', 'tenant_id', 'saas_subscription_id', 'saas_invoice_id', 'amount_usd', 'status', 'paid_at'];
+        if ($hasCycleCol) {
+            $paymentSelect[] = 'payment_cycle_type';
+        }
+
         $paymentsQuery = SaasSubscriptionPayment::query()
-            ->select(['id', 'saas_subscription_id', 'saas_invoice_id', 'amount_usd', 'status', 'paid_at'])
+            ->select($paymentSelect)
             ->with([
                 'invoice:id,seller_id,seller_name',
                 'subscription:id,seller_id,seller_name',
             ])
             ->whereBetween('paid_at', [$from, $to]);
 
-        if ($sellerFilterId !== null) {
+        if (!empty($masterTenantIds)) {
+            $paymentsQuery->where(static function ($q) use ($masterTenantIds): void {
+                $q->whereNull('tenant_id')->orWhereNotIn('tenant_id', $masterTenantIds);
+            });
+        }
+
+        if ($filterUnassigned) {
+            $paymentsQuery->where(function ($q) {
+                $q->whereHas('invoice', fn ($iq) => $iq->whereNull('seller_id'))
+                    ->orWhere(function ($sq) {
+                        $sq->whereNull('saas_invoice_id')
+                            ->whereHas('subscription', fn ($subQ) => $subQ->whereNull('seller_id'));
+                    });
+            });
+        } elseif ($sellerFilterId !== null) {
             $paymentsQuery->where(function ($q) use ($sellerFilterId) {
                 $q->whereHas('invoice', fn ($iq) => $iq->where('seller_id', $sellerFilterId))
-                    ->orWhereHas('subscription', fn ($sq) => $sq->where('seller_id', $sellerFilterId));
+                    ->orWhere(function ($sq) use ($sellerFilterId) {
+                        $sq->whereNull('saas_invoice_id')
+                            ->whereHas('subscription', fn ($subQ) => $subQ->where('seller_id', $sellerFilterId));
+                    });
             });
         }
 
         $periodPayments = $paymentsQuery->get();
 
+        // Identificar el primer pago aprobado cronológicamente por tenant para clasificar first_month vs recurring
+        $tenantIdsInPeriod = $periodPayments
+            ->pluck('tenant_id')
+            ->filter()
+            ->map(static fn ($id): string => (string) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $firstApprovedPaymentIds = [];
+        if (!empty($tenantIdsInPeriod)) {
+            $firstApprovedPaymentIds = SaasSubscriptionPayment::query()
+                ->select(['id', 'tenant_id', 'paid_at'])
+                ->where('status', 'approved')
+                ->whereIn('tenant_id', $tenantIdsInPeriod)
+                ->orderBy('paid_at', 'asc')
+                ->orderBy('id', 'asc')
+                ->get()
+                ->groupBy('tenant_id')
+                ->map(static fn ($group): int => (int) $group->first()->id)
+                ->all();
+        }
+
         $collectedInPeriod = 0.0;
         $pendingPaymentsCount = 0;
         $collectedBySeller = [];
+        $firstMonthBySeller = [];
+        $recurringBySeller = [];
+        $newClientsBySeller = [];
         $pendingBySeller = [];
 
         foreach ($periodPayments as $payment) {
@@ -536,7 +642,27 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
             if ((string) $payment->status === 'approved') {
                 $collectedInPeriod += $amount;
                 if ($sellerId !== null) {
-                    $collectedBySeller[(int) $sellerId] = ($collectedBySeller[(int) $sellerId] ?? 0.0) + $amount;
+                    $sid = (int) $sellerId;
+                    $collectedBySeller[$sid] = ($collectedBySeller[$sid] ?? 0.0) + $amount;
+
+                    $cycleType = $hasCycleCol ? (string) ($payment->payment_cycle_type ?? '') : '';
+                    if ($cycleType === 'first_month') {
+                        $isFirstMonth = true;
+                    } elseif ($cycleType === 'recurring') {
+                        $isFirstMonth = false;
+                    } else {
+                        $tid = (string) ($payment->tenant_id ?? '');
+                        $isFirstMonth = $tid !== '' && (($firstApprovedPaymentIds[$tid] ?? 0) === (int) $payment->id);
+                    }
+
+                    if ($isFirstMonth) {
+                        $firstMonthBySeller[$sid] = ($firstMonthBySeller[$sid] ?? 0.0) + $amount;
+                        if (!empty($payment->tenant_id)) {
+                            $newClientsBySeller[$sid][(string) $payment->tenant_id] = true;
+                        }
+                    } else {
+                        $recurringBySeller[$sid] = ($recurringBySeller[$sid] ?? 0.0) + $amount;
+                    }
                 }
             } elseif ((string) $payment->status === 'pending') {
                 $pendingPaymentsCount++;
@@ -549,12 +675,58 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
         $sellerIds = array_values(array_unique(array_merge(array_keys($collectedBySeller), array_keys($pendingBySeller))));
         $sellers = !empty($sellerIds)
             ? SaasSeller::query()
-                ->select(['id', 'code', 'name', 'commission_type', 'commission_value'])
+                ->select(['id', 'code', 'name', 'commission_type', 'commission_value', 'compensation_rules'])
                 ->whereIn('id', $sellerIds)
                 ->get()
                 ->keyBy('id')
             : collect();
 
+        $activeCountsBySeller = [];
+        if (!empty($sellerIds) && $centralSchema->hasTable('saas_subscriptions')) {
+            $activeCountsBySeller = SaasSubscription::query()
+                ->selectRaw('seller_id, COUNT(*) as aggregate_count')
+                ->whereIn('seller_id', $sellerIds)
+                ->whereIn('status', [
+                    SaasSubscriptionStatusEnum::ACTIVE->value,
+                    SaasSubscriptionStatusEnum::TRIAL->value,
+                    SaasSubscriptionStatusEnum::GRACE->value,
+                ])
+                ->when(!empty($masterTenantIds), static function ($q) use ($masterTenantIds): void {
+                    $q->where(static function ($sq) use ($masterTenantIds): void {
+                        $sq->whereNull('tenant_id')->orWhereNotIn('tenant_id', $masterTenantIds);
+                    });
+                })
+                ->groupBy('seller_id')
+                ->pluck('aggregate_count', 'seller_id')
+                ->map(static fn ($cnt): int => (int) $cnt)
+                ->all();
+        }
+
+        $validatedRouteDaysBySeller = [];
+        if (!empty($sellerIds) && $centralSchema->hasTable('saas_seller_route_logs')) {
+            $validatedRouteDaysBySeller = \App\Models\SaasSellerRouteLog::query()
+                ->selectRaw('seller_id, COUNT(*) as aggregate_count')
+                ->whereIn('seller_id', $sellerIds)
+                ->where('status', 'validated')
+                ->whereBetween('route_date', [$from->toDateString(), $to->toDateString()])
+                ->groupBy('seller_id')
+                ->pluck('aggregate_count', 'seller_id')
+                ->map(static fn ($cnt): int => (int) $cnt)
+                ->all();
+        }
+
+        $settledMilestonesBySeller = [];
+        if (!empty($sellerIds) && $centralSchema->hasTable('saas_seller_milestone_settlements')) {
+            $settledMilestonesBySeller = \App\Models\SaasSellerMilestoneSettlement::query()
+                ->select(['seller_id', 'milestone_number'])
+                ->whereIn('seller_id', $sellerIds)
+                ->get()
+                ->groupBy('seller_id')
+                ->map(static fn ($group): array => $group->pluck('milestone_number')->map(static fn ($n): int => (int) $n)->all())
+                ->all();
+        }
+
+        $compService = app(SaasCommercialCompensationService::class);
         $earnedCommissions = 0.0;
         $estimatedCommissions = 0.0;
         $bySeller = [];
@@ -566,23 +738,56 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
             }
 
             $collected = round((float) ($collectedBySeller[$sid] ?? 0.0), 2);
+            $firstMonth = round((float) ($firstMonthBySeller[$sid] ?? 0.0), 2);
+            $recurring = round((float) ($recurringBySeller[$sid] ?? 0.0), 2);
             $pending = round((float) ($pendingBySeller[$sid] ?? 0.0), 2);
+            $activeClientsForSeller = (int) ($activeCountsBySeller[$sid] ?? 0);
+            $newClientsForSeller = count($newClientsBySeller[$sid] ?? []);
+            $routeDaysForSeller = (int) ($validatedRouteDaysBySeller[$sid] ?? 0);
+            $settledForSeller = (array) ($settledMilestonesBySeller[$sid] ?? []);
 
-            $earned = $collected > 0 ? $this->calculateSellerCommission($seller, $collected) : 0.0;
-            $estimated = ($collected + $pending) > 0
-                ? $this->calculateSellerCommission($seller, $collected + $pending)
-                : 0.0;
+            // Cálculo real unificado con el Portal de Vendedores (SaasSellerService::getSellerCompensationSummary)
+            $earnedEstimate = $compService->estimateForSeller($seller, [
+                'active_clients_count' => $activeClientsForSeller,
+                'new_clients_count' => $newClientsForSeller,
+                'total_collected_usd' => $collected,
+                'first_month_collected_usd' => $firstMonth,
+                'recurring_collected_usd' => $recurring,
+                'validated_route_days' => $routeDaysForSeller,
+                'already_settled_milestones' => $settledForSeller,
+            ]);
+            $earned = (float) ($earnedEstimate['effective_total_usd'] ?? 0.0);
+
+            $estimatedEstimate = $compService->estimateForSeller($seller, [
+                'active_clients_count' => $activeClientsForSeller,
+                'new_clients_count' => $newClientsForSeller,
+                'total_collected_usd' => round($collected + $pending, 2),
+                'first_month_collected_usd' => $firstMonth,
+                'recurring_collected_usd' => round($recurring + $pending, 2),
+                'validated_route_days' => $routeDaysForSeller,
+                'already_settled_milestones' => $settledForSeller,
+            ]);
+            $estimated = (float) ($estimatedEstimate['effective_total_usd'] ?? 0.0);
 
             $earnedCommissions += $earned;
             $estimatedCommissions += $estimated;
+
+            $effectiveValue = (float) $seller->commission_value;
+            if ((string) $seller->commission_type === SaasCommissionTypeEnum::TIERED_PORTFOLIO->value) {
+                $effectiveValue = (float) ($earnedEstimate['alliance_breakdown']['recurring_rate_percent'] ?? 0.0);
+            }
 
             $bySeller[] = [
                 'seller_id' => $seller->id,
                 'seller_code' => $seller->code,
                 'seller_name' => $seller->name,
                 'commission_type' => $seller->commission_type,
-                'commission_value' => (float) $seller->commission_value,
+                'commission_value' => $effectiveValue,
+                'active_clients_count' => $activeClientsForSeller,
                 'collected_usd' => $collected,
+                'first_month_collected_usd' => $firstMonth,
+                'recurring_collected_usd' => $recurring,
+                'validated_route_days' => $routeDaysForSeller,
                 'pending_usd' => $pending,
                 'earned_commission_usd' => round($earned, 2),
                 'estimated_commission_usd' => round($estimated, 2),
@@ -607,9 +812,9 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
     }
 
     /**
-     * Calcula la comisión de un vendedor según su tipo (porcentaje o monto fijo).
+     * Calcula la comisión de un vendedor según su esquema (porcentaje, monto fijo o alianza escalonada).
      */
-    protected function calculateSellerCommission(SaasSeller $seller, float $amountUsd): float
+    protected function calculateSellerCommission(SaasSeller $seller, float $amountUsd, int $activeClientsCount = 0): float
     {
         $type = SaasCommissionTypeEnum::tryFrom((string) $seller->commission_type) ?? SaasCommissionTypeEnum::PERCENTAGE;
         $value = (float) $seller->commission_value;
@@ -617,6 +822,13 @@ class SaasInvoiceService implements SaasInvoiceServiceInterface
         return match ($type) {
             SaasCommissionTypeEnum::PERCENTAGE => round($amountUsd * ($value / 100), 2),
             SaasCommissionTypeEnum::FIXED => round($value, 2),
+            SaasCommissionTypeEnum::TIERED_PORTFOLIO => (static function () use ($seller, $amountUsd, $activeClientsCount): float {
+                $compService = app(SaasCommercialCompensationService::class);
+                $rules = $compService->resolveForSeller($seller)['effective_rules'];
+                $rateInfo = $compService->resolveRecurringRate((array) ($rules['recurring'] ?? []), $activeClientsCount);
+
+                return round($amountUsd * (((float) $rateInfo['rate_percent']) / 100), 2);
+            })(),
         };
     }
 

@@ -23,12 +23,16 @@ export const useAuthStore = defineStore('auth', () => {
   const isSupervisor = computed(() => user.value?.role_id === 2 || user.value?.role?.name?.toLowerCase() === 'supervisor')
   const isVendedor = computed(() => user.value?.role_id === 3 || user.value?.role?.name?.toLowerCase() === 'employee' || user.value?.role?.name?.toLowerCase() === 'empleado')
   const isContador = computed(() => user.value?.role_id === 5 || user.value?.role?.name?.toLowerCase() === 'contador')
+  const isAsesorComercial = computed(() => Number(user.value?.role_id) === 6 || user.value?.role?.name?.toLowerCase() === 'asesor comercial')
   const isLoaded = ref(false);
 
   /**
    * Ruta de aterrizaje por defecto según el rol y permisos configurados.
    */
   const defaultHomeRoute = computed(() => {
+    if (isAsesorComercial.value) {
+      return '/saas/my-portfolio'
+    }
     if (isContador.value) {
       return '/fiscal/home'
     }
@@ -116,6 +120,7 @@ export const useAuthStore = defineStore('auth', () => {
     isVendedor,
     isSupervisor,
     isContador,
+    isAsesorComercial,
     defaultHomeRoute,
     setProductPermissions,
     fetchUser,

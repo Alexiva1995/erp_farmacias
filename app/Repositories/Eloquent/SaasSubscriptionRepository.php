@@ -239,7 +239,10 @@ class SaasSubscriptionRepository implements SaasSubscriptionRepositoryInterface
                 $sellerId = (int) $rawSeller;
                 $query->where(function ($q) use ($sellerId) {
                     $q->whereHas('invoice', fn ($iq) => $iq->where('seller_id', $sellerId))
-                        ->orWhereHas('subscription', fn ($sq) => $sq->where('seller_id', $sellerId));
+                        ->orWhere(function ($sq) use ($sellerId) {
+                            $sq->whereNull('saas_invoice_id')
+                                ->whereHas('subscription', fn ($subQ) => $subQ->where('seller_id', $sellerId));
+                        });
                 });
             }
         }

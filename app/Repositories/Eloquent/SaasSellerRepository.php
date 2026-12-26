@@ -24,8 +24,11 @@ class SaasSellerRepository implements SaasSellerRepositoryInterface
                 'name',
                 'email',
                 'phone',
+                'user_id',
+                'access_enabled',
                 'commission_type',
                 'commission_value',
+                'compensation_rules',
                 'monthly_goal_usd',
                 'is_active',
                 'notes',
@@ -63,8 +66,11 @@ class SaasSellerRepository implements SaasSellerRepositoryInterface
                 'name',
                 'email',
                 'phone',
+                'user_id',
+                'access_enabled',
                 'commission_type',
                 'commission_value',
+                'compensation_rules',
                 'monthly_goal_usd',
                 'is_active',
                 'notes',
@@ -73,6 +79,34 @@ class SaasSellerRepository implements SaasSellerRepositoryInterface
             ])
             ->withCount(['tenants' => fn ($q) => $q->where('is_master', false)])
             ->find($id);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function findByUserId(int $userId): ?SaasSeller
+    {
+        return SaasSeller::query()
+            ->select([
+                'id',
+                'code',
+                'name',
+                'email',
+                'phone',
+                'user_id',
+                'access_enabled',
+                'commission_type',
+                'commission_value',
+                'compensation_rules',
+                'monthly_goal_usd',
+                'is_active',
+                'notes',
+                'created_at',
+                'updated_at',
+            ])
+            ->withCount(['tenants' => fn ($q) => $q->where('is_master', false)])
+            ->where('user_id', $userId)
+            ->first();
     }
 
     /**

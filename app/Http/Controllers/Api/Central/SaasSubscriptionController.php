@@ -35,6 +35,8 @@ class SaasSubscriptionController extends Controller
     {
         $filters = [
             'seller_id' => $request->input('seller_id'),
+            'from' => $request->input('from'),
+            'to' => $request->input('to'),
         ];
 
         return response()->json([
@@ -116,13 +118,62 @@ class SaasSubscriptionController extends Controller
      */
     public function storePayment(StoreSaasPaymentRequest $request): JsonResponse
     {
-        $userId = $request->user()?->id ? (int) $request->user()->id : null;
-        $payment = $this->subscriptionService->registerPaymentAndRenew($request->validated(), $userId);
+        try {
+            $userId = $request->user()?->id ? (int) $request->user()->id : null;
+            $payment = $this->subscriptionService->registerPaymentAndRenew($request->validated(), $userId);
 
-        return response()->json([
-            'message' => 'Pago registrado y suscripción renovada exitosamente.',
-            'data' => new SaasSubscriptionPaymentResource($payment),
-        ], 201);
+            return response()->json([
+                'message' => 'Pago registrado y suscripción renovada exitosamente.',
+                'data' => new SaasSubscriptionPaymentResource($payment),
+            ], 201);
+        } catch (\DomainException | \InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /**
+     * Sirve de forma autenticada y autorizada el comprobante de un pago SaaS.
+     */
+    public function paymentProof(Request $request, int $id)
+    {
+        $payment = \App\Models\SaasSubscriptionPayment::with('subscription:id,tenant_id,seller_id')->find($id);
+        if (!$payment) {
+            return response()->json(['message' => 'Pago SaaS no encontrado.'], 404);
+        }
+
+        $user = $request->user();
+        if (!$user || !\Illuminate\Support\Facades\Gate::forUser($user)->allows('viewPaymentProof', [\App\Models\SaasSubscription::class, $payment])) {
+            return response()->json(['message' => 'No autorizado para acceder a este comprobante.'], 403);
+        }
+
+        $relativePath = ltrim(str_replace('\\', '/', (string) ($payment->proof_path ?? '')), '/');
+        if ($relativePath === '' || str_contains($relativePath, '..')) {
+            return response()->json(['message' => 'El pago no tiene un comprobante válido asociado.'], 404);
+        }
+
+        $disk = null;
+        if (\Illuminate\Support\Facades\Storage::disk('local')->exists($relativePath)) {
+            $disk = 'local';
+        } elseif (\Illuminate\Support\Facades\Storage::disk('public')->exists($relativePath)) {
+            $disk = 'public';
+        }
+
+        if ($disk === null) {
+            return response()->json(['message' => 'Archivo de comprobante no encontrado.'], 404);
+        }
+
+        $fullPath = \Illuminate\Support\Facades\Storage::disk($disk)->path($relativePath);
+        $filename = basename($relativePath);
+        $headers = [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=300',
+        ];
+
+        if ($request->boolean('download')) {
+            return response()->download($fullPath, $filename, $headers);
+        }
+
+        return response()->file($fullPath, $headers);
     }
 
     /**

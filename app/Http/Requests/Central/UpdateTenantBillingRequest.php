@@ -42,6 +42,7 @@ class UpdateTenantBillingRequest extends FormRequest
             'contact_phone' => ['nullable', 'string', 'max:50'],
             'seller_id' => ['nullable', 'integer', Rule::exists("{$centralConn}.saas_sellers", 'id')->whereNull('deleted_at')],
             'seller_name' => ['nullable', 'string', 'max:100'],
+            'seller_assignment_reason' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:500'],
         ];
     }

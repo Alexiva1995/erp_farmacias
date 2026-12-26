@@ -53,6 +53,9 @@ class SaasSettingsService
                 'cop_titular' => $this->stringOrFallback($row['cop_titular'] ?? null, $defaults['billing']['cop_titular']),
                 'cop_cc' => $this->stringOrFallback($row['cop_cc'] ?? null, $defaults['billing']['cop_cc']),
             ],
+            'commercial_compensation_rules' => is_array($row['commercial_compensation_rules'] ?? null)
+                ? $row['commercial_compensation_rules']
+                : null,
         ];
     }
 
@@ -98,6 +101,18 @@ class SaasSettingsService
         $all = $this->getAll();
 
         return (array) ($all['billing'] ?? $this->getConfigDefaults()['billing']);
+    }
+
+    /**
+     * Obtiene las reglas globales de compensación comercial guardadas en BD central.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function commercialCompensationRules(): ?array
+    {
+        $rules = $this->getAll()['commercial_compensation_rules'] ?? null;
+
+        return is_array($rules) ? $rules : null;
     }
 
     /**

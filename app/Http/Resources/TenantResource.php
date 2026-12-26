@@ -77,12 +77,20 @@ class TenantResource extends JsonResource
 
         $seller = $this->relationLoaded('seller') ? $this->getRelation('seller') : null;
 
-        $statusVal = $subscription?->status ?? 'active';
+        $isMaster = (bool) ($this->is_master ?? false);
+        $resolvedPlanCode = strtolower((string) ($subscription?->plan_code ?: $plan));
+        $planLabel = match ($resolvedPlanCode) {
+            'basic', 'esencial' => 'Esencial',
+            'pro' => 'Pro',
+            default => ucfirst($resolvedPlanCode),
+        };
+
+        $statusVal = $isMaster ? 'active' : ($subscription?->status ?? 'active');
         $statusEnum = \App\Enums\SaasSubscriptionStatusEnum::tryFrom((string) $statusVal) ?? \App\Enums\SaasSubscriptionStatusEnum::ACTIVE;
-        $billingDate = $subscription?->current_period_ends_at?->format('Y-m-d') ?? $this->billing_date ?? null;
+        $billingDate = $isMaster ? null : ($subscription?->current_period_ends_at?->format('Y-m-d') ?? $this->billing_date ?? null);
 
         $daysRemaining = null;
-        if ($billingDate) {
+        if (!$isMaster && $billingDate) {
             try {
                 $daysRemaining = (int) \Carbon\Carbon::today()->diffInDays(\Carbon\Carbon::parse((string) $billingDate)->startOfDay(), false);
             } catch (\Throwable) {
@@ -95,10 +103,11 @@ class TenantResource extends JsonResource
             'company_name' => $this->company_name ?? $this->id,
             'database' => $isRemote ? null : $this->database()->getName(),
             'is_remote' => $isRemote,
-            'is_master' => (bool) ($this->is_master ?? false),
+            'is_master' => $isMaster,
             'vertical' => $vertical ?: ($subscription?->vertical ?: 'pharmacy'),
             'plan_id' => $this->plan_id ?? $subscription?->plan_code ?? $plan,
-            'plan' => $subscription?->plan_code ?: $plan,
+            'plan' => $resolvedPlanCode,
+            'plan_label' => $planLabel,
             'billing_cycle' => $subscription?->billing_cycle ?: 'monthly',
             'monthly_price' => isset($this->monthly_price) ? (float) $this->monthly_price : ($subscription ? (float) $subscription->price_agreed_usd : $defaultPrice),
             'billing_date' => $billingDate,

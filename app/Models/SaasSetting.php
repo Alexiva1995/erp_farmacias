@@ -27,6 +27,7 @@ class SaasSetting extends Model
         'cop_cuenta',
         'cop_titular',
         'cop_cc',
+        'commercial_compensation_rules',
         'updated_by',
     ];
 
@@ -35,6 +36,7 @@ class SaasSetting extends Model
         'default_grace_days' => 'integer',
         'past_due_days_before_suspension' => 'integer',
         'default_cop_rate' => 'float',
+        'commercial_compensation_rules' => 'array',
         'updated_by' => 'integer',
     ];
 }

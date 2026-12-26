@@ -88,10 +88,14 @@ class LoginController extends Controller
             $productPermissions = app(\App\Services\Products\ProductPermissionService::class)->getCapabilitiesForUser($user);
             $user->setAttribute('product_permissions', $productPermissions);
 
+            $redirect = ((int) $user->role_id === \App\Enums\RoleEnum::ASESOR_COMERCIAL->value)
+                ? '/saas/my-portfolio'
+                : '/dashboard';
+
             return response()->json([
                 'success' => true,
                 'two_factor' => false,
-                'redirect' => '/dashboard',
+                'redirect' => $redirect,
                 'user' => $user,
                 'product_permissions' => $productPermissions,
             ]);
@@ -173,9 +177,14 @@ class LoginController extends Controller
             $productPermissions = app(\App\Services\Products\ProductPermissionService::class)->getCapabilitiesForUser($user);
             $user->setAttribute('product_permissions', $productPermissions);
 
+            $redirect = ((int) $user->role_id === \App\Enums\RoleEnum::ASESOR_COMERCIAL->value)
+                ? '/saas/my-portfolio'
+                : '/dashboard';
+
             return response()->json([
                 'success' => true,
                 'two_factor' => false,
+                'redirect' => $redirect,
                 'user' => $user,
                 'product_permissions' => $productPermissions,
             ]);

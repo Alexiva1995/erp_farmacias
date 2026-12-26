@@ -32,7 +32,7 @@ class SaasSubscriptionPaymentResource extends JsonResource
             'payment_method' => $this->payment_method ?: 'transfer',
             'reference_number' => $this->reference_number,
             'proof_path' => $this->proof_path,
-            'proof_url' => $this->proof_path ? asset('storage/' . ltrim((string) $this->proof_path, '/')) : null,
+            'proof_url' => $this->proof_path ? url("/api/central/saas/payments/{$this->id}/proof") : null,
             'status' => $this->status ?: 'approved',
             'period_starts_at' => $this->period_starts_at?->format('Y-m-d'),
             'period_ends_at' => $this->period_ends_at?->format('Y-m-d'),

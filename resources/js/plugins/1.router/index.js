@@ -222,6 +222,15 @@ router.beforeEach(async (to, from, next) => {
       }
     }
     
+    // Confinamiento estricto para Asesor Comercial SaaS: únicamente puede navegar a /saas/my-portfolio
+    if (isAuthenticated && authStore.isAsesorComercial) {
+      if (to.path === '/saas/my-portfolio') {
+        return safeNext()
+      }
+
+      return safeNext({ path: '/saas/my-portfolio' })
+    }
+
     if (to.path === '/login' && authStore.isAuthenticated) {
       const redirectTarget = typeof to.query?.redirect === 'string' && to.query.redirect.startsWith('/') && !to.query.redirect.startsWith('//')
         ? to.query.redirect

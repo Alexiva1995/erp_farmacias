@@ -23,6 +23,11 @@ interface SaasSellerRepositoryInterface
     public function findById(int $id): ?SaasSeller;
 
     /**
+     * Buscar vendedor vinculado a un usuario de acceso específico.
+     */
+    public function findByUserId(int $userId): ?SaasSeller;
+
+    /**
      * Crear un nuevo vendedor.
      *
      * @param array<string, mixed> $data

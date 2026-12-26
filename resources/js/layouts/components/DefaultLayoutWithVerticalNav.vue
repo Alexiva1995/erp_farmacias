@@ -26,6 +26,17 @@ const isSupervisor = computed(() => authStore.user?.role_id === 2);
 // Procesar el menú dinámicamente según el rol del usuario
 // Usar computed con dependencia específica para evitar re-evaluaciones innecesarias
 const processedNavItems = computed(() => {
+  // Confinamiento visual del menú lateral para Asesor Comercial SaaS
+  if (authStore.isLoaded && authStore.isAsesorComercial) {
+    return [
+      {
+        title: 'Mi Cartera SaaS',
+        to: '/saas/my-portfolio',
+        icon: { icon: 'tabler-briefcase' },
+      },
+    ];
+  }
+
   let items = [...navItems];
   const enabledModules = brandingStore.settings.enabled_modules || ['pharmacy'];
 
@@ -35,9 +46,10 @@ const processedNavItems = computed(() => {
   // Fail-closed: no exponer menús del Tenant Maestro hasta confirmar is_master desde /public/bootstrap-config
   const isMasterContext = Boolean(brandingStore.isLoaded && brandingStore.isMaster);
 
-  if (isSaasAdminVertical && isMasterContext) {
+  // Acceso directo Control SaaS separado del catálogo maestro cuando el contexto Master está confirmado
+  if (isMasterContext) {
     const saasDirectItem = {
-      title: 'Suscripciones & Licencias',
+      title: 'Control SaaS',
       to: 'configuration-tenants',
       icon: { icon: 'tabler-cloud-lock' },
     };

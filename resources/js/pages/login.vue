@@ -105,8 +105,8 @@ const handleLogin = async () => {
     isLoading.value = false;
   }
 };
-const on2FAVerified = () => {
-  window.location.href = "/dashboard";
+const on2FAVerified = (payload) => {
+  window.location.href = payload?.redirect || "/dashboard";
 };
 </script>
 

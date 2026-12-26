@@ -174,7 +174,7 @@ Route::get("/public/saas/plans", [\App\Http\Controllers\Api\Central\SaasSubscrip
 Route::get("/public/saas/tenants/{tenantId}/report-cash-payment", [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, "reportCashPayment"])->name("saas.report-cash-payment");
 
 // Rutas de administración de órdenes de e-commerce (dentro del bloque auth:sanctum)
-Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
+Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(function () {
     Route::get("/ecommerce/admin/orders", [EcommerceController::class, "getAdminOrders"]);
     Route::post("/ecommerce/admin/orders/{id}/approve", [EcommerceController::class, "approveOrder"]);
     Route::post("/ecommerce/admin/orders/{id}/cancel", [EcommerceController::class, "cancelOrder"]);
@@ -183,7 +183,7 @@ Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
 });
 
 // Rutas protegidas que requieren autenticación (Sanctum)
-Route::middleware(["auth:sanctum", "throttle:api"])->group(function () {
+Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(function () {
     Route::get('/reservations', [\App\Http\Controllers\Api\ReservationController::class, 'index']);
     Route::post('/reservations', [\App\Http\Controllers\Api\ReservationController::class, 'store']);
     Route::patch('/reservations/{id}/status', [\App\Http\Controllers\Api\ReservationController::class, 'updateStatus']);
@@ -1558,6 +1558,14 @@ Route::prefix('central/saas')->middleware(['auth:sanctum', 'master_context', 'th
         ->middleware('can:managePayments,App\Models\SaasSubscription');
     Route::post('/payments/{paymentId}/reject', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'rejectPayment'])
         ->middleware('can:managePayments,App\Models\SaasSubscription');
+    Route::get('/settings', [\App\Http\Controllers\Api\Central\SaasSettingsController::class, 'show'])
+        ->middleware('can:view,App\Models\SaasSetting');
+    Route::put('/settings', [\App\Http\Controllers\Api\Central\SaasSettingsController::class, 'update'])
+        ->middleware('can:update,App\Models\SaasSetting');
+    Route::patch('/settings', [\App\Http\Controllers\Api\Central\SaasSettingsController::class, 'update'])
+        ->middleware('can:update,App\Models\SaasSetting');
+    Route::get('/payments/{id}/proof', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'paymentProof'])
+        ->whereNumber('id');
     Route::post('/process-expirations', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'processExpirations'])
         ->middleware('can:processExpirations,App\Models\SaasSubscription');
 });
@@ -1567,6 +1575,20 @@ Route::prefix('central/saas/sellers')->middleware(['auth:sanctum', 'master_conte
     Route::get('/', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'index'])
         ->middleware('can:viewAny,App\Models\SaasSeller');
     Route::get('/me', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'me'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/me/summary', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'meSummary'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/me/portfolio', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'mePortfolio'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/me/invoices', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'meInvoices'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/me/payments', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'mePayments'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/me/route-logs', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'meRouteLogs'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::post('/me/route-logs', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'storeMeRouteLog'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::post('/me/report-payment', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'meReportPayment'])
         ->middleware('can:viewSelf,App\Models\SaasSeller');
     Route::get('/available-users', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'availableUsers'])
         ->middleware('can:manageAccess,App\Models\SaasSeller');

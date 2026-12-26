@@ -19,11 +19,11 @@ enum SaasSubscriptionStatusEnum: string
     public function label(): string
     {
         return match ($this) {
-            self::TRIAL => 'Periodo de Prueba',
-            self::ACTIVE => 'Activa',
-            self::GRACE => 'Periodo de Gracia',
-            self::PAST_DUE => 'Vencida (Pago Pendiente)',
-            self::SUSPENDED => 'Suspendida por Falta de Pago',
+            self::TRIAL => 'En prueba',
+            self::ACTIVE => 'Al día',
+            self::GRACE => 'En gracia',
+            self::PAST_DUE => 'Vencida',
+            self::SUSPENDED => 'Suspendida',
             self::CANCELLED => 'Cancelada',
         };
     }
@@ -37,7 +37,7 @@ enum SaasSubscriptionStatusEnum: string
             self::TRIAL => 'info',
             self::ACTIVE => 'success',
             self::GRACE => 'warning',
-            self::PAST_DUE => 'deep-orange',
+            self::PAST_DUE => 'error',
             self::SUSPENDED => 'error',
             self::CANCELLED => 'secondary',
         };

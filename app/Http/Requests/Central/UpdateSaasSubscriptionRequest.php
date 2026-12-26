@@ -45,6 +45,7 @@ class UpdateSaasSubscriptionRequest extends FormRequest
             'module_overrides' => ['sometimes', 'nullable', 'array'],
             'seller_id' => ['sometimes', 'nullable', 'integer', Rule::exists("{$centralConn}.saas_sellers", 'id')->whereNull('deleted_at')],
             'seller_name' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'seller_assignment_reason' => ['sometimes', 'nullable', 'string', 'max:255'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ];
     }

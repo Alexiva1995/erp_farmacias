@@ -56,8 +56,13 @@ class SaasInvoiceRepository implements SaasInvoiceRepositoryInterface
             $query->where('saas_subscription_id', (int) $filters['saas_subscription_id']);
         }
 
-        if (!empty($filters['seller_id'])) {
-            $query->where('seller_id', (int) $filters['seller_id']);
+        if (!empty($filters['seller_id']) && $filters['seller_id'] !== 'all') {
+            $rawSeller = $filters['seller_id'];
+            if ($rawSeller === 'unassigned' || $rawSeller === 'null') {
+                $query->whereNull('seller_id');
+            } else {
+                $query->where('seller_id', (int) $rawSeller);
+            }
         }
 
         if (!empty($filters['status'])) {
@@ -179,12 +184,26 @@ class SaasInvoiceRepository implements SaasInvoiceRepositoryInterface
             $query->where('saas_subscription_id', (int) $filters['saas_subscription_id']);
         }
 
-        if (!empty($filters['seller_id'])) {
-            $sellerId = (int) $filters['seller_id'];
-            $query->where(function ($q) use ($sellerId) {
-                $q->whereHas('invoice', fn ($iq) => $iq->where('seller_id', $sellerId))
-                    ->orWhereHas('subscription', fn ($sq) => $sq->where('seller_id', $sellerId));
-            });
+        if (!empty($filters['seller_id']) && $filters['seller_id'] !== 'all') {
+            $rawSeller = $filters['seller_id'];
+            if ($rawSeller === 'unassigned' || $rawSeller === 'null') {
+                $query->where(function ($q) {
+                    $q->whereHas('invoice', fn ($iq) => $iq->whereNull('seller_id'))
+                        ->orWhere(function ($sq) {
+                            $sq->whereNull('saas_invoice_id')
+                                ->whereHas('subscription', fn ($subQ) => $subQ->whereNull('seller_id'));
+                        });
+                });
+            } else {
+                $sellerId = (int) $rawSeller;
+                $query->where(function ($q) use ($sellerId) {
+                    $q->whereHas('invoice', fn ($iq) => $iq->where('seller_id', $sellerId))
+                        ->orWhere(function ($sq) use ($sellerId) {
+                            $sq->whereNull('saas_invoice_id')
+                                ->whereHas('subscription', fn ($subQ) => $subQ->where('seller_id', $sellerId));
+                        });
+                });
+            }
         }
 
         if (!empty($filters['status'])) {

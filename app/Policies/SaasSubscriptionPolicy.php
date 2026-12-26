@@ -38,7 +38,6 @@ class SaasSubscriptionPolicy
             RoleEnum::ADMIN->value,
             RoleEnum::ADMINISTRADOR->value,
             RoleEnum::SUPERVISOR->value,
-            RoleEnum::ASESOR_COMERCIAL->value,
             RoleEnum::COBRANZAS->value,
         ]);
     }
@@ -103,7 +102,56 @@ class SaasSubscriptionPolicy
             RoleEnum::ADMIN->value,
             RoleEnum::ADMINISTRADOR->value,
             RoleEnum::COBRANZAS->value,
-            RoleEnum::ASESOR_COMERCIAL->value,
         ]);
+    }
+
+    /**
+     * Valida acceso a comprobantes de pago SaaS: roles administrativos/cobranzas
+     * o el ASESOR_COMERCIAL dueño de la cartera del cliente asociado al pago.
+     */
+    public function viewPaymentProof(User $user, ?\App\Models\SaasSubscriptionPayment $payment = null): bool
+    {
+        if (!$this->isMasterContext()) {
+            return false;
+        }
+
+        if ($this->hasRole($user, [
+            RoleEnum::ADMIN->value,
+            RoleEnum::ADMINISTRADOR->value,
+            RoleEnum::SUPERVISOR->value,
+            RoleEnum::COBRANZAS->value,
+        ])) {
+            return true;
+        }
+
+        if (!$payment || !$this->hasRole($user, [RoleEnum::ASESOR_COMERCIAL->value])) {
+            return false;
+        }
+
+        $seller = \App\Models\SaasSeller::query()
+            ->where('user_id', $user->id)
+            ->where('is_active', true)
+            ->where('access_enabled', true)
+            ->first();
+
+        if (!$seller) {
+            return false;
+        }
+
+        $payment->loadMissing('subscription:id,tenant_id,seller_id');
+        $subscriptionSellerId = (int) ($payment->subscription?->seller_id ?? 0);
+        if ($subscriptionSellerId === (int) $seller->id) {
+            return true;
+        }
+
+        if (!empty($payment->tenant_id)) {
+            $tenantSellerId = (int) (\App\Models\Tenant::query()
+                ->where('id', (string) $payment->tenant_id)
+                ->value('seller_id') ?? 0);
+
+            return $tenantSellerId === (int) $seller->id;
+        }
+
+        return false;
     }
 }

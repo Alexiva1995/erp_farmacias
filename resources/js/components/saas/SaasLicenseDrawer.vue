@@ -56,12 +56,12 @@ const knownModules = [
 ]
 
 const statusOptions = [
-  { title: 'Periodo de Prueba (trial)', value: 'trial' },
-  { title: 'Activa (active)', value: 'active' },
-  { title: 'Periodo de Gracia (grace)', value: 'grace' },
-  { title: 'Vencida (past_due)', value: 'past_due' },
-  { title: 'Suspendida (suspended)', value: 'suspended' },
-  { title: 'Cancelada (cancelled)', value: 'cancelled' },
+  { title: 'En prueba', value: 'trial' },
+  { title: 'Al día', value: 'active' },
+  { title: 'En gracia', value: 'grace' },
+  { title: 'Vencida', value: 'past_due' },
+  { title: 'Suspendida', value: 'suspended' },
+  { title: 'Cancelada', value: 'cancelled' },
 ]
 
 const billingCycleOptions = [
@@ -84,10 +84,16 @@ const form = reactive({
   max_users: 5,
   max_branches: 1,
   seller_id: null,
+  seller_assignment_reason: '',
   auto_renew: true,
   is_remote: false,
   notes: '',
 })
+
+const originalSellerId = ref(null)
+const hasSellerChanged = computed(() =>
+  (form.seller_id ?? null) !== (originalSellerId.value ?? null),
+)
 
 // Contrato único para module_overrides: mapa asociativo { [moduleKey]: boolean }
 // true = forzar habilitado, false = forzar deshabilitado, ausente = hereda del plan
@@ -102,12 +108,12 @@ const planOptions = computed(() => {
 
   return [
     {
-      title: 'Esencial (basic)',
+      title: 'Esencial',
       value: 'basic',
       price: byCode.get('basic')?.price_usd ?? 30,
     },
     {
-      title: 'Pro (pro)',
+      title: 'Pro',
       value: 'pro',
       price: byCode.get('pro')?.price_usd ?? 50,
     },
@@ -224,10 +230,12 @@ const loadSubscription = async (id) => {
       max_users: sub.max_users ?? sub.effective_max_users ?? 5,
       max_branches: sub.max_branches ?? sub.effective_max_branches ?? 1,
       seller_id: sub.seller_id ?? null,
+      seller_assignment_reason: '',
       auto_renew: Boolean(sub.auto_renew),
       is_remote: Boolean(sub.is_remote),
       notes: sub.notes || '',
     })
+    originalSellerId.value = sub.seller_id ?? null
     moduleOverrides.value = normalizeOverrides(sub.module_overrides)
   } catch (error) {
     toast.error(error?.response?.data?.message || 'No se pudo cargar la ficha de licencia.')
@@ -259,6 +267,10 @@ const saveSubscription = async () => {
       max_users: form.max_users ? Number(form.max_users) : null,
       max_branches: form.max_branches ? Number(form.max_branches) : null,
       seller_id: form.seller_id || null,
+      seller_name: form.seller_id ? undefined : null,
+      seller_assignment_reason: hasSellerChanged.value && form.seller_assignment_reason
+        ? form.seller_assignment_reason
+        : undefined,
       auto_renew: Boolean(form.auto_renew),
       is_remote: Boolean(form.is_remote),
       module_overrides: overridesPayload,
@@ -314,7 +326,7 @@ watch(
               variant="flat"
               prepend-icon="tabler-shield-lock"
             >
-              MASTER PROTEGIDO
+              Instancia Principal
             </VChip>
           </div>
           <div class="text-caption text-medium-emphasis">
@@ -331,7 +343,7 @@ watch(
         </div>
 
         <template v-else-if="subscription">
-          <!-- Protección visual para Tenant Maestro -->
+          <!-- Protección visual para Instancia Principal -->
           <VAlert
             v-if="isMaster"
             type="info"
@@ -339,8 +351,8 @@ watch(
             icon="tabler-shield-lock"
             class="mb-4"
           >
-            <strong>Tenant Maestro protegido (<code>is_master = true</code>).</strong>
-            No puede suspenderse, vencerse ni facturarse. Los parámetros de vigencia, estado y overrides están bloqueados por seguridad.
+            <strong>Instancia principal protegida.</strong>
+            No puede suspenderse, vencerse ni facturarse. Los parámetros de vigencia, estado y módulos están bloqueados por seguridad.
           </VAlert>
 
           <VAlert
@@ -418,7 +430,7 @@ watch(
             <VCol cols="12" sm="6">
               <VTextField
                 v-model="form.trial_ends_at"
-                label="Fin de prueba (trial)"
+                label="Fin del periodo de prueba"
                 type="date"
                 variant="outlined"
                 density="compact"
@@ -442,7 +454,7 @@ watch(
             <VCol cols="12" sm="6">
               <VTextField
                 v-model="form.grace_ends_at"
-                label="Fin periodo de gracia (grace_ends_at)"
+                label="Fin del periodo de gracia"
                 type="date"
                 variant="outlined"
                 density="compact"
@@ -454,7 +466,7 @@ watch(
             <VCol cols="12" sm="6">
               <VTextField
                 v-model.number="form.max_users"
-                label="Máx. usuarios (max_users)"
+                label="Límite de usuarios"
                 type="number"
                 min="1"
                 variant="outlined"
@@ -467,7 +479,7 @@ watch(
             <VCol cols="12" sm="6">
               <VTextField
                 v-model.number="form.max_branches"
-                label="Máx. sedes (max_branches)"
+                label="Límite de sucursales"
                 type="number"
                 min="1"
                 variant="outlined"
@@ -487,6 +499,17 @@ watch(
                 clearable
                 :disabled="isMaster"
                 :error-messages="errors.seller_id"
+              />
+            </VCol>
+
+            <VCol v-if="hasSellerChanged && !isMaster" cols="12">
+              <VTextField
+                v-model="form.seller_assignment_reason"
+                label="Motivo del cambio de vendedor"
+                placeholder="Ej. Reasignación comercial, renuncia, alta de cartera..."
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.seller_assignment_reason"
               />
             </VCol>
 
@@ -515,14 +538,14 @@ watch(
 
           <VDivider class="my-4" />
 
-          <!-- Editor estandarizado de module_overrides -->
+          <!-- Editor de módulos habilitados por licencia -->
           <div class="mb-2 d-flex align-center justify-space-between">
             <div>
               <div class="text-subtitle-2 font-weight-bold">
-                Overrides de Módulos (<code>module_overrides</code>)
+                Permisos de Módulos por Licencia
               </div>
               <div class="text-caption text-medium-emphasis">
-                Contrato único JSON asociativo: <code>{"{ \"modulo\": true | false }"}</code>. Las claves omitidas heredan del plan.
+                Activa o desactiva módulos específicos para esta empresa. La opción <strong>Plan</strong> mantiene la configuración base contratada.
               </div>
             </div>
           </div>

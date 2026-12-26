@@ -18,11 +18,17 @@ class SaasPlanResource extends JsonResource
     public function toArray(Request $request): array
     {
         $cycle = SaasBillingCycleEnum::tryFrom((string) $this->billing_cycle) ?? SaasBillingCycleEnum::MONTHLY;
+        $codeLower = strtolower((string) $this->code);
+        $rawName = trim((string) $this->name);
+        $commercialName = ($codeLower === 'basic' && in_array(strtolower($rawName), ['basic', 'plan basic', 'plan básico', 'básico', ''], true))
+            ? 'Esencial'
+            : (($codeLower === 'pro' && in_array(strtolower($rawName), ['pro', 'plan pro', ''], true)) ? 'Pro' : $rawName);
 
         return [
             'id' => $this->id,
             'code' => $this->code,
-            'name' => $this->name,
+            'name' => $commercialName,
+            'commercial_name' => $commercialName,
             'description' => $this->description,
             'billing_cycle' => $cycle->value,
             'billing_cycle_label' => $cycle->label(),

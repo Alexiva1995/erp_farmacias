@@ -155,7 +155,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             $resolvedSellerName = SaasSeller::where('id', $resolvedSellerId)->value('name')
                 ?? (!empty($overrides['seller_name']) ? (string) $overrides['seller_name'] : $existing?->seller_name);
         } elseif (array_key_exists('seller_id', $overrides)) {
-            $resolvedSellerName = !empty($overrides['seller_name']) ? (string) $overrides['seller_name'] : null;
+            // Limpiar siempre seller_name cuando se desasigna el vendedor
+            $resolvedSellerName = null;
         } else {
             $resolvedSellerName = array_key_exists('seller_name', $overrides)
                 ? ($overrides['seller_name'] ?: null)
@@ -202,8 +203,17 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
      */
     public function getDashboardMetrics(array $filters = []): array
     {
+        $periodFrom = !empty($filters['from'])
+            ? Carbon::parse((string) $filters['from'])->startOfDay()
+            : Carbon::now()->startOfMonth();
+        $periodTo = !empty($filters['to'])
+            ? Carbon::parse((string) $filters['to'])->endOfDay()
+            : Carbon::now()->endOfMonth();
+
         if (!$this->hasSaasTables()) {
             return [
+                'period_from' => $periodFrom->format('Y-m-d'),
+                'period_to' => $periodTo->format('Y-m-d'),
                 'mrr_usd' => 0.0,
                 'arr_usd' => 0.0,
                 'collected_this_month_usd' => 0.0,
@@ -214,34 +224,71 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 'grace_count' => 0,
                 'past_due_count' => 0,
                 'suspended_count' => 0,
+                'at_risk_count' => 0,
                 'expiring_soon_count' => 0,
                 'by_vertical' => [],
                 'by_plan' => [],
             ];
         }
 
-        // Asegurar sincronización de tenants clientes hacia saas_subscriptions (excluyendo Tenant Maestro)
+        // Leer tenants clientes (solo lectura, sin escrituras mutantes) excluyendo siempre is_master = true y bases no comerciales
+        $nonCommercialIds = $this->nonCommercialTenantIds();
         $masterTenantIds = [];
+        $validClientTenantIds = [];
         $centralSchema = Schema::connection($this->centralConnection());
-        if ($centralSchema->hasTable('tenants')) {
+        $hasTenantsTable = $centralSchema->hasTable('tenants');
+
+        if ($hasTenantsTable) {
             $hasMasterCol = $centralSchema->hasColumn('tenants', 'is_master');
-            $tenantsQuery = Tenant::with('domains');
+
             if ($hasMasterCol) {
-                $masterTenantIds = Tenant::where('is_master', true)->pluck('id')->all();
-                $tenantsQuery->where('is_master', false);
+                $masterTenantIds = Tenant::withTrashed()
+                    ->where('is_master', true)
+                    ->pluck('id')
+                    ->map(static fn ($id): string => (string) $id)
+                    ->all();
             }
-            $tenants = $tenantsQuery->get();
-            foreach ($tenants as $tenant) {
-                $this->syncTenantSubscription($tenant);
+
+            $tenantsQuery = Tenant::query()->select(['id']);
+            if ($hasMasterCol) {
+                $tenantsQuery->where(static function ($q): void {
+                    $q->where('is_master', false)->orWhereNull('is_master');
+                });
             }
+
+            $validClientTenantIds = $tenantsQuery
+                ->pluck('id')
+                ->map(static fn ($id): string => (string) $id)
+                ->reject(static fn (string $id): bool => in_array(strtolower($id), $nonCommercialIds, true))
+                ->values()
+                ->all();
         }
 
+        $excludedIds = array_values(array_unique(array_merge(
+            array_map('strtolower', $masterTenantIds),
+            $nonCommercialIds
+        )));
+
         $subscriptions = $this->repository->getAllSubscriptions();
-        if (!empty($masterTenantIds)) {
-            $subscriptions = $subscriptions->reject(
-                fn (SaasSubscription $sub) => $sub->tenant_id !== null && in_array($sub->tenant_id, $masterTenantIds, true)
-            )->values();
-        }
+        $subscriptions = $subscriptions->reject(
+            static function (SaasSubscription $sub) use ($excludedIds, $validClientTenantIds, $hasTenantsTable): bool {
+                if ($sub->tenant_id === null || $sub->tenant_id === '') {
+                    return false;
+                }
+
+                $tid = (string) $sub->tenant_id;
+                if (in_array(strtolower($tid), $excludedIds, true)) {
+                    return true;
+                }
+
+                // Excluir suscripciones huérfanas o ligadas a tenants eliminados con SoftDeletes
+                if ($hasTenantsTable && !in_array($tid, $validClientTenantIds, true)) {
+                    return true;
+                }
+
+                return false;
+            }
+        )->values();
 
         $sellerFilter = $filters['seller_id'] ?? null;
         $filterUnassigned = $sellerFilter === 'unassigned' || $sellerFilter === 'null';
@@ -276,10 +323,10 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             $status = (string) $sub->status;
             $cycle = SaasBillingCycleEnum::tryFrom((string) $sub->billing_cycle) ?? SaasBillingCycleEnum::MONTHLY;
 
+            // MRR Operativo: solo sobre suscripciones activas o en periodo de gracia
             if (in_array($status, [
                 SaasSubscriptionStatusEnum::ACTIVE->value,
                 SaasSubscriptionStatusEnum::GRACE->value,
-                SaasSubscriptionStatusEnum::PAST_DUE->value,
             ], true)) {
                 $mrrUsd += (float) $sub->price_agreed_usd / max(1, $cycle->monthsCount());
             }
@@ -306,17 +353,26 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             $vKey = (string) ($sub->vertical ?: 'pharmacy');
             $byVertical[$vKey] = ($byVertical[$vKey] ?? 0) + 1;
 
-            $pKey = (string) ($sub->plan_code ?: 'basic');
+            $pKey = strtolower((string) ($sub->plan_code ?: 'basic'));
             $byPlan[$pKey] = ($byPlan[$pKey] ?? 0) + 1;
         }
 
-        $startOfMonth = Carbon::now()->startOfMonth();
         $collectedQuery = SaasSubscriptionPayment::query()
             ->where('status', 'approved')
-            ->where('paid_at', '>=', $startOfMonth);
+            ->whereBetween('paid_at', [$periodFrom, $periodTo]);
 
         $pendingQuery = SaasSubscriptionPayment::query()
             ->where('status', 'pending');
+
+        if (!empty($excludedIds)) {
+            $excludeNonCommercial = static function ($query) use ($excludedIds): void {
+                $query->where(static function ($q) use ($excludedIds): void {
+                    $q->whereNull('tenant_id')->orWhereNotIn(DB::raw('LOWER(tenant_id)'), $excludedIds);
+                });
+            };
+            $excludeNonCommercial($collectedQuery);
+            $excludeNonCommercial($pendingQuery);
+        }
 
         if ($filterUnassigned) {
             $applyUnassigned = static function ($query): void {
@@ -334,7 +390,10 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             $applySeller = static function ($query) use ($sellerFilterId): void {
                 $query->where(function ($q) use ($sellerFilterId) {
                     $q->whereHas('invoice', fn ($iq) => $iq->where('seller_id', $sellerFilterId))
-                        ->orWhereHas('subscription', fn ($sq) => $sq->where('seller_id', $sellerFilterId));
+                        ->orWhere(function ($sq) use ($sellerFilterId) {
+                            $sq->whereNull('saas_invoice_id')
+                                ->whereHas('subscription', fn ($subQ) => $subQ->where('seller_id', $sellerFilterId));
+                        });
                 });
             };
             $applySeller($collectedQuery);
@@ -345,6 +404,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
         $pendingApprovalsCount = (int) $pendingQuery->count();
 
         return [
+            'period_from' => $periodFrom->format('Y-m-d'),
+            'period_to' => $periodTo->format('Y-m-d'),
             'mrr_usd' => round($mrrUsd, 2),
             'arr_usd' => round($mrrUsd * 12, 2),
             'collected_this_month_usd' => round($collectedThisMonth, 2),
@@ -355,6 +416,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
             'grace_count' => $graceCount,
             'past_due_count' => $pastDueCount,
             'suspended_count' => $suspendedCount,
+            'at_risk_count' => $graceCount + $pastDueCount + $suspendedCount,
             'expiring_soon_count' => $expiringSoonCount,
             'by_vertical' => $byVertical,
             'by_plan' => $byPlan,
@@ -397,6 +459,9 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
 
             // Usar siempre la fecha de vencimiento acordada como base si existe (incluso si ya venció)
             $tenant = $subscription->tenant_id ? Tenant::find($subscription->tenant_id) : null;
+            if ($tenant && $tenant->isMaster()) {
+                throw new \DomainException('El Tenant Maestro no admite registro de pagos ni renovaciones comerciales.');
+            }
             $baseEndDate = $subscription->current_period_ends_at ?? $tenant?->billing_date;
 
             $currentEnd = $baseEndDate
@@ -483,15 +548,26 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                 'paid_at' => $payment->paid_at ?? now(),
             ]);
 
-            $monthsCovered = ($payment->period_starts_at && $payment->period_ends_at)
-                ? max(1, (int) Carbon::parse($payment->period_starts_at)->diffInMonths(Carbon::parse($payment->period_ends_at)))
-                : 1;
-            $agreedMonthlyPrice = (float) $payment->amount_usd > 0
-                ? round((float) $payment->amount_usd / $monthsCovered, 2)
-                : null;
+            $linkedInvoiceId = $payment->saas_invoice_id ? (int) $payment->saas_invoice_id : null;
 
-            $this->applyRenewalToSubscription($subscription, $planModel, $planCode, $newEnd, $agreedMonthlyPrice);
-            $this->syncLinkedInvoiceBalance($payment->saas_invoice_id ? (int) $payment->saas_invoice_id : null);
+            if ($linkedInvoiceId !== null && $linkedInvoiceId > 0) {
+                // Si el pago está ligado a una SaasInvoice, recalcular saldo y renovar solo si la factura queda pagada
+                // sin alterar price_agreed_usd por abonos parciales ni totales.
+                $recalculatedInvoice = $this->syncLinkedInvoiceBalance($linkedInvoiceId);
+                if ($recalculatedInvoice !== null && (string) $recalculatedInvoice->status === 'paid') {
+                    $this->applyRenewalToSubscription($subscription, $planModel, $planCode, $newEnd, null);
+                }
+            } else {
+                $monthsCovered = ($payment->period_starts_at && $payment->period_ends_at)
+                    ? max(1, (int) Carbon::parse($payment->period_starts_at)->diffInMonths(Carbon::parse($payment->period_ends_at)))
+                    : 1;
+                $agreedMonthlyPrice = (float) $payment->amount_usd > 0
+                    ? round((float) $payment->amount_usd / $monthsCovered, 2)
+                    : null;
+
+                $this->applyRenewalToSubscription($subscription, $planModel, $planCode, $newEnd, $agreedMonthlyPrice);
+            }
+
             $shouldNotify = true;
 
             return $payment->fresh(['subscription']);
@@ -633,24 +709,40 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
     }
 
     /**
-     * Sincroniza y recalcula el saldo de una factura SaaS vinculada tras cambios en pagos legados.
+     * Sincroniza y recalcula el saldo de una factura SaaS vinculada tras cambios en pagos.
      */
-    protected function syncLinkedInvoiceBalance(?int $invoiceId): void
+    protected function syncLinkedInvoiceBalance(?int $invoiceId): ?\App\Models\SaasInvoice
     {
         if ($invoiceId === null || $invoiceId <= 0) {
-            return;
+            return null;
         }
 
         try {
             $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
             if (!Schema::connection($centralConn)->hasTable('saas_invoices')) {
-                return;
+                return null;
             }
 
-            app(SaasInvoiceServiceInterface::class)->recalculateInvoice($invoiceId);
+            return app(SaasInvoiceServiceInterface::class)->recalculateInvoice($invoiceId);
         } catch (\Throwable $e) {
             Log::warning("[SaasSubscriptionService] No se pudo recalcular la factura SaaS #{$invoiceId}: " . $e->getMessage());
+            return null;
         }
+    }
+
+    /**
+     * Retorna identificadores de tenants o bases no comerciales que deben excluirse de KPIs.
+     *
+     * @return array<int, string>
+     */
+    protected function nonCommercialTenantIds(): array
+    {
+        $configured = (array) config('saas.non_commercial_tenants', []);
+
+        return array_values(array_unique(array_filter(array_map(
+            static fn (mixed $id): string => strtolower(trim((string) $id)),
+            array_merge(['tovaerp_master', 'master', 'central'], $configured)
+        ))));
     }
 
     /**
@@ -831,7 +923,8 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
                     $sellerName = SaasSeller::where('id', $sellerId)->value('name');
                     $update['seller_name'] = $data['seller_name'] ?? $sellerName ?? $subscription->seller_name;
                 } else {
-                    $update['seller_name'] = !empty($data['seller_name']) ? (string) $data['seller_name'] : null;
+                    // Limpiar seller_name al desasignar vendedor
+                    $update['seller_name'] = null;
                 }
             } elseif (array_key_exists('seller_name', $data)) {
                 $update['seller_name'] = $data['seller_name'];
@@ -843,6 +936,15 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
 
             if ($tenant) {
                 $tenantChanged = false;
+                if (array_key_exists('plan_code', $update)) {
+                    $tenant->plan = $update['plan_code'];
+                    $tenant->plan_id = $update['plan_code'];
+                    $tenantChanged = true;
+                }
+                if (array_key_exists('price_agreed_usd', $update)) {
+                    $tenant->monthly_price = (float) $update['price_agreed_usd'];
+                    $tenantChanged = true;
+                }
                 if (array_key_exists('seller_id', $update)) {
                     $tenant->seller_id = $update['seller_id'];
                     $tenantChanged = true;

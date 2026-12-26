@@ -20,15 +20,21 @@ class SaasSeller extends Model
         'name',
         'email',
         'phone',
+        'user_id',
+        'access_enabled',
         'commission_type',
         'commission_value',
+        'compensation_rules',
         'monthly_goal_usd',
         'is_active',
         'notes',
     ];
 
     protected $casts = [
+        'user_id' => 'integer',
+        'access_enabled' => 'boolean',
         'commission_value' => 'float',
+        'compensation_rules' => 'array',
         'monthly_goal_usd' => 'float',
         'is_active' => 'boolean',
     ];
