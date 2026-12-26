@@ -251,12 +251,25 @@ class PurgeProductsWithoutTraceabilityCommand extends Command
     {
         $query = DB::table('products')->whereNull('products.deleted_at');
 
-        // Proteger productos que aún reflejen stock positivo salvo que se use --ignore-stock
-        if (!$this->option('ignore-stock') && Schema::hasColumn('products', 'stock')) {
-            $query->where(function ($q): void {
-                $q->whereNull('products.stock')
-                    ->orWhere('products.stock', '<=', 0);
-            });
+        // Proteger productos que aún reflejen stock positivo o lotes con cantidad > 0
+        if (!$this->option('ignore-stock')) {
+            if (Schema::hasColumn('products', 'stock')) {
+                $query->where(function ($q): void {
+                    $q->whereNull('products.stock')
+                        ->orWhere('products.stock', '<=', 0);
+                });
+            }
+
+            if (Schema::hasTable('product_lots')
+                && Schema::hasColumn('product_lots', 'product_id')
+                && Schema::hasColumn('product_lots', 'quantity')) {
+                $query->whereNotExists(function ($subQuery): void {
+                    $subQuery->select(DB::raw(1))
+                        ->from('product_lots')
+                        ->whereColumn('product_lots.product_id', 'products.id')
+                        ->where('product_lots.quantity', '>', 0);
+                });
+            }
         }
 
         foreach ($activeTables as $table) {
