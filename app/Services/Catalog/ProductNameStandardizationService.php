@@ -1144,6 +1144,7 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - En productos MICROPORE: traducir material al español (PLASTIC -> PLASTICO, PAPER -> PAPEL, CLOTH/FABRIC -> TELA, SILK -> SEDA), eliminar "COVER", y eliminar la medida en yardas ("X 10 YDS") dejando solo el primer número (pulgadas). Ej: "ADHESIVO MICROPORE PLASTIC COVER 1 X 10 YDS" -> "ADHESIVO MICROPORE PLASTICO 1".
    - Si el nombre original contiene "BLISTER" (o "BLÍSTER", "BLISTERES", "BLIS"), conservar SIEMPRE la palabra "BLISTER" (sin tilde) en "standardized_name". Ej: "FESTAL TAB X 4 BLÍSTER" -> "FESTAL TAB X 4 BLISTER".
    - Si el nombre original contiene "SUBLINGUAL" (o "SUBLINGUALES", "SUBLING."), conservar SIEMPRE "SUBLINGUAL" junto a la forma (ej: "DOLAK SL 30MG TAB SUBLINGUAL X 4").
+   - Si el nombre original contiene "YODADO" o "YODADA" (o "IODADO"/"IODADA"), conservarlo SIEMPRE en "standardized_name" (ej: "ALCOHOL YODADO SPRAY X 120ML", "POVIDONA YODADA SOL TOP").
    - Usar únicamente formas del glosario cerrado en "form" y en "standardized_name": {$forms}.
    - Sin paréntesis innecesarios, sin guiones sueltos, sin fechas de vencimiento (FV/EXP).
 5. ANTI-ALUCINACION, LIMPIEZA DE CODIGOS Y VARIANTES (CRITICO):
@@ -1299,6 +1300,24 @@ PROMPT;
                 $final = preg_replace('/(\s+X\s+\d)/u', ' SUBLINGUAL$1', $final, 1) ?? ($final . ' SUBLINGUAL');
             } else {
                 $final = trim($final . ' SUBLINGUAL');
+            }
+        }
+
+        // Restaurar YODADO/YODADA si el nombre original lo contenía y la IA lo omitió
+        if (
+            $origUpper !== ''
+            && preg_match('/\b(?:YODAD[OA]|IODAD[OA])\b/u', $origUpper, $iodineMatch) === 1
+            && preg_match('/\b(?:YODAD[OA]|IODAD[OA])\b/u', $final) !== 1
+        ) {
+            $iodineToken = str_starts_with($iodineMatch[0], 'I')
+                ? ('Y' . mb_substr($iodineMatch[0], 1))
+                : $iodineMatch[0];
+            if (preg_match('/\b(ALCOHOL|POVIDONA)\b/u', $final) === 1) {
+                $final = preg_replace('/\b(ALCOHOL|POVIDONA)\b/u', '$1 ' . $iodineToken, $final, 1) ?? ($final . ' ' . $iodineToken);
+            } elseif (preg_match('/\s+(?:TAB|CAP|COMP|AMP|JBE|SUSP|SOL|CREM|GEL|UNG|GOT|SUP|SOB|FCO|OVU|SPRAY|LOC|POLV|POM|X\s+\d)/u', $final) === 1) {
+                $final = preg_replace('/(\s+(?:TAB|CAP|COMP|AMP|JBE|SUSP|SOL|CREM|GEL|UNG|GOT|SUP|SOB|FCO|OVU|SPRAY|LOC|POLV|POM|X\s+\d))/u', ' ' . $iodineToken . '$1', $final, 1) ?? ($final . ' ' . $iodineToken);
+            } else {
+                $final = trim($final . ' ' . $iodineToken);
             }
         }
 
