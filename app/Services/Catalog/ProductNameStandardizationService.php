@@ -114,6 +114,20 @@ class ProductNameStandardizationService
             $text = preg_replace($pattern, $replacement, $text) ?? $text;
         }
 
+        // Normalizar adhesivos Micropore: material en español, quitar COVER y conservar solo pulgadas (sin YDS)
+        if (str_contains($text, 'MICROPORE')) {
+            $microporeReplacements = [
+                '/\bPLASTIC\b/u' => 'PLASTICO',
+                '/\bPAPER\b/u' => 'PAPEL',
+                '/\b(?:CLOTH|FABRIC)\b/u' => 'TELA',
+                '/\bSILK\b/u' => 'SEDA',
+                '/\bCOVER\b/u' => '',
+            ];
+            foreach ($microporeReplacements as $pattern => $replacement) {
+                $text = preg_replace($pattern, $replacement, $text) ?? $text;
+            }
+        }
+
         // Separar palabra de 3+ letras pegada a dosis (ej. IBUPROFENO400MG -> IBUPROFENO 400MG)
         $text = preg_replace('/([A-ZÑ]{3,})(\d+(?:\.\d+)?\s*(?:MG|MCG|UG|ML|CC|UI|MEQ|GRS?|G|%))/u', '$1 $2', $text) ?? $text;
 
@@ -229,6 +243,11 @@ class ProductNameStandardizationService
 
         // Remover códigos referenciales con prefijo (ej. COD.63120F, COD 1234, REF: AB-12, ART. 905, SKU-001)
         $clean = preg_replace('/\b(?:COD(?:IGO)?|REF(?:ERENCIA)?|ART(?:ICULO)?|SKU|ITEM)\.?\s*[:#\-]?\s*[A-Z0-9][A-Z0-9\-\/]*\b/u', '', $clean) ?? $clean;
+
+        // En adhesivos/micropore, remover longitud en yardas (ej. "1 X 10 YDS" -> "1")
+        if (str_contains($clean, 'MICROPORE')) {
+            $clean = preg_replace('/\s+X\s*\d+(?:\.\d+)?\s*(?:YDS?|YARDAS?)\b/u', '', $clean) ?? $clean;
+        }
 
         return $clean;
     }
@@ -1120,6 +1139,7 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Expandir abreviaturas de desodorante (DESOD, DESOD., DESODOR, DESODOR., DESODORANT) siempre a "DESODORANTE".
    - Expandir abreviaturas de cepillo dental (CEPILLO/DENT, CEPILLO DENT, CEP/DENT) siempre a "CEPILLO DENTAL".
    - Expandir abreviaturas de toallas húmedas (TOA HUM, TOA. HUM., TOALL HUM, TOALLAS HUM) siempre a "TOALLAS HUMEDAS".
+   - En productos MICROPORE: traducir material al español (PLASTIC -> PLASTICO, PAPER -> PAPEL, CLOTH/FABRIC -> TELA, SILK -> SEDA), eliminar "COVER", y eliminar la medida en yardas ("X 10 YDS") dejando solo el primer número (pulgadas). Ej: "ADHESIVO MICROPORE PLASTIC COVER 1 X 10 YDS" -> "ADHESIVO MICROPORE PLASTICO 1".
    - Usar únicamente formas del glosario cerrado en "form" y en "standardized_name": {$forms}.
    - Sin paréntesis innecesarios, sin guiones sueltos, sin fechas de vencimiento (FV/EXP).
 5. ANTI-ALUCINACION, LIMPIEZA DE CODIGOS Y VARIANTES (CRITICO):
