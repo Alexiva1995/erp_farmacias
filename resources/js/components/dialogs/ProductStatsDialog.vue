@@ -12,7 +12,12 @@ import { useProductPermissions } from "@/composables/useProductPermissions";
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
   product: { type: Object, default: null },
+  isMaster: { type: Boolean, default: false },
 });
+
+const requestConfig = computed(() =>
+  props.isMaster ? { headers: { "X-Master-Catalog-Context": "1" } } : {},
+);
 
 const emit = defineEmits(["update:modelValue"]);
 
@@ -254,15 +259,15 @@ const showCompetitorsTab = computed(() => {
 });
 
 const showLotsRulesTab = computed(() => {
-  return showStock.value || showLots.value || isPharmacy.value;
+  return props.isMaster || showStock.value || showLots.value || isPharmacy.value;
 });
 
 const showPriceHistoryTab = computed(() => {
-  return canViewCost.value || canViewPrice.value;
+  return props.isMaster || canViewCost.value || canViewPrice.value;
 });
 
 const showPharmacyProfitability = computed(() => {
-  return isPharmacy.value && canViewCost.value;
+  return (props.isMaster || isPharmacy.value) && canViewCost.value;
 });
 
 const profitabilityMetrics = computed(() => profitabilityData.value?.profitability ?? null);
@@ -413,7 +418,7 @@ const fetchStats = async () => {
   loading.value = true;
   statsError.value = null;
   try {
-    const response = await axios.get(`/products/${props.product.id}/stats`);
+    const response = await axios.get(`/products/${props.product.id}/stats`, requestConfig.value);
     stats.value = response.data.data;
   } catch (error) {
     console.error("Error al cargar estadísticas:", error);
@@ -431,7 +436,7 @@ const fetchPriceHistory = async () => {
   loadingPriceHistory.value = true;
   priceHistoryError.value = null;
   try {
-    const { data } = await axios.get(`/products/${productId}/price-history`);
+    const { data } = await axios.get(`/products/${productId}/price-history`, requestConfig.value);
     priceHistory.value = Array.isArray(data?.data) ? data.data : [];
     priceHistorySummary.value = data?.summary ?? null;
     loadedPriceHistoryForId.value = productId;
@@ -453,7 +458,7 @@ const fetchProfitability = async () => {
   loadingProfitability.value = true;
   profitabilityError.value = null;
   try {
-    const { data } = await axios.get(`/products/${productId}/profitability`);
+    const { data } = await axios.get(`/products/${productId}/profitability`, requestConfig.value);
     profitabilityData.value = data?.data?.enabled ? data.data : null;
     loadedProfitabilityForId.value = productId;
   } catch (error) {
@@ -467,13 +472,13 @@ const fetchProfitability = async () => {
 
 const fetchRegulatorySummary = async () => {
   const productId = props.product?.id;
-  if (!productId || !isPharmacy.value) return;
+  if (!productId || (!props.isMaster && !isPharmacy.value)) return;
   if (loadedRegulatoryForId.value === productId) return;
 
   loadingRegulatory.value = true;
   regulatoryError.value = null;
   try {
-    const { data } = await axios.get(`/products/${productId}/regulatory-summary`);
+    const { data } = await axios.get(`/products/${productId}/regulatory-summary`, requestConfig.value);
     regulatorySummary.value = data?.data ?? null;
     loadedRegulatoryForId.value = productId;
   } catch (error) {
@@ -544,7 +549,7 @@ watch(activeTab, (tab) => {
     fetchPriceHistory();
     fetchProfitability();
   }
-  if (tab === "lotes" && props.modelValue && isPharmacy.value) {
+  if (tab === "lotes" && props.modelValue && (props.isMaster || isPharmacy.value)) {
     fetchRegulatorySummary();
   }
 });
@@ -775,9 +780,20 @@ const closeDialog = () => {
           />
         </VAvatar>
         <div class="d-flex flex-column min-width-0">
-          <h2 class="text-subtitle-1 font-weight-black text-white leading-tight mb-0 uppercase tracking-wide">
-            Analítica de {{ labels.productSingular }}
-          </h2>
+          <div class="d-flex align-center flex-wrap ga-2">
+            <h2 class="text-subtitle-1 font-weight-black text-white leading-tight mb-0 uppercase tracking-wide">
+              Analítica de {{ labels.productSingular }}
+            </h2>
+            <VChip
+              v-if="props.isMaster"
+              size="x-small"
+              color="white"
+              variant="tonal"
+              class="font-weight-bold"
+            >
+              Global{{ stats?.tenants_count !== undefined ? ` · ${stats.tenants_count} ${stats.tenants_count === 1 ? 'farmacia' : 'farmacias'}` : '' }}
+            </VChip>
+          </div>
           <span class="text-white opacity-75 font-weight-bold text-super-xs uppercase tracking-tighter text-truncate" style="max-inline-size: 620px;">
             #{{ props.product.id }} — {{ props.product.name }}
             {{ (props.product.laboratory?.name || props.product.laboratory_name) ? `(${props.product.laboratory?.name || props.product.laboratory_name})` : '' }}

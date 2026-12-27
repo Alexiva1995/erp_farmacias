@@ -16,6 +16,7 @@ use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use App\Services\Catalog\MasterCatalogBranchService;
 use App\Services\Catalog\MasterCatalogSupplierService;
+use App\Services\Products\MasterProductStatsService;
 use App\Services\Products\ProductActionService;
 use App\Services\Products\ProductPermissionService;
 use App\Services\Products\ProductQueryService;
@@ -34,6 +35,7 @@ class ProductController extends Controller
         private ProductQueryService $productQueryService,
         private ProductActionService $productActionService,
         private ProductStatsService $productStatsService,
+        private MasterProductStatsService $masterProductStatsService,
         private MasterCatalogBranchService $masterCatalogBranchService,
         private MasterCatalogSupplierService $masterCatalogSupplierService,
         private ProductPermissionService $productPermissionService
@@ -498,7 +500,13 @@ class ProductController extends Controller
     {
         try {
             $canViewPrice = $request->user()?->can('viewPrice', Product::class) ?? false;
-            $stats = $this->productStatsService->getProductSalesStats($product, $canViewPrice);
+            $isMasterContext = $request->header('X-Master-Catalog-Context') === '1'
+                || $request->boolean('is_master')
+                || \Illuminate\Support\Facades\DB::getDefaultConnection() === 'master_catalog';
+
+            $stats = $isMasterContext
+                ? $this->masterProductStatsService->getAggregatedSalesStats($product, $canViewPrice)
+                : $this->productStatsService->getProductSalesStats($product, $canViewPrice);
 
             return response()->json([
                 'success' => true,
@@ -526,8 +534,13 @@ class ProductController extends Controller
     {
         $canViewCost = $request->user()?->can('viewCost', Product::class) ?? false;
         $canViewPrice = $request->user()?->can('viewPrice', Product::class) ?? false;
+        $isMasterContext = $request->header('X-Master-Catalog-Context') === '1'
+            || $request->boolean('is_master')
+            || \Illuminate\Support\Facades\DB::getDefaultConnection() === 'master_catalog';
 
-        $result = $this->productQueryService->getProductPriceHistory($product, $canViewCost, $canViewPrice);
+        $result = $isMasterContext
+            ? $this->masterProductStatsService->getAggregatedPriceHistory($product, $canViewCost, $canViewPrice)
+            : $this->productQueryService->getProductPriceHistory($product, $canViewCost, $canViewPrice);
 
         return response()->json([
             'success' => true,
@@ -542,7 +555,13 @@ class ProductController extends Controller
     public function regulatorySummary(Request $request, Product $product): JsonResponse
     {
         $canViewCost = $request->user()?->can('viewCost', Product::class) ?? false;
-        $summary = $this->productStatsService->getProductRegulatorySummary($product, $canViewCost);
+        $isMasterContext = $request->header('X-Master-Catalog-Context') === '1'
+            || $request->boolean('is_master')
+            || \Illuminate\Support\Facades\DB::getDefaultConnection() === 'master_catalog';
+
+        $summary = $isMasterContext
+            ? $this->masterProductStatsService->getAggregatedRegulatorySummary($product, $canViewCost)
+            : $this->productStatsService->getProductRegulatorySummary($product, $canViewCost);
 
         return response()->json([
             'success' => true,
@@ -564,7 +583,13 @@ class ProductController extends Controller
             ], 403);
         }
 
-        $data = $this->productStatsService->getProfitabilityAndMarket($product);
+        $isMasterContext = $request->header('X-Master-Catalog-Context') === '1'
+            || $request->boolean('is_master')
+            || \Illuminate\Support\Facades\DB::getDefaultConnection() === 'master_catalog';
+
+        $data = $isMasterContext
+            ? $this->masterProductStatsService->getAggregatedProfitabilityAndMarket($product)
+            : $this->productStatsService->getProfitabilityAndMarket($product);
 
         return response()->json([
             'success' => true,

@@ -939,8 +939,8 @@ defineExpose({
 
             <template v-else-if="mode === 'master'">
               <IconBtn @click="emit('view-stats', item)" color="primary" size="small">
-                <VIcon icon="tabler-chart-line" size="18" />
-                <VTooltip activator="parent">Historial de Precios de Droguería</VTooltip>
+                <VIcon icon="tabler-eye" size="18" />
+                <VTooltip activator="parent">Ver Estadísticas Globales (Todas las Farmacias)</VTooltip>
               </IconBtn>
               <IconBtn v-if="canEdit || canEditPrice" @click="emit('edit-product', item)" color="warning" size="small">
                 <VIcon icon="tabler-edit" size="18" />

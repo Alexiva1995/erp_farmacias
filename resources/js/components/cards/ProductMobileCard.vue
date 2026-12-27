@@ -397,7 +397,7 @@ const isLossSale = computed(() => {
           height="38"
           @click="emit('view-stats', item)"
         >
-          <VIcon icon="tabler-chart-line" size="18" />
+          <VIcon icon="tabler-eye" size="18" />
         </VBtn>
         <VDivider v-if="canEdit || canEditPrice" vertical class="border-opacity-10" />
         <VBtn 
