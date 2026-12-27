@@ -50,6 +50,21 @@ const initialSort = defaultSortFor(initialView);
 const hasUrlSort = Boolean(readString("sortBy"));
 
 const viewMode = ref(initialView);
+const DENSITY_STORAGE_KEY = "product_lots_table_density";
+const readStoredDensity = () => {
+  try {
+    const saved = localStorage.getItem(DENSITY_STORAGE_KEY);
+    return saved === "comfortable" ? "comfortable" : "compact";
+  } catch {
+    return "compact";
+  }
+};
+const tableDensity = ref(readStoredDensity());
+watch(tableDensity, (val) => {
+  try {
+    localStorage.setItem(DENSITY_STORAGE_KEY, val);
+  } catch {}
+});
 const products = ref([]);
 const totalProducts = ref(0);
 const flatLots = ref([]);
@@ -511,7 +526,7 @@ const handleKpiClick = (card) => {
 
 const ensureSuppliersLoaded = async () => {
   if (availableSuppliers.value.length > 0) return;
-  const suppliersResponse = await axios.get("/available-suppliers");
+  const suppliersResponse = await axios.get("/product-lots/available-suppliers");
   availableSuppliers.value = suppliersResponse.data.data || [];
 };
 
@@ -781,6 +796,7 @@ const handleExport = async (format = "xlsx") => {
       v-model:endDate="endDate"
       v-model:isStrictSearch="isStrictSearch"
       v-model:view-mode="viewMode"
+      v-model:table-density="tableDensity"
       v-model:sub-recipes-filter="subRecipesFilter"
       v-model:status-filter="statusFilter"
       v-model:selected-location="selectedLocation"
@@ -812,6 +828,7 @@ const handleExport = async (format = "xlsx") => {
       :loading="loading"
       :items-per-page="itemsPerPage"
       :page="page"
+      :density="tableDensity"
       :has-active-filters="hasActiveFilters"
       :can-add-lot="canAddLot"
       empty-title="Sin productos encontrados"
@@ -829,6 +846,7 @@ const handleExport = async (format = "xlsx") => {
       :loading="loading"
       :items-per-page="itemsPerPage"
       :page="page"
+      :density="tableDensity"
       :has-active-filters="hasActiveFilters"
       :can-add-lot="canAddLot"
       empty-title="Sin lotes encontrados"

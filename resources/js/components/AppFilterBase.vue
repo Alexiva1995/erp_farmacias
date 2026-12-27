@@ -9,9 +9,11 @@ const props = defineProps({
   searchIcon:        { type: String,  default: "tabler-search" },
 
   // Visibilidad de botones de acción
-  showAdd:    { type: Boolean, default: false },
-  showExport: { type: Boolean, default: false },
-  showSort:   { type: Boolean, default: false },
+  showAdd:       { type: Boolean, default: false },
+  showExport:    { type: Boolean, default: false },
+  showSort:      { type: Boolean, default: false },
+  exportLoading: { type: Boolean, default: false },
+  addLoading:    { type: Boolean, default: false },
 
   // Botón añadir
   addButtonText: { type: String, default: "Añadir" },
@@ -189,6 +191,7 @@ const handleClear = () => {
                 variant="tonal"
                 size="38"
                 rounded="circle"
+                :loading="exportLoading"
               >
                 <VIcon icon="tabler-file-export" />
                 <VTooltip activator="parent" location="top">Exportar Reporte</VTooltip>
@@ -221,6 +224,7 @@ const handleClear = () => {
             variant="tonal"
             size="38"
             rounded="circle"
+            :loading="addLoading"
             @click="emit('add')"
           >
             <VIcon icon="tabler-plus" />

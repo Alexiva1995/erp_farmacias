@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import AppMobilePagination from "@/components/AppMobilePagination.vue";
 import AppEmptyState from "@/components/AppEmptyState.vue";
@@ -19,6 +19,7 @@ const props = defineProps({
   emptyIcon: { type: String, default: "tabler-package-off" },
   hasActiveFilters: { type: Boolean, default: false },
   canAddLot: { type: Boolean, default: false },
+  density: { type: String, default: "compact" },
 });
 
 const emit = defineEmits(["update:options", "adjust-lots", "clear-filters", "add-lot"]);
@@ -34,6 +35,23 @@ const {
   getStockColor,
 } = useProductFormatting();
 const { canEdit } = useProductPermissions();
+
+const showProductPhotos = computed(() => Boolean(brandingStore.settings?.show_product_photos));
+
+const previewPhoto = ref({
+  show: false,
+  url: "",
+  name: "",
+});
+
+const openPhotoPreview = (item) => {
+  if (!item?.photo_url) return;
+  previewPhoto.value = {
+    show: true,
+    url: item.photo_url,
+    name: item.name || "Producto",
+  };
+};
 
 const headers = computed(() => {
   const baseHeaders = [
@@ -225,8 +243,8 @@ const getMergedLots = (lots) => {
         :items="props.products"
         :items-length="props.totalProducts"
         :loading="props.loading"
-        class="text-no-wrap"
-        density="compact"
+        class="text-no-wrap lots-table-desktop"
+        :density="props.density === 'comfortable' ? 'comfortable' : 'compact'"
         item-value="id"
         @update:options="(options) => emit('update:options', options)"
       >
@@ -270,9 +288,44 @@ const getMergedLots = (lots) => {
           </a>
         </template>
 
-        <!-- Producto con activo/laboratorio idéntico a ProductTable -->
+        <!-- Producto con imagen, activo y laboratorio idéntico a ProductTable -->
         <template #item.name="{ item }">
-          <div class="d-flex align-center gap-x-3 py-2">
+          <div
+            class="d-flex align-center gap-x-2"
+            :class="props.density === 'compact' ? 'py-0' : 'py-2'"
+          >
+            <VAvatar
+              v-if="showProductPhotos"
+              :size="props.density === 'compact' ? 28 : 40"
+              rounded="sm"
+              color="white"
+              class="flex-shrink-0 border bg-white"
+              :class="{ 'cursor-pointer': Boolean(item.photo_url) }"
+              @click.stop="openPhotoPreview(item)"
+            >
+              <VImg
+                v-if="item.photo_url"
+                :src="item.photo_url"
+                :alt="item.name"
+                contain
+              >
+                <template #error>
+                  <div class="d-flex align-center justify-center fill-height">
+                    <VIcon
+                      icon="tabler-photo-off"
+                      size="18"
+                      color="grey"
+                    />
+                  </div>
+                </template>
+              </VImg>
+              <VIcon
+                v-else
+                icon="tabler-photo-off"
+                size="18"
+                color="grey"
+              />
+            </VAvatar>
             <div class="d-flex flex-column min-width-0">
               <div class="d-flex align-center gap-1 flex-wrap">
                 <span
@@ -671,6 +724,31 @@ const getMergedLots = (lots) => {
         />
       </div>
     </div>
+
+    <VDialog
+      v-model="previewPhoto.show"
+      max-width="500"
+    >
+      <VCard>
+        <VCardTitle class="d-flex align-center justify-space-between text-subtitle-1">
+          <span class="text-truncate">{{ previewPhoto.name }}</span>
+          <VBtn
+            icon="tabler-x"
+            variant="text"
+            size="small"
+            @click="previewPhoto.show = false"
+          />
+        </VCardTitle>
+        <VCardText class="bg-white pa-4 d-flex justify-center">
+          <VImg
+            :src="previewPhoto.url"
+            :alt="previewPhoto.name"
+            max-height="380"
+            contain
+          />
+        </VCardText>
+      </VCard>
+    </VDialog>
   </VCard>
 </template>
 
@@ -704,6 +782,48 @@ const getMergedLots = (lots) => {
   font-size: 0.75rem !important;
   font-weight: 700 !important;
   text-transform: uppercase;
+}
+
+/* Respetar densidad seleccionada sobre los estilos globales de tablas */
+:deep(.lots-table-desktop.v-table--density-compact) {
+  --v-table-row-height: 36px;
+
+  th,
+  .v-data-table__th,
+  .v-data-table-header th {
+    height: 34px !important;
+  }
+
+  td,
+  .v-data-table__td {
+    padding-block: 2px !important;
+    padding-inline: 8px !important;
+    font-size: 0.78rem !important;
+  }
+
+  td:last-child:has(.v-btn--icon) .v-btn--icon,
+  td.text-center:has(.v-btn--icon) .v-btn--icon {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+  }
+}
+
+:deep(.lots-table-desktop.v-table--density-comfortable) {
+  --v-table-row-height: 56px;
+
+  th,
+  .v-data-table__th,
+  .v-data-table-header th {
+    height: 48px !important;
+  }
+
+  td,
+  .v-data-table__td {
+    padding-block: 14px !important;
+    padding-inline: 14px !important;
+  }
 }
 
 .truncate {

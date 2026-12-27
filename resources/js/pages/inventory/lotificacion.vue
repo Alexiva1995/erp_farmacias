@@ -140,7 +140,7 @@ const handleAddLot = async () => {
   try {
     const [productsResponse, suppliersResponse] = await Promise.all([
       axios.get("/products", { params: { itemsPerPage: 500, page: 1 } }),
-      axios.get("/available-suppliers"),
+      axios.get("/product-lots/available-suppliers"),
     ]);
     availableProducts.value = productsResponse.data.data;
     availableSuppliers.value = suppliersResponse.data.data;

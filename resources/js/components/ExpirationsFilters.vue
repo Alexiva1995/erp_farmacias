@@ -199,7 +199,7 @@ const applyQuickFilter = (filter) => {
       </VCol>
     </template>
 
-    <template #actions-extra>
+    <template #prepend-actions>
       <!-- Botón Compacto de Acción por Lotes (Badge + Icono) -->
       <VFadeTransition>
         <div v-if="hasSelectedLots && (can('manage', 'admin') || can('manage', 'supervisor'))" class="d-flex align-center">
@@ -208,14 +208,13 @@ const applyQuickFilter = (filter) => {
             :content="props.selectedLots.length"
             offset-x="3"
             offset-y="-3"
-            class="ms-2"
           >
             <VBtn
               icon
               color="error"
-              variant="flat"
+              variant="tonal"
               size="38"
-              class="rounded-circle shadow-sm"
+              rounded="circle"
               @click="emit('expire-selected')"
             >
               <VIcon icon="tabler-calendar-off" />

@@ -29,6 +29,7 @@ const props = defineProps({
   showAdd:            { type: Boolean, default: true },
   showCleanZero:      { type: Boolean, default: true },
   viewMode:           { type: String,  default: "grouped" },
+  tableDensity:       { type: String,  default: "compact" },
   exportLoading:      { type: Boolean, default: false },
   subRecipesFilter:   { type: String,  default: "exclude" },
   statusFilter:       { type: String,  default: null },
@@ -51,6 +52,7 @@ const emit = defineEmits([
   "update:endDate",
   "update:isStrictSearch",
   "update:viewMode",
+  "update:tableDensity",
   "update:subRecipesFilter",
   "update:statusFilter",
   "update:selectedLocation",
@@ -165,6 +167,18 @@ const handleSortClick = (sortFilter) => {
   emit("sort", sortFilter);
 };
 
+// Alterna entre vista agrupada por producto y vista plana FEFO
+const toggleViewMode = () => {
+  const next = props.viewMode === "grouped" ? "fefo" : "grouped";
+  emit("update:viewMode", next);
+};
+
+// Alterna entre densidad compacta y cómoda de la tabla
+const toggleDensity = () => {
+  const next = props.tableDensity === "compact" ? "comfortable" : "compact";
+  emit("update:tableDensity", next);
+};
+
 watch(() => currentUser.value?.id, () => { loadSavedSort(); }, { immediate: true });
 
 const hasAdvancedFilters = computed(() => {
@@ -187,6 +201,11 @@ const hasAdvancedFilters = computed(() => {
     :search="props.searchQuery"
     :has-advanced-filters="hasAdvancedFilters"
     :show-sort="true"
+    :show-export="canExport"
+    :export-loading="props.exportLoading"
+    :show-add="(canCreate || canEdit) && props.showAdd"
+    :add-loading="props.addLotLoading"
+    add-button-text="Añadir Lote"
     :sort-options="sortOptions"
     :selected-sort="activeSort"
     search-placeholder="Lote, Producto, Proveedor..."
@@ -194,6 +213,8 @@ const hasAdvancedFilters = computed(() => {
     @update:search="emit('update:searchQuery', $event)"
     @clear="emit('clear')"
     @sort="handleSortClick"
+    @export="emit('export', $event)"
+    @add="emit('add-lot')"
   >
     <template #search-extra>
       <!-- Búsqueda Estricta -->
@@ -207,69 +228,36 @@ const hasAdvancedFilters = computed(() => {
       />
     </template>
 
-    <template #actions-extra>
-      <!-- Selector de Vista: Agrupada por Producto vs Plana FEFO -->
-      <VBtnToggle
-        :model-value="props.viewMode"
-        mandatory
-        density="compact"
-        color="primary"
-        variant="outlined"
-        class="mr-1"
-        @update:model-value="(val) => val && emit('update:viewMode', val)"
-      >
-        <VBtn value="grouped" size="small" icon>
-          <VIcon icon="tabler-packages" size="18" />
-          <VTooltip activator="parent" location="top">Agrupado por Producto</VTooltip>
-        </VBtn>
-        <VBtn value="fefo" size="small" icon>
-          <VIcon icon="tabler-calendar-time" size="18" />
-          <VTooltip activator="parent" location="top">Vista Plana FEFO</VTooltip>
-        </VBtn>
-      </VBtnToggle>
-
-      <!-- Exportar Excel / PDF con filtros activos -->
-      <VMenu v-if="canExport" location="bottom end">
-        <template #activator="{ props: menuProps }">
-          <VBtn
-            v-bind="menuProps"
-            icon
-            color="secondary"
-            variant="tonal"
-            size="38"
-            class="mr-1"
-            :loading="props.exportLoading"
-          >
-            <VIcon icon="tabler-download" />
-            <VTooltip activator="parent" location="top">Exportar Lotes</VTooltip>
-          </VBtn>
-        </template>
-        <VList density="compact">
-          <VListItem
-            prepend-icon="tabler-file-spreadsheet"
-            title="Exportar Excel (.xlsx)"
-            @click="emit('export', 'xlsx')"
-          />
-          <VListItem
-            prepend-icon="tabler-file-type-pdf"
-            title="Exportar PDF (.pdf)"
-            @click="emit('export', 'pdf')"
-          />
-        </VList>
-      </VMenu>
-
-      <!-- Añadir Lote (Supervisor, Almacén y Despacho, Admin) -->
+    <template #prepend-actions>
+      <!-- Toggle de Vista: Agrupada por Producto ↔ Plana FEFO -->
       <VBtn
-        v-if="(canCreate || canEdit) && props.showAdd"
         icon
-        color="primary"
-        variant="flat"
+        variant="tonal"
+        :color="props.viewMode === 'fefo' ? 'primary' : 'grey-700'"
         size="38"
-        :loading="props.addLotLoading"
-        @click="emit('add-lot')"
+        rounded="circle"
+        @click="toggleViewMode"
       >
-        <VIcon icon="tabler-plus" />
-        <VTooltip activator="parent" location="top">Añadir Lote</VTooltip>
+        <VIcon :icon="props.viewMode === 'grouped' ? 'tabler-packages' : 'tabler-calendar-time'" />
+        <VTooltip activator="parent" location="top">
+          {{ props.viewMode === 'grouped' ? 'Vista: Agrupada por Producto (clic para FEFO)' : 'Vista: Plana FEFO (clic para Agrupada)' }}
+        </VTooltip>
+      </VBtn>
+
+      <!-- Toggle Densidad Tabla -->
+      <VBtn
+        icon
+        variant="tonal"
+        color="grey-700"
+        size="38"
+        rounded="circle"
+        class="d-none d-md-inline-flex"
+        @click="toggleDensity"
+      >
+        <VIcon :icon="props.tableDensity === 'compact' ? 'tabler-layout-rows' : 'tabler-spacing-vertical'" />
+        <VTooltip activator="parent" location="top">
+          Densidad: {{ props.tableDensity === 'compact' ? 'Compacta' : 'Cómoda' }}
+        </VTooltip>
       </VBtn>
 
       <!-- Limpiar Cantidades Cero (Solo canDelete / Admin) -->
@@ -279,7 +267,7 @@ const hasAdvancedFilters = computed(() => {
         color="error"
         variant="tonal"
         size="38"
-        class="ml-1"
+        rounded="circle"
         @click="emit('clean-zero-quantity')"
       >
         <VIcon icon="tabler-trash-x" />
@@ -288,38 +276,46 @@ const hasAdvancedFilters = computed(() => {
     </template>
 
     <template #advanced-filters>
-        <!-- Laboratorio / Marca -->
-       <VCol cols="12" sm="6" md="2">
-         <VAutocomplete
-           :model-value="props.selectedLaboratory"
-           :items="props.laboratories"
-           :loading="props.loading"
-           :placeholder="labels.laboratorySingular"
-           item-title="name"
-           item-value="id"
-           clearable
-           density="compact"
-           hide-details
-           prepend-inner-icon="tabler-flask"
-           @update:model-value="emit('update:selectedLaboratory', $event)"
-         />
-       </VCol>
+      <VCol cols="12" class="pb-1">
+        <span class="text-caption font-weight-black text-primary uppercase">1. Clasificación</span>
+      </VCol>
 
-       <!-- Origen (Solo Farmacia) -->
-       <VCol v-if="isPharmacy" cols="12" sm="6" md="2">
-         <VSelect
-           :model-value="props.selectedOrigin"
-           placeholder="Origen"
-           :items="props.origins"
-           item-title="name"
-           item-value="id"
-           clearable
-           density="compact"
-           hide-details
-           prepend-inner-icon="tabler-world"
-           @update:model-value="emit('update:selectedOrigin', $event)"
-         />
-       </VCol>
+      <!-- Laboratorio / Marca -->
+      <VCol cols="12" sm="6" md="2">
+        <VAutocomplete
+          :model-value="props.selectedLaboratory"
+          :items="props.laboratories"
+          :loading="props.loading"
+          :placeholder="labels.laboratorySingular"
+          item-title="name"
+          item-value="id"
+          clearable
+          density="compact"
+          hide-details
+          prepend-inner-icon="tabler-flask"
+          @update:model-value="emit('update:selectedLaboratory', $event)"
+        />
+      </VCol>
+
+      <!-- Origen (Solo Farmacia) -->
+      <VCol v-if="isPharmacy" cols="12" sm="6" md="2">
+        <VSelect
+          :model-value="props.selectedOrigin"
+          placeholder="Origen"
+          :items="props.origins"
+          item-title="name"
+          item-value="id"
+          clearable
+          density="compact"
+          hide-details
+          prepend-inner-icon="tabler-world"
+          @update:model-value="emit('update:selectedOrigin', $event)"
+        />
+      </VCol>
+
+      <VCol cols="12" class="pt-2 pb-1">
+        <span class="text-caption font-weight-black text-primary uppercase">2. Reglas y Estado</span>
+      </VCol>
 
       <!-- Estado Stock -->
       <VCol cols="12" sm="6" md="2">
@@ -402,33 +398,39 @@ const hasAdvancedFilters = computed(() => {
         />
       </VCol>
 
-      <!-- Vencimiento Desde -->
-      <VCol v-if="showExpirations" cols="12" sm="6" md="3">
-        <AppDateTimePicker
-          :model-value="props.startDate"
-          placeholder="Vencimiento Desde"
-          clearable
-          density="compact"
-          hide-details
-          :config="{ altFormat: 'Y-m-d', dateFormat: 'Y-m-d' }"
-          prepend-inner-icon="tabler-calendar-event"
-          @update:model-value="emit('update:startDate', $event)"
-        />
-      </VCol>
+      <template v-if="showExpirations">
+        <VCol cols="12" class="pt-2 pb-1">
+          <span class="text-caption font-weight-black text-primary uppercase">3. Fechas de Vencimiento</span>
+        </VCol>
 
-      <!-- Vencimiento Hasta -->
-      <VCol v-if="showExpirations" cols="12" sm="6" md="3">
-        <AppDateTimePicker
-          :model-value="props.endDate"
-          placeholder="Vencimiento Hasta"
-          clearable
-          density="compact"
-          hide-details
-          :config="{ altFormat: 'Y-m-d', dateFormat: 'Y-m-d' }"
-          prepend-inner-icon="tabler-calendar-event"
-          @update:model-value="emit('update:endDate', $event)"
-        />
-      </VCol>
+        <!-- Fecha Inicial -->
+        <VCol cols="12" sm="6" md="2">
+          <AppDateTimePicker
+            :model-value="props.startDate"
+            placeholder="Fecha Inicial"
+            clearable
+            density="compact"
+            hide-details
+            :config="{ altFormat: 'Y-m-d', dateFormat: 'Y-m-d' }"
+            prepend-inner-icon="tabler-calendar-event"
+            @update:model-value="emit('update:startDate', $event)"
+          />
+        </VCol>
+
+        <!-- Fecha Final -->
+        <VCol cols="12" sm="6" md="2">
+          <AppDateTimePicker
+            :model-value="props.endDate"
+            placeholder="Fecha Final"
+            clearable
+            density="compact"
+            hide-details
+            :config="{ altFormat: 'Y-m-d', dateFormat: 'Y-m-d' }"
+            prepend-inner-icon="tabler-calendar-event"
+            @update:model-value="emit('update:endDate', $event)"
+          />
+        </VCol>
+      </template>
     </template>
   </AppFilterBase>
 </template>

@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import AppMobilePagination from "@/components/AppMobilePagination.vue";
 import AppEmptyState from "@/components/AppEmptyState.vue";
@@ -19,6 +19,7 @@ const props = defineProps({
   emptyIcon: { type: String, default: "tabler-package-off" },
   hasActiveFilters: { type: Boolean, default: false },
   canAddLot: { type: Boolean, default: false },
+  density: { type: String, default: "compact" },
 });
 
 const emit = defineEmits(["update:options", "adjust-lot", "change-status", "view-history", "clear-filters", "add-lot"]);
@@ -35,6 +36,23 @@ const {
   formatSecondaryStock,
 } = useProductFormatting();
 const { canEdit } = useProductPermissions();
+
+const showProductPhotos = computed(() => Boolean(brandingStore.settings?.show_product_photos));
+
+const previewPhoto = ref({
+  show: false,
+  url: "",
+  name: "",
+});
+
+const openPhotoPreview = (product) => {
+  if (!product?.photo_url) return;
+  previewPhoto.value = {
+    show: true,
+    url: product.photo_url,
+    name: product.name || "Producto",
+  };
+};
 
 const shouldShowLocation = computed(() => showLocations.value && !isMiniMarket.value);
 
@@ -167,8 +185,8 @@ const isColdChainProduct = (item) =>
         :items="props.lots"
         :items-length="props.totalLots"
         :loading="props.loading"
-        class="text-no-wrap"
-        density="compact"
+        class="text-no-wrap lots-table-desktop"
+        :density="props.density === 'comfortable' ? 'comfortable' : 'compact'"
         item-value="id"
         @update:options="(options) => emit('update:options', options)"
       >
@@ -212,59 +230,96 @@ const isColdChainProduct = (item) =>
         </template>
 
         <template #item.product.name="{ item }">
-          <div class="d-flex flex-column py-2 min-width-0">
-            <div class="d-flex align-center gap-1 min-width-0">
-              <span
-                class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
-                :class="{ 'text-warning': isPsychotropicProduct(item) }"
-                style="max-inline-size: 300px;"
-                :title="item.product?.name"
+          <div
+            class="d-flex align-center gap-x-2"
+            :class="props.density === 'compact' ? 'py-0' : 'py-2'"
+          >
+            <VAvatar
+              v-if="showProductPhotos"
+              :size="props.density === 'compact' ? 28 : 40"
+              rounded="sm"
+              color="white"
+              class="flex-shrink-0 border bg-white"
+              :class="{ 'cursor-pointer': Boolean(item.product?.photo_url) }"
+              @click.stop="openPhotoPreview(item.product)"
+            >
+              <VImg
+                v-if="item.product?.photo_url"
+                :src="item.product.photo_url"
+                :alt="item.product?.name"
+                contain
               >
-                {{ item.product?.name?.toUpperCase() || "—" }}
-                <span v-if="isPharmacy && item.product?.iva" class="text-xs text-disabled"> (G)</span>
-                <span v-if="isPharmacy && item.product?.is_colombian_origin" class="text-xs text-disabled"> (COL)</span>
-              </span>
-              <VChip
-                v-if="isPsychotropicProduct(item)"
-                color="warning"
-                size="x-small"
-                label
-                variant="tonal"
-                class="font-weight-bold flex-shrink-0"
-              >
-                PSI
-              </VChip>
-              <VChip
-                v-if="isColdChainProduct(item)"
-                color="info"
-                size="x-small"
-                label
-                variant="tonal"
-                class="font-weight-bold flex-shrink-0"
-              >
-                <VIcon icon="tabler-snowflake" size="12" class="me-1" />
-                Frío
-                <VTooltip activator="parent" location="top">Requiere cadena de frío</VTooltip>
-              </VChip>
-              <VChip
-                v-if="item.variant && getVariantLabel(item.variant)"
-                color="info"
-                size="x-small"
-                label
-                variant="tonal"
-                class="font-weight-bold flex-shrink-0"
-              >
-                {{ getVariantLabel(item.variant) }}
-              </VChip>
-            </div>
-            <div class="d-flex align-center gap-1 text-super-xs">
-              <span class="text-disabled truncate" style="max-inline-size: 180px;">
-                {{ item.product?.active_ingredient || item.product?.presentation || (isRestaurant && item.product?.unit_of_measure ? item.product.unit_of_measure : "Sin Especificación") }}
-              </span>
-              <span class="text-disabled mx-1">|</span>
-              <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 140px;">
-                {{ item.product?.laboratory?.name || labels.noLabFallback }}
-              </span>
+                <template #error>
+                  <div class="d-flex align-center justify-center fill-height">
+                    <VIcon
+                      icon="tabler-photo-off"
+                      size="18"
+                      color="grey"
+                    />
+                  </div>
+                </template>
+              </VImg>
+              <VIcon
+                v-else
+                icon="tabler-photo-off"
+                size="18"
+                color="grey"
+              />
+            </VAvatar>
+            <div class="d-flex flex-column min-width-0">
+              <div class="d-flex align-center gap-1 min-width-0">
+                <span
+                  class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
+                  :class="{ 'text-warning': isPsychotropicProduct(item) }"
+                  style="max-inline-size: 300px;"
+                  :title="item.product?.name"
+                >
+                  {{ item.product?.name?.toUpperCase() || "—" }}
+                  <span v-if="isPharmacy && item.product?.iva" class="text-xs text-disabled"> (G)</span>
+                  <span v-if="isPharmacy && item.product?.is_colombian_origin" class="text-xs text-disabled"> (COL)</span>
+                </span>
+                <VChip
+                  v-if="isPsychotropicProduct(item)"
+                  color="warning"
+                  size="x-small"
+                  label
+                  variant="tonal"
+                  class="font-weight-bold flex-shrink-0"
+                >
+                  PSI
+                </VChip>
+                <VChip
+                  v-if="isColdChainProduct(item)"
+                  color="info"
+                  size="x-small"
+                  label
+                  variant="tonal"
+                  class="font-weight-bold flex-shrink-0"
+                >
+                  <VIcon icon="tabler-snowflake" size="12" class="me-1" />
+                  Frío
+                  <VTooltip activator="parent" location="top">Requiere cadena de frío</VTooltip>
+                </VChip>
+                <VChip
+                  v-if="item.variant && getVariantLabel(item.variant)"
+                  color="info"
+                  size="x-small"
+                  label
+                  variant="tonal"
+                  class="font-weight-bold flex-shrink-0"
+                >
+                  {{ getVariantLabel(item.variant) }}
+                </VChip>
+              </div>
+              <div class="d-flex align-center gap-1 text-super-xs">
+                <span class="text-disabled truncate" style="max-inline-size: 180px;">
+                  {{ item.product?.active_ingredient || item.product?.presentation || (isRestaurant && item.product?.unit_of_measure ? item.product.unit_of_measure : "Sin Especificación") }}
+                </span>
+                <span class="text-disabled mx-1">|</span>
+                <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 140px;">
+                  {{ item.product?.laboratory?.name || labels.noLabFallback }}
+                </span>
+              </div>
             </div>
           </div>
         </template>
@@ -590,6 +645,31 @@ const isColdChainProduct = (item) =>
         />
       </div>
     </div>
+
+    <VDialog
+      v-model="previewPhoto.show"
+      max-width="500"
+    >
+      <VCard>
+        <VCardTitle class="d-flex align-center justify-space-between text-subtitle-1">
+          <span class="text-truncate">{{ previewPhoto.name }}</span>
+          <VBtn
+            icon="tabler-x"
+            variant="text"
+            size="small"
+            @click="previewPhoto.show = false"
+          />
+        </VCardTitle>
+        <VCardText class="bg-white pa-4 d-flex justify-center">
+          <VImg
+            :src="previewPhoto.url"
+            :alt="previewPhoto.name"
+            max-height="380"
+            contain
+          />
+        </VCardText>
+      </VCard>
+    </VDialog>
   </VCard>
 </template>
 
@@ -611,6 +691,48 @@ const isColdChainProduct = (item) =>
   font-size: 0.75rem !important;
   font-weight: 700 !important;
   text-transform: uppercase;
+}
+
+/* Respetar densidad seleccionada sobre los estilos globales de tablas */
+:deep(.lots-table-desktop.v-table--density-compact) {
+  --v-table-row-height: 36px;
+
+  th,
+  .v-data-table__th,
+  .v-data-table-header th {
+    height: 34px !important;
+  }
+
+  td,
+  .v-data-table__td {
+    padding-block: 2px !important;
+    padding-inline: 8px !important;
+    font-size: 0.78rem !important;
+  }
+
+  td:last-child:has(.v-btn--icon) .v-btn--icon,
+  td.text-center:has(.v-btn--icon) .v-btn--icon {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+  }
+}
+
+:deep(.lots-table-desktop.v-table--density-comfortable) {
+  --v-table-row-height: 56px;
+
+  th,
+  .v-data-table__th,
+  .v-data-table-header th {
+    height: 48px !important;
+  }
+
+  td,
+  .v-data-table__td {
+    padding-block: 14px !important;
+    padding-inline: 14px !important;
+  }
 }
 
 .truncate {
