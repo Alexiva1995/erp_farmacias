@@ -17,7 +17,9 @@ const emit = defineEmits(['update:modelValue', 'changed'])
 const activeTab = ref('exact')
 const loading = ref(false)
 const mergingKey = ref(null)
+const rejectingKey = ref(null)
 const purging = ref(false)
+const hasPendingRefresh = ref(false)
 const analysis = ref(null)
 const aiUsed = ref(false)
 const aiAvailable = ref(true)
@@ -58,7 +60,134 @@ const runAnalysis = async (includeAi = false) => {
   }
 }
 
-const mergePair = async ({ targetId, targetName, sourceIds, sourceLabel, rowKey }) => {
+// Actualiza localmente el estado de auditoría tras fusionar sin reanalizar todo el catálogo
+const applyLocalMerge = ({ targetId, sourceIds, movedProducts = 0 }) => {
+  if (!analysis.value) return
+
+  const target = Number(targetId)
+  const removedSet = new Set(sourceIds.map(Number))
+  const addedProducts = Number(movedProducts || 0)
+
+  const current = analysis.value
+  const nextTotal = Math.max(0, Number(current.total_laboratories || 0) - removedSet.size)
+
+  const nextMergeGroups = (current.merge_groups || [])
+    .map(group => {
+      if (removedSet.has(Number(group.winner_id))) return null
+      const remainingLosers = (group.losers || []).filter(l => !removedSet.has(Number(l.id)))
+      if (!remainingLosers.length) return null
+
+      return {
+        ...group,
+        winner_products: Number(group.winner_id) === target
+          ? Number(group.winner_products || 0) + addedProducts
+          : Number(group.winner_products || 0),
+        losers: remainingLosers,
+        total_products_moved: remainingLosers.reduce((acc, l) => acc + Number(l.products_count || 0), 0),
+      }
+    })
+    .filter(Boolean)
+
+  const nextFuzzyCandidates = (current.fuzzy_candidates || [])
+    .filter(cand => !removedSet.has(Number(cand.a_id)) && !removedSet.has(Number(cand.b_id)))
+    .map(cand => {
+      if (Number(cand.a_id) === target) {
+        return { ...cand, a_products: Number(cand.a_products || 0) + addedProducts }
+      }
+      if (Number(cand.b_id) === target) {
+        return { ...cand, b_products: Number(cand.b_products || 0) + addedProducts }
+      }
+      return cand
+    })
+
+  const nextAiCandidates = (current.ai_candidates || [])
+    .map(group => {
+      if (removedSet.has(Number(group.winner_id))) return null
+      const remainingLosers = (group.losers || []).filter(l => !removedSet.has(Number(l.id)))
+      if (!remainingLosers.length) return null
+
+      return {
+        ...group,
+        winner_products: Number(group.winner_id) === target
+          ? Number(group.winner_products || 0) + addedProducts
+          : Number(group.winner_products || 0),
+        losers: remainingLosers,
+        total_products_moved: remainingLosers.reduce((acc, l) => acc + Number(l.products_count || 0), 0),
+      }
+    })
+    .filter(Boolean)
+
+  const nextEmptyLabs = (current.empty_labs || []).filter(lab => {
+    const id = Number(lab.id)
+    if (removedSet.has(id)) return false
+    if (addedProducts > 0 && id === target) return false
+    return true
+  })
+
+  const nextRenames = (current.renames || []).filter(r => !removedSet.has(Number(r.id)))
+
+  analysis.value = {
+    ...current,
+    total_laboratories: nextTotal,
+    merge_groups: nextMergeGroups,
+    fuzzy_candidates: nextFuzzyCandidates,
+    ai_candidates: nextAiCandidates,
+    empty_labs: nextEmptyLabs,
+    renames: nextRenames,
+  }
+}
+
+// Remueve únicamente la fila rechazada del estado local sin recargar toda la auditoría
+const applyLocalRejection = ({ source, labAId, labBIds }) => {
+  if (!analysis.value) return
+
+  const aId = Number(labAId)
+  const bSet = new Set(labBIds.map(Number))
+  const current = analysis.value
+
+  if (source === 'fuzzy') {
+    analysis.value = {
+      ...current,
+      fuzzy_candidates: (current.fuzzy_candidates || []).filter(cand => {
+        const isMatch = (Number(cand.a_id) === aId && bSet.has(Number(cand.b_id)))
+          || (Number(cand.b_id) === aId && bSet.has(Number(cand.a_id)))
+        return !isMatch
+      }),
+    }
+    return
+  }
+
+  if (source === 'exact') {
+    analysis.value = {
+      ...current,
+      merge_groups: (current.merge_groups || [])
+        .map(group => {
+          if (Number(group.winner_id) !== aId) return group
+          const remainingLosers = (group.losers || []).filter(l => !bSet.has(Number(l.id)))
+          if (!remainingLosers.length) return null
+          return { ...group, losers: remainingLosers }
+        })
+        .filter(Boolean),
+    }
+    return
+  }
+
+  if (source === 'ai') {
+    analysis.value = {
+      ...current,
+      ai_candidates: (current.ai_candidates || [])
+        .map(group => {
+          if (Number(group.winner_id) !== aId) return group
+          const remainingLosers = (group.losers || []).filter(l => !bSet.has(Number(l.id)))
+          if (!remainingLosers.length) return null
+          return { ...group, losers: remainingLosers }
+        })
+        .filter(Boolean),
+    }
+  }
+}
+
+const mergePair = async ({ targetId, targetName, sourceIds, sourceLabel, rowKey, movedProducts = 0 }) => {
   const result = await Swal.fire({
     title: '¿Confirmar fusión global?',
     text: `Se fusionará ${sourceLabel} dentro de #${targetId} (${targetName}) en tovaerp_master, la base central y todos los tenants.`,
@@ -78,13 +207,31 @@ const mergePair = async ({ targetId, targetName, sourceIds, sourceLabel, rowKey 
       source_laboratory_ids: sourceIds,
     })
     toast.success(data?.message || 'Fusión completada correctamente.')
-    emit('changed')
-    await runAnalysis(false)
+    applyLocalMerge({ targetId, sourceIds, movedProducts })
+    hasPendingRefresh.value = true
   } catch (error) {
     console.error('Error fusionando laboratorios:', error)
     toast.error(error.response?.data?.message || 'No se pudo completar la fusión.')
   } finally {
     mergingKey.value = null
+  }
+}
+
+const rejectPair = async ({ labAId, labBIds, source, rowKey }) => {
+  rejectingKey.value = rowKey
+  try {
+    const { data } = await axios.post('/master-catalog/laboratories/duplicates/reject', {
+      laboratory_a_id: labAId,
+      laboratory_b_ids: labBIds,
+      source,
+    })
+    applyLocalRejection({ source, labAId, labBIds })
+    toast.success(data?.message || 'Coincidencia rechazada. No volverá a mostrarse.')
+  } catch (error) {
+    console.error('Error rechazando coincidencia de laboratorios:', error)
+    toast.error(error.response?.data?.message || 'No se pudo rechazar la coincidencia.')
+  } finally {
+    rejectingKey.value = null
   }
 }
 
@@ -124,7 +271,11 @@ watch(
   val => {
     if (val) {
       activeTab.value = 'exact'
+      hasPendingRefresh.value = false
       runAnalysis(false)
+    } else if (hasPendingRefresh.value) {
+      hasPendingRefresh.value = false
+      emit('changed')
     }
   },
 )
@@ -307,8 +458,8 @@ watch(
           <VWindowItem value="exact">
             <div v-if="mergeGroups.length">
               <VCard
-                v-for="(group, idx) in mergeGroups"
-                :key="group.canonical_key + '-' + idx"
+                v-for="group in mergeGroups"
+                :key="`exact-${group.winner_id}-${group.canonical_key}`"
                 variant="outlined"
                 class="mb-3 pa-3"
               >
@@ -344,21 +495,41 @@ watch(
                       </strong>
                     </div>
                   </div>
-                  <VBtn
-                    color="primary"
-                    size="small"
-                    prepend-icon="tabler-arrows-join-2"
-                    :loading="mergingKey === `exact-${idx}`"
-                    @click="mergePair({
-                      targetId: group.winner_id,
-                      targetName: group.canonical_name,
-                      sourceIds: group.losers.map(l => l.id),
-                      sourceLabel: group.losers.map(l => `#${l.id} ${l.name}`).join(', '),
-                      rowKey: `exact-${idx}`,
-                    })"
-                  >
-                    Fusionar ahora
-                  </VBtn>
+                  <div class="d-flex align-center ga-2 flex-wrap">
+                    <VBtn
+                      color="primary"
+                      size="small"
+                      prepend-icon="tabler-arrows-join-2"
+                      :loading="mergingKey === `exact-${group.winner_id}`"
+                      :disabled="rejectingKey === `exact-reject-${group.winner_id}`"
+                      @click="mergePair({
+                        targetId: group.winner_id,
+                        targetName: group.canonical_name,
+                        sourceIds: group.losers.map(l => l.id),
+                        sourceLabel: group.losers.map(l => `#${l.id} ${l.name}`).join(', '),
+                        rowKey: `exact-${group.winner_id}`,
+                        movedProducts: group.total_products_moved || group.losers.reduce((acc, l) => acc + Number(l.products_count || 0), 0),
+                      })"
+                    >
+                      Fusionar ahora
+                    </VBtn>
+                    <VBtn
+                      color="error"
+                      variant="outlined"
+                      size="small"
+                      prepend-icon="tabler-x"
+                      :loading="rejectingKey === `exact-reject-${group.winner_id}`"
+                      :disabled="mergingKey === `exact-${group.winner_id}`"
+                      @click="rejectPair({
+                        labAId: group.winner_id,
+                        labBIds: group.losers.map(l => l.id),
+                        source: 'exact',
+                        rowKey: `exact-reject-${group.winner_id}`,
+                      })"
+                    >
+                      Rechazar
+                    </VBtn>
+                  </div>
                 </div>
               </VCard>
             </div>
@@ -382,7 +553,7 @@ watch(
                 Revisa cada par antes de fusionar: la similitud ortográfica puede coincidir en laboratorios distintos.
               </VAlert>
               <VCard
-                v-for="(cand, idx) in fuzzyCandidates"
+                v-for="cand in fuzzyCandidates"
                 :key="`${cand.a_id}-${cand.b_id}`"
                 variant="outlined"
                 class="mb-3 pa-3"
@@ -418,13 +589,15 @@ watch(
                       size="x-small"
                       variant="outlined"
                       color="success"
-                      :loading="mergingKey === `fuzzy-a-${idx}`"
+                      :loading="mergingKey === `fuzzy-a-${cand.a_id}-${cand.b_id}`"
+                      :disabled="mergingKey === `fuzzy-b-${cand.a_id}-${cand.b_id}` || rejectingKey === `fuzzy-reject-${cand.a_id}-${cand.b_id}`"
                       @click="mergePair({
                         targetId: cand.a_id,
                         targetName: cand.a_name,
                         sourceIds: [cand.b_id],
                         sourceLabel: `#${cand.b_id} ${cand.b_name}`,
-                        rowKey: `fuzzy-a-${idx}`,
+                        rowKey: `fuzzy-a-${cand.a_id}-${cand.b_id}`,
+                        movedProducts: cand.b_products,
                       })"
                     >
                       Conservar #{{ cand.a_id }}
@@ -433,16 +606,34 @@ watch(
                       size="x-small"
                       variant="outlined"
                       color="warning"
-                      :loading="mergingKey === `fuzzy-b-${idx}`"
+                      :loading="mergingKey === `fuzzy-b-${cand.a_id}-${cand.b_id}`"
+                      :disabled="mergingKey === `fuzzy-a-${cand.a_id}-${cand.b_id}` || rejectingKey === `fuzzy-reject-${cand.a_id}-${cand.b_id}`"
                       @click="mergePair({
                         targetId: cand.b_id,
                         targetName: cand.b_name,
                         sourceIds: [cand.a_id],
                         sourceLabel: `#${cand.a_id} ${cand.a_name}`,
-                        rowKey: `fuzzy-b-${idx}`,
+                        rowKey: `fuzzy-b-${cand.a_id}-${cand.b_id}`,
+                        movedProducts: cand.a_products,
                       })"
                     >
                       Conservar #{{ cand.b_id }}
+                    </VBtn>
+                    <VBtn
+                      size="x-small"
+                      variant="outlined"
+                      color="error"
+                      prepend-icon="tabler-x"
+                      :loading="rejectingKey === `fuzzy-reject-${cand.a_id}-${cand.b_id}`"
+                      :disabled="mergingKey === `fuzzy-a-${cand.a_id}-${cand.b_id}` || mergingKey === `fuzzy-b-${cand.a_id}-${cand.b_id}`"
+                      @click="rejectPair({
+                        labAId: cand.a_id,
+                        labBIds: [cand.b_id],
+                        source: 'fuzzy',
+                        rowKey: `fuzzy-reject-${cand.a_id}-${cand.b_id}`,
+                      })"
+                    >
+                      Rechazar
                     </VBtn>
                   </div>
                 </div>
@@ -460,8 +651,8 @@ watch(
           <VWindowItem value="ai">
             <div v-if="aiCandidates.length">
               <VCard
-                v-for="(group, idx) in aiCandidates"
-                :key="'ai-' + idx"
+                v-for="group in aiCandidates"
+                :key="`ai-${group.winner_id}-${group.losers.map(l => l.id).join('-')}`"
                 variant="outlined"
                 class="mb-3 pa-3"
               >
@@ -490,21 +681,41 @@ watch(
                       </strong>
                     </div>
                   </div>
-                  <VBtn
-                    color="primary"
-                    size="small"
-                    prepend-icon="tabler-arrows-join-2"
-                    :loading="mergingKey === `ai-${idx}`"
-                    @click="mergePair({
-                      targetId: group.winner_id,
-                      targetName: group.canonical_name,
-                      sourceIds: group.losers.map(l => l.id),
-                      sourceLabel: group.losers.map(l => `#${l.id} ${l.name}`).join(', '),
-                      rowKey: `ai-${idx}`,
-                    })"
-                  >
-                    Fusionar
-                  </VBtn>
+                  <div class="d-flex align-center ga-2 flex-wrap">
+                    <VBtn
+                      color="primary"
+                      size="small"
+                      prepend-icon="tabler-arrows-join-2"
+                      :loading="mergingKey === `ai-${group.winner_id}`"
+                      :disabled="rejectingKey === `ai-reject-${group.winner_id}`"
+                      @click="mergePair({
+                        targetId: group.winner_id,
+                        targetName: group.canonical_name,
+                        sourceIds: group.losers.map(l => l.id),
+                        sourceLabel: group.losers.map(l => `#${l.id} ${l.name}`).join(', '),
+                        rowKey: `ai-${group.winner_id}`,
+                        movedProducts: group.total_products_moved || group.losers.reduce((acc, l) => acc + Number(l.products_count || 0), 0),
+                      })"
+                    >
+                      Fusionar
+                    </VBtn>
+                    <VBtn
+                      color="error"
+                      variant="outlined"
+                      size="small"
+                      prepend-icon="tabler-x"
+                      :loading="rejectingKey === `ai-reject-${group.winner_id}`"
+                      :disabled="mergingKey === `ai-${group.winner_id}`"
+                      @click="rejectPair({
+                        labAId: group.winner_id,
+                        labBIds: group.losers.map(l => l.id),
+                        source: 'ai',
+                        rowKey: `ai-reject-${group.winner_id}`,
+                      })"
+                    >
+                      Rechazar
+                    </VBtn>
+                  </div>
                 </div>
               </VCard>
             </div>

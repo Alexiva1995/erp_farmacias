@@ -22,6 +22,11 @@ class MasterLaboratoryDeduplicationService
         'GENERAL',
     ];
 
+    /**
+     * Tabla que persiste los pares descartados manualmente como no coincidentes.
+     */
+    private const REJECTIONS_TABLE = 'master_laboratory_duplicate_rejections';
+
     public function __construct(
         private readonly LaboratoryResolverService $laboratoryResolver
     ) {
@@ -113,6 +118,7 @@ class MasterLaboratoryDeduplicationService
         $renames = [];
         $loserIds = [];
         $canonicalGroupsForFuzzy = [];
+        $rejectedPairs = $this->getRejectedPairsMap($conn);
 
         foreach ($groupsByKey as $canonicalKey => $members) {
             $canonicalKey = (string) $canonicalKey;
@@ -141,22 +147,28 @@ class MasterLaboratoryDeduplicationService
             ];
 
             if (count($members) > 1) {
-                $losers = array_slice($members, 1);
-                foreach ($losers as $loser) {
-                    $loserIds[$loser['id']] = true;
-                }
+                $losers = array_values(array_filter(
+                    array_slice($members, 1),
+                    fn (array $loser): bool => !$this->isPairRejected($winner['id'], $loser['id'], $rejectedPairs)
+                ));
 
-                $mergeGroups[] = [
-                    'source' => 'exact_normalized',
-                    'confidence' => 'high',
-                    'canonical_key' => $canonicalKey,
-                    'winner_id' => $winner['id'],
-                    'winner_name' => $winner['name'],
-                    'canonical_name' => $canonicalName,
-                    'winner_products' => $winner['products_count'],
-                    'losers' => $losers,
-                    'total_products_moved' => array_sum(array_column($losers, 'products_count')),
-                ];
+                if (!empty($losers)) {
+                    foreach ($losers as $loser) {
+                        $loserIds[$loser['id']] = true;
+                    }
+
+                    $mergeGroups[] = [
+                        'source' => 'exact_normalized',
+                        'confidence' => 'high',
+                        'canonical_key' => $canonicalKey,
+                        'winner_id' => $winner['id'],
+                        'winner_name' => $winner['name'],
+                        'canonical_name' => $canonicalName,
+                        'winner_products' => $winner['products_count'],
+                        'losers' => $losers,
+                        'total_products_moved' => array_sum(array_column($losers, 'products_count')),
+                    ];
+                }
             } elseif ($rawName = $winner['name']) {
                 if ($canonicalName !== '' && $canonicalName !== $rawName && !$this->laboratoryResolver->isGenericName($rawName)) {
                     $renames[] = [
@@ -170,12 +182,12 @@ class MasterLaboratoryDeduplicationService
         }
 
         // Nivel 2: candidatos fuzzy (solo para reporte / revisión manual)
-        $fuzzyCandidates = $this->detectFuzzyCandidates($canonicalGroupsForFuzzy);
+        $fuzzyCandidates = $this->detectFuzzyCandidates($canonicalGroupsForFuzzy, $rejectedPairs);
 
         // Nivel 3: candidatos detectados por IA (opcional)
         $aiCandidates = [];
         if ($includeAi && $apiKey !== null && trim($apiKey) !== '') {
-            $aiCandidates = $this->detectAiDuplicates($canonicalGroupsForFuzzy, trim($apiKey));
+            $aiCandidates = $this->detectAiDuplicates($canonicalGroupsForFuzzy, trim($apiKey), $rejectedPairs);
         }
 
         // Identificar laboratorios en 0 productos (excluyendo los ya marcados como perdedores de fusión)
@@ -578,12 +590,136 @@ class MasterLaboratoryDeduplicationService
     }
 
     /**
+     * Registra uno o varios pares de laboratorios como rechazados (no coincidentes)
+     * para excluirlos de futuros análisis de duplicados.
+     *
+     * @param array<int, int> $labBIds
+     * @return array{rejected_count: int, pairs: array<int, array{laboratory_a_id: int, laboratory_b_id: int}>}
+     */
+    public function rejectDuplicatePairs(
+        int $labAId,
+        array $labBIds,
+        string $source = 'fuzzy',
+        ?int $rejectedBy = null,
+        ?string $reason = null,
+        ?string $connection = null
+    ): array {
+        $conn = $connection ?? $this->getMasterConnection();
+
+        if (!Schema::connection($conn)->hasTable(self::REJECTIONS_TABLE)) {
+            throw new \RuntimeException('La tabla de pares rechazados no existe aún en master_catalog. Ejecute las migraciones.');
+        }
+
+        $now = now();
+        $rows = [];
+        $seen = [];
+
+        foreach ($labBIds as $rawBId) {
+            $labBId = (int) $rawBId;
+            if ($labBId <= 0 || $labBId === $labAId) {
+                continue;
+            }
+
+            $minId = min($labAId, $labBId);
+            $maxId = max($labAId, $labBId);
+            $pairKey = "{$minId}:{$maxId}";
+
+            if (isset($seen[$pairKey])) {
+                continue;
+            }
+            $seen[$pairKey] = true;
+
+            $rows[] = [
+                'laboratory_a_id' => $minId,
+                'laboratory_b_id' => $maxId,
+                'source' => $source,
+                'rejected_by' => $rejectedBy,
+                'reason' => $reason !== null && trim($reason) !== '' ? trim($reason) : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        if (empty($rows)) {
+            return ['rejected_count' => 0, 'pairs' => []];
+        }
+
+        DB::connection($conn)
+            ->table(self::REJECTIONS_TABLE)
+            ->upsert(
+                $rows,
+                ['laboratory_a_id', 'laboratory_b_id'],
+                ['source', 'rejected_by', 'reason', 'updated_at']
+            );
+
+        return [
+            'rejected_count' => count($rows),
+            'pairs' => array_map(
+                static fn (array $row): array => [
+                    'laboratory_a_id' => $row['laboratory_a_id'],
+                    'laboratory_b_id' => $row['laboratory_b_id'],
+                ],
+                $rows
+            ),
+        ];
+    }
+
+    /**
+     * Obtiene el mapa en memoria de pares rechazados para consulta O(1).
+     *
+     * @return array<string, true>
+     */
+    private function getRejectedPairsMap(string $connection): array
+    {
+        try {
+            if (!Schema::connection($connection)->hasTable(self::REJECTIONS_TABLE)) {
+                return [];
+            }
+
+            $rows = DB::connection($connection)
+                ->table(self::REJECTIONS_TABLE)
+                ->select(['laboratory_a_id', 'laboratory_b_id'])
+                ->get();
+
+            $map = [];
+            foreach ($rows as $row) {
+                $minId = min((int) $row->laboratory_a_id, (int) $row->laboratory_b_id);
+                $maxId = max((int) $row->laboratory_a_id, (int) $row->laboratory_b_id);
+                $map["{$minId}:{$maxId}"] = true;
+            }
+
+            return $map;
+        } catch (\Throwable $e) {
+            Log::warning('MasterLaboratoryDeduplicationService: error leyendo pares rechazados: ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * Verifica si un par de laboratorios fue marcado previamente como no coincidente.
+     *
+     * @param array<string, true> $rejectedPairs
+     */
+    private function isPairRejected(int $idA, int $idB, array $rejectedPairs): bool
+    {
+        if (empty($rejectedPairs)) {
+            return false;
+        }
+
+        $minId = min($idA, $idB);
+        $maxId = max($idA, $idB);
+
+        return isset($rejectedPairs["{$minId}:{$maxId}"]);
+    }
+
+    /**
      * Detectar pares similares por Levenshtein o prefijo claro para revisión manual.
      *
      * @param array<int, array{id: int, name: string, key: string, products_count: int}> $groups
+     * @param array<string, true> $rejectedPairs
      * @return array<int, array<string, mixed>>
      */
-    private function detectFuzzyCandidates(array $groups): array
+    private function detectFuzzyCandidates(array $groups, array $rejectedPairs = []): array
     {
         $candidates = [];
         $count = count($groups);
@@ -599,6 +735,10 @@ class MasterLaboratoryDeduplicationService
                 $b = $groups[$j];
                 $keyB = (string) ($b['key'] ?? '');
                 if (mb_strlen($keyB) < 5) {
+                    continue;
+                }
+
+                if ($this->isPairRejected($a['id'], $b['id'], $rejectedPairs)) {
                     continue;
                 }
 
@@ -631,9 +771,10 @@ class MasterLaboratoryDeduplicationService
      * Consultar Gemini para detectar laboratorios equivalentes no evidentes por texto.
      *
      * @param array<int, array{id: int, name: string, key: string, products_count: int}> $groups
+     * @param array<string, true> $rejectedPairs
      * @return array<int, array<string, mixed>>
      */
-    private function detectAiDuplicates(array $groups, string $apiKey): array
+    private function detectAiDuplicates(array $groups, string $apiKey, array $rejectedPairs = []): array
     {
         if (count($groups) < 2) {
             return [];
@@ -694,7 +835,7 @@ class MasterLaboratoryDeduplicationService
 
                 $losers = [];
                 foreach ($loserIds as $lid) {
-                    if ($lid !== $winnerId && isset($byId[$lid])) {
+                    if ($lid !== $winnerId && isset($byId[$lid]) && !$this->isPairRejected($winnerId, $lid, $rejectedPairs)) {
                         $losers[] = [
                             'id' => $lid,
                             'name' => $byId[$lid]['name'],

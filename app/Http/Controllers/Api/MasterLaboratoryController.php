@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Inventory\MergeLaboratoriesRequest;
 use App\Http\Requests\Master\AnalyzeMasterLaboratoriesRequest;
 use App\Http\Requests\Master\PurgeEmptyMasterLaboratoriesRequest;
+use App\Http\Requests\Master\RejectMasterLaboratoryDuplicateRequest;
 use App\Http\Requests\Master\StoreMasterLaboratoryGroupRequest;
 use App\Http\Requests\Master\StoreMasterLaboratoryRequest;
 use App\Http\Resources\MasterLaboratoryDetailResource;
@@ -178,6 +179,30 @@ class MasterLaboratoryController extends Controller
 
             return response()->json([
                 'data' => $analysis,
+            ]);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
+     * Descarta un par o grupo de laboratorios como no coincidente para no volver a mostrarlo.
+     */
+    public function rejectDuplicate(RejectMasterLaboratoryDuplicateRequest $request): JsonResponse
+    {
+        try {
+            $validated = $request->validated();
+            $result = $this->masterLaboratoryService->rejectDuplicatePairs(
+                (int) $validated['laboratory_a_id'],
+                array_map('intval', $validated['laboratory_b_ids']),
+                (string) ($validated['source'] ?? 'fuzzy'),
+                $request->user()?->id ? (int) $request->user()->id : null,
+                isset($validated['reason']) ? (string) $validated['reason'] : null
+            );
+
+            return response()->json([
+                'message' => 'Coincidencia rechazada. No volverá a mostrarse en futuros análisis.',
+                'data' => $result,
             ]);
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 503);

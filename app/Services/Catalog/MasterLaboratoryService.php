@@ -528,6 +528,31 @@ class MasterLaboratoryService
     }
 
     /**
+     * Marca uno o varios pares de laboratorios como no coincidentes para no mostrarlos de nuevo.
+     *
+     * @param array<int, int> $labBIds
+     * @return array{rejected_count: int, pairs: array<int, array{laboratory_a_id: int, laboratory_b_id: int}>}
+     */
+    public function rejectDuplicatePairs(
+        int $labAId,
+        array $labBIds,
+        string $source = 'fuzzy',
+        ?int $rejectedBy = null,
+        ?string $reason = null
+    ): array {
+        $conn = $this->getMasterConnection();
+
+        return $this->deduplicationService->rejectDuplicatePairs(
+            $labAId,
+            $labBIds,
+            $source,
+            $rejectedBy,
+            $reason,
+            $conn
+        );
+    }
+
+    /**
      * Fusiona laboratorios en tovaerp_master, la base central y todos los tenants.
      *
      * @param array<int, int> $sourceIds
