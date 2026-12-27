@@ -534,7 +534,27 @@ class SupplierComparatorService
         $minWeekKey = $limit > 8 ? now()->subMonths(6)->format('o-\WW') : null;
 
         if ($rawSupplierPrice && \Illuminate\Support\Facades\Schema::hasTable('product_suppliers')) {
-            // Calcular directamente desde unit_cost_usd para excluir descuentos por farmacia
+            // Combinar snapshots históricos con precios actuales de droguería (sin descuentos por farmacia)
+            $weeklyByKey = [];
+
+            if (\Illuminate\Support\Facades\Schema::hasTable('product_market_snapshots')) {
+                $storedQuery = ProductMarketSnapshot::where('barcode', $cleanBarcode)
+                    ->orderByDesc('week_key')
+                    ->limit($limit);
+                if ($minWeekKey !== null) {
+                    $storedQuery->where('week_key', '>=', $minWeekKey);
+                }
+                foreach ($storedQuery->get() as $s) {
+                    $weeklyByKey[(string) $s->week_key] = [
+                        'week_key'             => (string) $s->week_key,
+                        'min_usd'              => round((float) $s->min_usd, 4),
+                        'avg_usd'              => round((float) $s->avg_usd, 4),
+                        'total_supplier_stock' => (int) $s->total_supplier_stock,
+                        'suppliers_count'      => (int) $s->suppliers_count,
+                    ];
+                }
+            }
+
             $minDate = now()->subMonths(6)->startOfWeek();
 
             $weeklyQuery = DB::table('product_suppliers')
@@ -553,17 +573,23 @@ class SupplierComparatorService
                 ->groupBy(DB::raw("DATE_FORMAT(product_suppliers.connection_date, '%x-W%v')"))
                 ->orderByDesc('week_key')
                 ->limit($limit)
-                ->get()
+                ->get();
+
+            foreach ($weeklyQuery as $r) {
+                $weeklyByKey[(string) $r->week_key] = [
+                    'week_key'             => (string) $r->week_key,
+                    'min_usd'              => round((float) $r->min_usd, 4),
+                    'avg_usd'              => round((float) $r->avg_usd, 4),
+                    'total_supplier_stock' => (int) $r->total_supplier_stock,
+                    'suppliers_count'      => (int) $r->suppliers_count,
+                ];
+            }
+
+            $snapshots = collect($weeklyByKey)
+                ->sortKeysDesc()
+                ->take($limit)
                 ->reverse()
                 ->values();
-
-            $snapshots = $weeklyQuery->map(fn (object $r) => [
-                'week_key'             => (string) $r->week_key,
-                'min_usd'              => round((float) $r->min_usd, 4),
-                'avg_usd'              => round((float) $r->avg_usd, 4),
-                'total_supplier_stock' => (int) $r->total_supplier_stock,
-                'suppliers_count'      => (int) $r->suppliers_count,
-            ]);
         } else {
             $snapshotQuery = ProductMarketSnapshot::where('barcode', $cleanBarcode)
                 ->orderByDesc('week_key')

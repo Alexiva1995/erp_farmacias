@@ -800,12 +800,12 @@ class ProductStatsService
             ];
         }
 
-        $cacheKey = sprintf('tenant:%s:product:%d:profitability', $tenantId, $product->id);
+        $cacheKey = sprintf('tenant:%s:product:%d:profitability:v2', $tenantId, $product->id);
 
         return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($product): array {
             return [
                 'enabled' => true,
-                'profitability' => $this->fetchProfitabilityMetrics($product),
+                'profitability' => null,
                 'market_comparison' => $this->fetchSupplierMarketComparison($product),
             ];
         });
@@ -1015,11 +1015,35 @@ class ProductStatsService
         $marketHistory = [];
         $marketMinVariationPct = null;
 
+        // Combinar snapshots históricos con precios actuales de droguería (sin descuentos por farmacia), máx. 6 meses
+        $weeklyByKey = [];
+
+        if ($barcode !== '' && $this->hasTable('product_market_snapshots')) {
+            $minWeekKey = Carbon::now()->subMonths(6)->format('o-\WW');
+
+            $storedSnapshots = DB::table('product_market_snapshots')
+                ->where('barcode', $barcode)
+                ->where('week_key', '>=', $minWeekKey)
+                ->orderByDesc('week_key')
+                ->limit(26)
+                ->select([
+                    'week_key',
+                    'min_usd',
+                    'avg_usd',
+                    'total_supplier_stock',
+                    'suppliers_count',
+                ])
+                ->get();
+
+            foreach ($storedSnapshots as $row) {
+                $weeklyByKey[(string) $row->week_key] = $row;
+            }
+        }
+
         if ($barcode !== '' && $this->hasTable('product_suppliers') && $this->hasTable('suppliers')) {
-            // Histórico semanal calculado con precio de droguería (sin descuentos por farmacia), máx. 6 meses
             $minDate = Carbon::now()->subMonths(6)->startOfWeek();
 
-            $snapshotRows = DB::table('product_suppliers')
+            $liveRows = DB::table('product_suppliers')
                 ->join('suppliers', 'suppliers.id', '=', 'product_suppliers.supplier_id')
                 ->whereNull('product_suppliers.deleted_at')
                 ->where('product_suppliers.barcode_match', $barcode)
@@ -1036,28 +1060,16 @@ class ProductStatsService
                 ->orderByDesc('week_key')
                 ->limit(26)
                 ->get();
-        } else {
-            $snapshotRows = collect();
+
+            foreach ($liveRows as $row) {
+                $weeklyByKey[(string) $row->week_key] = $row;
+            }
         }
 
-        if ($snapshotRows->isEmpty() && $barcode !== '' && $this->hasTable('product_market_snapshots')) {
-            // Respaldo con snapshots semanales cuando no hay filas recientes en product_suppliers
-            $minWeekKey = Carbon::now()->subMonths(6)->format('o-\WW');
-
-            $snapshotRows = DB::table('product_market_snapshots')
-                ->where('barcode', $barcode)
-                ->where('week_key', '>=', $minWeekKey)
-                ->orderByDesc('week_key')
-                ->limit(26)
-                ->select([
-                    'week_key',
-                    'min_usd',
-                    'avg_usd',
-                    'total_supplier_stock',
-                    'suppliers_count',
-                ])
-                ->get();
-        }
+        $snapshotRows = collect($weeklyByKey)
+            ->sortKeysDesc()
+            ->take(26)
+            ->values();
 
         if ($snapshotRows->isNotEmpty()) {
             $snapshot = $snapshotRows->first();

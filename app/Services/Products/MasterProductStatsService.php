@@ -402,70 +402,19 @@ class MasterProductStatsService
     }
 
     /**
-     * Consolida la rentabilidad de todas las farmacias activas y el comparativo de droguerías sin descuentos por farmacia.
+     * Obtiene el comparativo de droguerías y tendencia semanal en USD sin descuentos por farmacia.
      *
      * @return array<string, mixed>
      */
     public function getAggregatedProfitabilityAndMarket(Product $masterProduct): array
     {
         $barcode = trim((string) ($masterProduct->barcode ?? ''));
-        $cacheKey = sprintf('master:product:%s:profitability', md5($barcode ?: (string) $masterProduct->id));
+        $cacheKey = sprintf('master:product:%s:profitability:v2', md5($barcode ?: (string) $masterProduct->id));
 
         return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($masterProduct, $barcode): array {
-            $prof = [
-                'total_revenue_usd'       => 0.0,
-                'total_gross_profit_usd'  => 0.0,
-                'revenue_30d_usd'         => 0.0,
-                'gross_profit_30d_usd'    => 0.0,
-                'revenue_90d_usd'         => 0.0,
-                'gross_profit_90d_usd'    => 0.0,
-                'total_units_sold'        => 0.0,
-                'discounted_units_sold'   => 0.0,
-                'excluded_unpriced_units' => 0.0,
-            ];
-
-            $this->forEachPharmacyProduct($barcode, function (Tenant $tenant, Product $product) use (&$prof): void {
-                $data = $this->productStatsService->getProfitabilityAndMarket($product);
-                $p = $data['profitability'] ?? null;
-                if (!is_array($p)) {
-                    return;
-                }
-
-                $prof['total_revenue_usd'] += (float) ($p['total_revenue_usd'] ?? 0);
-                $prof['total_gross_profit_usd'] += (float) ($p['total_gross_profit_usd'] ?? 0);
-                $prof['revenue_30d_usd'] += (float) ($p['revenue_30d_usd'] ?? 0);
-                $prof['gross_profit_30d_usd'] += (float) ($p['gross_profit_30d_usd'] ?? 0);
-                $prof['revenue_90d_usd'] += (float) ($p['revenue_90d_usd'] ?? 0);
-                $prof['gross_profit_90d_usd'] += (float) ($p['gross_profit_90d_usd'] ?? 0);
-                $prof['total_units_sold'] += (float) ($p['total_units_sold'] ?? 0);
-                $prof['discounted_units_sold'] += (float) ($p['discounted_units_sold'] ?? 0);
-                $prof['excluded_unpriced_units'] += (float) ($p['excluded_unpriced_units'] ?? 0);
-            });
-
-            $totalMarginPct = $prof['total_revenue_usd'] > 0
-                ? round(($prof['total_gross_profit_usd'] / $prof['total_revenue_usd']) * 100, 2)
-                : 0.0;
-            $discountVolumePct = $prof['total_units_sold'] > 0
-                ? round(($prof['discounted_units_sold'] / $prof['total_units_sold']) * 100, 2)
-                : 0.0;
-
-            $profitabilityPayload = [
-                'total_revenue_usd'       => round($prof['total_revenue_usd'], 2),
-                'total_gross_profit_usd'  => round($prof['total_gross_profit_usd'], 2),
-                'total_margin_pct'        => $totalMarginPct,
-                'revenue_30d_usd'         => round($prof['revenue_30d_usd'], 2),
-                'gross_profit_30d_usd'    => round($prof['gross_profit_30d_usd'], 2),
-                'revenue_90d_usd'         => round($prof['revenue_90d_usd'], 2),
-                'gross_profit_90d_usd'    => round($prof['gross_profit_90d_usd'], 2),
-                'discount_volume_pct'     => $discountVolumePct,
-                'total_units_sold'        => round($prof['total_units_sold'], 2),
-                'discounted_units_sold'   => round($prof['discounted_units_sold'], 2),
-                'excluded_unpriced_units' => round($prof['excluded_unpriced_units'], 2),
-            ];
-
             return [
                 'enabled'           => true,
-                'profitability'     => $profitabilityPayload,
+                'profitability'     => null,
                 'market_comparison' => $this->fetchMasterMarketComparison($masterProduct, $barcode),
             ];
         });
@@ -548,10 +497,34 @@ class MasterProductStatsService
                 $bestOffer = collect($suppliers)->firstWhere('supplier_id', (int) $bestRaw->supplier_id);
             }
 
-            // Tendencia semanal (máx. 6 meses / 26 semanas) usando unit_cost_usd sin descuentos por farmacia
+            // Combinar snapshots históricos con precios actuales de droguería (sin descuentos por farmacia), máx. 6 meses
+            $weeklyByKey = [];
+
+            if (Schema::hasTable('product_market_snapshots')) {
+                $minWeekKey = Carbon::now()->subMonths(6)->format('o-\WW');
+
+                $storedSnapshots = DB::table('product_market_snapshots')
+                    ->where('barcode', $barcode)
+                    ->where('week_key', '>=', $minWeekKey)
+                    ->orderByDesc('week_key')
+                    ->limit(26)
+                    ->select([
+                        'week_key',
+                        'min_usd',
+                        'avg_usd',
+                        'total_supplier_stock',
+                        'suppliers_count',
+                    ])
+                    ->get();
+
+                foreach ($storedSnapshots as $row) {
+                    $weeklyByKey[(string) $row->week_key] = $row;
+                }
+            }
+
             $minDate = Carbon::now()->subMonths(6)->startOfWeek();
 
-            $snapshotRows = DB::table('product_suppliers')
+            $liveRows = DB::table('product_suppliers')
                 ->join('suppliers', 'suppliers.id', '=', 'product_suppliers.supplier_id')
                 ->whereNull('product_suppliers.deleted_at')
                 ->where('product_suppliers.barcode_match', $barcode)
@@ -568,6 +541,15 @@ class MasterProductStatsService
                 ->orderByDesc('week_key')
                 ->limit(26)
                 ->get();
+
+            foreach ($liveRows as $row) {
+                $weeklyByKey[(string) $row->week_key] = $row;
+            }
+
+            $snapshotRows = collect($weeklyByKey)
+                ->sortKeysDesc()
+                ->take(26)
+                ->values();
 
             if ($snapshotRows->isNotEmpty()) {
                 $snapshot = $snapshotRows->first();

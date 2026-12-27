@@ -259,8 +259,12 @@ const showCompetitorsTab = computed(() => {
 });
 
 const showLotsRulesTab = computed(() => {
-  return props.isMaster || showStock.value || showLots.value || isPharmacy.value;
+  return !props.isMaster && (showStock.value || showLots.value || isPharmacy.value);
 });
+
+const formatHistoryCost = (val) => {
+  return props.isMaster ? formatPrice(val, "USD") : formatPriceWithCurrency(val);
+};
 
 const showPriceHistoryTab = computed(() => {
   return props.isMaster || canViewCost.value || canViewPrice.value;
@@ -472,7 +476,7 @@ const fetchProfitability = async () => {
 
 const fetchRegulatorySummary = async () => {
   const productId = props.product?.id;
-  if (!productId || (!props.isMaster && !isPharmacy.value)) return;
+  if (!productId || props.isMaster || !isPharmacy.value) return;
   if (loadedRegulatoryForId.value === productId) return;
 
   loadingRegulatory.value = true;
@@ -549,12 +553,15 @@ watch(activeTab, (tab) => {
     fetchPriceHistory();
     fetchProfitability();
   }
-  if (tab === "lotes" && props.modelValue && (props.isMaster || isPharmacy.value)) {
+  if (tab === "lotes" && props.modelValue && !props.isMaster && isPharmacy.value) {
     fetchRegulatorySummary();
   }
 });
 
 const currentStock = computed(() => {
+  if (props.isMaster && stats.value?.available_stock !== undefined && stats.value?.available_stock !== null) {
+    return Number(stats.value.available_stock);
+  }
   return Number(props.product?.stock_calculado ?? props.product?.stock ?? 0);
 });
 
@@ -912,16 +919,16 @@ const closeDialog = () => {
                       <div v-if="showStock" class="d-flex justify-space-between align-center">
                         <span>Stock Actual:</span>
                         <span :class="isLowReorder ? 'text-warning font-weight-black' : 'text-high-emphasis font-weight-black'">
-                          {{ formatIngredientStock(props.product) }}
+                          {{ props.isMaster ? `${stats.available_stock ?? 0} und` : formatIngredientStock(props.product) }}
                         </span>
                       </div>
-                      <div v-if="showStock && (blockedStock > 0 || props.product?.blocked_stock !== undefined)" class="d-flex justify-space-between align-center mt-1">
+                      <div v-if="!props.isMaster && showStock && (blockedStock > 0 || props.product?.blocked_stock !== undefined)" class="d-flex justify-space-between align-center mt-1">
                         <span>Stock Bloqueado:</span>
                         <span :class="blockedStock > 0 ? 'text-error font-weight-black' : 'text-medium-emphasis font-weight-bold'">
                           {{ formatIngredientStockQuantity(blockedStock) }}
                         </span>
                       </div>
-                      <div v-if="showExpirations" class="d-flex justify-space-between align-center mt-1">
+                      <div v-if="!props.isMaster && showExpirations" class="d-flex justify-space-between align-center mt-1">
                         <span>Próx. Vencimiento:</span>
                         <span :class="getExpirationColorClass(nextExpirationFormatted)">
                           {{ nextExpirationFormatted }}
@@ -1023,68 +1030,6 @@ const closeDialog = () => {
                   </VRow>
                 </VCol>
 
-                <!-- Rentabilidad de Ventas (reubicada desde Historial de Precios, solo farmacia + canViewCost) -->
-                <VCol v-if="showPharmacyProfitability" cols="12">
-                  <VCard variant="flat" class="pa-3 rounded-lg border shadow-sm bg-surface">
-                    <div class="d-flex align-center justify-space-between mb-2">
-                      <span class="text-super-xs font-weight-black text-disabled uppercase">Rentabilidad de Ventas (USD)</span>
-                      <VChip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
-                        USD
-                      </VChip>
-                    </div>
-
-                    <VSkeletonLoader v-if="loadingProfitability" type="text@2" />
-
-                    <VAlert
-                      v-else-if="profitabilityError"
-                      type="error"
-                      variant="tonal"
-                      density="compact"
-                      class="rounded-lg"
-                    >
-                      <div class="d-flex align-center justify-space-between flex-wrap gap-2">
-                        <span>{{ profitabilityError }}</span>
-                        <VBtn
-                          color="error"
-                          variant="flat"
-                          size="x-small"
-                          prepend-icon="tabler-refresh"
-                          @click="fetchProfitability"
-                        >
-                          Reintentar
-                        </VBtn>
-                      </div>
-                    </VAlert>
-
-                    <VRow v-else-if="profitabilityMetrics" dense>
-                      <VCol cols="12" sm="6">
-                        <VCard variant="tonal" color="primary" class="pa-2 rounded-lg h-100">
-                          <div class="text-caption font-weight-bold text-uppercase">Ingresos / Utilidad Histórica</div>
-                          <div class="text-subtitle-2 font-weight-black">
-                            {{ formatPrice(profitabilityMetrics.total_revenue_usd ?? 0, 'USD') }}
-                          </div>
-                          <div class="text-caption">
-                            Utilidad: <strong>{{ formatPrice(profitabilityMetrics.total_gross_profit_usd ?? 0, 'USD') }}</strong>
-                            ({{ profitabilityMetrics.total_margin_pct ?? 0 }}%)
-                          </div>
-                        </VCard>
-                      </VCol>
-                      <VCol cols="12" sm="6">
-                        <VCard variant="tonal" color="info" class="pa-2 rounded-lg h-100">
-                          <div class="text-caption font-weight-bold text-uppercase">Utilidad 30d / 90d</div>
-                          <div class="text-subtitle-2 font-weight-black">
-                            {{ formatPrice(profitabilityMetrics.gross_profit_30d_usd ?? 0, 'USD') }}
-                            <span class="text-caption font-weight-medium">/ {{ formatPrice(profitabilityMetrics.gross_profit_90d_usd ?? 0, 'USD') }}</span>
-                          </div>
-                          <div class="text-caption">
-                            Vol. con descuento: <strong>{{ profitabilityMetrics.discount_volume_pct ?? 0 }}%</strong>
-                          </div>
-                        </VCard>
-                      </VCol>
-                    </VRow>
-                  </VCard>
-                </VCol>
-
                 <VCol cols="12">
                   <VCard variant="flat" class="pa-3 rounded-lg border shadow-sm bg-surface d-flex align-center justify-space-between flex-wrap gap-2">
                     <div class="d-flex align-center gap-2">
@@ -1099,7 +1044,7 @@ const closeDialog = () => {
                           <span class="text-super-xs text-disabled uppercase font-weight-black">Fecha</span>
                           <span class="text-xs font-weight-black text-high-emphasis">{{ formatDateSimple(stats.last_sale.date) }}</span>
                         </div>
-                        <div v-if="!isIngredient && canViewPrice" class="d-flex flex-column align-end">
+                        <div v-if="!props.isMaster && !isIngredient && canViewPrice" class="d-flex flex-column align-end">
                           <span class="text-super-xs text-disabled uppercase font-weight-black">Precio</span>
                           <span class="text-xs font-weight-black text-primary">{{ formatPrice(stats.last_sale.price, stats.last_sale.currency) }}</span>
                         </div>
@@ -1604,22 +1549,41 @@ const closeDialog = () => {
                 <VRow dense class="pa-3">
                   <VCol cols="12" sm="4">
                     <VCard variant="tonal" color="primary" class="pa-2 rounded-lg h-100">
-                      <div class="text-caption font-weight-bold text-uppercase">Costo Actual / PVP</div>
-                      <div class="text-subtitle-2 font-weight-black">
-                        {{ formatPrice(marketComparison.current_unit_cost_usd ?? 0, 'USD') }}
-                        <span class="text-caption font-weight-medium">
-                          / {{ formatPrice(marketComparison.current_sale_price_usd ?? 0, 'USD') }}
-                        </span>
-                      </div>
-                      <VChip
-                        v-if="marketComparison.current_margin_pct !== null && marketComparison.current_margin_pct !== undefined"
-                        size="x-small"
-                        variant="flat"
-                        :color="marketComparison.current_margin_pct >= 0 ? 'primary' : 'error'"
-                        class="font-weight-bold mt-1"
-                      >
-                        Margen {{ marketComparison.current_margin_pct }}%
-                      </VChip>
+                      <template v-if="props.isMaster">
+                        <div class="text-caption font-weight-bold text-uppercase">Mínimo / Promedio Mercado</div>
+                        <div class="text-subtitle-2 font-weight-black">
+                          {{ marketComparison.market_min_usd !== null && marketComparison.market_min_usd !== undefined ? formatPrice(marketComparison.market_min_usd, 'USD') : '—' }}
+                          <span class="text-caption font-weight-medium">
+                            / {{ marketComparison.market_avg_usd !== null && marketComparison.market_avg_usd !== undefined ? formatPrice(marketComparison.market_avg_usd, 'USD') : '—' }}
+                          </span>
+                        </div>
+                        <VChip
+                          size="x-small"
+                          variant="flat"
+                          color="primary"
+                          class="font-weight-bold mt-1"
+                        >
+                          Sin descuentos por farmacia
+                        </VChip>
+                      </template>
+                      <template v-else>
+                        <div class="text-caption font-weight-bold text-uppercase">Costo Actual / PVP</div>
+                        <div class="text-subtitle-2 font-weight-black">
+                          {{ formatPrice(marketComparison.current_unit_cost_usd ?? 0, 'USD') }}
+                          <span class="text-caption font-weight-medium">
+                            / {{ formatPrice(marketComparison.current_sale_price_usd ?? 0, 'USD') }}
+                          </span>
+                        </div>
+                        <VChip
+                          v-if="marketComparison.current_margin_pct !== null && marketComparison.current_margin_pct !== undefined"
+                          size="x-small"
+                          variant="flat"
+                          :color="marketComparison.current_margin_pct >= 0 ? 'primary' : 'error'"
+                          class="font-weight-bold mt-1"
+                        >
+                          Margen {{ marketComparison.current_margin_pct }}%
+                        </VChip>
+                      </template>
                     </VCard>
                   </VCol>
 
@@ -1638,7 +1602,7 @@ const closeDialog = () => {
                         </span>
                       </div>
                       <VChip
-                        v-if="marketComparison.cost_gap_pct !== null && marketComparison.cost_gap_pct !== undefined"
+                        v-if="!props.isMaster && marketComparison.cost_gap_pct !== null && marketComparison.cost_gap_pct !== undefined"
                         size="x-small"
                         variant="flat"
                         :color="costGapColor"
@@ -1693,7 +1657,7 @@ const closeDialog = () => {
                       <tr>
                         <th class="text-uppercase text-caption font-weight-black">Droguería</th>
                         <th class="text-uppercase text-caption font-weight-black text-end">Precio USD</th>
-                        <th class="text-uppercase text-caption font-weight-black text-end">vs Costo</th>
+                        <th v-if="!props.isMaster" class="text-uppercase text-caption font-weight-black text-end">vs Costo</th>
                         <th class="text-uppercase text-caption font-weight-black text-end">Stock</th>
                         <th class="text-uppercase text-caption font-weight-black text-end">Actualización</th>
                       </tr>
@@ -1720,7 +1684,7 @@ const closeDialog = () => {
                             {{ formatPrice(offer.base_price_usd, 'USD') }}
                           </span>
                         </td>
-                        <td class="text-end">
+                        <td v-if="!props.isMaster" class="text-end">
                           <VChip
                             v-if="offer.cost_gap_pct !== null && offer.cost_gap_pct !== undefined"
                             size="x-small"
@@ -1816,7 +1780,7 @@ const closeDialog = () => {
                     <VCard variant="tonal" color="success" class="pa-2 rounded-lg">
                       <div class="text-caption font-weight-bold text-uppercase">Costo más bajo</div>
                       <div class="text-subtitle-2 font-weight-black">
-                        {{ priceHistorySummary.lowest_cost ? formatPriceWithCurrency(priceHistorySummary.lowest_cost.cost) : '—' }}
+                        {{ priceHistorySummary.lowest_cost ? formatHistoryCost(priceHistorySummary.lowest_cost.cost) : '—' }}
                       </div>
                       <div
                         v-if="priceHistorySummary.lowest_cost?.supplier_name"
@@ -1831,7 +1795,7 @@ const closeDialog = () => {
                     <VCard variant="tonal" color="error" class="pa-2 rounded-lg">
                       <div class="text-caption font-weight-bold text-uppercase">Costo más alto</div>
                       <div class="text-subtitle-2 font-weight-black">
-                        {{ priceHistorySummary.highest_cost ? formatPriceWithCurrency(priceHistorySummary.highest_cost.cost) : '—' }}
+                        {{ priceHistorySummary.highest_cost ? formatHistoryCost(priceHistorySummary.highest_cost.cost) : '—' }}
                       </div>
                       <div
                         v-if="priceHistorySummary.highest_cost?.supplier_name"
@@ -1872,8 +1836,8 @@ const closeDialog = () => {
                       <td class="text-caption text-no-wrap">{{ formatDateSimple(entry.created_at) }}</td>
                       <td class="text-caption font-weight-bold">{{ entry.supplier_name || '—' }}</td>
                       <td v-if="canViewCost" class="text-end text-caption text-no-wrap">
-                        <span>{{ entry.old_unit_cost !== null ? formatPriceWithCurrency(entry.old_unit_cost) : '—' }} → </span>
-                        <strong class="text-high-emphasis">{{ entry.new_unit_cost !== null ? formatPriceWithCurrency(entry.new_unit_cost) : '—' }}</strong>
+                        <span>{{ entry.old_unit_cost !== null ? formatHistoryCost(entry.old_unit_cost) : '—' }} → </span>
+                        <strong class="text-high-emphasis">{{ entry.new_unit_cost !== null ? formatHistoryCost(entry.new_unit_cost) : '—' }}</strong>
                         <span
                           v-if="entry.cost_diff_pct !== null && entry.cost_diff_pct !== undefined"
                           class="ms-1 text-super-xs font-weight-bold"
