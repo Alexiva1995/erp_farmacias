@@ -181,7 +181,8 @@ class ProductNameStandardizationService
             '/\bCOMPRIMIDOS?\s+(?:RECUBIERTOS?|MASTICABLES?|EFERVESCENTES?|DISPERSABLES?|DE\s+LIBERACION\s+PROLONGADA)\b/u' => 'COMP',
             '/\bCOMPRIMIDOS?\b/u' => 'COMP',
             '/\bTABLETAS?\s+(?:RECUBIERTAS?|MASTICABLES?|EFERVESCENTES?|DISPERSABLES?)\b/u' => 'TAB',
-            '/\bTABLETAS?\b/u' => 'TAB',
+            '/\b(?:TABLETAS?|TABL\.?)\b/u' => 'TAB',
+            '/\bACIDO\s+CLAV\.?(?=\s|$|[),.;:\-\/])/u' => 'ACIDO CLAVULANICO',
             '/\bCAPSULAS?\s+(?:BLANDAS?|DURAS?|DE\s+LIBERACION\s+PROLONGADA)\b/u' => 'CAP',
             '/\bCAPSULAS?\b/u' => 'CAP',
             '/\b(?:AMPOLLAS?|AMPOLLETAS?|AMPLLAS?|APÑLLAS?)(?:\s+(?:BEBIBLES?|INYECTABLES?|INYECTAD[OA]S?))?\b/u' => 'AMP',
@@ -229,6 +230,7 @@ class ProductNameStandardizationService
 
         // Colapsar espacios y limpiar puntuación residual en bordes
         $text = preg_replace('/\s+/u', ' ', trim($text)) ?? trim($text);
+        $text = $this->pairCombinedIngredientsWithDosages($text);
         $text = trim($text, " -–/|.,;:");
 
         return mb_substr($text, 0, 255);
@@ -1123,8 +1125,9 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Si el producto es GENERICO (no tiene marca comercial, se vende por el nombre del principio activo):
      * "is_generic" = true
      * "brand_name" = null
-     * "active_ingredient" = principio activo limpio en MAYUSCULAS SIN TILDES.
-     * En "standardized_name", la [BASE] SÍ es el principio activo.
+     * "active_ingredient" = principio activo limpio en MAYUSCULAS SIN TILDES (separando combinaciones con " + ").
+     * En "standardized_name", si es de 1 molécula: "[PRINCIPIO] [DOSIS] [FORMA] X [CANTIDAD]".
+     * En "standardized_name", si es COMBINADO (2+ principios activos con dosis), usar SIEMPRE el formato emparejado con " + ": "[PRINCIPIO 1] [DOSIS 1] + [PRINCIPIO 2] [DOSIS 2] [FORMA] X [CANTIDAD]" (ej: "AMOXICILINA 875MG + ACIDO CLAVULANICO 125MG TAB X 10", NUNCA "AMOXICILINA / ACIDO CLAVULANICO 875/125MG TAB X 10").
    - Si es misceláneo, cosmético, higiene o insumo médico sin principio activo farmacológico:
      * "is_generic" = false, "active_ingredient" = null, "brand_name" = marca/nombre comercial limpio.
 3. PROHIBIDO incluir el nombre o abreviatura del laboratorio fabricante dentro de "standardized_name" ni en "brand_name".
@@ -1162,6 +1165,8 @@ EJEMPLOS EXACTOS (SEGUIR ESTE ESTANDAR):
   Salida: {"id":8,"is_generic":false,"brand_name":"RODILLERA CON ORIFICIO NEOPRENO TALLA XL","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"RODILLERA CON ORIFICIO NEOPRENO TALLA XL","extracted_laboratory":"DISPRO","confidence":"high"}
 - Entrada: "SOPORTE DE ROTULA TALLA L DISPROMED"
   Salida: {"id":9,"is_generic":false,"brand_name":"SOPORTE DE ROTULA TALLA L","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"SOPORTE DE ROTULA TALLA L","extracted_laboratory":"DISPROMED","confidence":"high"}
+- Entrada: "AMOXICILINA 875MG + ACIDO CLAV. 125MG CJ X 10 TABL (VINCENTI) FV. 11/2027"
+  Salida: {"id":12,"is_generic":true,"brand_name":null,"active_ingredient":"AMOXICILINA + ACIDO CLAVULANICO","dosage":"875/125MG","form":"TAB","pack_qty":"10","standardized_name":"AMOXICILINA 875MG + ACIDO CLAVULANICO 125MG TAB X 10","extracted_laboratory":"VINCENTI","confidence":"high"}
 - Entrada: "ATAMEL (ACETAMINOFEN) 500 MG TABLETAS X10 PFIZER"
   Salida: {"id":1,"is_generic":false,"brand_name":"ATAMEL","active_ingredient":"ACETAMINOFEN","dosage":"500MG","form":"TAB","pack_qty":"10","standardized_name":"ATAMEL 500MG TAB X 10","extracted_laboratory":"PFIZER","confidence":"high"}
 - Entrada: "BRUGESIC IBUPROFENO 400MGTAB X20"
@@ -1220,13 +1225,18 @@ PROMPT;
 
         if ($base !== null && trim($base) !== '') {
             $cleanBase = $this->normalizeDeterministic($base, $laboratoryToStrip, $ingredientToStrip);
-            $parts = [$cleanBase];
+            $cleanDosage = ($dosage !== null && trim($dosage) !== '')
+                ? $this->normalizeDeterministic($dosage)
+                : '';
 
-            if ($dosage !== null && trim($dosage) !== '') {
-                $cleanDosage = $this->normalizeDeterministic($dosage);
-                if ($cleanDosage !== '' && !str_contains($cleanBase, $cleanDosage)) {
-                    $parts[] = $cleanDosage;
-                }
+            $pairedBase = ($isGeneric && $cleanDosage !== '')
+                ? $this->buildPairedGenericBase($cleanBase, $cleanDosage)
+                : null;
+
+            $parts = [$pairedBase ?? $cleanBase];
+
+            if ($pairedBase === null && $cleanDosage !== '' && !str_contains($cleanBase, $cleanDosage)) {
+                $parts[] = $cleanDosage;
             }
 
             if ($form !== null && trim($form) !== '') {
@@ -1343,6 +1353,72 @@ PROMPT;
         }
 
         return $this->stripAccentsUpper($final);
+    }
+
+    /**
+     * Emparejar principios activos combinados con sus dosis correspondientes:
+     * ("AMOXICILINA + ACIDO CLAVULANICO", "875/125MG") -> "AMOXICILINA 875MG + ACIDO CLAVULANICO 125MG".
+     */
+    private function buildPairedGenericBase(string $cleanBase, string $cleanDosage): ?string
+    {
+        $ingredients = array_values(array_filter(array_map(
+            'trim',
+            preg_split('/\s*[+\/]\s*/u', $cleanBase) ?: []
+        )));
+
+        if (count($ingredients) < 2) {
+            return null;
+        }
+
+        $doses = array_values(array_filter(array_map(
+            'trim',
+            preg_split('/\s*[+\/]\s*/u', $cleanDosage) ?: []
+        )));
+
+        if (count($doses) !== count($ingredients)) {
+            return null;
+        }
+
+        // Si las primeras dosis no tienen unidad y la última sí (ej. 875/125MG), heredar la unidad final
+        $lastDose = $doses[count($doses) - 1];
+        $sharedUnit = '';
+        if (preg_match('/(MG|MCG|UG|ML|CC|UI|MEQ|G|%)$/u', $lastDose, $unitMatch) === 1) {
+            $sharedUnit = $unitMatch[1];
+        }
+
+        $paired = [];
+        foreach ($ingredients as $index => $ingredient) {
+            $dose = $doses[$index];
+            if ($sharedUnit !== '' && preg_match('/^\d+(?:\.\d+)?$/u', $dose) === 1) {
+                $dose .= $sharedUnit;
+            }
+            $paired[] = trim($ingredient . ' ' . $dose);
+        }
+
+        return implode(' + ', $paired);
+    }
+
+    /**
+     * Reescribir cadenas con formato "MOL1 / MOL2 875/125MG ..." a "MOL1 875MG + MOL2 125MG ...".
+     */
+    private function pairCombinedIngredientsWithDosages(string $text): string
+    {
+        $pattern = '/^([A-ZÑ][A-ZÑ\s]*?)\s*[+\/]\s*([A-ZÑ][A-ZÑ\s]*?)\s+(\d+(?:\.\d+)?(?:MG|MCG|UG|ML|CC|UI|MEQ|G|%)?)\s*\/\s*(\d+(?:\.\d+)?(?:MG|MCG|UG|ML|CC|UI|MEQ|G|%))(.*)$/u';
+        if (preg_match($pattern, $text, $m) !== 1) {
+            return $text;
+        }
+
+        $ing1 = trim($m[1]);
+        $ing2 = trim($m[2]);
+        $dose1 = $m[3];
+        $dose2 = $m[4];
+        $tail = $m[5];
+
+        if (preg_match('/^\d+(?:\.\d+)?$/u', $dose1) === 1 && preg_match('/(MG|MCG|UG|ML|CC|UI|MEQ|G|%)$/u', $dose2, $unitMatch) === 1) {
+            $dose1 .= $unitMatch[1];
+        }
+
+        return trim("{$ing1} {$dose1} + {$ing2} {$dose2}{$tail}");
     }
 
     /**
