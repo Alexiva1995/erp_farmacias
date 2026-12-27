@@ -274,7 +274,7 @@ class MasterProductStatsService
     {
         $barcode = trim((string) ($masterProduct->barcode ?? ''));
         $cacheKey = sprintf(
-            'master:product:%s:price-history:%d:%d',
+            'master:product:%s:price-history:v2:%d:%d',
             md5($barcode ?: (string) $masterProduct->id),
             $canViewCost ? 1 : 0,
             $canViewPrice ? 1 : 0
@@ -316,7 +316,7 @@ class MasterProductStatsService
                             'supplier_name' => $highest['supplier_name'] ?? null,
                             'created_at'    => $highest['created_at'] ?? null,
                         ] : null,
-                        'last_variation_pct' => $latest['cost_diff_pct'] ?? null,
+                        'last_cost_variation_pct' => $latest['cost_diff_pct'] ?? null,
                     ];
                 }
             }
@@ -409,7 +409,7 @@ class MasterProductStatsService
     public function getAggregatedProfitabilityAndMarket(Product $masterProduct): array
     {
         $barcode = trim((string) ($masterProduct->barcode ?? ''));
-        $cacheKey = sprintf('master:product:%s:profitability:v2', md5($barcode ?: (string) $masterProduct->id));
+        $cacheKey = sprintf('master:product:%s:profitability:v3', md5($barcode ?: (string) $masterProduct->id));
 
         return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($masterProduct, $barcode): array {
             return [
@@ -441,7 +441,120 @@ class MasterProductStatsService
         $marketHistory = [];
         $marketMinVariationPct = null;
 
-        if ($barcode !== '' && Schema::hasTable('product_suppliers') && Schema::hasTable('suppliers')) {
+        $offersByName = [];
+        $weeklyByKey = [];
+
+        if ($barcode !== '') {
+            // 1. Intentar primero en la conexión actual (master_catalog)
+            $this->collectMarketDataFromCurrentConnection($barcode, $offersByName, $weeklyByKey);
+
+            // 2. Si master_catalog no tiene ofertas recientes o suficiente histórico semanal, consolidar desde farmacias activas
+            if (empty($offersByName) || count($weeklyByKey) < 2) {
+                $this->forEachPharmacyProduct($barcode, function () use ($barcode, &$offersByName, &$weeklyByKey): void {
+                    $this->collectMarketDataFromCurrentConnection($barcode, $offersByName, $weeklyByKey);
+                });
+            }
+        }
+
+        $sortedOffers = collect($offersByName)
+            ->sortBy('price_usd')
+            ->values();
+
+        $activeSuppliersCount = $sortedOffers->count();
+        $bestRaw = $sortedOffers->first(fn (array $o): bool => $o['stock'] > 0) ?? $sortedOffers->first();
+        $bestSupplierId = $bestRaw['supplier_id'] ?? null;
+        $bestAvailableOnly = $bestRaw !== null && $bestRaw['stock'] > 0;
+
+        $suppliers = $sortedOffers->map(function (array $offer) use ($currentUnitCost, $bestSupplierId): array {
+            $priceUsd = round((float) $offer['price_usd'], 4);
+            $gapPct = $currentUnitCost > 0
+                ? round((($priceUsd - $currentUnitCost) / $currentUnitCost) * 100, 2)
+                : null;
+
+            return [
+                'supplier_id'        => (int) $offer['supplier_id'],
+                'supplier_name'      => (string) $offer['supplier_name'],
+                'price_usd'          => $priceUsd,
+                'base_price_usd'     => $priceUsd,
+                'discount_price_usd' => null,
+                'has_discount'       => false,
+                'cost_gap_pct'       => $gapPct,
+                'stock'              => (int) $offer['stock'],
+                'connection_date'    => $offer['connection_date'],
+                'is_best'            => $bestSupplierId !== null && (int) $offer['supplier_id'] === $bestSupplierId,
+            ];
+        })->all();
+
+        if ($bestRaw !== null) {
+            $bestOffer = collect($suppliers)->firstWhere('supplier_id', (int) $bestRaw['supplier_id']);
+        }
+
+        $snapshotRows = collect($weeklyByKey)
+            ->sortKeysDesc()
+            ->take(26)
+            ->values();
+
+        if ($snapshotRows->isNotEmpty()) {
+            $snapshot = $snapshotRows->first();
+
+            if ($snapshotRows->count() >= 2) {
+                $latestMin = (float) $snapshotRows[0]->min_usd;
+                $prevMin = (float) $snapshotRows[1]->min_usd;
+                if ($prevMin > 0) {
+                    $marketMinVariationPct = round((($latestMin - $prevMin) / $prevMin) * 100, 2);
+                }
+            }
+
+            $marketHistory = $snapshotRows
+                ->reverse()
+                ->values()
+                ->map(fn (object $row): array => [
+                    'week_key'             => (string) $row->week_key,
+                    'min_usd'              => round((float) $row->min_usd, 4),
+                    'avg_usd'              => round((float) $row->avg_usd, 4),
+                    'total_supplier_stock' => (int) $row->total_supplier_stock,
+                    'suppliers_count'      => (int) $row->suppliers_count,
+                ])
+                ->all();
+        }
+
+        $bestPriceUsd = $bestOffer['price_usd'] ?? ($snapshot ? round((float) $snapshot->min_usd, 4) : null);
+        $costGapPct = ($currentUnitCost > 0 && $bestPriceUsd !== null && $bestPriceUsd > 0)
+            ? round((($bestPriceUsd - $currentUnitCost) / $currentUnitCost) * 100, 2)
+            : null;
+
+        return [
+            'current_unit_cost_usd'    => $currentUnitCost,
+            'current_sale_price_usd'   => $currentSalePrice,
+            'current_margin_pct'       => $currentMarginPct,
+            'best_supplier_price_usd'  => $bestPriceUsd,
+            'best_available_only'      => $bestAvailableOnly,
+            'suggested_supplier_id'    => $bestOffer['supplier_id'] ?? null,
+            'suggested_supplier_name'  => $bestOffer['supplier_name'] ?? null,
+            'suggested_supplier_stock' => $bestOffer['stock'] ?? null,
+            'cost_gap_pct'             => $costGapPct,
+            'active_suppliers_count'   => $activeSuppliersCount,
+            'suppliers'                => $suppliers,
+            'market_min_usd'           => $snapshot ? round((float) $snapshot->min_usd, 4) : null,
+            'market_avg_usd'           => $snapshot ? round((float) $snapshot->avg_usd, 4) : null,
+            'market_total_stock'       => $snapshot ? (int) $snapshot->total_supplier_stock : null,
+            'market_suppliers_count'   => $snapshot ? (int) $snapshot->suppliers_count : null,
+            'market_week_key'          => $snapshot ? (string) $snapshot->week_key : null,
+            'market_min_variation_pct' => $marketMinVariationPct,
+            'market_history'           => $marketHistory,
+        ];
+    }
+
+    /**
+     * Recolecta ofertas vigentes (unit_cost_usd sin descuentos por farmacia) y snapshots semanales (máx. 6 meses)
+     * desde la conexión activa, combinándolos sin duplicar droguerías ni semanas.
+     *
+     * @param array<string, array<string, mixed>> $offersByName
+     * @param array<string, object> $weeklyByKey
+     */
+    private function collectMarketDataFromCurrentConnection(string $barcode, array &$offersByName, array &$weeklyByKey): void
+    {
+        if (Schema::hasTable('product_suppliers') && Schema::hasTable('suppliers')) {
             $cutoffDate = now()->subDays(60)->toDateString();
 
             $offers = DB::table('product_suppliers')
@@ -463,65 +576,54 @@ class MasterProductStatsService
                     'product_suppliers.connection_date',
                 ])
                 ->orderByDesc('product_suppliers.connection_date')
-                ->get()
-                ->unique('supplier_id')
-                ->sortBy('unit_cost_usd')
-                ->values();
+                ->get();
 
-            $activeSuppliersCount = $offers->count();
-            $bestRaw = $offers->first(fn (object $o) => (int) ($o->quantity ?? 0) > 0) ?? $offers->first();
-            $bestSupplierId = $bestRaw ? (int) $bestRaw->supplier_id : null;
-            $bestAvailableOnly = $bestRaw !== null && (int) ($bestRaw->quantity ?? 0) > 0;
+            foreach ($offers as $offer) {
+                $nameKey = mb_strtoupper(trim((string) $offer->supplier_name));
+                if ($nameKey === '') {
+                    continue;
+                }
+                $connDate = $offer->connection_date ? substr((string) $offer->connection_date, 0, 10) : null;
+                $existing = $offersByName[$nameKey] ?? null;
 
-            $suppliers = $offers->map(function (object $offer) use ($currentUnitCost, $bestSupplierId): array {
-                $priceUsd = round((float) $offer->unit_cost_usd, 4);
-                $gapPct = $currentUnitCost > 0
-                    ? round((($priceUsd - $currentUnitCost) / $currentUnitCost) * 100, 2)
-                    : null;
-
-                return [
-                    'supplier_id'        => (int) $offer->supplier_id,
-                    'supplier_name'      => (string) $offer->supplier_name,
-                    'price_usd'          => $priceUsd,
-                    'base_price_usd'     => $priceUsd,
-                    'discount_price_usd' => null,
-                    'has_discount'       => false,
-                    'cost_gap_pct'       => $gapPct,
-                    'stock'              => (int) ($offer->quantity ?? 0),
-                    'connection_date'    => $offer->connection_date ? substr((string) $offer->connection_date, 0, 10) : null,
-                    'is_best'            => $bestSupplierId !== null && (int) $offer->supplier_id === $bestSupplierId,
-                ];
-            })->all();
-
-            if ($bestRaw !== null) {
-                $bestOffer = collect($suppliers)->firstWhere('supplier_id', (int) $bestRaw->supplier_id);
-            }
-
-            // Combinar snapshots históricos con precios actuales de droguería (sin descuentos por farmacia), máx. 6 meses
-            $weeklyByKey = [];
-
-            if (Schema::hasTable('product_market_snapshots')) {
-                $minWeekKey = Carbon::now()->subMonths(6)->format('o-\WW');
-
-                $storedSnapshots = DB::table('product_market_snapshots')
-                    ->where('barcode', $barcode)
-                    ->where('week_key', '>=', $minWeekKey)
-                    ->orderByDesc('week_key')
-                    ->limit(26)
-                    ->select([
-                        'week_key',
-                        'min_usd',
-                        'avg_usd',
-                        'total_supplier_stock',
-                        'suppliers_count',
-                    ])
-                    ->get();
-
-                foreach ($storedSnapshots as $row) {
-                    $weeklyByKey[(string) $row->week_key] = $row;
+                if ($existing === null || ($connDate !== null && $connDate > (string) ($existing['connection_date'] ?? ''))) {
+                    $offersByName[$nameKey] = [
+                        'supplier_id'     => (int) $offer->supplier_id,
+                        'supplier_name'   => trim((string) $offer->supplier_name),
+                        'price_usd'       => round((float) $offer->unit_cost_usd, 4),
+                        'stock'           => (int) ($offer->quantity ?? 0),
+                        'connection_date' => $connDate,
+                    ];
                 }
             }
+        }
 
+        if (Schema::hasTable('product_market_snapshots')) {
+            $minWeekKey = Carbon::now()->subMonths(6)->format('o-\WW');
+
+            $storedSnapshots = DB::table('product_market_snapshots')
+                ->where('barcode', $barcode)
+                ->where('week_key', '>=', $minWeekKey)
+                ->orderByDesc('week_key')
+                ->limit(26)
+                ->select([
+                    'week_key',
+                    'min_usd',
+                    'avg_usd',
+                    'total_supplier_stock',
+                    'suppliers_count',
+                ])
+                ->get();
+
+            foreach ($storedSnapshots as $row) {
+                $key = (string) $row->week_key;
+                if (!isset($weeklyByKey[$key])) {
+                    $weeklyByKey[$key] = $row;
+                }
+            }
+        }
+
+        if (Schema::hasTable('product_suppliers') && Schema::hasTable('suppliers')) {
             $minDate = Carbon::now()->subMonths(6)->startOfWeek();
 
             $liveRows = DB::table('product_suppliers')
@@ -545,61 +647,6 @@ class MasterProductStatsService
             foreach ($liveRows as $row) {
                 $weeklyByKey[(string) $row->week_key] = $row;
             }
-
-            $snapshotRows = collect($weeklyByKey)
-                ->sortKeysDesc()
-                ->take(26)
-                ->values();
-
-            if ($snapshotRows->isNotEmpty()) {
-                $snapshot = $snapshotRows->first();
-
-                if ($snapshotRows->count() >= 2) {
-                    $latestMin = (float) $snapshotRows[0]->min_usd;
-                    $prevMin = (float) $snapshotRows[1]->min_usd;
-                    if ($prevMin > 0) {
-                        $marketMinVariationPct = round((($latestMin - $prevMin) / $prevMin) * 100, 2);
-                    }
-                }
-
-                $marketHistory = $snapshotRows
-                    ->reverse()
-                    ->values()
-                    ->map(fn (object $row): array => [
-                        'week_key'             => (string) $row->week_key,
-                        'min_usd'              => round((float) $row->min_usd, 4),
-                        'avg_usd'              => round((float) $row->avg_usd, 4),
-                        'total_supplier_stock' => (int) $row->total_supplier_stock,
-                        'suppliers_count'      => (int) $row->suppliers_count,
-                    ])
-                    ->all();
-            }
         }
-
-        $bestPriceUsd = $bestOffer['price_usd'] ?? ($snapshot ? round((float) $snapshot->min_usd, 4) : null);
-        $costGapPct = ($currentUnitCost > 0 && $bestPriceUsd !== null && $bestPriceUsd > 0)
-            ? round((($bestPriceUsd - $currentUnitCost) / $currentUnitCost) * 100, 2)
-            : null;
-
-        return [
-            'current_unit_cost_usd'   => $currentUnitCost,
-            'current_sale_price_usd'  => $currentSalePrice,
-            'current_margin_pct'      => $currentMarginPct,
-            'best_supplier_price_usd' => $bestPriceUsd,
-            'best_available_only'     => $bestAvailableOnly,
-            'suggested_supplier_id'   => $bestOffer['supplier_id'] ?? null,
-            'suggested_supplier_name' => $bestOffer['supplier_name'] ?? null,
-            'suggested_supplier_stock' => $bestOffer['stock'] ?? null,
-            'cost_gap_pct'            => $costGapPct,
-            'active_suppliers_count'  => $activeSuppliersCount,
-            'suppliers'               => $suppliers,
-            'market_min_usd'          => $snapshot ? round((float) $snapshot->min_usd, 4) : null,
-            'market_avg_usd'          => $snapshot ? round((float) $snapshot->avg_usd, 4) : null,
-            'market_total_stock'      => $snapshot ? (int) $snapshot->total_supplier_stock : null,
-            'market_suppliers_count'  => $snapshot ? (int) $snapshot->suppliers_count : null,
-            'market_week_key'         => $snapshot ? (string) $snapshot->week_key : null,
-            'market_min_variation_pct' => $marketMinVariationPct,
-            'market_history'          => $marketHistory,
-        ];
     }
 }
