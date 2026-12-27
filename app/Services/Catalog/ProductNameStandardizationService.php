@@ -108,6 +108,7 @@ class ProductNameStandardizationService
             '/\bVTAMINA\b/u' => 'VITAMINA',
             '/\bDESOD(?:OR(?:ANT)?)?\.?(?=\s|$|[),.;:\-\/])/u' => 'DESODORANTE',
             '/\b(?:CEPILLO|CEP\.?)\s*[\/\s]\s*DENT(?:AL)?\.?(?=\s|$|[),.;:\-\/])/u' => 'CEPILLO DENTAL',
+            '/\b(?:TOA\.?|TOALL\.?|TOALLAS?|TOALLITAS?)\s+HUM(?:EDAS?)?\.?(?=\s|$|[),.;:\-\/])/u' => 'TOALLAS HUMEDAS',
         ];
         foreach ($typoReplacements as $pattern => $replacement) {
             $text = preg_replace($pattern, $replacement, $text) ?? $text;
@@ -1118,6 +1119,7 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Todo lo referente a inyectable, inyectado, ampolla o ampolleta (INYECTABLE, INYECTADO, INJ, INY, AMPOLLA, AMPOLLETA) se estandariza SIEMPRE a "AMP".
    - Expandir abreviaturas de desodorante (DESOD, DESOD., DESODOR, DESODOR., DESODORANT) siempre a "DESODORANTE".
    - Expandir abreviaturas de cepillo dental (CEPILLO/DENT, CEPILLO DENT, CEP/DENT) siempre a "CEPILLO DENTAL".
+   - Expandir abreviaturas de toallas húmedas (TOA HUM, TOA. HUM., TOALL HUM, TOALLAS HUM) siempre a "TOALLAS HUMEDAS".
    - Usar únicamente formas del glosario cerrado en "form" y en "standardized_name": {$forms}.
    - Sin paréntesis innecesarios, sin guiones sueltos, sin fechas de vencimiento (FV/EXP).
 5. ANTI-ALUCINACION, LIMPIEZA DE CODIGOS Y VARIANTES (CRITICO):
