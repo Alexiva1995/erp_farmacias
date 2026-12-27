@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Stancl\Tenancy\Database\Concerns\CentralConnection;
 
 class SaasSellerPayout extends Model
@@ -67,5 +68,13 @@ class SaasSellerPayout extends Model
     public function transaction(): BelongsTo
     {
         return $this->belongsTo(Transaction::class, 'transaction_id');
+    }
+
+    /**
+     * Comisiones individuales cubiertas por esta liquidación.
+     */
+    public function commissions(): HasMany
+    {
+        return $this->hasMany(SaasSellerCommission::class, 'payout_id');
     }
 }

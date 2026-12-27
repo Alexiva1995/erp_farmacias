@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Tenancy;
 
+use App\Contracts\Repositories\SaasSellerCommissionRepositoryInterface;
 use App\Contracts\Repositories\SaasSellerRepositoryInterface;
 use App\Contracts\Tenancy\SaasSellerServiceInterface;
 use App\Enums\RoleEnum;
@@ -30,7 +31,8 @@ class SaasSellerService implements SaasSellerServiceInterface
 {
     public function __construct(
         protected SaasSellerRepositoryInterface $repository,
-        protected SaasCommercialCompensationService $compensationService
+        protected SaasCommercialCompensationService $compensationService,
+        protected SaasSellerCommissionRepositoryInterface $commissionRepository
     ) {}
 
     /**
@@ -82,13 +84,40 @@ class SaasSellerService implements SaasSellerServiceInterface
     }
 
     /**
+     * Precarga en una sola consulta los totales pendientes por liquidar para evitar N+1.
+     */
+    protected function hydratePendingCommissions(LengthAwarePaginator $paginator): LengthAwarePaginator
+    {
+        $items = $paginator->getCollection();
+        $sellerIds = $items
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($sellerIds)) {
+            return $paginator;
+        }
+
+        $totalsBySeller = $this->commissionRepository->getUnpaidTotalsBySellerIds($sellerIds);
+
+        $items->each(static function (SaasSeller $seller) use ($totalsBySeller): void {
+            $seller->setAttribute('pending_commissions_usd', $totalsBySeller[(int) $seller->id] ?? 0.0);
+        });
+
+        return $paginator;
+    }
+
+    /**
      * @inheritDoc
      */
     public function getPaginatedSellers(array $filters = [], int $perPage = 25): LengthAwarePaginator
     {
         $paginator = $this->repository->paginate($filters, $perPage);
+        $paginator = $this->hydrateAccessUsers($paginator);
 
-        return $this->hydrateAccessUsers($paginator);
+        return $this->hydratePendingCommissions($paginator);
     }
 
     /**

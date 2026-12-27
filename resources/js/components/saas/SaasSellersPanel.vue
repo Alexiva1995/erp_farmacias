@@ -3,9 +3,11 @@ import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
+import { useAuthStore } from '@/stores/auth'
 import SaasCompensationConfigDialog from '@/components/saas/SaasCompensationConfigDialog.vue'
 import SaasSellerPayoutDialog from '@/components/saas/SaasSellerPayoutDialog.vue'
 import SaasSellerFormDialog from '@/components/saas/SaasSellerFormDialog.vue'
+import SaasSellerPendingCommissionsDialog from '@/components/saas/SaasSellerPendingCommissionsDialog.vue'
 
 const props = defineProps({
   tenants: {
@@ -22,10 +24,14 @@ const emit = defineEmits(['updated', 'sellers-loaded'])
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
+
+const isAdmin = computed(() => Boolean(authStore.isAdmin))
 
 const activeSubTab = ref('directory')
 const hasLoadedSellers = ref(false)
 const hasLoadedAssignments = ref(false)
+const hasLoadedPayouts = ref(false)
 
 // Directorio de vendedores (paginación server-side)
 const sellers = ref([])
@@ -33,6 +39,7 @@ const sellerTotal = ref(0)
 const sellerPage = ref(1)
 const sellerPerPage = ref(25)
 const isLoadingSellers = ref(false)
+const isGeneratingAllPending = ref(false)
 const sellerSearch = ref('')
 const sellerActiveFilter = ref('all')
 
@@ -43,16 +50,15 @@ const itemsPerPageOptions = [
   { value: 100, title: '100' },
 ]
 
-// Configurador global de compensación
+// Configurador global de compensación y liquidación
 const isCompensationConfigOpen = ref(false)
 const isPayoutDialogOpen = ref(false)
 const payoutTargetSeller = ref(null)
 const globalCompensationRules = ref(null)
 
-const openPayoutDialog = (seller) => {
-  payoutTargetSeller.value = seller
-  isPayoutDialogOpen.value = true
-}
+// Modal de comisiones por cobrar (desglose cliente, monto y concepto)
+const isPendingDialogOpen = ref(false)
+const pendingTargetSeller = ref(null)
 
 // Contraseña generada (copia única)
 const isPasswordModalOpen = ref(false)
@@ -62,11 +68,6 @@ const generatedCredentials = reactive({
   username: '',
   password: '',
 })
-
-// Modal de estimación de compensación por vendedor
-const isSummaryDialogOpen = ref(false)
-const isLoadingSummary = ref(false)
-const summaryData = ref(null)
 
 // Modal CRUD de vendedor (componente dedicado)
 const isSellerDialogOpen = ref(false)
@@ -97,12 +98,33 @@ const isLoadingAssignments = ref(false)
 const historyTenantFilter = ref(null)
 const historySellerFilter = ref(null)
 
+// Historial de cobros / liquidaciones (solo Admin, paginación server-side)
+const payoutsHistory = ref([])
+const payoutsTotal = ref(0)
+const payoutsPaidTotalUsd = ref(0)
+const payoutsPage = ref(1)
+const payoutsPerPage = ref(25)
+const isLoadingPayouts = ref(false)
+const payoutSellerFilter = ref(null)
+const payoutMethodFilter = ref(null)
+const payoutFromFilter = ref('')
+const payoutToFilter = ref('')
+const payoutSearch = ref('')
+
+const paymentMethodOptions = [
+  { title: 'Todos los métodos', value: null },
+  { title: 'Transferencia', value: 'transfer' },
+  { title: 'Zelle', value: 'zelle' },
+  { title: 'Binance / USDT', value: 'binance' },
+  { title: 'Pago Móvil', value: 'pago_movil' },
+  { title: 'Efectivo', value: 'cash' },
+  { title: 'Otro', value: 'other' },
+]
+
 const sellerHeaders = [
-  { title: 'Código', key: 'code', sortable: true },
   { title: 'Vendedor', key: 'name', sortable: true },
-  { title: 'Acceso', key: 'access_enabled', align: 'center', sortable: false },
-  { title: 'Comisión', key: 'commission_value', sortable: false },
   { title: 'Meta Mensual', key: 'monthly_goal_usd', align: 'end', sortable: true },
+  { title: 'Comisiones Pendientes', key: 'pending_commissions_usd', align: 'end', sortable: false },
   { title: 'Cartera', key: 'tenants_count', align: 'center', sortable: true },
   { title: 'Estado', key: 'is_active', align: 'center', sortable: false },
   { title: 'Acciones', key: 'actions', align: 'end', sortable: false },
@@ -126,6 +148,16 @@ const assignmentHeaders = [
   { title: 'Responsable', key: 'assigned_by_name', sortable: false },
 ]
 
+const payoutHistoryHeaders = [
+  { title: 'Fecha Pago', key: 'paid_at', sortable: false },
+  { title: 'Vendedor', key: 'seller_name', sortable: false },
+  { title: 'Período', key: 'period_from', sortable: false },
+  { title: 'Comisiones', key: 'commissions_count', align: 'center', sortable: false },
+  { title: 'Método / Ref.', key: 'payment_method', sortable: false },
+  { title: 'Total USD', key: 'total_usd', align: 'end', sortable: false },
+  { title: 'Acciones', key: 'actions', align: 'end', sortable: false },
+]
+
 const selectableTenants = computed(() =>
   props.tenants
     .filter(t => !(t.is_orphan ?? t.raw?.is_orphan) && !(t.is_master ?? t.raw?.is_master))
@@ -138,7 +170,7 @@ const selectableTenants = computed(() =>
 
 const sellerSelectItems = computed(() =>
   sellers.value.map(s => ({
-    title: `${s.name} (${s.code})${s.is_active ? '' : ' [Inactivo]'}`,
+    title: `${s.name}${s.is_active ? '' : ' [Inactivo]'}`,
     value: s.id,
   })),
 )
@@ -164,6 +196,18 @@ const formatVerticalLabel = (vertical) => {
   return map[vertical] || 'Farmacia'
 }
 
+const formatPaymentMethod = (method) => {
+  const map = {
+    transfer: 'Transferencia',
+    zelle: 'Zelle',
+    binance: 'Binance / USDT',
+    pago_movil: 'Pago Móvil',
+    cash: 'Efectivo',
+    other: 'Otro',
+  }
+  return map[method] || method || '—'
+}
+
 const formatDateTime = (iso) => {
   if (!iso) return '—'
   const date = new Date(iso)
@@ -171,18 +215,14 @@ const formatDateTime = (iso) => {
   return date.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })
 }
 
-const commissionChipColor = (type) => {
-  if (type === 'fixed') return 'info'
-  if (type === 'tiered_portfolio') return 'success'
-  return 'primary'
+const openPayoutDialog = (seller) => {
+  payoutTargetSeller.value = seller
+  isPayoutDialogOpen.value = true
 }
 
-const commissionSummaryLabel = (item) => {
-  if (item.commission_type === 'fixed') return `Fija: ${formatUsd(item.commission_value)}`
-  if (item.commission_type === 'tiered_portfolio') {
-    return item.has_custom_compensation ? 'Alianza (Personalizada)' : 'Alianza (Global)'
-  }
-  return `${Number(item.commission_value || 0).toFixed(2)}% sobre cobros`
+const openPendingCommissions = (seller) => {
+  pendingTargetSeller.value = seller
+  isPendingDialogOpen.value = true
 }
 
 const fetchGlobalRules = async () => {
@@ -214,6 +254,32 @@ const fetchSellers = async (resetPage = false) => {
     toast.error(error?.response?.data?.message || 'Error al cargar los vendedores SaaS.')
   } finally {
     isLoadingSellers.value = false
+  }
+}
+
+const generateAllPendingCommissions = async () => {
+  const confirmed = await confirmDialog({
+    title: 'Generar todas las comisiones pendientes',
+    text: 'Se sincronizarán todos los pagos aprobados sin comisión (1.er mes, recurrentes, hitos y viáticos validados) para todos los vendedores sin duplicar registros existentes.',
+    confirmButtonText: 'Sí, generar ahora',
+  })
+  if (!confirmed) return
+
+  isGeneratingAllPending.value = true
+  try {
+    const { data } = await axios.post('/central/saas/sellers/commissions/generate-pending', {})
+    const created = Number(data?.data?.commissions_created ?? 0)
+    const amount = Number(data?.data?.total_generated_usd ?? 0)
+    if (created > 0) {
+      toast.success(`Generadas ${created} comisiones pendientes por ${formatUsd(amount)}.`)
+    } else {
+      toast.info('Todos los vendedores ya están al día; no había comisiones nuevas por generar.')
+    }
+    await fetchSellers()
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudieron generar las comisiones pendientes.')
+  } finally {
+    isGeneratingAllPending.value = false
   }
 }
 
@@ -259,6 +325,61 @@ const onAssignmentTableOptions = (options) => {
   fetchAssignments()
 }
 
+const fetchPayoutsHistory = async (resetPage = false) => {
+  if (!isAdmin.value) return
+  if (resetPage) payoutsPage.value = 1
+  isLoadingPayouts.value = true
+  try {
+    const params = {
+      page: payoutsPage.value,
+      per_page: payoutsPerPage.value,
+    }
+    if (payoutSellerFilter.value) params.seller_id = payoutSellerFilter.value
+    if (payoutMethodFilter.value) params.payment_method = payoutMethodFilter.value
+    if (payoutFromFilter.value) params.from = payoutFromFilter.value
+    if (payoutToFilter.value) params.to = payoutToFilter.value
+    if (payoutSearch.value) params.search = payoutSearch.value
+
+    const { data } = await axios.get('/central/saas/sellers/payouts', { params })
+    payoutsHistory.value = Array.isArray(data?.data) ? data.data : []
+    payoutsTotal.value = Number(data?.meta?.total ?? payoutsHistory.value.length)
+    payoutsPaidTotalUsd.value = Number(data?.meta?.paid_total_usd ?? 0)
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'Error al cargar el historial de cobros.')
+  } finally {
+    isLoadingPayouts.value = false
+  }
+}
+
+const onPayoutsTableOptions = (options) => {
+  const nextPage = Number(options?.page || 1)
+  const nextPerPage = Number(options?.itemsPerPage || 25)
+  if (nextPage === payoutsPage.value && nextPerPage === payoutsPerPage.value && payoutsHistory.value.length > 0) {
+    return
+  }
+  payoutsPage.value = nextPage
+  payoutsPerPage.value = nextPerPage
+  fetchPayoutsHistory()
+}
+
+const revertPayoutFromHistory = async (payout) => {
+  const confirmed = await confirmDialog({
+    title: 'Revertir liquidación',
+    text: `¿Eliminar el pago de ${formatUsd(payout.total_usd)} a ${payout.seller_name || 'vendedor'}, revertir gasto/egreso y reabrir sus comisiones?`,
+    icon: 'warning',
+    confirmButtonText: 'Eliminar y revertir',
+  })
+  if (!confirmed) return
+
+  try {
+    const { data } = await axios.delete(`/central/saas/sellers/${payout.seller_id}/payouts/${payout.id}`)
+    toast.success(data?.message || 'Liquidación eliminada y comisiones reabiertas.')
+    await Promise.all([fetchPayoutsHistory(), fetchSellers()])
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo revertir la liquidación.')
+  }
+}
+
 const openCreateSeller = () => {
   editingSeller.value = null
   isSellerDialogOpen.value = true
@@ -300,25 +421,17 @@ const handleSellerSaved = async (payload) => {
   emit('updated')
 }
 
-const openCompensationSummary = async (seller) => {
-  selectedSeller.value = seller
-  summaryData.value = null
-  isSummaryDialogOpen.value = true
-  isLoadingSummary.value = true
-  try {
-    const { data } = await axios.get(`/central/saas/sellers/${seller.id}/compensation`)
-    summaryData.value = data?.data || null
-  } catch (error) {
-    toast.error(error?.response?.data?.message || 'No se pudo cargar la estimación de compensación.')
-  } finally {
-    isLoadingSummary.value = false
+const handlePayoutSaved = async () => {
+  await fetchSellers()
+  if (hasLoadedPayouts.value && isAdmin.value) {
+    await fetchPayoutsHistory()
   }
 }
 
 const confirmDeleteSeller = async (seller) => {
   const confirmed = await confirmDialog({
     title: 'Eliminar vendedor',
-    text: `¿Deseas eliminar lógicamente al vendedor "${seller.name}" (${seller.code})?`,
+    text: `¿Deseas eliminar lógicamente al vendedor "${seller.name}"?`,
     confirmButtonText: 'Sí, eliminar',
   })
   if (!confirmed) return
@@ -395,13 +508,17 @@ const handleGlobalRulesSaved = (rules) => {
 const hydrateFromQuery = () => {
   if (!props.syncQuery) return
   const q = route.query || {}
-  const tab = typeof q.tab === 'string' && ['directory', 'history'].includes(q.tab) ? q.tab : 'directory'
+  const allowedTabs = isAdmin.value ? ['directory', 'payouts', 'history'] : ['directory', 'history']
+  const tab = typeof q.tab === 'string' && allowedTabs.includes(q.tab) ? q.tab : 'directory'
   activeSubTab.value = tab
 
   if (tab === 'history') {
     historyTenantFilter.value = typeof q.tenant_id === 'string' && q.tenant_id ? q.tenant_id : null
     const sellerNum = typeof q.seller_id === 'string' && q.seller_id ? Number(q.seller_id) : null
     historySellerFilter.value = sellerNum && !Number.isNaN(sellerNum) ? sellerNum : null
+  } else if (tab === 'payouts') {
+    const sellerNum = typeof q.seller_id === 'string' && q.seller_id ? Number(q.seller_id) : null
+    payoutSellerFilter.value = sellerNum && !Number.isNaN(sellerNum) ? sellerNum : null
   } else {
     sellerSearch.value = typeof q.search === 'string' ? q.search : ''
     sellerActiveFilter.value = typeof q.active === 'string' && ['all', 'active', 'inactive'].includes(q.active)
@@ -420,6 +537,8 @@ const syncFiltersToQuery = () => {
   if (activeSubTab.value === 'history') {
     if (historyTenantFilter.value) nextQuery.tenant_id = String(historyTenantFilter.value)
     if (historySellerFilter.value) nextQuery.seller_id = String(historySellerFilter.value)
+  } else if (activeSubTab.value === 'payouts') {
+    if (payoutSellerFilter.value) nextQuery.seller_id = String(payoutSellerFilter.value)
   } else {
     if (sellerSearch.value) nextQuery.search = sellerSearch.value
     if (sellerActiveFilter.value && sellerActiveFilter.value !== 'all') {
@@ -431,14 +550,16 @@ const syncFiltersToQuery = () => {
 }
 
 watch(activeSubTab, (nextTab) => {
-  if (!props.syncQuery) return
-  syncFiltersToQuery()
+  if (props.syncQuery) syncFiltersToQuery()
   if (nextTab === 'directory' && !hasLoadedSellers.value) {
     hasLoadedSellers.value = true
     fetchSellers()
   } else if (nextTab === 'history' && !hasLoadedAssignments.value) {
     hasLoadedAssignments.value = true
     fetchAssignments()
+  } else if (nextTab === 'payouts' && isAdmin.value && !hasLoadedPayouts.value) {
+    hasLoadedPayouts.value = true
+    fetchPayoutsHistory()
   }
 })
 
@@ -454,6 +575,12 @@ watch([historyTenantFilter, historySellerFilter], () => {
   }
 })
 
+watch(payoutSellerFilter, () => {
+  if (props.syncQuery && activeSubTab.value === 'payouts') {
+    syncFiltersToQuery()
+  }
+})
+
 onMounted(async () => {
   if (props.syncQuery) {
     hydrateFromQuery()
@@ -461,6 +588,10 @@ onMounted(async () => {
       hasLoadedAssignments.value = true
       hasLoadedSellers.value = true
       await Promise.all([fetchAssignments(), fetchSellers()])
+    } else if (activeSubTab.value === 'payouts' && isAdmin.value) {
+      hasLoadedPayouts.value = true
+      hasLoadedSellers.value = true
+      await Promise.all([fetchPayoutsHistory(), fetchSellers()])
     } else {
       hasLoadedSellers.value = true
       await Promise.all([fetchSellers(), fetchGlobalRules()])
@@ -476,9 +607,9 @@ onMounted(async () => {
 defineExpose({
   reload: () => {
     if (props.syncQuery) {
-      return activeSubTab.value === 'history'
-        ? fetchAssignments()
-        : Promise.all([fetchSellers(), fetchGlobalRules()])
+      if (activeSubTab.value === 'history') return fetchAssignments()
+      if (activeSubTab.value === 'payouts' && isAdmin.value) return fetchPayoutsHistory()
+      return Promise.all([fetchSellers(), fetchGlobalRules()])
     }
     return Promise.all([fetchSellers(), fetchAssignments(), fetchGlobalRules()])
   },
@@ -490,15 +621,27 @@ defineExpose({
     <div class="d-flex flex-wrap align-center justify-space-between ga-3 mb-4">
       <div>
         <h3 class="text-h6 font-weight-bold mb-0">
-          Vendedores y Asignación de Cartera
+          Vendedores y Comisiones Comerciales
         </h3>
         <p class="text-caption text-medium-emphasis mb-0">
-          Gestiona vendedores SaaS, sus credenciales de acceso restringido, reglas de compensación comercial y reasignaciones.
+          Control de metas, comisiones pendientes por liquidar (cierre día 5 de cada mes) y cartera asignada.
         </p>
       </div>
 
       <div class="d-flex flex-wrap ga-2">
         <VBtn
+          v-if="isAdmin"
+          color="warning"
+          variant="tonal"
+          prepend-icon="tabler-sparkles"
+          :loading="isGeneratingAllPending"
+          :disabled="isGeneratingAllPending"
+          @click="generateAllPendingCommissions"
+        >
+          Generar Todo lo Pendiente
+        </VBtn>
+        <VBtn
+          v-if="isAdmin"
           color="secondary"
           variant="outlined"
           prepend-icon="tabler-settings-dollar"
@@ -507,6 +650,7 @@ defineExpose({
           Reglas de Compensación
         </VBtn>
         <VBtn
+          v-if="isAdmin"
           color="primary"
           variant="outlined"
           prepend-icon="tabler-transfer"
@@ -515,7 +659,9 @@ defineExpose({
           Reasignar Cliente
         </VBtn>
         <VBtn
+          v-if="isAdmin"
           color="primary"
+          variant="flat"
           prepend-icon="tabler-user-plus"
           @click="openCreateSeller"
         >
@@ -527,6 +673,9 @@ defineExpose({
     <VTabs v-model="activeSubTab" color="primary" density="compact" class="mb-4 border-b">
       <VTab value="directory" prepend-icon="tabler-users">
         Directorio ({{ sellerTotal }})
+      </VTab>
+      <VTab v-if="isAdmin" value="payouts" prepend-icon="tabler-receipt-dollar">
+        Historial de Cobros ({{ payoutsTotal }})
       </VTab>
       <VTab value="history" prepend-icon="tabler-history">
         Historial de Reasignaciones ({{ assignmentTotal }})
@@ -542,7 +691,7 @@ defineExpose({
               v-model="sellerSearch"
               density="compact"
               variant="outlined"
-              placeholder="Buscar por nombre, código o correo..."
+              placeholder="Buscar vendedor por nombre..."
               prepend-inner-icon="tabler-search"
               hide-details
               clearable
@@ -590,56 +739,24 @@ defineExpose({
           no-data-text="No hay vendedores SaaS registrados todavía."
           @update:options="onSellerTableOptions"
         >
-          <template #item.code="{ item }">
-            <VChip size="x-small" variant="tonal" color="primary" class="font-weight-bold">
-              {{ item.code }}
-            </VChip>
-          </template>
-
           <template #item.name="{ item }">
-            <div class="d-flex flex-column py-1">
-              <span class="font-weight-bold">{{ item.name }}</span>
-              <span class="text-caption text-medium-emphasis">
-                {{ item.email || 'Sin correo' }}{{ item.phone ? ` · ${item.phone}` : '' }}
-              </span>
-            </div>
-          </template>
-
-          <template #item.access_enabled="{ item }">
-            <VChip
-              v-if="item.user_id && item.access_enabled"
-              size="x-small"
-              color="success"
-              variant="tonal"
-              prepend-icon="tabler-key"
-            >
-              {{ item.access_user?.username || 'Activo' }}
-            </VChip>
-            <VChip
-              v-else-if="item.user_id"
-              size="x-small"
-              color="warning"
-              variant="tonal"
-            >
-              Bloqueado
-            </VChip>
-            <VChip v-else size="x-small" color="secondary" variant="text">
-              Sin acceso
-            </VChip>
-          </template>
-
-          <template #item.commission_value="{ item }">
-            <VChip
-              size="small"
-              variant="tonal"
-              :color="commissionChipColor(item.commission_type)"
-            >
-              {{ commissionSummaryLabel(item) }}
-            </VChip>
+            <span class="font-weight-bold text-high-emphasis">{{ item.name }}</span>
           </template>
 
           <template #item.monthly_goal_usd="{ item }">
             {{ formatUsd(item.monthly_goal_usd) }}
+          </template>
+
+          <template #item.pending_commissions_usd="{ item }">
+            <VBtn
+              size="small"
+              variant="tonal"
+              :color="Number(item.pending_commissions_usd || 0) > 0 ? 'warning' : 'success'"
+              prepend-icon="tabler-wallet"
+              @click="openPendingCommissions(item)"
+            >
+              {{ formatUsd(item.pending_commissions_usd) }}
+            </VBtn>
           </template>
 
           <template #item.tenants_count="{ item }">
@@ -667,14 +784,15 @@ defineExpose({
           <template #item.actions="{ item }">
             <div class="d-flex justify-end ga-1">
               <VBtn
-                icon="tabler-calculator"
+                icon="tabler-wallet"
                 variant="text"
                 size="small"
-                color="success"
-                title="Estimación de compensación"
-                @click="openCompensationSummary(item)"
+                color="warning"
+                title="Ver comisiones por cobrar"
+                @click="openPendingCommissions(item)"
               />
               <VBtn
+                v-if="isAdmin"
                 icon="tabler-cash-banknote"
                 variant="text"
                 size="small"
@@ -691,6 +809,7 @@ defineExpose({
                 @click="openPortfolioDialog(item)"
               />
               <VBtn
+                v-if="isAdmin"
                 icon="tabler-edit"
                 variant="text"
                 size="small"
@@ -699,6 +818,7 @@ defineExpose({
                 @click="openEditSeller(item)"
               />
               <VBtn
+                v-if="isAdmin"
                 icon="tabler-trash"
                 variant="text"
                 size="small"
@@ -707,6 +827,127 @@ defineExpose({
                 @click="confirmDeleteSeller(item)"
               />
             </div>
+          </template>
+        </VDataTableServer>
+      </VWindowItem>
+
+      <!-- Subpestaña: Historial de Cobros / Liquidaciones (solo Admin) -->
+      <VWindowItem v-if="isAdmin" value="payouts">
+        <VRow dense align="center" class="mb-3">
+          <VCol cols="12" sm="3">
+            <VSelect
+              v-model="payoutSellerFilter"
+              :items="sellerSelectItems"
+              label="Vendedor"
+              density="compact"
+              variant="outlined"
+              clearable
+              hide-details
+              @update:model-value="fetchPayoutsHistory(true)"
+            />
+          </VCol>
+          <VCol cols="12" sm="2">
+            <VSelect
+              v-model="payoutMethodFilter"
+              :items="paymentMethodOptions"
+              label="Método"
+              density="compact"
+              variant="outlined"
+              hide-details
+              @update:model-value="fetchPayoutsHistory(true)"
+            />
+          </VCol>
+          <VCol cols="6" sm="2">
+            <VTextField
+              v-model="payoutFromFilter"
+              label="Desde"
+              type="date"
+              density="compact"
+              variant="outlined"
+              hide-details
+              @change="fetchPayoutsHistory(true)"
+            />
+          </VCol>
+          <VCol cols="6" sm="2">
+            <VTextField
+              v-model="payoutToFilter"
+              label="Hasta"
+              type="date"
+              density="compact"
+              variant="outlined"
+              hide-details
+              @change="fetchPayoutsHistory(true)"
+            />
+          </VCol>
+          <VCol cols="12" sm="3" class="d-flex align-center justify-end ga-2">
+            <VChip color="success" variant="tonal" size="small" class="font-weight-bold">
+              Total: {{ formatUsd(payoutsPaidTotalUsd) }}
+            </VChip>
+            <VBtn
+              variant="tonal"
+              color="primary"
+              size="small"
+              icon="tabler-refresh"
+              :loading="isLoadingPayouts"
+              title="Actualizar"
+              @click="fetchPayoutsHistory(true)"
+            />
+          </VCol>
+        </VRow>
+
+        <VDataTableServer
+          v-model:page="payoutsPage"
+          v-model:items-per-page="payoutsPerPage"
+          :headers="payoutHistoryHeaders"
+          :items="payoutsHistory"
+          :items-length="payoutsTotal"
+          :items-per-page-options="itemsPerPageOptions"
+          :loading="isLoadingPayouts"
+          density="comfortable"
+          hover
+          no-data-text="No se han registrado cobros o liquidaciones de comisiones todavía."
+          @update:options="onPayoutsTableOptions"
+        >
+          <template #item.paid_at="{ item }">
+            <span class="text-caption">{{ formatDateTime(item.paid_at) }}</span>
+          </template>
+
+          <template #item.seller_name="{ item }">
+            <span class="font-weight-medium">{{ item.seller_name || `Vendedor #${item.seller_id}` }}</span>
+          </template>
+
+          <template #item.period_from="{ item }">
+            <span class="text-caption">{{ item.period_from }} → {{ item.period_to }}</span>
+          </template>
+
+          <template #item.commissions_count="{ item }">
+            <VChip size="x-small" color="info" variant="tonal">
+              {{ item.commissions_count ?? 0 }} ítems
+            </VChip>
+          </template>
+
+          <template #item.payment_method="{ item }">
+            <div class="d-flex flex-column py-1">
+              <span class="text-body-2">{{ formatPaymentMethod(item.payment_method) }}</span>
+              <span v-if="item.reference_number" class="text-caption text-medium-emphasis">
+                Ref: {{ item.reference_number }}
+              </span>
+            </div>
+          </template>
+
+          <template #item.total_usd="{ item }">
+            <span class="font-weight-bold text-success">{{ formatUsd(item.total_usd) }}</span>
+          </template>
+
+          <template #item.actions="{ item }">
+            <VBtn
+              icon="tabler-trash"
+              variant="text"
+              size="small"
+              color="error"
+              title="Revertir liquidación y gasto"
+              @click="revertPayoutFromHistory(item)"
+            />
           </template>
         </VDataTableServer>
       </VWindowItem>
@@ -776,13 +1017,13 @@ defineExpose({
           </template>
 
           <template #item.previous_seller="{ item }">
-            <span v-if="item.previous_seller">{{ item.previous_seller.name }} ({{ item.previous_seller.code }})</span>
+            <span v-if="item.previous_seller">{{ item.previous_seller.name }}</span>
             <span v-else class="text-medium-emphasis">Sin asignar</span>
           </template>
 
           <template #item.new_seller="{ item }">
             <VChip v-if="item.new_seller" size="x-small" color="success" variant="tonal">
-              {{ item.new_seller.name }} ({{ item.new_seller.code }})
+              {{ item.new_seller.name }}
             </VChip>
             <VChip v-else size="x-small" color="secondary" variant="tonal">
               Sin vendedor
@@ -800,7 +1041,7 @@ defineExpose({
       </VWindowItem>
     </VWindow>
 
-    <!-- MODAL: Crear / Editar Vendedor (componente dedicado) -->
+    <!-- MODAL: Crear / Editar Vendedor -->
     <SaasSellerFormDialog
       v-model="isSellerDialogOpen"
       :seller="editingSeller"
@@ -808,22 +1049,35 @@ defineExpose({
       @saved="handleSellerSaved"
     />
 
+    <!-- MODAL: Comisiones Por Cobrar (cliente, monto y concepto) -->
+    <SaasSellerPendingCommissionsDialog
+      v-model="isPendingDialogOpen"
+      :seller="pendingTargetSeller"
+      :can-manage="isAdmin"
+      @open-payout="openPayoutDialog"
+      @generated="fetchSellers"
+    />
+
     <!-- MODAL: Contraseña generada (copia única) -->
     <VDialog v-model="isPasswordModalOpen" max-width="460" persistent>
       <VCard class="rounded-lg">
-        <VCardTitle class="pa-5 text-h6 font-weight-bold">
-          Credenciales de Acceso (Copia Única)
+        <VCardTitle class="pa-4 d-flex align-center justify-space-between">
+          <div class="d-flex align-center ga-2">
+            <VIcon icon="tabler-key" color="warning" />
+            <span class="text-h6 font-weight-bold">Credenciales de Acceso</span>
+          </div>
+          <VBtn icon="tabler-x" variant="text" size="small" @click="isPasswordModalOpen = false" />
         </VCardTitle>
         <VDivider />
         <VCardText class="pa-5">
-          <VAlert type="warning" variant="tonal" class="mb-4">
+          <VAlert type="warning" variant="tonal" density="compact" class="mb-4">
             Guarda o comparte esta contraseña ahora. Por seguridad no se volverá a mostrar.
           </VAlert>
-          <div class="mb-2">
+          <div class="mb-3">
             <span class="text-caption text-medium-emphasis d-block">Vendedor</span>
             <span class="font-weight-bold">{{ generatedCredentials.name }}</span>
           </div>
-          <div class="mb-2">
+          <div class="mb-4">
             <span class="text-caption text-medium-emphasis d-block">Usuario / Correo</span>
             <span>{{ generatedCredentials.username }} · {{ generatedCredentials.email }}</span>
           </div>
@@ -831,143 +1085,39 @@ defineExpose({
             :model-value="generatedCredentials.password"
             label="Contraseña temporal"
             variant="outlined"
-            density="compact"
+            density="comfortable"
             readonly
+            hide-details
             append-inner-icon="tabler-copy"
             @click:append-inner="copyToClipboard(generatedCredentials.password)"
           />
         </VCardText>
         <VDivider />
         <VCardActions class="pa-4 justify-end">
-          <VBtn color="primary" @click="isPasswordModalOpen = false">
+          <VBtn color="primary" variant="flat" @click="isPasswordModalOpen = false">
             Entendido, ya la copié
           </VBtn>
         </VCardActions>
       </VCard>
     </VDialog>
 
-    <!-- MODAL: Estimación de Compensación del Vendedor -->
-    <VDialog v-model="isSummaryDialogOpen" max-width="640">
-      <VCard class="rounded-lg">
-        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-          <div>
-            <div class="text-h6 font-weight-bold">
-              Estimación de Compensación — {{ selectedSeller?.name }}
-            </div>
-            <div class="text-caption text-medium-emphasis">
-              Código: {{ selectedSeller?.code }}
-            </div>
-          </div>
-          <VBtn icon="tabler-x" variant="text" size="small" @click="isSummaryDialogOpen = false" />
-        </VCardTitle>
-        <VDivider />
-        <VCardText class="pa-5">
-          <VSkeletonLoader v-if="isLoadingSummary" type="article, list-item-three-line" />
-          <template v-else-if="summaryData">
-            <VRow dense class="mb-4">
-              <VCol cols="6" sm="3">
-                <VCard variant="tonal" color="primary" class="pa-3 text-center">
-                  <div class="text-caption">Asignados</div>
-                  <div class="text-h6 font-weight-bold">{{ summaryData.metrics?.total_assigned_clients ?? 0 }}</div>
-                </VCard>
-              </VCol>
-              <VCol cols="6" sm="3">
-                <VCard variant="tonal" color="success" class="pa-3 text-center">
-                  <div class="text-caption">Activos</div>
-                  <div class="text-h6 font-weight-bold">{{ summaryData.metrics?.active_clients_count ?? 0 }}</div>
-                </VCard>
-              </VCol>
-              <VCol cols="6" sm="3">
-                <VCard variant="tonal" color="info" class="pa-3 text-center">
-                  <div class="text-caption">Cobrado mes</div>
-                  <div class="text-h6 font-weight-bold">{{ formatUsd(summaryData.metrics?.total_collected_usd) }}</div>
-                </VCard>
-              </VCol>
-              <VCol cols="6" sm="3">
-                <VCard variant="tonal" color="warning" class="pa-3 text-center">
-                  <div class="text-caption">Estimado</div>
-                  <div class="text-h6 font-weight-bold">{{ formatUsd(summaryData.compensation?.estimated_total_usd) }}</div>
-                </VCard>
-              </VCol>
-            </VRow>
-
-            <VList density="compact" class="border rounded mb-3">
-              <VListItem title="Esquema vigente">
-                <template #append>
-                  <VChip size="x-small" color="primary" variant="tonal">
-                    {{ summaryData.compensation?.commission_type_label }}
-                    {{ summaryData.compensation?.has_custom_override ? '(Override)' : '(Global)' }}
-                  </VChip>
-                </template>
-              </VListItem>
-              <VListItem title="Comisión cierre inicial">
-                <template #append>
-                  {{ formatUsd(summaryData.compensation?.alliance_breakdown?.closing_commission_usd) }}
-                </template>
-              </VListItem>
-              <VListItem :title="`Recurrente (${summaryData.compensation?.alliance_breakdown?.recurring_rate_percent ?? 0}%)`">
-                <template #append>
-                  {{ formatUsd(summaryData.compensation?.alliance_breakdown?.recurring_commission_usd) }}
-                </template>
-              </VListItem>
-              <VListItem :title="`Bonos por hitos (${summaryData.compensation?.alliance_breakdown?.milestones_reached ?? 0} alcanzados)`">
-                <template #append>
-                  {{ formatUsd(summaryData.compensation?.alliance_breakdown?.milestone_bonus_usd) }}
-                </template>
-              </VListItem>
-              <VListItem title="Viáticos por ruta validada">
-                <template #append>
-                  {{ formatUsd(summaryData.compensation?.alliance_breakdown?.per_diem_usd) }}
-                </template>
-              </VListItem>
-            </VList>
-
-            <VAlert type="info" variant="tonal" density="compact">
-              <div class="text-caption font-weight-bold mb-1">
-                Pendiente para cierre mensual formal:
-              </div>
-              <ul class="text-caption pl-4 mb-0">
-                <li v-for="(item, idx) in summaryData.compensation?.pending_for_monthly_close || []" :key="idx">
-                  {{ item }}
-                </li>
-              </ul>
-            </VAlert>
-          </template>
-        </VCardText>
-        <VDivider />
-        <VCardActions class="pa-4 justify-end ga-2">
-          <VBtn
-            v-if="selectedSeller"
-            color="primary"
-            variant="tonal"
-            prepend-icon="tabler-cash-banknote"
-            @click="isSummaryDialogOpen = false; openPayoutDialog(selectedSeller)"
-          >
-            Liquidar comisiones
-          </VBtn>
-          <VBtn variant="outlined" @click="isSummaryDialogOpen = false">
-            Cerrar
-          </VBtn>
-        </VCardActions>
-      </VCard>
-    </VDialog>
-
     <!-- MODAL: Cartera asignada de vendedor -->
-    <VDialog v-model="isPortfolioDialogOpen" max-width="820">
+    <VDialog v-model="isPortfolioDialogOpen" max-width="840" scrollable>
       <VCard class="rounded-lg">
-        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+        <VCardTitle class="pa-4 d-flex align-center justify-space-between">
           <div>
-            <div class="text-h6 font-weight-bold">
-              Cartera de {{ selectedSeller?.name }}
+            <div class="d-flex align-center ga-2">
+              <VIcon icon="tabler-briefcase" color="info" />
+              <span class="text-h6 font-weight-bold">Cartera de {{ selectedSeller?.name }}</span>
             </div>
             <div class="text-caption text-medium-emphasis">
-              Código: {{ selectedSeller?.code }} · Clientes asignados: {{ portfolioTenants.length }}
+              Clientes asignados: {{ portfolioTenants.length }}
             </div>
           </div>
           <VBtn icon="tabler-x" variant="text" size="small" @click="isPortfolioDialogOpen = false" />
         </VCardTitle>
         <VDivider />
-        <VCardText class="pa-4">
+        <VCardText class="pa-5 portfolio-dialog-body">
           <VDataTable
             :headers="portfolioHeaders"
             :items="portfolioTenants"
@@ -976,7 +1126,7 @@ defineExpose({
             no-data-text="Este vendedor aún no tiene clientes asignados."
           >
             <template #item.company_name="{ item }">
-              <div class="d-flex flex-column">
+              <div class="d-flex flex-column py-1">
                 <span class="font-weight-bold">{{ item.company_name || item.id }}</span>
                 <span class="text-caption text-medium-emphasis">{{ item.id }}</span>
               </div>
@@ -1004,6 +1154,7 @@ defineExpose({
 
             <template #item.actions="{ item }">
               <VBtn
+                v-if="isAdmin"
                 size="small"
                 variant="text"
                 color="primary"
@@ -1025,11 +1176,14 @@ defineExpose({
     </VDialog>
 
     <!-- MODAL: Reasignar cliente a vendedor -->
-    <VDialog v-model="isAssignDialogOpen" max-width="520" persistent>
+    <VDialog v-model="isAssignDialogOpen" max-width="520" persistent scrollable>
       <VCard class="rounded-lg">
-        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-          <span class="text-h6 font-weight-bold">Asignar / Reasignar Cliente</span>
-          <VBtn icon="tabler-x" variant="text" size="small" @click="isAssignDialogOpen = false" />
+        <VCardTitle class="pa-4 d-flex align-center justify-space-between">
+          <div class="d-flex align-center ga-2">
+            <VIcon icon="tabler-transfer" color="primary" />
+            <span class="text-h6 font-weight-bold">Asignar / Reasignar Cliente</span>
+          </div>
+          <VBtn icon="tabler-x" variant="text" size="small" :disabled="isSavingAssign" @click="isAssignDialogOpen = false" />
         </VCardTitle>
         <VDivider />
         <VCardText class="pa-5">
@@ -1041,7 +1195,9 @@ defineExpose({
                 label="Cliente (Tenant) *"
                 variant="outlined"
                 density="comfortable"
+                :disabled="isSavingAssign"
                 :error-messages="assignErrors.tenant_id"
+                hide-details="auto"
               />
             </VCol>
             <VCol cols="12">
@@ -1052,7 +1208,9 @@ defineExpose({
                 variant="outlined"
                 density="comfortable"
                 clearable
+                :disabled="isSavingAssign"
                 :error-messages="assignErrors.seller_id"
+                hide-details="auto"
               />
             </VCol>
             <VCol cols="12">
@@ -1063,18 +1221,22 @@ defineExpose({
                 rows="3"
                 variant="outlined"
                 density="comfortable"
+                :disabled="isSavingAssign"
                 :error-messages="assignErrors.reason"
+                hide-details="auto"
               />
             </VCol>
           </VRow>
         </VCardText>
         <VDivider />
         <VCardActions class="pa-4 justify-end ga-2">
-          <VBtn variant="outlined" @click="isAssignDialogOpen = false">
+          <VBtn variant="outlined" :disabled="isSavingAssign" @click="isAssignDialogOpen = false">
             Cancelar
           </VBtn>
           <VBtn
             color="primary"
+            variant="flat"
+            prepend-icon="tabler-device-floppy"
             :loading="isSavingAssign"
             :disabled="isSavingAssign"
             @click="submitAssignment"
@@ -1091,10 +1253,17 @@ defineExpose({
       @saved="handleGlobalRulesSaved"
     />
 
+    <!-- MODAL: Liquidación de Comisiones -->
     <SaasSellerPayoutDialog
       v-model="isPayoutDialogOpen"
       :seller="payoutTargetSeller"
-      @saved="fetchSellers"
+      @saved="handlePayoutSaved"
     />
   </VCardText>
 </template>
+
+<style scoped>
+.portfolio-dialog-body {
+  max-block-size: 72vh;
+}
+</style>

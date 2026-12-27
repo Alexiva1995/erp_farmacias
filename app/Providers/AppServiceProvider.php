@@ -156,6 +156,18 @@ class AppServiceProvider extends ServiceProvider
             \App\Services\Tenancy\SaasSellerService::class
         );
         $this->app->bind(
+            \App\Contracts\Repositories\SaasSellerCommissionRepositoryInterface::class,
+            \App\Repositories\Eloquent\SaasSellerCommissionRepository::class
+        );
+        $this->app->bind(
+            \App\Contracts\Tenancy\SaasSellerCommissionServiceInterface::class,
+            \App\Services\Tenancy\SaasSellerCommissionService::class
+        );
+        $this->app->bind(
+            \App\Contracts\Tenancy\SaasSellerPayoutServiceInterface::class,
+            \App\Services\Tenancy\SaasSellerPayoutService::class
+        );
+        $this->app->bind(
             \App\Contracts\Repositories\SaasInvoiceRepositoryInterface::class,
             \App\Repositories\Eloquent\SaasInvoiceRepository::class
         );

@@ -60,6 +60,7 @@ class SaasSellerResource extends JsonResource
             'has_custom_compensation' => !empty($this->compensation_rules),
             'compensation_rules' => $this->compensation_rules,
             'monthly_goal_usd' => (float) ($this->monthly_goal_usd ?? 0),
+            'pending_commissions_usd' => round((float) ($this->resource->getAttribute('pending_commissions_usd') ?? 0), 2),
             'is_active' => (bool) $this->is_active,
             'notes' => $this->notes,
             'tenants_count' => $this->whenCounted('tenants', fn () => (int) ($this->tenants_count ?? 0), 0),

@@ -79,4 +79,20 @@ class SaasSeller extends Model
     {
         return $this->hasMany(SaasInvoice::class, 'seller_id');
     }
+
+    /**
+     * Comisiones individuales devengadas en el ledger para este vendedor.
+     */
+    public function commissions(): HasMany
+    {
+        return $this->hasMany(SaasSellerCommission::class, 'seller_id');
+    }
+
+    /**
+     * Liquidaciones pagadas a este vendedor.
+     */
+    public function payouts(): HasMany
+    {
+        return $this->hasMany(SaasSellerPayout::class, 'seller_id');
+    }
 }

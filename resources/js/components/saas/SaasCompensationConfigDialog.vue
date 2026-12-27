@@ -115,34 +115,41 @@ watch(
 <template>
   <VDialog
     :model-value="modelValue"
-    max-width="760"
+    max-width="780"
     persistent
+    scrollable
+    :fullscreen="$vuetify.display.xs"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <VCard class="rounded-lg">
-      <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+      <VCardTitle class="pa-4 d-flex align-center justify-space-between">
         <div>
-          <div class="text-h6 font-weight-bold">
-            Configurador de Compensación Comercial
+          <div class="d-flex align-center ga-2">
+            <VIcon icon="tabler-settings-dollar" color="primary" />
+            <span class="text-h6 font-weight-bold">
+              Configurador de Compensación Comercial
+            </span>
           </div>
           <div class="text-caption text-medium-emphasis">
             Reglas globales por defecto para vendedores SaaS. Cada vendedor puede sobrescribirlas opcionalmente.
           </div>
         </div>
-        <VBtn icon="tabler-x" variant="text" size="small" @click="emit('update:modelValue', false)" />
+        <VBtn icon="tabler-x" variant="text" size="small" :disabled="isSaving" @click="emit('update:modelValue', false)" />
       </VCardTitle>
       <VDivider />
-      <VCardText class="pa-5">
+      <VCardText class="pa-5 compensation-dialog-body">
         <VSkeletonLoader v-if="isLoading" type="article, article" />
         <SaasCompensationRulesFields v-else v-model="rulesForm" :disabled="isSaving" />
       </VCardText>
       <VDivider />
       <VCardActions class="pa-4 justify-end ga-2">
-        <VBtn variant="outlined" @click="emit('update:modelValue', false)">
+        <VBtn variant="outlined" :disabled="isSaving" @click="emit('update:modelValue', false)">
           Cancelar
         </VBtn>
         <VBtn
           color="primary"
+          variant="flat"
+          prepend-icon="tabler-device-floppy"
           :loading="isSaving"
           :disabled="isSaving || isLoading"
           @click="saveRules"
@@ -153,3 +160,9 @@ watch(
     </VCard>
   </VDialog>
 </template>
+
+<style scoped>
+.compensation-dialog-body {
+  max-block-size: 72vh;
+}
+</style>

@@ -281,8 +281,8 @@ watch(
     :fullscreen="$vuetify.display.xs"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="rounded-xl">
-      <VCardTitle class="pa-5 d-flex align-center justify-space-between">
+    <VCard class="rounded-lg">
+      <VCardTitle class="pa-4 d-flex align-center justify-space-between">
         <div>
           <div class="d-flex align-center ga-2">
             <VIcon
@@ -514,7 +514,7 @@ watch(
 
       <VCardActions class="pa-4 justify-end ga-2">
         <VBtn
-          variant="text"
+          variant="outlined"
           :disabled="isSaving"
           @click="close"
         >
@@ -537,6 +537,6 @@ watch(
 
 <style scoped>
 .seller-dialog-body {
-  max-block-size: 75vh;
+  max-block-size: 72vh;
 }
 </style>

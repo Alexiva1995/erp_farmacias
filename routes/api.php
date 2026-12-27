@@ -1633,6 +1633,8 @@ Route::prefix('central/saas/sellers')->middleware(['auth:sanctum', 'master_conte
         ->middleware('can:viewSelf,App\Models\SaasSeller');
     Route::get('/me/route-logs', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'meRouteLogs'])
         ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/me/wallet', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'meWallet'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
     Route::post('/me/route-logs', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'storeMeRouteLog'])
         ->middleware('can:viewSelf,App\Models\SaasSeller');
     Route::post('/me/report-payment', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'meReportPayment'])
@@ -1645,6 +1647,10 @@ Route::prefix('central/saas/sellers')->middleware(['auth:sanctum', 'master_conte
         ->middleware('can:manageCompensation,App\Models\SaasSeller');
     Route::get('/assignments', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'assignmentHistory'])
         ->middleware('can:viewAny,App\Models\SaasSeller');
+    Route::get('/payouts', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'allPayouts'])
+        ->middleware('can:manageCompensation,App\Models\SaasSeller');
+    Route::post('/commissions/generate-pending', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'generatePendingCommissions'])
+        ->middleware('can:manageCompensation,App\Models\SaasSeller');
     Route::post('/assign-tenant', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'assignTenant'])
         ->middleware('can:assignTenant,App\Models\SaasSeller');
     Route::get('/{id}', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'show'])
@@ -1656,9 +1662,12 @@ Route::prefix('central/saas/sellers')->middleware(['auth:sanctum', 'master_conte
     Route::get('/{id}/compensation', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'compensationSummary'])
         ->whereNumber('id')
         ->middleware('can:viewSelf,App\Models\SaasSeller');
-    Route::get('/{id}/payouts', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'payouts'])
+    Route::get('/{id}/pending-commissions', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'pendingCommissions'])
         ->whereNumber('id')
         ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/{id}/payouts', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'payouts'])
+        ->whereNumber('id')
+        ->middleware('can:manageCompensation,App\Models\SaasSeller');
     Route::post('/{id}/payouts', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'storePayout'])
         ->whereNumber('id')
         ->middleware('can:manageCompensation,App\Models\SaasSeller');
