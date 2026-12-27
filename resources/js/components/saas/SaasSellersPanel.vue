@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 import { useAuthStore } from '@/stores/auth'
-import SaasCompensationConfigDialog from '@/components/saas/SaasCompensationConfigDialog.vue'
 import SaasSellerPayoutDialog from '@/components/saas/SaasSellerPayoutDialog.vue'
 import SaasSellerFormDialog from '@/components/saas/SaasSellerFormDialog.vue'
 import SaasSellerPendingCommissionsDialog from '@/components/saas/SaasSellerPendingCommissionsDialog.vue'
@@ -39,7 +38,6 @@ const sellerTotal = ref(0)
 const sellerPage = ref(1)
 const sellerPerPage = ref(25)
 const isLoadingSellers = ref(false)
-const isGeneratingAllPending = ref(false)
 const sellerSearch = ref('')
 const sellerActiveFilter = ref('all')
 
@@ -51,7 +49,6 @@ const itemsPerPageOptions = [
 ]
 
 // Configurador global de compensación y liquidación
-const isCompensationConfigOpen = ref(false)
 const isPayoutDialogOpen = ref(false)
 const payoutTargetSeller = ref(null)
 const globalCompensationRules = ref(null)
@@ -254,43 +251,6 @@ const fetchSellers = async (resetPage = false) => {
     toast.error(error?.response?.data?.message || 'Error al cargar los vendedores SaaS.')
   } finally {
     isLoadingSellers.value = false
-  }
-}
-
-const generateAllPendingCommissions = async (recalculate = false) => {
-  const confirmed = await confirmDialog({
-    title: recalculate ? 'Corregir y recalcular comisiones generadas' : 'Generar todas las comisiones pendientes',
-    text: recalculate
-      ? 'Se corregirán todas las comisiones no pagadas (cierre 1.er mes al 100%, mensualidades al porcentaje asignado y conceptos limpios) y se generarán las faltantes.'
-      : 'Se sincronizarán todos los pagos aprobados sin comisión (cierre 1.er mes al 100%, mensualidades, hitos y viáticos validados) para todos los vendedores sin duplicar registros existentes.',
-    confirmButtonText: recalculate ? 'Sí, corregir ahora' : 'Sí, generar ahora',
-  })
-  if (!confirmed) return
-
-  isGeneratingAllPending.value = true
-  try {
-    const { data } = await axios.post('/central/saas/sellers/commissions/generate-pending', {
-      recalculate,
-    })
-    const created = Number(data?.data?.commissions_created ?? 0)
-    const updated = Number(data?.data?.commissions_updated ?? 0)
-    const amount = Number(data?.data?.total_generated_usd ?? 0)
-    if (recalculate) {
-      if (updated > 0 || created > 0) {
-        toast.success(`Corregidas ${updated} y generadas ${created} comisiones pendientes.`)
-      } else {
-        toast.info('Todas las comisiones ya tienen los montos y conceptos correctos.')
-      }
-    } else if (created > 0) {
-      toast.success(`Generadas ${created} comisiones pendientes por ${formatUsd(amount)}.`)
-    } else {
-      toast.info('Todos los vendedores ya están al día; no había comisiones nuevas por generar.')
-    }
-    await fetchSellers()
-  } catch (error) {
-    toast.error(error?.response?.data?.message || 'No se pudieron procesar las comisiones pendientes.')
-  } finally {
-    isGeneratingAllPending.value = false
   }
 }
 
@@ -512,10 +472,6 @@ const submitAssignment = async () => {
   }
 }
 
-const handleGlobalRulesSaved = (rules) => {
-  globalCompensationRules.value = rules || null
-}
-
 const hydrateFromQuery = () => {
   if (!props.syncQuery) return
   const q = route.query || {}
@@ -639,57 +595,23 @@ defineExpose({
         </p>
       </div>
 
-      <div class="d-flex flex-wrap ga-2">
+      <div class="d-flex align-center flex-wrap ga-2 justify-start justify-md-end">
         <VBtn
           v-if="isAdmin"
-          size="small"
-          color="secondary"
-          variant="outlined"
-          prepend-icon="tabler-refresh-alert"
-          :loading="isGeneratingAllPending"
-          :disabled="isGeneratingAllPending"
-          @click="generateAllPendingCommissions(true)"
-        >
-          Corregir Ya Generadas
-        </VBtn>
-        <VBtn
-          v-if="isAdmin"
-          size="small"
-          color="secondary"
-          variant="outlined"
-          prepend-icon="tabler-sparkles"
-          :loading="isGeneratingAllPending"
-          :disabled="isGeneratingAllPending"
-          @click="generateAllPendingCommissions(false)"
-        >
-          Generar Pendientes
-        </VBtn>
-        <VBtn
-          v-if="isAdmin"
-          size="small"
-          color="secondary"
-          variant="outlined"
-          prepend-icon="tabler-settings-dollar"
-          @click="isCompensationConfigOpen = true"
-        >
-          Reglas de Compensación
-        </VBtn>
-        <VBtn
-          v-if="isAdmin"
-          size="small"
           color="secondary"
           variant="outlined"
           prepend-icon="tabler-transfer"
+          class="font-weight-medium text-none"
           @click="openAssignDialog()"
         >
           Reasignar Cliente
         </VBtn>
         <VBtn
           v-if="isAdmin"
-          size="small"
           color="primary"
           variant="flat"
           prepend-icon="tabler-user-plus"
+          class="font-weight-medium text-none"
           @click="openCreateSeller"
         >
           Nuevo Vendedor
@@ -1082,7 +1004,6 @@ defineExpose({
       :seller="pendingTargetSeller"
       :can-manage="isAdmin"
       @open-payout="openPayoutDialog"
-      @generated="fetchSellers"
     />
 
     <!-- MODAL: Contraseña generada (copia única) -->
@@ -1343,12 +1264,6 @@ defineExpose({
         </VCardActions>
       </VCard>
     </VDialog>
-
-    <!-- MODAL: Reglas Globales de Compensación Comercial -->
-    <SaasCompensationConfigDialog
-      v-model="isCompensationConfigOpen"
-      @saved="handleGlobalRulesSaved"
-    />
 
     <!-- MODAL: Liquidación de Comisiones -->
     <SaasSellerPayoutDialog
