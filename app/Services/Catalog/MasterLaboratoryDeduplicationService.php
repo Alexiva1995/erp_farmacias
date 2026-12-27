@@ -23,6 +23,23 @@ class MasterLaboratoryDeduplicationService
     ];
 
     /**
+     * Palabras genéricas o sufijos legales ignorados al comparar núcleos de nombres de laboratorios.
+     *
+     * @var array<int, string>
+     */
+    private const FUZZY_STOPWORDS = [
+        'DE', 'DEL', 'LA', 'LAS', 'EL', 'LOS', 'Y', 'AND', 'OF', 'THE', 'EN', 'CON',
+        'CA', 'C', 'A', 'SA', 'S', 'SRL', 'RL', 'SL', 'LTDA', 'LTD', 'INC', 'LLC', 'CIA', 'CORP', 'CORPORATION', 'CO',
+        'LAB', 'LABS', 'LABORATORIO', 'LABORATORIOS', 'LABORATORY', 'LABORATORIES',
+        'PHARMA', 'FARMA', 'FARMACEUTICA', 'FARMACEUTICAS', 'FARMACEUTICO', 'FARMACEUTICOS', 'PHARMACEUTICAL', 'PHARMACEUTICALS',
+        'INTERNACIONAL', 'INTERNATIONAL', 'NACIONAL', 'NATIONAL',
+        'VENEZUELA', 'VZLA', 'COLOMBIA', 'MEXICO', 'PANAMA', 'USA', 'LATAM', 'GLOBAL', 'WORLDWIDE',
+        'GRUPO', 'GROUP', 'DROGUERIA', 'DISTRIBUIDORA', 'IMPORTADORA', 'COMERCIAL', 'COMERCIALIZADORA',
+        'INVERSIONES', 'REPRESENTACIONES', 'SOLUCIONES', 'INDUSTRIA', 'INDUSTRIAS', 'PRODUCTS', 'PRODUCTOS',
+        'MEDICAL', 'MEDICA', 'MEDICAMENTOS', 'HEALTH', 'HEALTHCARE', 'CARE', 'SALUD', 'BIO', 'BIOTECH',
+    ];
+
+    /**
      * Tabla que persiste los pares descartados manualmente como no coincidentes.
      */
     private const REJECTIONS_TABLE = 'master_laboratory_duplicate_rejections';
@@ -713,7 +730,7 @@ class MasterLaboratoryDeduplicationService
     }
 
     /**
-     * Detectar pares similares por Levenshtein o prefijo claro para revisión manual.
+     * Detectar pares similares por Levenshtein, mismo nombre base o tokens contenidos para revisión manual.
      *
      * @param array<int, array{id: int, name: string, key: string, products_count: int}> $groups
      * @param array<string, true> $rejectedPairs
@@ -723,18 +740,34 @@ class MasterLaboratoryDeduplicationService
     {
         $candidates = [];
         $count = count($groups);
+        $stopwordsMap = array_fill_keys(self::FUZZY_STOPWORDS, true);
+
+        // Precalcular metadatos normalizados para evitar recomputación O(n²)
+        $meta = [];
+        foreach ($groups as $idx => $g) {
+            $key = (string) ($g['key'] ?? '');
+            $tokens = $this->extractSignificantTokens((string) ($g['name'] ?? ''), $stopwordsMap);
+            $meta[$idx] = [
+                'key' => $key,
+                'len' => mb_strlen($key),
+                'tokens' => $tokens,
+                'token_set' => array_fill_keys($tokens, true),
+                'first_token' => $tokens[0] ?? '',
+                'core_key' => implode(' ', $tokens),
+            ];
+        }
 
         for ($i = 0; $i < $count; $i++) {
             $a = $groups[$i];
-            $keyA = (string) ($a['key'] ?? '');
-            if (mb_strlen($keyA) < 5) {
+            $mA = $meta[$i];
+            if ($mA['len'] < 4 && $mA['core_key'] === '') {
                 continue;
             }
 
             for ($j = $i + 1; $j < $count; $j++) {
                 $b = $groups[$j];
-                $keyB = (string) ($b['key'] ?? '');
-                if (mb_strlen($keyB) < 5) {
+                $mB = $meta[$j];
+                if ($mB['len'] < 4 && $mB['core_key'] === '') {
                     continue;
                 }
 
@@ -742,15 +775,64 @@ class MasterLaboratoryDeduplicationService
                     continue;
                 }
 
-                $lenDiff = abs(mb_strlen($keyA) - mb_strlen($keyB));
-                if ($lenDiff > 2) {
-                    continue;
+                $reason = null;
+                $priority = 0;
+
+                // 1. Mismo núcleo significativo ignorando sufijos legales/genéricos (ej. CALOX vs CALOX INTERNACIONAL, C.A)
+                if ($mA['core_key'] !== '' && $mA['core_key'] === $mB['core_key'] && mb_strlen($mA['core_key']) >= 4) {
+                    $reason = "Mismo nombre base ({$mA['core_key']})";
+                    $priority = 3;
                 }
 
-                $distance = levenshtein($keyA, $keyB);
-                $maxDist = max(mb_strlen($keyA), mb_strlen($keyB)) >= 9 ? 2 : 1;
+                // 2. Un conjunto de tokens significativos está contenido dentro del otro (ej. CALOX en CALOX INTERNATIONAL, C.A.*SANOFI*)
+                if ($reason === null && !empty($mA['tokens']) && !empty($mB['tokens'])) {
+                    $aSmaller = count($mA['tokens']) <= count($mB['tokens']);
+                    $smallTokens = $aSmaller ? $mA['tokens'] : $mB['tokens'];
+                    $largeSet = $aSmaller ? $mB['token_set'] : $mA['token_set'];
 
-                if ($distance > 0 && $distance <= $maxDist) {
+                    if (mb_strlen($smallTokens[0]) >= 4) {
+                        $allContained = true;
+                        foreach ($smallTokens as $tok) {
+                            if (mb_strlen($tok) >= 3 && !isset($largeSet[$tok])) {
+                                $allContained = false;
+                                break;
+                            }
+                        }
+
+                        if ($allContained) {
+                            $matchedLabel = implode(' ', $smallTokens);
+                            $reason = "Nombre contenido ({$matchedLabel})";
+                            $priority = 2;
+                        }
+                    }
+
+                    // 3. Coincidencia exacta de la primera palabra clave (len >= 4) con texto extra alrededor (ej. CALOX INTERNACIONAL vs CALOX INTERNATIONAL *SANOFI*)
+                    if (
+                        $reason === null
+                        && $mA['first_token'] !== ''
+                        && $mA['first_token'] === $mB['first_token']
+                        && mb_strlen($mA['first_token']) >= 4
+                    ) {
+                        $reason = "Misma marca/palabra principal ({$mA['first_token']})";
+                        $priority = 2;
+                    }
+                }
+
+                // 4. Similitud ortográfica por Levenshtein
+                if ($reason === null && $mA['len'] >= 5 && $mB['len'] >= 5) {
+                    $lenDiff = abs($mA['len'] - $mB['len']);
+                    if ($lenDiff <= 2) {
+                        $distance = levenshtein($mA['key'], $mB['key']);
+                        $maxDist = max($mA['len'], $mB['len']) >= 9 ? 2 : 1;
+
+                        if ($distance > 0 && $distance <= $maxDist) {
+                            $reason = "Similitud ortográfica (distancia {$distance})";
+                            $priority = 1;
+                        }
+                    }
+                }
+
+                if ($reason !== null) {
                     $candidates[] = [
                         'a_id' => $a['id'],
                         'a_name' => $a['name'],
@@ -758,13 +840,52 @@ class MasterLaboratoryDeduplicationService
                         'b_id' => $b['id'],
                         'b_name' => $b['name'],
                         'b_products' => $b['products_count'],
-                        'reason' => "Similitud ortográfica (distancia {$distance})",
+                        'reason' => $reason,
+                        '_priority' => $priority,
                     ];
                 }
             }
         }
 
-        return $candidates;
+        // Priorizar coincidencias de nombre base y palabras contenidas por encima de Levenshtein simple
+        usort($candidates, static function (array $x, array $y): int {
+            if ($y['_priority'] !== $x['_priority']) {
+                return $y['_priority'] <=> $x['_priority'];
+            }
+            $totalX = (int) $x['a_products'] + (int) $x['b_products'];
+            $totalY = (int) $y['a_products'] + (int) $y['b_products'];
+            return $totalY <=> $totalX;
+        });
+
+        return array_map(static function (array $c): array {
+            unset($c['_priority']);
+            return $c;
+        }, $candidates);
+    }
+
+    /**
+     * Extrae tokens alfanuméricos significativos en mayúsculas sin acentos, omitiendo sufijos legales y palabras genéricas.
+     *
+     * @param array<string, true> $stopwordsMap
+     * @return array<int, string>
+     */
+    private function extractSignificantTokens(string $rawName, array $stopwordsMap): array
+    {
+        $ascii = Str::upper(Str::ascii(trim($rawName)));
+        $parts = preg_split('/[^A-Z0-9]+/', $ascii, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        $tokens = [];
+        foreach ($parts as $part) {
+            if (mb_strlen($part) < 2) {
+                continue;
+            }
+            if (isset($stopwordsMap[$part])) {
+                continue;
+            }
+            $tokens[] = $part;
+        }
+
+        return array_values(array_unique($tokens));
     }
 
     /**
