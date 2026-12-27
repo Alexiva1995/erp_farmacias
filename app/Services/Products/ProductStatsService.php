@@ -842,7 +842,10 @@ class ProductStatsService
         $hasDiscountCol = $this->hasColumn('order_details', 'discount_percentage');
 
         $revenueExpr = "CASE WHEN COALESCE(order_details.unit_price_usd, 0) > 0 THEN (order_details.quantity * order_details.unit_price_usd) WHEN orders.currency = 'USD' THEN order_details.price ELSE 0 END";
-        $costExpr = "CASE WHEN COALESCE(order_details.unit_price_usd, 0) > 0 OR orders.currency = 'USD' THEN (order_details.quantity * COALESCE(NULLIF(order_details.unit_cost, 0), ?)) ELSE 0 END";
+        // Evitar mezcla de moneda cuando registros históricos guardaron order_details.unit_cost en COP/BS en vez de USD
+        $unitPriceUsdExpr = "CASE WHEN COALESCE(order_details.unit_price_usd, 0) > 0 THEN order_details.unit_price_usd WHEN orders.currency = 'USD' AND order_details.quantity > 0 THEN (order_details.price / order_details.quantity) ELSE 0 END";
+        $safeUnitCostExpr = "CASE WHEN COALESCE(order_details.unit_cost, 0) <= 0 THEN ? WHEN ({$unitPriceUsdExpr}) > 0 AND order_details.unit_cost > (({$unitPriceUsdExpr}) * 10) THEN ? ELSE order_details.unit_cost END";
+        $costExpr = "CASE WHEN COALESCE(order_details.unit_price_usd, 0) > 0 OR orders.currency = 'USD' THEN (order_details.quantity * ({$safeUnitCostExpr})) ELSE 0 END";
         $profitExpr = "(({$revenueExpr}) - ({$costExpr}))";
         $discountExpr = $hasDiscountCol
             ? 'COALESCE(SUM(CASE WHEN COALESCE(order_details.discount_percentage, 0) > 0 THEN order_details.quantity ELSE 0 END), 0)'
@@ -865,11 +868,14 @@ class ProductStatsService
             ])
             ->addBinding([
                 $fallbackCost,
+                $fallbackCost,
                 $thirtyDaysAgo,
                 $thirtyDaysAgo,
                 $fallbackCost,
+                $fallbackCost,
                 $ninetyDaysAgo,
                 $ninetyDaysAgo,
+                $fallbackCost,
                 $fallbackCost,
             ], 'select')
             ->first();
@@ -915,9 +921,15 @@ class ProductStatsService
     private function fetchSupplierMarketComparison(Product $product): array
     {
         $currentUnitCost = round((float) ($product->unit_cost ?? 0), 4);
+        $currentSalePrice = round((float) ($product->sale_price ?? 0), 4);
+        $currentMarginPct = ($currentSalePrice > 0 && $currentUnitCost > 0)
+            ? round((($currentSalePrice - $currentUnitCost) / $currentSalePrice) * 100, 2)
+            : null;
         $barcode = trim((string) ($product->barcode ?? ''));
 
+        $suppliers = [];
         $bestOffer = null;
+        $bestAvailableOnly = false;
         $activeSuppliersCount = 0;
 
         if ($this->hasTable('product_suppliers') && $this->hasTable('suppliers')) {
@@ -944,22 +956,35 @@ class ProductStatsService
                     'product_suppliers.unit_cost_usd',
                     'product_suppliers.unit_cost_usd_with_discount',
                     'product_suppliers.quantity',
+                    'product_suppliers.connection_date',
                 ])
                 ->get()
-                ->map(function (object $offer): ?array {
+                ->map(function (object $offer) use ($currentUnitCost): ?array {
                     $base = (float) ($offer->unit_cost_usd ?? 0);
                     $disc = (float) ($offer->unit_cost_usd_with_discount ?? 0);
-                    $effective = ($disc > 0 && $disc < $base) ? $disc : ($base > 0 ? $base : $disc);
+                    $hasDiscount = $disc > 0 && ($base <= 0 || $disc < $base);
+                    $effective = $hasDiscount ? $disc : ($base > 0 ? $base : $disc);
 
                     if ($effective <= 0) {
                         return null;
                     }
 
+                    $priceUsd = round($effective, 4);
+                    $gapPct = $currentUnitCost > 0
+                        ? round((($priceUsd - $currentUnitCost) / $currentUnitCost) * 100, 2)
+                        : null;
+
                     return [
                         'supplier_id' => (int) $offer->supplier_id,
                         'supplier_name' => (string) $offer->supplier_name,
-                        'price_usd' => round($effective, 4),
+                        'price_usd' => $priceUsd,
+                        'base_price_usd' => round($base > 0 ? $base : $effective, 4),
+                        'discount_price_usd' => $hasDiscount ? round($disc, 4) : null,
+                        'has_discount' => $hasDiscount,
+                        'cost_gap_pct' => $gapPct,
                         'stock' => (int) ($offer->quantity ?? 0),
+                        'connection_date' => $offer->connection_date ? substr((string) $offer->connection_date, 0, 10) : null,
+                        'is_best' => false,
                     ];
                 })
                 ->filter()
@@ -968,14 +993,33 @@ class ProductStatsService
                 ->values();
 
             $activeSuppliersCount = $offers->count();
-            $bestOffer = $offers->first();
+            $inStockBest = $offers->first(fn (array $offer): bool => $offer['stock'] > 0);
+            if ($inStockBest !== null) {
+                $bestOffer = $inStockBest;
+                $bestAvailableOnly = true;
+            } else {
+                $bestOffer = $offers->first();
+            }
+
+            $bestSupplierId = $bestOffer['supplier_id'] ?? null;
+            $suppliers = $offers
+                ->map(function (array $offer) use ($bestSupplierId): array {
+                    $offer['is_best'] = $bestSupplierId !== null && $offer['supplier_id'] === $bestSupplierId;
+
+                    return $offer;
+                })
+                ->all();
         }
 
         $snapshot = null;
+        $marketHistory = [];
+        $marketMinVariationPct = null;
+
         if ($barcode !== '' && $this->hasTable('product_market_snapshots')) {
-            $snapshot = DB::table('product_market_snapshots')
+            $snapshotRows = DB::table('product_market_snapshots')
                 ->where('barcode', $barcode)
                 ->orderByDesc('week_key')
+                ->limit(12)
                 ->select([
                     'week_key',
                     'min_usd',
@@ -983,7 +1027,29 @@ class ProductStatsService
                     'total_supplier_stock',
                     'suppliers_count',
                 ])
-                ->first();
+                ->get();
+
+            $snapshot = $snapshotRows->first();
+
+            if ($snapshotRows->count() >= 2) {
+                $latestMin = (float) $snapshotRows[0]->min_usd;
+                $prevMin = (float) $snapshotRows[1]->min_usd;
+                if ($prevMin > 0) {
+                    $marketMinVariationPct = round((($latestMin - $prevMin) / $prevMin) * 100, 2);
+                }
+            }
+
+            $marketHistory = $snapshotRows
+                ->reverse()
+                ->values()
+                ->map(fn (object $row): array => [
+                    'week_key' => (string) $row->week_key,
+                    'min_usd' => round((float) $row->min_usd, 4),
+                    'avg_usd' => round((float) $row->avg_usd, 4),
+                    'total_supplier_stock' => (int) $row->total_supplier_stock,
+                    'suppliers_count' => (int) $row->suppliers_count,
+                ])
+                ->all();
         }
 
         $bestPriceUsd = $bestOffer['price_usd'] ?? ($snapshot ? round((float) $snapshot->min_usd, 4) : null);
@@ -993,17 +1059,23 @@ class ProductStatsService
 
         return [
             'current_unit_cost_usd' => $currentUnitCost,
+            'current_sale_price_usd' => $currentSalePrice,
+            'current_margin_pct' => $currentMarginPct,
             'best_supplier_price_usd' => $bestPriceUsd,
+            'best_available_only' => $bestAvailableOnly,
             'suggested_supplier_id' => $bestOffer['supplier_id'] ?? null,
             'suggested_supplier_name' => $bestOffer['supplier_name'] ?? null,
             'suggested_supplier_stock' => $bestOffer['stock'] ?? null,
             'cost_gap_pct' => $costGapPct,
             'active_suppliers_count' => $activeSuppliersCount,
+            'suppliers' => $suppliers,
             'market_min_usd' => $snapshot ? round((float) $snapshot->min_usd, 4) : null,
             'market_avg_usd' => $snapshot ? round((float) $snapshot->avg_usd, 4) : null,
             'market_total_stock' => $snapshot ? (int) $snapshot->total_supplier_stock : null,
             'market_suppliers_count' => $snapshot ? (int) $snapshot->suppliers_count : null,
             'market_week_key' => $snapshot ? (string) $snapshot->week_key : null,
+            'market_min_variation_pct' => $marketMinVariationPct,
+            'market_history' => $marketHistory,
         ];
     }
 

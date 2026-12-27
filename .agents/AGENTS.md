@@ -30,8 +30,9 @@
 - **Ramas:** Nunca crear ni borrar ramas. Nunca force push.
 - **Pull Requests:** Solo cuando el usuario lo solicite explícitamente.
 
-## 5. CONTROL DE COMPILACIÓN Y ASSETS
+## 5. CONTROL DE COMPILACIÓN, ASSETS Y PRUEBAS
 - Prohibido ejecutar `npm run build`, `npm run dev`, `npm install`, `pnpm build`, `pnpm dev`, `pnpm install` (y equivalentes con yarn/composer install de frontend) salvo solicitud explícita y directa del usuario en su mensaje.
+- Prohibido ejecutar pruebas automatizadas (`php artisan test`, `phpunit`, `pest`, `vitest`, `jest`, etc.) salvo solicitud explícita y directa del usuario en su mensaje.
 
 ## 6. REESCRITURA INTERNA DE PROMPTS Y EJECUCIÓN DIRECTA
 
@@ -112,7 +113,7 @@ Requisitos implícitos de toda entrega (`.vue`, controlador, servicio o recurso)
    - Sin N+1, `select()` y paginación (S7.3).
    - Vue con `<script setup>`, Vuetify, estados de carga/vacío/error (S7).
    - Migración replicada en `tenant/` (S8).
-   - Sin comandos prohibidos de compilación ni git (S4, S5).
+   - Sin comandos prohibidos de compilación, pruebas ni git (S4, S5).
 5. **Verificación honesta:** si algo no se pudo comprobar (no se ejecutan builds ni se prueba en navegador), indicarlo en una línea; nunca afirmar que "funciona" sin evidencia.
 6. **Cierre:** resumen según Sección 1, más `Supuesto:` si aplica (S6.4).
 

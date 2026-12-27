@@ -267,6 +267,114 @@ const showPharmacyProfitability = computed(() => {
 
 const profitabilityMetrics = computed(() => profitabilityData.value?.profitability ?? null);
 const marketComparison = computed(() => profitabilityData.value?.market_comparison ?? null);
+const supplierOffers = computed(() => {
+  return Array.isArray(marketComparison.value?.suppliers) ? marketComparison.value.suppliers : [];
+});
+const marketHistory = computed(() => {
+  return Array.isArray(marketComparison.value?.market_history) ? marketComparison.value.market_history : [];
+});
+
+const marketVariationPct = computed(() => {
+  const val = marketComparison.value?.market_min_variation_pct;
+  return val !== null && val !== undefined ? Number(val) : null;
+});
+
+const marketVariationColor = computed(() => {
+  if (marketVariationPct.value === null || marketVariationPct.value === 0) return "secondary";
+  return marketVariationPct.value < 0 ? "success" : "error";
+});
+
+const marketVariationLabel = computed(() => {
+  if (marketVariationPct.value === null) return "Sin histórico";
+  const sign = marketVariationPct.value > 0 ? "+" : "";
+  return `${sign}${marketVariationPct.value}% vs sem. ant.`;
+});
+
+const getSupplierGapColor = (gap) => {
+  if (gap === null || gap === undefined) return "secondary";
+  if (gap < 0) return "success";
+  if (gap > 0) return "error";
+  return "secondary";
+};
+
+const formatGapLabel = (gap) => {
+  if (gap === null || gap === undefined) return "—";
+  const sign = gap > 0 ? "+" : "";
+  return `${sign}${gap}%`;
+};
+
+const marketTrendSeries = computed(() => {
+  const rows = marketHistory.value;
+  if (rows.length < 2) return [];
+
+  return [
+    {
+      name: "Mínimo Mercado (USD)",
+      data: rows.map((r) => Number(r.min_usd)),
+    },
+    {
+      name: "Promedio Mercado (USD)",
+      data: rows.map((r) => Number(r.avg_usd)),
+    },
+  ];
+});
+
+const marketTrendOptions = computed(() => ({
+  chart: {
+    type: "line",
+    toolbar: { show: false },
+    zoom: { enabled: false },
+  },
+  stroke: {
+    curve: "smooth",
+    width: [3, 2],
+    dashArray: [0, 5],
+  },
+  markers: {
+    size: 4,
+    hover: { size: 6 },
+  },
+  xaxis: {
+    categories: marketHistory.value.map((r) => r.week_key),
+    labels: {
+      style: {
+        colors: "rgba(var(--v-theme-on-surface), 0.55)",
+        fontSize: "10px",
+        fontWeight: 600,
+      },
+    },
+  },
+  yaxis: {
+    labels: {
+      style: {
+        colors: "rgba(var(--v-theme-on-surface), 0.55)",
+        fontSize: "10px",
+        fontWeight: 600,
+      },
+      formatter: (val) => `${Number(val).toFixed(2)}`,
+    },
+  },
+  legend: {
+    position: "top",
+    horizontalAlign: "left",
+    fontSize: "11px",
+    fontWeight: 600,
+    labels: { colors: "rgba(var(--v-theme-on-surface), 0.8)" },
+  },
+  grid: {
+    borderColor: "rgba(var(--v-border-color), 0.12)",
+    strokeDashArray: 4,
+  },
+  colors: [themeColors.value.success, themeColors.value.primary],
+  tooltip: {
+    theme: theme.current.value.dark ? "dark" : "light",
+    shared: true,
+    intersect: false,
+    y: {
+      formatter: (val) => formatPrice(val, "USD"),
+    },
+  },
+}));
 
 const costGapColor = computed(() => {
   const gap = marketComparison.value?.cost_gap_pct;
@@ -412,9 +520,11 @@ watch(
     if (justOpened || productChanged) {
       resetDialogState(justOpened);
       fetchStats();
+      if (activeTab.value === "resumen" || activeTab.value === "precios") {
+        fetchProfitability();
+      }
       if (activeTab.value === "precios") {
         fetchPriceHistory();
-        fetchProfitability();
       }
       if (activeTab.value === "lotes" && isPharmacy.value) {
         fetchRegulatorySummary();
@@ -424,6 +534,9 @@ watch(
 );
 
 watch(activeTab, (tab) => {
+  if (tab === "resumen" && props.modelValue) {
+    fetchProfitability();
+  }
   if (tab === "precios" && props.modelValue) {
     fetchPriceHistory();
     fetchProfitability();
@@ -889,6 +1002,68 @@ const closeDialog = () => {
                       </VCard>
                     </VCol>
                   </VRow>
+                </VCol>
+
+                <!-- Rentabilidad de Ventas (reubicada desde Historial de Precios, solo farmacia + canViewCost) -->
+                <VCol v-if="showPharmacyProfitability" cols="12">
+                  <VCard variant="flat" class="pa-3 rounded-lg border shadow-sm bg-surface">
+                    <div class="d-flex align-center justify-space-between mb-2">
+                      <span class="text-super-xs font-weight-black text-disabled uppercase">Rentabilidad de Ventas (USD)</span>
+                      <VChip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
+                        USD
+                      </VChip>
+                    </div>
+
+                    <VSkeletonLoader v-if="loadingProfitability" type="text@2" />
+
+                    <VAlert
+                      v-else-if="profitabilityError"
+                      type="error"
+                      variant="tonal"
+                      density="compact"
+                      class="rounded-lg"
+                    >
+                      <div class="d-flex align-center justify-space-between flex-wrap gap-2">
+                        <span>{{ profitabilityError }}</span>
+                        <VBtn
+                          color="error"
+                          variant="flat"
+                          size="x-small"
+                          prepend-icon="tabler-refresh"
+                          @click="fetchProfitability"
+                        >
+                          Reintentar
+                        </VBtn>
+                      </div>
+                    </VAlert>
+
+                    <VRow v-else-if="profitabilityMetrics" dense>
+                      <VCol cols="12" sm="6">
+                        <VCard variant="tonal" color="primary" class="pa-2 rounded-lg h-100">
+                          <div class="text-caption font-weight-bold text-uppercase">Ingresos / Utilidad Histórica</div>
+                          <div class="text-subtitle-2 font-weight-black">
+                            {{ formatPrice(profitabilityMetrics.total_revenue_usd ?? 0, 'USD') }}
+                          </div>
+                          <div class="text-caption">
+                            Utilidad: <strong>{{ formatPrice(profitabilityMetrics.total_gross_profit_usd ?? 0, 'USD') }}</strong>
+                            ({{ profitabilityMetrics.total_margin_pct ?? 0 }}%)
+                          </div>
+                        </VCard>
+                      </VCol>
+                      <VCol cols="12" sm="6">
+                        <VCard variant="tonal" color="info" class="pa-2 rounded-lg h-100">
+                          <div class="text-caption font-weight-bold text-uppercase">Utilidad 30d / 90d</div>
+                          <div class="text-subtitle-2 font-weight-black">
+                            {{ formatPrice(profitabilityMetrics.gross_profit_30d_usd ?? 0, 'USD') }}
+                            <span class="text-caption font-weight-medium">/ {{ formatPrice(profitabilityMetrics.gross_profit_90d_usd ?? 0, 'USD') }}</span>
+                          </div>
+                          <div class="text-caption">
+                            Vol. con descuento: <strong>{{ profitabilityMetrics.discount_volume_pct ?? 0 }}%</strong>
+                          </div>
+                        </VCard>
+                      </VCol>
+                    </VRow>
+                  </VCard>
                 </VCol>
 
                 <VCol cols="12">
@@ -1357,17 +1532,28 @@ const closeDialog = () => {
 
           <!-- PESTAÑA 4: HISTORIAL DE PRECIOS -->
           <VWindowItem v-if="showPriceHistoryTab" value="precios">
-            <!-- Sub-sección compacta de Rentabilidad y Comparativo de Droguerías (solo farmacia + canViewCost) -->
+            <!-- Comparativo de Droguerías y Tendencia de Mercado (solo farmacia + canViewCost) -->
             <VCard
               v-if="showPharmacyProfitability"
               variant="flat"
               class="rounded-lg border shadow-sm bg-surface overflow-hidden mb-3"
             >
-              <div class="pa-3 border-b d-flex align-center justify-space-between">
-                <span class="text-xs font-weight-black uppercase">Rentabilidad y Comparativo de Droguerías</span>
-                <VChip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
-                  USD
-                </VChip>
+              <div class="pa-3 border-b d-flex align-center justify-space-between flex-wrap gap-2">
+                <span class="text-xs font-weight-black uppercase">Comparativo de Droguerías y Mercado</span>
+                <div class="d-flex align-center gap-2">
+                  <VChip
+                    v-if="marketComparison?.active_suppliers_count"
+                    size="x-small"
+                    color="secondary"
+                    variant="tonal"
+                    class="font-weight-bold"
+                  >
+                    {{ marketComparison.active_suppliers_count }} {{ marketComparison.active_suppliers_count === 1 ? 'droguería' : 'droguerías' }}
+                  </VChip>
+                  <VChip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
+                    USD
+                  </VChip>
+                </div>
               </div>
 
               <div v-if="loadingProfitability" class="pa-3">
@@ -1394,74 +1580,175 @@ const closeDialog = () => {
                 </div>
               </VAlert>
 
-              <VRow v-else-if="profitabilityData" dense class="pa-3">
-                <VCol cols="12" sm="6" md="3">
-                  <VCard variant="tonal" color="primary" class="pa-2 rounded-lg h-100">
-                    <div class="text-caption font-weight-bold text-uppercase">Ingresos / Utilidad</div>
-                    <div class="text-subtitle-2 font-weight-black">
-                      {{ formatPrice(profitabilityMetrics?.total_revenue_usd ?? 0, 'USD') }}
-                    </div>
-                    <div class="text-caption">
-                      Utilidad: <strong>{{ formatPrice(profitabilityMetrics?.total_gross_profit_usd ?? 0, 'USD') }}</strong>
-                      ({{ profitabilityMetrics?.total_margin_pct ?? 0 }}%)
-                    </div>
-                  </VCard>
-                </VCol>
+              <template v-else-if="marketComparison">
+                <!-- Resumen compacto de 3 indicadores -->
+                <VRow dense class="pa-3">
+                  <VCol cols="12" sm="4">
+                    <VCard variant="tonal" color="primary" class="pa-2 rounded-lg h-100">
+                      <div class="text-caption font-weight-bold text-uppercase">Costo Actual / PVP</div>
+                      <div class="text-subtitle-2 font-weight-black">
+                        {{ formatPrice(marketComparison.current_unit_cost_usd ?? 0, 'USD') }}
+                        <span class="text-caption font-weight-medium">
+                          / {{ formatPrice(marketComparison.current_sale_price_usd ?? 0, 'USD') }}
+                        </span>
+                      </div>
+                      <VChip
+                        v-if="marketComparison.current_margin_pct !== null && marketComparison.current_margin_pct !== undefined"
+                        size="x-small"
+                        variant="flat"
+                        :color="marketComparison.current_margin_pct >= 0 ? 'primary' : 'error'"
+                        class="font-weight-bold mt-1"
+                      >
+                        Margen {{ marketComparison.current_margin_pct }}%
+                      </VChip>
+                    </VCard>
+                  </VCol>
 
-                <VCol cols="12" sm="6" md="3">
-                  <VCard variant="tonal" color="info" class="pa-2 rounded-lg h-100">
-                    <div class="text-caption font-weight-bold text-uppercase">Utilidad 30d / 90d</div>
-                    <div class="text-subtitle-2 font-weight-black">
-                      {{ formatPrice(profitabilityMetrics?.gross_profit_30d_usd ?? 0, 'USD') }}
-                      <span class="text-caption font-weight-medium">/ {{ formatPrice(profitabilityMetrics?.gross_profit_90d_usd ?? 0, 'USD') }}</span>
-                    </div>
-                    <div class="text-caption">
-                      Vol. con descuento: <strong>{{ profitabilityMetrics?.discount_volume_pct ?? 0 }}%</strong>
-                    </div>
-                  </VCard>
-                </VCol>
+                  <VCol cols="12" sm="4">
+                    <VCard variant="tonal" :color="costGapColor" class="pa-2 rounded-lg h-100">
+                      <div class="text-caption font-weight-bold text-uppercase">
+                        {{ marketComparison.best_available_only ? 'Mejor Droguería (Con Stock)' : 'Mejor Droguería' }}
+                      </div>
+                      <div class="text-subtitle-2 font-weight-black">
+                        {{ marketComparison.best_supplier_price_usd !== null && marketComparison.best_supplier_price_usd !== undefined ? formatPrice(marketComparison.best_supplier_price_usd, 'USD') : '—' }}
+                      </div>
+                      <div class="text-caption text-truncate">
+                        {{ marketComparison.suggested_supplier_name || 'Sin oferta activa' }}
+                        <span v-if="marketComparison.suggested_supplier_stock !== null && marketComparison.suggested_supplier_stock !== undefined">
+                          · {{ marketComparison.suggested_supplier_stock }} und
+                        </span>
+                      </div>
+                      <VChip
+                        v-if="marketComparison.cost_gap_pct !== null && marketComparison.cost_gap_pct !== undefined"
+                        size="x-small"
+                        variant="flat"
+                        :color="costGapColor"
+                        class="font-weight-bold mt-1"
+                      >
+                        {{ costGapLabel }}
+                      </VChip>
+                    </VCard>
+                  </VCol>
 
-                <VCol cols="12" sm="6" md="3">
-                  <VCard variant="tonal" :color="costGapColor" class="pa-2 rounded-lg h-100">
-                    <div class="text-caption font-weight-bold text-uppercase">Mejor Droguería</div>
-                    <div class="text-subtitle-2 font-weight-black">
-                      {{ marketComparison?.best_supplier_price_usd !== null && marketComparison?.best_supplier_price_usd !== undefined ? formatPrice(marketComparison.best_supplier_price_usd, 'USD') : '—' }}
-                    </div>
-                    <div class="text-caption text-truncate">
-                      {{ marketComparison?.suggested_supplier_name || 'Sin oferta activa' }}
-                    </div>
-                    <VChip
-                      v-if="marketComparison?.cost_gap_pct !== null && marketComparison?.cost_gap_pct !== undefined"
-                      size="x-small"
-                      variant="flat"
-                      :color="costGapColor"
-                      class="font-weight-bold mt-1"
-                    >
-                      {{ costGapLabel }}
-                    </VChip>
-                  </VCard>
-                </VCol>
+                  <VCol cols="12" sm="4">
+                    <VCard variant="tonal" :color="marketVariationColor" class="pa-2 rounded-lg h-100">
+                      <div class="text-caption font-weight-bold text-uppercase">Variación Semanal</div>
+                      <div class="text-subtitle-2 font-weight-black">
+                        <template v-if="marketComparison.market_avg_usd !== null && marketComparison.market_avg_usd !== undefined">
+                          Prom {{ formatPrice(marketComparison.market_avg_usd, 'USD') }}
+                        </template>
+                        <template v-else>
+                          —
+                        </template>
+                      </div>
+                      <div class="text-caption">
+                        <template v-if="marketComparison.market_week_key">
+                          Semana {{ marketComparison.market_week_key }} · {{ marketComparison.market_suppliers_count ?? 0 }} prov.
+                        </template>
+                        <template v-else>
+                          Sin snapshot semanal
+                        </template>
+                      </div>
+                      <VChip
+                        v-if="marketVariationPct !== null"
+                        size="x-small"
+                        variant="flat"
+                        :color="marketVariationColor"
+                        class="font-weight-bold mt-1"
+                      >
+                        {{ marketVariationLabel }}
+                      </VChip>
+                    </VCard>
+                  </VCol>
+                </VRow>
 
-                <VCol cols="12" sm="6" md="3">
-                  <VCard variant="tonal" color="secondary" class="pa-2 rounded-lg h-100">
-                    <div class="text-caption font-weight-bold text-uppercase">Snapshot Mercado</div>
-                    <div class="text-subtitle-2 font-weight-black">
-                      {{ marketComparison?.market_min_usd !== null && marketComparison?.market_min_usd !== undefined ? `Mín ${formatPrice(marketComparison.market_min_usd, 'USD')}` : '—' }}
-                    </div>
-                    <div class="text-caption">
-                      <template v-if="marketComparison?.market_avg_usd !== null && marketComparison?.market_avg_usd !== undefined">
-                        Prom {{ formatPrice(marketComparison.market_avg_usd, 'USD') }} · {{ marketComparison.market_suppliers_count ?? 0 }} prov.
-                      </template>
-                      <template v-else>
-                        Sin snapshot semanal
-                      </template>
-                    </div>
-                  </VCard>
-                </VCol>
-              </VRow>
+                <!-- Tabla comparativa de todas las droguerías activas -->
+                <div class="border-t">
+                  <div class="px-3 py-2 d-flex align-center justify-space-between">
+                    <span class="text-super-xs font-weight-black uppercase text-medium-emphasis">
+                      Precios Actuales por Droguería
+                    </span>
+                  </div>
+                  <VTable v-if="supplierOffers.length > 0" density="compact">
+                    <thead>
+                      <tr>
+                        <th class="text-uppercase text-caption font-weight-black">Droguería</th>
+                        <th class="text-uppercase text-caption font-weight-black text-end">Precio USD</th>
+                        <th class="text-uppercase text-caption font-weight-black text-end">vs Costo</th>
+                        <th class="text-uppercase text-caption font-weight-black text-end">Stock</th>
+                        <th class="text-uppercase text-caption font-weight-black text-end">Actualización</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="offer in supplierOffers" :key="offer.supplier_id">
+                        <td class="text-caption font-weight-bold">
+                          <div class="d-flex align-center gap-1">
+                            <span>{{ offer.supplier_name }}</span>
+                            <VChip
+                              v-if="offer.is_best"
+                              size="x-small"
+                              color="success"
+                              variant="tonal"
+                              class="font-weight-black"
+                            >
+                              Mejor
+                            </VChip>
+                          </div>
+                        </td>
+                        <td class="text-end text-caption">
+                          <strong class="text-high-emphasis">{{ formatPrice(offer.price_usd, 'USD') }}</strong>
+                          <span v-if="offer.has_discount" class="ms-1 text-super-xs text-disabled text-decoration-line-through">
+                            {{ formatPrice(offer.base_price_usd, 'USD') }}
+                          </span>
+                        </td>
+                        <td class="text-end">
+                          <VChip
+                            v-if="offer.cost_gap_pct !== null && offer.cost_gap_pct !== undefined"
+                            size="x-small"
+                            :color="getSupplierGapColor(offer.cost_gap_pct)"
+                            variant="tonal"
+                            class="font-weight-bold"
+                          >
+                            {{ formatGapLabel(offer.cost_gap_pct) }}
+                          </VChip>
+                          <span v-else class="text-caption text-disabled">—</span>
+                        </td>
+                        <td class="text-end text-caption font-weight-bold" :class="offer.stock > 0 ? 'text-high-emphasis' : 'text-error'">
+                          {{ offer.stock }}
+                        </td>
+                        <td class="text-end text-caption text-medium-emphasis">
+                          {{ offer.connection_date ? formatDateSimple(offer.connection_date) : '—' }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </VTable>
+                  <div v-else class="px-3 pb-3 text-caption text-medium-emphasis">
+                    No hay ofertas activas de droguerías en los últimos 60 días para este producto.
+                  </div>
+                </div>
+
+                <!-- Tendencia semanal de mercado -->
+                <div v-if="marketHistory.length >= 2" class="border-t pa-3">
+                  <div class="d-flex align-center justify-space-between mb-2">
+                    <span class="text-super-xs font-weight-black uppercase text-medium-emphasis">
+                      Tendencia Semanal de Precios de Mercado (Últimas {{ marketHistory.length }} semanas)
+                    </span>
+                  </div>
+                  <VueApexCharts
+                    :key="`mkt-hist-${props.product?.id}`"
+                    type="line"
+                    height="220"
+                    :options="marketTrendOptions"
+                    :series="marketTrendSeries"
+                  />
+                </div>
+                <div v-else-if="marketHistory.length === 1" class="border-t px-3 py-2 text-caption text-medium-emphasis">
+                  Solo existe 1 snapshot semanal registrado ({{ marketHistory[0].week_key }}). La gráfica de tendencia aparecerá a partir de la segunda semana.
+                </div>
+              </template>
 
               <div v-else class="pa-4 text-center text-caption text-medium-emphasis">
-                No hay datos suficientes de rentabilidad o droguerías para este producto.
+                No hay datos de droguerías o mercado para este producto.
               </div>
             </VCard>
 
