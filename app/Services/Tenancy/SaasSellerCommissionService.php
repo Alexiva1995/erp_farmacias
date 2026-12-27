@@ -192,7 +192,7 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
             $payments = SaasSubscriptionPayment::query()
                 ->select($paymentCols)
                 ->with([
-                    'invoice:id,invoice_number,company_name,seller_id,tenant_id',
+                    'invoice:id,invoice_number,seller_id,tenant_id',
                     'subscription:id,company_name,tenant_id,seller_id',
                 ])
                 ->where('status', 'approved')
@@ -231,7 +231,14 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
 
                 $firstApprovedPaymentByTenant = [];
                 $tenantsWithReferencePaid = [];
+                $tenantNamesById = [];
                 if (!empty($tenantIds)) {
+                    $tenantNamesById = Tenant::withTrashed()
+                        ->whereIn('id', $tenantIds)
+                        ->pluck('company_name', 'id')
+                        ->map(static fn ($name): string => (string) ($name ?? ''))
+                        ->all();
+
                     $firstApprovedPaymentByTenant = SaasSubscriptionPayment::query()
                         ->select(['id', 'tenant_id', 'paid_at'])
                         ->where('status', 'approved')
@@ -342,7 +349,9 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
                         : SaasSellerCommissionStatusEnum::PENDING;
 
                     $clientName = $payment->subscription?->company_name
-                        ?: ($payment->invoice?->company_name ?: ($tenantId !== '' ? $tenantId : 'Cliente SaaS'));
+                        ?: (($tenantId !== '' && !empty($tenantNamesById[$tenantId]))
+                            ? $tenantNamesById[$tenantId]
+                            : ($tenantId !== '' ? $tenantId : 'Cliente SaaS'));
                     $invoiceTag = $payment->invoice?->invoice_number
                         ? " — Factura {$payment->invoice->invoice_number}"
                         : '';
