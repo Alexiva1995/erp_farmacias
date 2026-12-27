@@ -75,7 +75,9 @@ export const PAYMENT_METHOD_OPTIONS = [
   { title: 'Pago Móvil', value: 'pago_movil' },
   { title: 'Zelle (USD)', value: 'zelle' },
   { title: 'Binance Pay (USDT)', value: 'binance' },
+  { title: 'Efectivo', value: 'cash' },
   { title: 'Efectivo Divisas', value: 'cash_usd' },
+  { title: 'Otro', value: 'other' },
 ]
 
 // Retorna el primer y último día del mes en curso en formato YYYY-MM-DD

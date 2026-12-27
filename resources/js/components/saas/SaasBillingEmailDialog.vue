@@ -125,7 +125,7 @@ const submit = async () => {
     @update:model-value="emit('update:modelValue', $event)"
   >
     <VCard class="rounded-xl overflow-hidden">
-      <div class="pa-5 d-flex align-center justify-space-between bg-surface">
+      <div class="pa-5 d-flex align-center justify-space-between bg-var-theme-background">
         <div class="d-flex align-center ga-3">
           <VAvatar size="44" rounded="lg" color="info" variant="tonal">
             <VIcon icon="tabler-mail-forward" size="24" />

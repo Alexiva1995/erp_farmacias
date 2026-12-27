@@ -100,14 +100,31 @@ const submit = async () => {
     persistent
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="rounded-xl">
-      <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-        <div class="d-flex align-center ga-2">
-          <VIcon icon="tabler-edit" color="primary" />
-          <span class="text-h6 font-weight-bold">Editar Pago {{ form.receipt_number }}</span>
+    <VCard class="rounded-xl overflow-hidden">
+      <div class="pa-5 d-flex align-center justify-space-between bg-var-theme-background">
+        <div class="d-flex align-center ga-3">
+          <VAvatar size="44" rounded="lg" color="primary" variant="tonal">
+            <VIcon icon="tabler-edit" size="24" />
+          </VAvatar>
+          <div>
+            <h3 class="text-h6 font-weight-bold text-high-emphasis mb-0">
+              Editar Pago {{ form.id ? `#${String(form.id).padStart(4, '0')}` : form.receipt_number }}
+            </h3>
+            <div class="text-caption text-medium-emphasis">
+              {{ form.company_name || 'Registro de pago SaaS' }}
+            </div>
+          </div>
         </div>
-        <VBtn icon="tabler-x" variant="text" size="small" @click="close" />
-      </VCardTitle>
+        <VBtn
+          icon="tabler-x"
+          variant="tonal"
+          color="secondary"
+          size="small"
+          rounded="lg"
+          :disabled="isUpdating"
+          @click="close"
+        />
+      </div>
       <VDivider />
       <VCardText class="pa-5">
         <VRow>
@@ -202,18 +219,33 @@ const submit = async () => {
         </VRow>
       </VCardText>
       <VDivider />
-      <VCardActions class="pa-4 justify-end ga-2">
-        <VBtn variant="text" @click="close">Cancelar</VBtn>
-        <VBtn
-          color="primary"
-          variant="flat"
-          :loading="isUpdating"
-          :disabled="isUpdating"
-          prepend-icon="tabler-check"
-          @click="submit"
-        >
-          Guardar Cambios
-        </VBtn>
+      <VCardActions class="pa-4">
+        <VRow dense class="w-100 ma-0">
+          <VCol cols="12" sm="5">
+            <VBtn
+              block
+              variant="outlined"
+              color="secondary"
+              :disabled="isUpdating"
+              @click="close"
+            >
+              Cancelar
+            </VBtn>
+          </VCol>
+          <VCol cols="12" sm="7">
+            <VBtn
+              block
+              color="primary"
+              variant="flat"
+              :loading="isUpdating"
+              :disabled="isUpdating"
+              prepend-icon="tabler-check"
+              @click="submit"
+            >
+              Guardar Cambios
+            </VBtn>
+          </VCol>
+        </VRow>
       </VCardActions>
     </VCard>
   </VDialog>

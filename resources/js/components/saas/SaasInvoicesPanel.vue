@@ -233,6 +233,15 @@ const formatDateTime = (iso) => {
   return date.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })
 }
 
+const formatDateOnly = (iso) => {
+  if (!iso) return '—'
+  const match = String(iso).match(/^(\d{4}-\d{2}-\d{2})/)
+  if (match) return match[1]
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toISOString().slice(0, 10)
+}
+
 const getPaymentStatusColor = (status) => {
   if (status === 'approved') return 'success'
   if (status === 'rejected') return 'error'
@@ -1253,7 +1262,7 @@ defineExpose({
           </template>
 
           <template #item.paid_at="{ item }">
-            <span class="text-caption">{{ formatDateTime(item.paid_at || item.created_at) }}</span>
+            <span class="text-caption">{{ formatDateOnly(item.paid_at || item.created_at) }}</span>
           </template>
 
           <template #item.payment_method="{ item }">
@@ -1578,7 +1587,7 @@ defineExpose({
     <!-- MODAL: Registrar Abono / Pago Total con Comprobante -->
     <VDialog v-model="isPayDialogOpen" max-width="620" persistent>
       <VCard class="rounded-xl overflow-hidden">
-        <div class="pa-5 d-flex align-center justify-space-between bg-surface">
+        <div class="pa-5 d-flex align-center justify-space-between bg-var-theme-background">
           <div class="d-flex align-center ga-3">
             <VAvatar size="44" rounded="lg" color="success" variant="tonal">
               <VIcon icon="tabler-cash-plus" size="24" />
@@ -1784,7 +1793,7 @@ defineExpose({
     <VDialog v-model="isDetailDialogOpen" max-width="680">
       <VCard class="rounded-xl overflow-hidden">
         <!-- Cabecera estilo sistema -->
-        <div class="pa-5 d-flex align-center justify-space-between bg-surface">
+        <div class="pa-5 d-flex align-center justify-space-between bg-var-theme-background">
           <div class="d-flex align-center ga-3">
             <VAvatar
               size="44"
