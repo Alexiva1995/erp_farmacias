@@ -128,6 +128,8 @@ class GroupResolverService
                 $form = trim(($form ?? '') . ' VAG');
             } elseif (preg_match('/\b(?:TOPIC[OA]S?|TOP)\b/u', $upperName) === 1) {
                 $form = trim(($form ?? '') . ' TOP');
+            } elseif (preg_match('/\b(?:SUBLING(?:UAL(?:ES)?)?|SL)\b/u', $upperName) === 1) {
+                $form = trim(($form ?? '') . ' SL');
             }
         }
 

@@ -194,6 +194,7 @@ class ProductNameStandardizationService
             '/\bVAG\.(?=\s|$|[),.;:\-\/])/u' => 'VAG',
             '/\bTOPIC[OA]S?\.?(?=\s|$|[),.;:\-\/])/u' => 'TOP',
             '/\bTOP\.(?=\s|$|[),.;:\-\/])/u' => 'TOP',
+            '/\bSUBLING(?:UAL(?:ES)?)?\.?(?=\s|$|[),.;:\-\/])/u' => 'SUBLINGUAL',
             '/\bUNGUENTOS?(?:\s+(?:OFTALMICO))?\b/u' => 'UNG',
             '/\bGOTAS?(?:\s+(?:OFTALMICAS?|OTICAS?|ORALES?|NASALES?))?\b/u' => 'GOT',
             '/\bSUPOSITORIOS?\b/u' => 'SUP',
@@ -1142,6 +1143,7 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Expandir abreviaturas de toallas húmedas (TOA HUM, TOA. HUM., TOALL HUM, TOALLAS HUM) siempre a "TOALLAS HUMEDAS".
    - En productos MICROPORE: traducir material al español (PLASTIC -> PLASTICO, PAPER -> PAPEL, CLOTH/FABRIC -> TELA, SILK -> SEDA), eliminar "COVER", y eliminar la medida en yardas ("X 10 YDS") dejando solo el primer número (pulgadas). Ej: "ADHESIVO MICROPORE PLASTIC COVER 1 X 10 YDS" -> "ADHESIVO MICROPORE PLASTICO 1".
    - Si el nombre original contiene "BLISTER" (o "BLÍSTER", "BLISTERES", "BLIS"), conservar SIEMPRE la palabra "BLISTER" (sin tilde) en "standardized_name". Ej: "FESTAL TAB X 4 BLÍSTER" -> "FESTAL TAB X 4 BLISTER".
+   - Si el nombre original contiene "SUBLINGUAL" (o "SUBLINGUALES", "SUBLING."), conservar SIEMPRE "SUBLINGUAL" junto a la forma (ej: "DOLAK SL 30MG TAB SUBLINGUAL X 4").
    - Usar únicamente formas del glosario cerrado en "form" y en "standardized_name": {$forms}.
    - Sin paréntesis innecesarios, sin guiones sueltos, sin fechas de vencimiento (FV/EXP).
 5. ANTI-ALUCINACION, LIMPIEZA DE CODIGOS Y VARIANTES (CRITICO):
@@ -1284,6 +1286,19 @@ PROMPT;
                 $final = preg_replace('/(\s+X\s+\d)/u', ' TOP$1', $final, 1) ?? ($final . ' TOP');
             } else {
                 $final = trim($final . ' TOP');
+            }
+        }
+
+        // Restaurar SUBLINGUAL si el nombre original lo contenía y la IA lo omitió
+        if (
+            $origUpper !== ''
+            && preg_match('/\bSUBLING(?:UAL(?:ES)?)?\b/u', $origUpper) === 1
+            && preg_match('/\bSUBLINGUAL\b/u', $final) !== 1
+        ) {
+            if (preg_match('/\s+X\s+\d/u', $final) === 1) {
+                $final = preg_replace('/(\s+X\s+\d)/u', ' SUBLINGUAL$1', $final, 1) ?? ($final . ' SUBLINGUAL');
+            } else {
+                $final = trim($final . ' SUBLINGUAL');
             }
         }
 
