@@ -147,6 +147,22 @@ class MasterProductChangeRequestService
             }
         }
 
+        if (!empty($filters['quality'])) {
+            if ($filters['quality'] === 'clean') {
+                $query->where('reason', 'like', '%Confianza: high%')
+                    ->where(function ($sub) {
+                        $sub->whereNull('reason')
+                            ->orWhere('reason', 'not like', '%Alertas:%');
+                    });
+            } elseif ($filters['quality'] === 'alerts') {
+                $query->where(function ($sub) {
+                    $sub->where('reason', 'like', '%Alertas:%')
+                        ->orWhere('reason', 'like', '%Confianza: medium%')
+                        ->orWhere('reason', 'like', '%Confianza: low%');
+                });
+            }
+        }
+
         if (!empty($filters['q'])) {
             $term = trim((string) $filters['q']);
             $query->where(function ($sub) use ($term) {
@@ -156,7 +172,42 @@ class MasterProductChangeRequestService
             });
         }
 
-        return $query->paginate(max(1, min($perPage, 100)));
+        $paginator = $query->paginate(max(1, min($perPage, 100)));
+
+        // Precargar nombres de laboratorios referenciados en los cambios de la página actual (evita N+1)
+        $labIds = [];
+        foreach ($paginator->items() as $item) {
+            foreach ([$item->previous_values ?? [], $item->proposed_changes ?? []] as $bag) {
+                if (is_array($bag) && !empty($bag['laboratory_id']) && is_numeric($bag['laboratory_id'])) {
+                    $labIds[(int) $bag['laboratory_id']] = true;
+                }
+            }
+        }
+
+        $labMap = [];
+        if (!empty($labIds) && Schema::connection($conn)->hasTable('laboratories')) {
+            $labMap = DB::connection($conn)
+                ->table('laboratories')
+                ->whereIn('id', array_keys($labIds))
+                ->pluck('name', 'id')
+                ->map(static fn ($name): string => (string) $name)
+                ->toArray();
+        }
+
+        foreach ($paginator->items() as $item) {
+            $itemLabels = [];
+            foreach ([$item->previous_values ?? [], $item->proposed_changes ?? []] as $bag) {
+                if (is_array($bag) && !empty($bag['laboratory_id']) && is_numeric($bag['laboratory_id'])) {
+                    $id = (int) $bag['laboratory_id'];
+                    if (isset($labMap[$id])) {
+                        $itemLabels[(string) $id] = $labMap[$id];
+                    }
+                }
+            }
+            $item->setAttribute('laboratory_labels', $itemLabels);
+        }
+
+        return $paginator;
     }
 
     /**

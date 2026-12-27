@@ -18,10 +18,13 @@ const loading = ref(false)
 const triggeringImages = ref(false)
 const resettingCycle = ref(false)
 const triggeringNames = ref(false)
+const stoppingNames = ref(false)
+const syncAutoRunning = ref(false)
 
 const imageBatchLimit = ref(50)
 const nameBatchLimit = ref(60)
 const nameBatchMode = ref('ai')
+const nameBatchContinuous = ref(true)
 
 const statusData = reactive({
   images: null,
@@ -53,7 +56,12 @@ const nameModeOptions = [
 ]
 
 const isImageRunning = computed(() => statusData.images?.runtime_status === 'running')
-const isNameRunning = computed(() => ['queued', 'running'].includes(statusData.names?.runtime_status))
+const isNameRunning = computed(() => syncAutoRunning.value || ['queued', 'running'].includes(statusData.names?.runtime_status))
+const canStopOrUnlockNames = computed(() =>
+  isNameRunning.value
+  || statusData.names?.runtime_status === 'failed'
+  || Boolean(statusData.names?.is_stale)
+)
 const hasActiveJob = computed(() => isImageRunning.value || isNameRunning.value)
 
 const imageStatusBadge = computed(() => {
@@ -159,21 +167,76 @@ const runNameBatch = async () => {
   if (triggeringNames.value || isNameRunning.value) return
   triggeringNames.value = true
   try {
+    const isSyncQueue = statusData.names?.queue_connection === 'sync'
+
+    if (isSyncQueue && nameBatchContinuous.value) {
+      // En entorno con cola sync, encadenar lotes consecutivos desde el cliente mientras el diálogo esté abierto
+      syncAutoRunning.value = true
+      triggeringNames.value = false
+      let loops = 0
+      while (syncAutoRunning.value && dialogOpen.value && loops < 100) {
+        loops++
+        await axios.post('/api/master-catalog/normalization/names/standardize-batch', {
+          limit: nameBatchLimit.value,
+          batch_size: 20,
+          mode: nameBatchMode.value,
+          continuous: false,
+        })
+        await fetchStatus(true)
+        if (
+          !syncAutoRunning.value
+          || !dialogOpen.value
+          || (statusData.names?.pending_to_analyze || 0) === 0
+          || statusData.names?.runtime_status === 'failed'
+        ) {
+          break
+        }
+      }
+      syncAutoRunning.value = false
+      emit('notify', {
+        color: statusData.names?.runtime_status === 'failed' ? 'warning' : 'success',
+        text: statusData.names?.runtime_status === 'failed'
+          ? (statusData.names?.last_error || 'La corrida continua se detuvo por un error.')
+          : 'Corrida de normalización de nombres finalizada.',
+      })
+      return
+    }
+
     const { data } = await axios.post('/api/master-catalog/normalization/names/standardize-batch', {
       limit: nameBatchLimit.value,
-      batch_size: 30,
+      batch_size: 20,
       mode: nameBatchMode.value,
+      continuous: nameBatchContinuous.value,
     })
     emit('notify', { color: 'info', text: data?.message || 'Lote de normalización de nombres encolado.' })
     await fetchStatus(true)
     startPolling()
   } catch (error) {
+    syncAutoRunning.value = false
     emit('notify', {
       color: 'error',
       text: error?.response?.data?.message || 'No se pudo iniciar la normalización de nombres.',
     })
   } finally {
     triggeringNames.value = false
+  }
+}
+
+const stopNameBatch = async () => {
+  if (stoppingNames.value) return
+  stoppingNames.value = true
+  syncAutoRunning.value = false
+  try {
+    const { data } = await axios.post('/api/master-catalog/normalization/names/stop')
+    emit('notify', { color: 'warning', text: data?.message || 'Normalización detenida.' })
+    await fetchStatus(true)
+  } catch (error) {
+    emit('notify', {
+      color: 'error',
+      text: error?.response?.data?.message || 'No se pudo detener la normalización.',
+    })
+  } finally {
+    stoppingNames.value = false
   }
 }
 
@@ -186,11 +249,13 @@ watch(dialogOpen, open => {
   if (open) {
     fetchStatus(false)
   } else {
+    syncAutoRunning.value = false
     stopPolling()
   }
 })
 
 onUnmounted(() => {
+  syncAutoRunning.value = false
   stopPolling()
 })
 </script>
@@ -476,6 +541,19 @@ onUnmounted(() => {
                 </div>
               </v-alert>
 
+              <!-- Error del último lote -->
+              <v-alert
+                v-if="statusData.names.last_error"
+                type="error"
+                variant="tonal"
+                density="comfortable"
+                rounded="lg"
+              >
+                <div class="text-body-2">
+                  <strong>Último error detectado:</strong> {{ statusData.names.last_error }}
+                </div>
+              </v-alert>
+
               <!-- Último lote -->
               <v-alert
                 v-if="statusData.names.last_run_stats"
@@ -487,6 +565,8 @@ onUnmounted(() => {
                 <div class="text-body-2">
                   <strong>Último lote ({{ formatDate(statusData.names.finished_at) }}):</strong>
                   Procesados: <strong>{{ statusData.names.last_run_stats.processed }}</strong> ·
+                  Aprobados: <strong>{{ statusData.names.last_run_stats.approved ?? 0 }}</strong> ·
+                  Con alertas: <strong>{{ statusData.names.last_run_stats.needs_review ?? 0 }}</strong> ·
                   Solicitudes creadas: <strong>{{ statusData.names.last_run_stats.requests_created }}</strong>
                 </div>
               </v-alert>
@@ -515,7 +595,18 @@ onUnmounted(() => {
                     hide-details
                   />
                 </v-col>
-                <v-col cols="12" sm="4" class="d-flex justify-end">
+                <v-col cols="12" sm="4" class="d-flex justify-end ga-2">
+                  <v-btn
+                    v-if="canStopOrUnlockNames"
+                    color="error"
+                    variant="outlined"
+                    prepend-icon="tabler-player-stop"
+                    :loading="stoppingNames"
+                    :disabled="stoppingNames"
+                    @click="stopNameBatch"
+                  >
+                    {{ isNameRunning ? 'Detener' : 'Destrabar' }}
+                  </v-btn>
                   <v-btn
                     color="primary"
                     variant="flat"
@@ -526,6 +617,15 @@ onUnmounted(() => {
                   >
                     Procesar Lote
                   </v-btn>
+                </v-col>
+                <v-col cols="12">
+                  <v-switch
+                    v-model="nameBatchContinuous"
+                    color="primary"
+                    density="compact"
+                    hide-details
+                    label="Continuar automáticamente lote tras lote hasta completar los pendientes"
+                  />
                 </v-col>
               </v-row>
             </div>

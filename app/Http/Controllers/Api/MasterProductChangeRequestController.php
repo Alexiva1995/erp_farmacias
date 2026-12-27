@@ -29,7 +29,7 @@ class MasterProductChangeRequestController extends Controller
         try {
             $perPage = (int) $request->query('per_page', 20);
             $paginator = $this->changeRequestService->listRequests(
-                $request->only(['status', 'tenant_id', 'origin', 'q']),
+                $request->only(['status', 'tenant_id', 'origin', 'quality', 'q']),
                 $perPage
             );
 

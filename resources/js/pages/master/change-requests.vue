@@ -11,6 +11,7 @@ const selectedIds = ref([])
 const filters = reactive({
   status: 'pending',
   origin: 'all',
+  quality: 'all',
   q: '',
   page: 1,
   perPage: 20,
@@ -62,6 +63,12 @@ const originOptions = [
   { title: 'Tenants', value: 'tenants' },
 ]
 
+const qualityOptions = [
+  { title: 'Todas las calidades', value: 'all' },
+  { title: 'Listas (alta confianza, sin alertas)', value: 'clean' },
+  { title: 'Con alertas / revisión manual', value: 'alerts' },
+]
+
 const bulkRejectDialog = reactive({
   show: false,
   notes: '',
@@ -94,6 +101,15 @@ const formatDate = value => {
   return new Date(value).toLocaleString('es-VE')
 }
 
+const formatFieldValue = (item, key, value) => {
+  if (value === null || value === undefined || value === '') return '—'
+  if (key === 'laboratory_id') {
+    const label = item?.laboratory_labels?.[String(value)]
+    return label ? `${label} (#${value})` : `#${value}`
+  }
+  return value
+}
+
 const fetchRequests = async () => {
   loading.value = true
   selectedIds.value = []
@@ -102,6 +118,7 @@ const fetchRequests = async () => {
       params: {
         status: filters.status,
         origin: filters.origin !== 'all' ? filters.origin : undefined,
+        quality: filters.quality !== 'all' ? filters.quality : undefined,
         q: filters.q || undefined,
         page: filters.page,
         per_page: filters.perPage,
@@ -254,8 +271,8 @@ onMounted(() => {
         <v-row class="mb-2">
           <v-col
             cols="12"
-            sm="4"
-            md="3"
+            sm="6"
+            md="2"
           >
             <v-select
               v-model="filters.status"
@@ -268,7 +285,7 @@ onMounted(() => {
           </v-col>
           <v-col
             cols="12"
-            sm="4"
+            sm="6"
             md="3"
           >
             <v-select
@@ -282,8 +299,22 @@ onMounted(() => {
           </v-col>
           <v-col
             cols="12"
-            sm="4"
-            md="4"
+            sm="6"
+            md="3"
+          >
+            <v-select
+              v-model="filters.quality"
+              :items="qualityOptions"
+              label="Calidad"
+              density="compact"
+              hide-details
+              @update:model-value="onSearch"
+            />
+          </v-col>
+          <v-col
+            cols="12"
+            sm="6"
+            md="3"
           >
             <v-text-field
               v-model="filters.q"
@@ -297,7 +328,7 @@ onMounted(() => {
           </v-col>
           <v-col
             cols="12"
-            md="2"
+            md="1"
             class="d-flex align-center justify-end"
           >
             <v-btn
@@ -377,10 +408,10 @@ onMounted(() => {
             >
               <strong>{{ fieldLabels[key] || key }}:</strong>
               <span class="text-medium-emphasis text-decoration-line-through ms-1">
-                {{ item.previous_values?.[key] ?? '—' }}
+                {{ formatFieldValue(item, key, item.previous_values?.[key]) }}
               </span>
               <span class="ms-1">→</span>
-              <span class="text-primary font-weight-medium ms-1">{{ value ?? '—' }}</span>
+              <span class="text-primary font-weight-medium ms-1">{{ formatFieldValue(item, key, value) }}</span>
             </div>
             <div
               v-if="item.reason"

@@ -966,6 +966,7 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
         Route::post('/images/sync-batch', [\App\Http\Controllers\Api\MasterNormalizationController::class, 'runImageBatch']);
         Route::post('/images/reset-cycle', [\App\Http\Controllers\Api\MasterNormalizationController::class, 'resetImageCycle']);
         Route::post('/names/standardize-batch', [\App\Http\Controllers\Api\MasterNormalizationController::class, 'runNameBatch']);
+        Route::post('/names/stop', [\App\Http\Controllers\Api\MasterNormalizationController::class, 'stopNameBatch']);
     });
     Route::prefix('master-catalog/laboratories')->middleware('master_context')->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'index']);

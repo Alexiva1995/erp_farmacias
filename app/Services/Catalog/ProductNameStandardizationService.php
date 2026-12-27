@@ -17,7 +17,9 @@ use Illuminate\Support\Str;
 class ProductNameStandardizationService
 {
     public const NAME_SYNC_STATE_CACHE_KEY = 'master_name_standardization_state';
+    public const NAME_SYNC_STOP_CACHE_KEY = 'master_name_standardization_stop';
     public const NORMALIZER_TENANT_ID = 'master_normalizer';
+    public const STALE_LOCK_MINUTES = 10;
     /**
      * Glosario cerrado de formas farmacéuticas para la IA y validación.
      *
@@ -36,19 +38,39 @@ class ProductNameStandardizationService
     }
 
     /**
-     * Normalizar de forma determinista el nombre de un producto al estándar canónico del ERP
-     * (mayúsculas limpias, unidades pegadas al número, glosario cerrado de formas farmacéuticas,
-     * separador "X " y exclusión del laboratorio dentro del nombre).
+     * Convertir a mayúsculas sin tildes preservando la letra Ñ.
      */
-    public function normalizeDeterministic(string $name, ?string $laboratory = null): string
+    public function stripAccentsUpper(string $text): string
     {
+        $clean = str_replace(['¥', '¤'], 'Ñ', $text);
+        $clean = mb_strtoupper($clean, 'UTF-8');
+
+        return strtr($clean, [
+            'Á' => 'A', 'À' => 'A', 'Ä' => 'A', 'Â' => 'A', 'Ã' => 'A',
+            'É' => 'E', 'È' => 'E', 'Ë' => 'E', 'Ê' => 'E',
+            'Í' => 'I', 'Ì' => 'I', 'Ï' => 'I', 'Î' => 'I',
+            'Ó' => 'O', 'Ò' => 'O', 'Ö' => 'O', 'Ô' => 'O', 'Õ' => 'O',
+            'Ú' => 'U', 'Ù' => 'U', 'Ü' => 'U', 'Û' => 'U',
+        ]);
+    }
+
+    /**
+     * Normalizar de forma determinista el nombre de un producto al estándar canónico del ERP:
+     * mayúsculas SIN tildes, separación de tokens pegados, unidades pegadas al número,
+     * glosario cerrado de formas farmacéuticas, separador "X ", exclusión del laboratorio
+     * y remoción opcional del principio activo cuando el producto tiene marca comercial.
+     */
+    public function normalizeDeterministic(
+        string $name,
+        ?string $laboratory = null,
+        ?string $activeIngredientToStrip = null
+    ): string {
         $text = preg_replace('/\s+/u', ' ', trim($name)) ?? trim($name);
         if ($text === '') {
             return '';
         }
 
-        $text = str_replace(['¥', '¤'], 'Ñ', $text);
-        $text = mb_strtoupper($text, 'UTF-8');
+        $text = $this->stripAccentsUpper($text);
 
         // Remover fechas de vencimiento incrustadas en el nombre (ej. FV. 07/2029, F.V. 08-2026)
         $text = preg_replace('/\b(?:F\.?\s*V\.?|VENCE|EXP\.?)\s*[:\-]?\s*\d{1,2}[\/\-]\d{2,4}\b/u', '', $text) ?? $text;
@@ -71,9 +93,24 @@ class ProductNameStandardizationService
             $text = preg_replace($pattern, $replacement, $text) ?? $text;
         }
 
+        // Separar palabra de 3+ letras pegada a dosis (ej. IBUPROFENO400MG -> IBUPROFENO 400MG)
+        $text = preg_replace('/([A-ZÑ]{3,})(\d+(?:\.\d+)?\s*(?:MG|MCG|UG|ML|CC|UI|MEQ|GRS?|G|%))/u', '$1 $2', $text) ?? $text;
+
+        // Separar dosis/unidad pegada a forma farmacéutica o separador X (ej. 500MGTAB -> 500MG TAB, 50MGX10 -> 50MG X 10)
+        $text = preg_replace(
+            '/(\d+(?:\.\d+)?\s*(?:MG|MCG|UG|ML|CC|UI|MEQ|GRS?|G|%))(X\s*\d+|TABLETAS?|TAB|COMPRIMIDOS?|COMP|CAPSULAS?|CAP|AMPOLLAS?|AMP|JARABES?|JBE|SUSPENSION(?:ES)?|SUSP|SOLUCION(?:ES)?|SOL|CREMAS?|CREM|GEL|UNGUENTOS?|UNG|GOTAS?|GOT|SUPOSITORIOS?|SUP|SOBRES?|SOB|FRASCOS?|FCO|OVULOS?|OVU|INYECTABLES?|INJ|SPRAY|LOCION(?:ES)?|LOC|POLVOS?|POLV|POMADAS?|POM|GRAGEAS?|GRAG|BLISTER(?:ES)?|BLIS|VIAL|TUBO)\b/u',
+            '$1 $2',
+            $text
+        ) ?? $text;
+
+        // Si el producto tiene marca comercial, remover el principio activo redundante del nombre
+        if ($activeIngredientToStrip !== null && trim($activeIngredientToStrip) !== '') {
+            $text = $this->stripActiveIngredientFromBrandName($text, $activeIngredientToStrip);
+        }
+
         // Remover el nombre del laboratorio al final o como token aislado si está presente en el nombre
         if ($laboratory !== null && trim($laboratory) !== '') {
-            $labClean = mb_strtoupper(preg_replace('/\s+/u', ' ', trim($laboratory)) ?? '', 'UTF-8');
+            $labClean = $this->stripAccentsUpper(preg_replace('/\s+/u', ' ', trim($laboratory)) ?? '');
             $labShort = preg_replace('/\b(LABORATORIOS?|LAB\.?|PRODUCTOS|C\.?A\.?|S\.?A\.?|S\.?R\.?L\.?|MEDICAL GROUP)\b/u', '', $labClean) ?? $labClean;
             $labCandidates = array_unique(array_filter([
                 trim($labClean),
@@ -90,7 +127,7 @@ class ProductNameStandardizationService
         }
 
         // Unificar concentraciones compuestas con barra: "180 MG / 5 ML" -> "180MG/5ML", "100 MG / ML" -> "100MG/ML"
-        $text = preg_replace('/(\d+(?:\.\d+)?)\s*(MG|MCG|UG|G|GR|ML|CC|UI|MEQ|%)\s*\/\s*(\d+(?:\.\d+)?)\s*(ML|CC|G|GR|L|AMP|TAB|CAP)\b/u', '$1$2/$3$4', $text) ?? $text;
+        $text = preg_replace('/(\d+(?:\.\d+)?)\s*(MG|MCG|UG|G|GR|ML|CC|UI|MEQ|%)\s*\/\s*(\d+(?:\.\d+)?)\s*(MG|MCG|UG|ML|CC|G|GR|L|AMP|TAB|CAP)\b/u', '$1$2/$3$4', $text) ?? $text;
         $text = preg_replace('/(\d+(?:\.\d+)?)\s*(MG|MCG|UG|G|GR|UI|MEQ)\s*\/\s*(ML|CC|G|L)\b/u', '$1$2/$3', $text) ?? $text;
 
         // Pegar unidades y porcentajes al número: "500 MG" -> "500MG", "5 %" -> "5%", "20 GR" -> "20G"
@@ -101,57 +138,103 @@ class ProductNameStandardizationService
         $text = preg_replace('/(\d+(?:\.\d+)?)\s*GR\b/u', '$1G', $text) ?? $text;
 
         // Separar cantidad pegada antes de aplicar glosario de formas: "X10TABLETAS" -> "X 10 TABLETAS"
-        $text = preg_replace('/\bX\s*(\d+(?:\.\d+)?)([A-ZÁÉÍÓÚÑ]+)/u', 'X $1 $2', $text) ?? $text;
+        $text = preg_replace('/\bX\s*(\d+(?:\.\d+)?)([A-ZÑ]+)/u', 'X $1 $2', $text) ?? $text;
         $text = preg_replace('/\bX\s*(\d+(?:\.\d+)?)\b/u', 'X $1', $text) ?? $text;
 
         // Aplicar glosario cerrado de formas farmacéuticas (ALLOWED_FORMS)
         $formReplacements = [
-            '/\bCOMPRIMIDOS?\s+RECUBIERTOS?\b/u' => 'COMP',
-            '/\bCOMPRIMIDOS?\s+MASTICABLES?\b/u' => 'COMP',
-            '/\bCOMPRIMIDOS?\s+EFERVESCENTES?\b/u' => 'COMP',
+            '/\bCOMPRIMIDOS?\s+(?:RECUBIERTOS?|MASTICABLES?|EFERVESCENTES?|DISPERSABLES?|DE\s+LIBERACION\s+PROLONGADA)\b/u' => 'COMP',
             '/\bCOMPRIMIDOS?\b/u' => 'COMP',
-            '/\bTABLETAS?\s+RECUBIERTAS?\b/u' => 'TAB',
-            '/\bTABLETAS?\s+MASTICABLES?\b/u' => 'TAB',
-            '/\bTABLETAS?\s+EFERVESCENTES?\b/u' => 'TAB',
+            '/\bTABLETAS?\s+(?:RECUBIERTAS?|MASTICABLES?|EFERVESCENTES?|DISPERSABLES?|VAGINALES?)\b/u' => 'TAB',
             '/\bTABLETAS?\b/u' => 'TAB',
-            '/\bC[AÁ]PSULAS?\s+BLANDAS?\b/u' => 'CAP',
-            '/\bC[AÁ]PSULAS?\b/u' => 'CAP',
-            '/\bAMPOLLAS?\b/u' => 'AMP',
+            '/\bCAPSULAS?\s+(?:BLANDAS?|DURAS?|DE\s+LIBERACION\s+PROLONGADA)\b/u' => 'CAP',
+            '/\bCAPSULAS?\b/u' => 'CAP',
+            '/\bAMPOLLAS?(?:\s+(?:BEBIBLES?|INYECTABLES?))?\b/u' => 'AMP',
             '/\bJARABES?\b/u' => 'JBE',
-            '/\bSUSPENSI[OÓ]N(?:ES)?\b/u' => 'SUSP',
-            '/\bSOLUCI[OÓ]N(?:ES)?\b/u' => 'SOL',
-            '/\bCREMAS?\b/u' => 'CREM',
-            '/\bUNG[UÜ]ENTOS?\b/u' => 'UNG',
-            '/\bGOTAS?\b/u' => 'GOT',
+            '/\bSUSPENSION(?:ES)?(?:\s+(?:ORAL|OFTALMICA|INY(?:ECTABLE)?))?\b/u' => 'SUSP',
+            '/\bSOLUCION(?:ES)?(?:\s+(?:ORAL|OFTALMICA|TOPICA|NASAL|INYECTABLE))?\b/u' => 'SOL',
+            '/\bCREMAS?(?:\s+(?:TOPICA|VAGINAL|DERMICA))?\b/u' => 'CREM',
+            '/\bUNGUENTOS?(?:\s+(?:OFTALMICO|TOPICO))?\b/u' => 'UNG',
+            '/\bGOTAS?(?:\s+(?:OFTALMICAS?|OTICAS?|ORALES?|NASALES?))?\b/u' => 'GOT',
             '/\bSUPOSITORIOS?\b/u' => 'SUP',
             '/\bSOBRES?\b/u' => 'SOB',
             '/\bFRASCOS?\b/u' => 'FCO',
-            '/\b[OÓ]VULOS?\b/u' => 'OVU',
+            '/\bOVULOS?\b/u' => 'OVU',
             '/\bINYECTABLES?\b/u' => 'INJ',
-            '/\bLOCI[OÓ]N(?:ES)?\b/u' => 'LOC',
-            '/\b(?:SHAMPOO|CHAMP[UÚ])\b/u' => 'SHAMP',
-            '/\bJAB[OÓ]N(?:ES)?\b/u' => 'JAB',
+            '/\bLOCION(?:ES)?\b/u' => 'LOC',
+            '/\b(?:SHAMPOO|CHAMPU)\b/u' => 'SHAMP',
+            '/\bJABON(?:ES)?\b/u' => 'JAB',
             '/\bPOLVOS?\b/u' => 'POLV',
             '/\bPOMADAS?\b/u' => 'POM',
-            '/\bEMULSI[OÓ]N(?:ES)?\b/u' => 'EMUL',
+            '/\bEMULSION(?:ES)?\b/u' => 'EMUL',
             '/\bELIXIR(?:ES)?\b/u' => 'ELIX',
             '/\bGRAGEAS?\b/u' => 'GRAG',
-            '/\bBL[IÍ]STER(?:ES)?\b/u' => 'BLIS',
+            '/\bBLISTER(?:ES)?\b/u' => 'BLIS',
             '/\bUNIDADES\b/u' => 'UNI',
         ];
         foreach ($formReplacements as $pattern => $replacement) {
             $text = preg_replace($pattern, $replacement, $text) ?? $text;
         }
 
-        // Normalizar separador de cantidad: "X10TAB" -> "X 10 TAB", "X10" -> "X 10", "X 10" -> "X 10"
+        // Normalizar separador de cantidad: "X10TAB" -> "X 10 TAB", "X10" -> "X 10", "X 60 ML" -> "X 60ML"
         $text = preg_replace('/\bX\s*(\d+(?:\.\d+)?)(TAB|COMP|CAP|AMP|SOB|UNI|ML|G|CC)?\b/u', 'X $1 $2', $text) ?? $text;
         $text = preg_replace('/\bX\s+(\d+(?:\.\d+)?)\s+(ML|G|CC)\b/u', 'X $1$2', $text) ?? $text;
+
+        // Limpiar paréntesis vacíos y separadores residuales
+        $text = preg_replace('/\(\s*\)/u', '', $text) ?? $text;
+        $text = preg_replace('/\s+[-\/]\s+(?=\d|\b(?:TAB|COMP|CAP|AMP|JBE|SUSP|SOL|CREM|GEL|UNG|GOT|SUP|SOB|FCO|OVU|INJ|SPRAY)\b)/u', ' ', $text) ?? $text;
 
         // Colapsar espacios y limpiar puntuación residual en bordes
         $text = preg_replace('/\s+/u', ' ', trim($text)) ?? trim($text);
         $text = trim($text, " -–/|.,;:");
 
         return mb_substr($text, 0, 255);
+    }
+
+    /**
+     * Remover el principio activo de un nombre de producto de marca comercial
+     * sin dejar paréntesis vacíos ni vaciar el nombre si coincidiera totalmente.
+     */
+    private function stripActiveIngredientFromBrandName(string $nameUpper, string $activeIngredient): string
+    {
+        $ingredient = $this->stripAccentsUpper(preg_replace('/\s+/u', ' ', trim($activeIngredient)) ?? '');
+        if (mb_strlen($ingredient, 'UTF-8') < 4) {
+            return $nameUpper;
+        }
+
+        $candidates = [$ingredient];
+        // Soportar combinaciones separadas por "/" o "+" (ej. "AMOXICILINA / ACIDO CLAVULANICO")
+        if (str_contains($ingredient, '/') || str_contains($ingredient, '+')) {
+            $parts = preg_split('/\s*[\/+]\s*/u', $ingredient) ?: [];
+            $parts = array_values(array_filter(array_map('trim', $parts), static fn (string $p): bool => mb_strlen($p, 'UTF-8') >= 4));
+            if (count($parts) >= 2) {
+                $candidates[] = implode('\s*[\/+\-]\s*', array_map(static fn (string $p): string => preg_quote($p, '/'), $parts));
+            }
+        }
+
+        $result = $nameUpper;
+        foreach ($candidates as $index => $candidate) {
+            $pattern = $index === 0 ? preg_quote($candidate, '/') : $candidate;
+
+            // 1. Remover entre paréntesis: "ATAMEL (ACETAMINOFEN) 500MG" -> "ATAMEL 500MG"
+            $cleaned = preg_replace('/\s*\(\s*' . $pattern . '\s*\)\s*/u', ' ', $result) ?? $result;
+
+            // 2. Remover tras separador explícito: "ATAMEL - ACETAMINOFEN 500MG" -> "ATAMEL 500MG"
+            $cleaned = preg_replace('/\s*[-–\/]\s*' . $pattern . '\b/u', ' ', $cleaned) ?? $cleaned;
+
+            // 3. Remover como frase aislada solo si queda texto alfabético (la marca) antes o después
+            $withoutPlain = preg_replace('/(?<=^|\s)' . $pattern . '(?=$|\s)/u', ' ', $cleaned) ?? $cleaned;
+            $withoutPlain = trim(preg_replace('/\s+/u', ' ', $withoutPlain) ?? '');
+            $alphaLeft = preg_replace('/[^A-ZÑ]/u', '', preg_replace('/\b(?:MG|MCG|UG|ML|CC|UI|MEQ|GR|G|TAB|COMP|CAP|AMP|JBE|SUSP|SOL|CREM|GEL|UNG|GOT|SUP|SOB|FCO|OVU|INJ|SPRAY|X)\b/u', '', $withoutPlain) ?? '') ?? '';
+
+            if (mb_strlen($alphaLeft, 'UTF-8') >= 3) {
+                $result = $withoutPlain;
+            } elseif (trim($cleaned) !== '' && $cleaned !== $result) {
+                $result = trim(preg_replace('/\s+/u', ' ', $cleaned) ?? '');
+            }
+        }
+
+        return $result;
     }
 
     /**
@@ -511,12 +594,32 @@ class ProductNameStandardizationService
 
             $product = $productsById->get((int) $item['id']);
             $originalName = trim((string) $product->name);
-            $proposedName = $this->cleanProposedName((string) ($item['standardized_name'] ?? ''));
             $proposedIngredient = $this->cleanActiveIngredient($item['active_ingredient'] ?? null);
             $extractedLab = isset($item['extracted_laboratory']) && is_string($item['extracted_laboratory'])
                 ? trim($item['extracted_laboratory'])
                 : null;
             $confidence = $this->normalizeConfidence((string) ($item['confidence'] ?? 'low'));
+
+            // Determinar si el producto es genérico o tiene marca comercial
+            $brandName = isset($item['brand_name']) && is_string($item['brand_name'])
+                ? $this->cleanProposedName($item['brand_name'])
+                : '';
+            $isGeneric = isset($item['is_generic'])
+                ? (bool) $item['is_generic']
+                : ($brandName === '' || ($proposedIngredient !== null && $brandName === $proposedIngredient));
+
+            // Ensamblar/limpiar de forma determinista el nombre canónico (SIN tildes, sin lab y sin principio activo si hay marca)
+            $labToStrip = $extractedLab ?: ($product->laboratory_name ? (string) $product->laboratory_name : null);
+            $proposedName = $this->assembleCanonicalName(
+                rawStandardized: (string) ($item['standardized_name'] ?? ''),
+                isGeneric: $isGeneric,
+                brandName: $brandName !== '' ? $brandName : null,
+                activeIngredient: $proposedIngredient,
+                dosage: isset($item['dosage']) && is_string($item['dosage']) ? trim($item['dosage']) : null,
+                form: isset($item['form']) && is_string($item['form']) ? trim($item['form']) : null,
+                packQty: isset($item['pack_qty']) && is_string($item['pack_qty']) ? trim($item['pack_qty']) : null,
+                laboratoryToStrip: $labToStrip
+            );
 
             // Resolver acción sobre el laboratorio (conservar, asignar existente, crear o conflicto)
             $labResolution = $this->laboratoryResolver->resolveAction(
@@ -531,7 +634,9 @@ class ProductNameStandardizationService
                 $proposedName,
                 $product->laboratory_name ? (string) $product->laboratory_name : null,
                 $extractedLab,
-                $labResolution['flag']
+                $labResolution['flag'],
+                $proposedIngredient,
+                $isGeneric
             );
 
             $status = ($confidence === 'high' && empty($flags))
@@ -696,12 +801,15 @@ class ProductNameStandardizationService
                 'updated_at' => now(),
             ];
 
-            // Solo actualizar active_ingredient si el producto no lo tenía o estaba vacío
-            if (
-                ($row->original_active_ingredient === null || trim((string) $row->original_active_ingredient) === '')
-                && !empty($row->proposed_active_ingredient)
-            ) {
-                $updatePayload['active_ingredient'] = (string) $row->proposed_active_ingredient;
+            // Actualizar active_ingredient si estaba vacío o si la versión normalizada mejora/corrige la actual
+            $origNormalizedIng = $this->normalizeActiveIngredient(
+                $row->original_active_ingredient !== null ? (string) $row->original_active_ingredient : null
+            );
+            $propNormalizedIng = $this->normalizeActiveIngredient(
+                $row->proposed_active_ingredient !== null ? (string) $row->proposed_active_ingredient : null
+            );
+            if ($propNormalizedIng !== null && $propNormalizedIng !== '' && $propNormalizedIng !== $origNormalizedIng) {
+                $updatePayload['active_ingredient'] = $propNormalizedIng;
             }
 
             if ($labIdToAssign !== null) {
@@ -849,24 +957,70 @@ class ProductNameStandardizationService
         return $rows->count();
     }
 
+    private ?string $lastAiError = null;
+
     /**
-     * Ejecutar llamada a Gemini 2.5 Flash con reintentos y backoff exponencial ante 429/503.
+     * Retornar el último error ocurrido en la llamada a Gemini (para diagnóstico en UI/Job).
+     */
+    public function getLastAiError(): ?string
+    {
+        return $this->lastAiError;
+    }
+
+    /**
+     * Ejecutar llamada a Gemini 2.5 Flash con Structured Outputs, thinkingBudget=0 y backoff ante 429/503.
      *
      * @param array<int, array<string, mixed>> $productsPayload
      * @return array<int, array<string, mixed>>|null
      */
     private function callGeminiWithBackoff(array $productsPayload, string $apiKey): ?array
     {
+        $this->lastAiError = null;
         $prompt = $this->buildPrompt($productsPayload);
         $backoffDelays = [5, 15, 45];
         $maxAttempts = count($backoffDelays);
+        $useThinkingConfig = true;
+
+        $responseSchema = [
+            'type' => 'ARRAY',
+            'items' => [
+                'type' => 'OBJECT',
+                'properties' => [
+                    'id' => ['type' => 'INTEGER'],
+                    'is_generic' => ['type' => 'BOOLEAN'],
+                    'brand_name' => ['type' => 'STRING', 'nullable' => true],
+                    'active_ingredient' => ['type' => 'STRING', 'nullable' => true],
+                    'dosage' => ['type' => 'STRING', 'nullable' => true],
+                    'form' => ['type' => 'STRING', 'nullable' => true],
+                    'pack_qty' => ['type' => 'STRING', 'nullable' => true],
+                    'standardized_name' => ['type' => 'STRING'],
+                    'extracted_laboratory' => ['type' => 'STRING', 'nullable' => true],
+                    'confidence' => ['type' => 'STRING', 'enum' => ['high', 'medium', 'low']],
+                ],
+                'required' => [
+                    'id',
+                    'is_generic',
+                    'standardized_name',
+                    'confidence',
+                ],
+            ],
+        ];
 
         for ($attempt = 0; $attempt < $maxAttempts; $attempt++) {
             try {
+                $generationConfig = [
+                    'temperature' => 0,
+                    'responseMimeType' => 'application/json',
+                    'responseSchema' => $responseSchema,
+                ];
+                if ($useThinkingConfig) {
+                    $generationConfig['thinkingConfig'] = ['thinkingBudget' => 0];
+                }
+
                 $response = Http::withHeaders([
                     'x-goog-api-key' => $apiKey,
                     'Content-Type' => 'application/json',
-                ])->timeout(60)->post(
+                ])->timeout(90)->post(
                     "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}",
                     [
                         'contents' => [
@@ -876,10 +1030,7 @@ class ProductNameStandardizationService
                                 ],
                             ],
                         ],
-                        'generationConfig' => [
-                            'temperature' => 0,
-                            'responseMimeType' => 'application/json',
-                        ],
+                        'generationConfig' => $generationConfig,
                     ]
                 );
 
@@ -892,20 +1043,28 @@ class ProductNameStandardizationService
                         return $decoded;
                     }
 
+                    $this->lastAiError = 'Respuesta JSON inválida devuelta por Gemini.';
                     Log::warning('ProductNameStandardizationService: respuesta JSON inválida de Gemini.', [
                         'sample' => mb_substr($cleanedJson, 0, 500),
                     ]);
+                } elseif ($response->status() === 400 && $useThinkingConfig) {
+                    // Fallback si la versión del modelo/endpoint rechaza thinkingConfig
+                    $useThinkingConfig = false;
+                    continue;
                 } elseif (in_array($response->status(), [429, 503], true)) {
+                    $this->lastAiError = "Límite o sobrecarga temporal de Gemini (HTTP {$response->status()}).";
                     $retryAfter = (int) ($response->header('Retry-After') ?: $backoffDelays[$attempt]);
                     sleep(max(1, min($retryAfter, 60)));
                     continue;
                 } else {
+                    $this->lastAiError = "Error HTTP {$response->status()} de Gemini.";
                     Log::error('ProductNameStandardizationService: error HTTP de Gemini.', [
                         'status' => $response->status(),
                         'body' => mb_substr($response->body(), 0, 500),
                     ]);
                 }
             } catch (\Throwable $e) {
+                $this->lastAiError = 'Excepción llamando a Gemini: ' . $e->getMessage();
                 Log::warning('ProductNameStandardizationService: excepción llamando a Gemini.', [
                     'attempt' => $attempt + 1,
                     'message' => $e->getMessage(),
@@ -921,7 +1080,7 @@ class ProductNameStandardizationService
     }
 
     /**
-     * Construir el prompt canónico con glosario cerrado y reglas anti-alucinación.
+     * Construir el prompt canónico con separación estricta Marca vs Genérico, SIN TILDES y glosario cerrado.
      *
      * @param array<int, array<string, mixed>> $productsPayload
      */
@@ -932,36 +1091,131 @@ class ProductNameStandardizationService
 
         return <<<PROMPT
 Actúa como un Farmacéutico Experto en estandarización de catálogos ERP en Venezuela.
-Debes normalizar cada producto al formato canónico exacto:
+Debes descomponer y normalizar cada producto al formato canónico exacto del ERP.
 
-PLANTILLAS:
-- Sólidos orales: [NOMBRE] [DOSIS] [FORMA] X [CANTIDAD]
-  Ejemplo: "DICLOFENAC POTASICO 50 MG TAB X10 GENVEN" -> "DICLOFENAC POTÁSICO 50MG TAB X 10"
-- Líquidos/suspensiones/gotas: [NOMBRE] [CONCENTRACIÓN] [FORMA] X [VOLUMEN]
-  Ejemplo: "AMOXICILINA 250MG/5ML SUSPENSION 60 ML CALOX" -> "AMOXICILINA 250MG/5ML SUSP X 60ML"
-- Tópicos: [NOMBRE] [CONCENTRACIÓN] [FORMA] X [PESO]
-  Ejemplo: "BETAMETASONA 0.05% CREMA 15 GR" -> "BETAMETASONA 0.05% CREM X 15G"
+PLANTILLAS DE "standardized_name":
+- Sólidos orales: [BASE] [DOSIS] [FORMA] X [CANTIDAD]
+- Líquidos/suspensiones/gotas: [BASE] [CONCENTRACION] [FORMA] X [VOLUMEN]
+- Tópicos: [BASE] [CONCENTRACION] [FORMA] X [PESO]
 - Misceláneos/insumos: [MARCA/PRODUCTO] [VARIANTE/TALLA] X [CANTIDAD/CONTENIDO]
 
-REGLAS OBLIGATORIAS:
-1. PROHIBIDO incluir el nombre o abreviatura del laboratorio fabricante dentro de "standardized_name".
-2. Si el nombre original contiene un laboratorio (ej: GENVEN, OFTALMI, CALOX, ELTER, MK, LA SANTÉ, LAB. X, o el indicado en "detected_lab_hint" / "current_laboratory"), EXTRAELO y devuélvelo en "extracted_laboratory" (sin C.A., S.A., LAB.). Si no hay laboratorio en el nombre original, devuelve null.
-3. Usa MAYÚSCULAS con tildes españolas correctas en "standardized_name".
-4. En "active_ingredient", devuelve el principio activo en MAYÚSCULAS SIN tildes (ej: "DICLOFENAC POTASICO"), o null si no aplica (misceláneos/cosméticos).
-5. Usa unidades pegadas al número (50MG, 500MG, 60ML, 15G, 250MG/5ML) y separador "X " con espacios (X 10, X 30, X 60ML).
-6. Usa únicamente formas farmacéuticas del glosario cerrado: {$forms}.
-7. ANTI-ALUCINACIÓN: PROHIBIDO inventar dosis, concentraciones, formas o cantidades (X N) que no estén presentes en los datos del producto. Si el producto es ambiguo o está truncado, marca "confidence" como "medium" o "low".
+REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
+1. SIEMPRE EN MAYUSCULAS Y SIN TILDES (A, E, I, O, U sin acentos; conservar Ñ). Ejemplo: "ACIDO", "POTASICO", "SOLUCION", "PEDIATRICO".
+2. SEPARACION MARCA COMERCIAL VS PRINCIPIO ACTIVO (CRITICO):
+   - Si el producto tiene MARCA COMERCIAL (ej: ATAMEL, COZAAR, BRUGESIC, AUGMENTIN, BREXIN, DOL, TERAGRIP, TACHIPIRIN, LOSEC):
+     * "is_generic" = false
+     * "brand_name" = SOLO la marca comercial (y su variante comercial como FORTE, PLUS, PEDIATRICO, RETARD, DUO, XR).
+     * "active_ingredient" = principio activo limpio en MAYUSCULAS SIN TILDES (sin dosis ni forma).
+     * PROHIBIDO incluir el principio activo dentro de "standardized_name" ni entre paréntesis ni pegado a la marca.
+   - Si el producto es GENERICO (no tiene marca comercial, se vende por el nombre del principio activo):
+     * "is_generic" = true
+     * "brand_name" = null
+     * "active_ingredient" = principio activo limpio en MAYUSCULAS SIN TILDES.
+     * En "standardized_name", la [BASE] SÍ es el principio activo.
+   - Si es misceláneo, cosmético, higiene o insumo médico sin principio activo farmacológico:
+     * "is_generic" = false, "active_ingredient" = null, "brand_name" = marca/nombre comercial limpio.
+3. PROHIBIDO incluir el nombre o abreviatura del laboratorio fabricante dentro de "standardized_name" ni en "brand_name".
+   - Si el texto contiene laboratorio (ej: GENVEN, OFTALMI, CALOX, ELTER, MK, LA SANTE, LETI, VALMORCA, MEYER, BIOFARMA, LAB. X, o "detected_lab_hint" / "current_laboratory"), extraerlo en "extracted_laboratory" (sin C.A., S.A., LAB.). Si no hay laboratorio en el texto, devolver null.
+4. FORMATO Y ESPACIADO:
+   - Unidades pegadas al número: 50MG, 500MG, 60ML, 15G, 0.05%, 250MG/5ML, 875/125MG.
+   - Separar siempre dosis y forma con un espacio: "500MG TAB", NUNCA "500MGTAB".
+   - Separador de cantidad siempre "X " con espacio: "X 10", "X 30", "X 60ML", "X 15G".
+   - Usar únicamente formas del glosario cerrado en "form" y en "standardized_name": {$forms}.
+   - Sin paréntesis innecesarios, sin guiones sueltos, sin fechas de vencimiento (FV/EXP).
+5. ANTI-ALUCINACION: PROHIBIDO inventar dosis, concentraciones, formas o cantidades (X N) que no estén presentes en los datos del producto. Si falta un dato, omite esa parte y devuelve null en ese campo atómico. Si el texto es ambiguo o truncado, marca "confidence" como "medium" o "low".
+
+EJEMPLOS EXACTOS (SEGUIR ESTE ESTANDAR):
+- Entrada: "ATAMEL (ACETAMINOFEN) 500 MG TABLETAS X10 PFIZER"
+  Salida: {"id":1,"is_generic":false,"brand_name":"ATAMEL","active_ingredient":"ACETAMINOFEN","dosage":"500MG","form":"TAB","pack_qty":"10","standardized_name":"ATAMEL 500MG TAB X 10","extracted_laboratory":"PFIZER","confidence":"high"}
+- Entrada: "BRUGESIC IBUPROFENO 400MGTAB X20"
+  Salida: {"id":2,"is_generic":false,"brand_name":"BRUGESIC","active_ingredient":"IBUPROFENO","dosage":"400MG","form":"TAB","pack_qty":"20","standardized_name":"BRUGESIC 400MG TAB X 20","extracted_laboratory":null,"confidence":"high"}
+- Entrada: "COZAAR LOSARTAN POTASICO 50MG COMP X 30"
+  Salida: {"id":3,"is_generic":false,"brand_name":"COZAAR","active_ingredient":"LOSARTAN POTASICO","dosage":"50MG","form":"COMP","pack_qty":"30","standardized_name":"COZAAR 50MG COMP X 30","extracted_laboratory":null,"confidence":"high"}
+- Entrada: "LOSARTAN POTÁSICO 50 MG TAB X30 GENVEN"
+  Salida: {"id":4,"is_generic":true,"brand_name":null,"active_ingredient":"LOSARTAN POTASICO","dosage":"50MG","form":"TAB","pack_qty":"30","standardized_name":"LOSARTAN POTASICO 50MG TAB X 30","extracted_laboratory":"GENVEN","confidence":"high"}
+- Entrada: "AUGMENTIN AMOXICILINA/ACIDO CLAVULANICO 875/125MG TAB X 14 GSK"
+  Salida: {"id":5,"is_generic":false,"brand_name":"AUGMENTIN","active_ingredient":"AMOXICILINA / ACIDO CLAVULANICO","dosage":"875/125MG","form":"TAB","pack_qty":"14","standardized_name":"AUGMENTIN 875/125MG TAB X 14","extracted_laboratory":"GSK","confidence":"high"}
+- Entrada: "AMOXICILINA 250MG/5ML SUSPENSION 60 ML CALOX"
+  Salida: {"id":6,"is_generic":true,"brand_name":null,"active_ingredient":"AMOXICILINA","dosage":"250MG/5ML","form":"SUSP","pack_qty":"60ML","standardized_name":"AMOXICILINA 250MG/5ML SUSP X 60ML","extracted_laboratory":"CALOX","confidence":"high"}
+- Entrada: "BETAMETASONA 0,05% CREMA 15 GR"
+  Salida: {"id":7,"is_generic":true,"brand_name":null,"active_ingredient":"BETAMETASONA","dosage":"0.05%","form":"CREM","pack_qty":"15G","standardized_name":"BETAMETASONA 0.05% CREM X 15G","extracted_laboratory":null,"confidence":"high"}
 
 PRODUCTOS A PROCESAR:
 {$jsonPayload}
 
-RESPUESTA: Devuelve ÚNICAMENTE un arreglo JSON válido (sin markdown, sin texto adicional), un objeto por producto con estas claves exactas:
-[{"id": 1, "standardized_name": "...", "active_ingredient": "...", "extracted_laboratory": null, "confidence": "high"}]
+RESPUESTA: Devuelve ÚNICAMENTE el arreglo JSON conforme al esquema.
 PROMPT;
     }
 
     /**
-     * Ejecutar validaciones deterministas post-IA (cero laboratorios, números intactos, anti-invención).
+     * Ensamblar y normalizar de forma determinista el nombre canónico a partir de los campos
+     * devueltos por la IA, garantizando ausencia de tildes, laboratorios, tokens pegados y
+     * remoción obligatoria del principio activo cuando el producto tiene marca comercial.
+     */
+    private function assembleCanonicalName(
+        string $rawStandardized,
+        bool $isGeneric,
+        ?string $brandName,
+        ?string $activeIngredient,
+        ?string $dosage,
+        ?string $form,
+        ?string $packQty,
+        ?string $laboratoryToStrip
+    ): string {
+        $ingredientToStrip = (!$isGeneric && $brandName !== null && $activeIngredient !== null)
+            ? $activeIngredient
+            : null;
+
+        // Intentar ensamblar desde componentes atómicos si tenemos base clara
+        $base = $isGeneric ? $activeIngredient : $brandName;
+        $candidate = '';
+
+        if ($base !== null && trim($base) !== '') {
+            $cleanBase = $this->normalizeDeterministic($base, $laboratoryToStrip, $ingredientToStrip);
+            $parts = [$cleanBase];
+
+            if ($dosage !== null && trim($dosage) !== '') {
+                $cleanDosage = $this->normalizeDeterministic($dosage);
+                if ($cleanDosage !== '' && !str_contains($cleanBase, $cleanDosage)) {
+                    $parts[] = $cleanDosage;
+                }
+            }
+
+            if ($form !== null && trim($form) !== '') {
+                $cleanForm = $this->normalizeDeterministic($form);
+                if ($cleanForm !== '' && !preg_match('/\b' . preg_quote($cleanForm, '/') . '\b/u', implode(' ', $parts))) {
+                    $parts[] = $cleanForm;
+                }
+            }
+
+            if ($packQty !== null && trim($packQty) !== '') {
+                $cleanPack = $this->stripAccentsUpper(trim($packQty));
+                $cleanPack = preg_replace('/^X\s*/u', '', $cleanPack) ?? $cleanPack;
+                $cleanPack = preg_replace('/(\d+(?:\.\d+)?)\s*(ML|G|GR|CC|UNI|TAB|CAP|COMP|SOB|AMP)\b/u', '$1$2', $cleanPack) ?? $cleanPack;
+                $cleanPack = preg_replace('/(\d+(?:\.\d+)?)GR\b/u', '$1G', $cleanPack) ?? $cleanPack;
+                if ($cleanPack !== '') {
+                    $parts[] = 'X ' . $cleanPack;
+                }
+            }
+
+            $assembled = trim(implode(' ', array_filter($parts)));
+            if ($assembled !== '') {
+                $candidate = $assembled;
+            }
+        }
+
+        // Si no se pudo ensamblar desde atómicos o la IA dio más detalle válido (ej. misceláneo sin dosificación), usar rawStandardized normalizado
+        if ($candidate === '' || ($dosage === null && $form === null && $packQty === null && trim($rawStandardized) !== '')) {
+            $candidate = trim($rawStandardized) !== '' ? $rawStandardized : $candidate;
+        }
+
+        $final = $this->normalizeDeterministic($candidate, $laboratoryToStrip, $ingredientToStrip);
+        return $this->stripAccentsUpper($final);
+    }
+
+    /**
+     * Ejecutar validaciones deterministas post-IA (cero laboratorios, cero tildes,
+     * cero principio activo en marca comercial, cero tokens pegados, números intactos, anti-invención).
      *
      * @return array<int, string>
      */
@@ -970,7 +1224,9 @@ PROMPT;
         string $proposedName,
         ?string $currentLabName,
         ?string $extractedLab,
-        ?string $labFlag
+        ?string $labFlag,
+        ?string $proposedIngredient = null,
+        bool $isGeneric = true
     ): array {
         $flags = [];
 
@@ -984,9 +1240,28 @@ PROMPT;
         }
 
         // Regla 0: Detectar nombres basura, solo numéricos o demasiado cortos (ej. "01")
-        $alphaNum = preg_replace('/[^A-ZÁÉÍÓÚÑ0-9]/u', '', $proposedName) ?? '';
+        $alphaNum = preg_replace('/[^A-ZÑ0-9]/u', '', $proposedName) ?? '';
         if (mb_strlen($alphaNum, 'UTF-8') < 3 || preg_match('/^\d+$/', $alphaNum) === 1) {
             $flags[] = 'invalid_short_name';
+        }
+
+        // Regla 0b: Detectar tildes residuales
+        if (preg_match('/[ÁÉÍÓÚÜÀÈÌÒÙáéíóúü]/u', $proposedName) === 1) {
+            $flags[] = 'contains_accents';
+        }
+
+        // Regla 0c: Detectar tokens pegados sin espacio (ej. 500MGTAB, 100MLJBE)
+        if (preg_match('/\d+(?:MG|MCG|UG|ML|CC|UI|G)(?:TAB|CAP|COMP|AMP|JBE|SUSP|SOL|CREM|GEL|UNG|GOT|SOB|FCO|OVU)/u', $proposedName) === 1) {
+            $flags[] = 'glued_tokens';
+        }
+
+        // Regla 0d: Detectar principio activo aún presente dentro de un nombre comercial (no genérico)
+        if (!$isGeneric && $proposedIngredient !== null && mb_strlen($proposedIngredient, 'UTF-8') >= 4) {
+            $normProp = ' ' . $this->stripAccentsUpper($proposedName) . ' ';
+            $normIng = $this->stripAccentsUpper($proposedIngredient);
+            if (str_contains($normProp, ' ' . $normIng . ' ') || str_contains($normProp, '(' . $normIng . ')')) {
+                $flags[] = 'contains_active_ingredient';
+            }
         }
 
         // Regla 1: Ningún laboratorio debe permanecer dentro de proposed_name
@@ -1057,12 +1332,12 @@ PROMPT;
     }
 
     /**
-     * Limpiar formato básico del nombre propuesto.
+     * Limpiar formato básico del nombre propuesto (siempre mayúsculas sin tildes).
      */
     private function cleanProposedName(string $name): string
     {
         $clean = preg_replace('/\s+/u', ' ', trim($name)) ?? trim($name);
-        return mb_strtoupper($clean, 'UTF-8');
+        return $this->stripAccentsUpper($clean);
     }
 
     /**
@@ -1213,10 +1488,23 @@ PROMPT;
             $originalName = trim((string) $product->name);
             $currentLab = $product->laboratory_name ? (string) $product->laboratory_name : null;
             $detectedLab = $this->laboratoryResolver->findLaboratoryInText($originalName, $currentLab);
-            $proposedName = $this->normalizeDeterministic($originalName, $detectedLab ?? $currentLab);
             $proposedIngredient = $this->normalizeActiveIngredient(
                 $product->active_ingredient ? (string) $product->active_ingredient : null
             );
+
+            // Determinar heurísticamente si es producto de marca con principio activo incrustado (ej. "ATAMEL (ACETAMINOFEN) 500MG")
+            $isGeneric = true;
+            $ingredientToStrip = null;
+            if ($proposedIngredient !== null && mb_strlen($proposedIngredient, 'UTF-8') >= 4) {
+                $upperOrig = $this->stripAccentsUpper($originalName);
+                $startsWithIngredient = str_starts_with($upperOrig, $proposedIngredient);
+                if (!$startsWithIngredient && str_contains($upperOrig, $proposedIngredient)) {
+                    $isGeneric = false;
+                    $ingredientToStrip = $proposedIngredient;
+                }
+            }
+
+            $proposedName = $this->normalizeDeterministic($originalName, $detectedLab ?? $currentLab, $ingredientToStrip);
 
             $labResolution = $this->laboratoryResolver->resolveAction(
                 $product->laboratory_id !== null ? (int) $product->laboratory_id : null,
@@ -1229,7 +1517,9 @@ PROMPT;
                 $proposedName,
                 $currentLab,
                 $detectedLab,
-                $labResolution['flag']
+                $labResolution['flag'],
+                $proposedIngredient,
+                $isGeneric
             );
 
             $status = empty($flags)
@@ -1320,7 +1610,8 @@ PROMPT;
 
             $origIngredient = $row['original_active_ingredient'] !== null ? trim((string) $row['original_active_ingredient']) : null;
             $propIngredient = $row['proposed_active_ingredient'] !== null ? trim((string) $row['proposed_active_ingredient']) : null;
-            if (($origIngredient === null || $origIngredient === '') && $propIngredient !== null && $propIngredient !== '') {
+            $origIngredientNorm = $this->normalizeActiveIngredient($origIngredient);
+            if ($propIngredient !== null && $propIngredient !== '' && $propIngredient !== $origIngredientNorm) {
                 $previous['active_ingredient'] = $origIngredient;
                 $proposed['active_ingredient'] = $propIngredient;
             }
@@ -1425,17 +1716,28 @@ PROMPT;
 
         $state = \Illuminate\Support\Facades\Cache::get(self::NAME_SYNC_STATE_CACHE_KEY, []);
         $cachedStatus = (string) ($state['status'] ?? 'idle');
+        $isStale = $this->isRunStateStale($state);
         $cycleCompleted = $pendingToAnalyze === 0;
 
         $runtimeStatus = match (true) {
+            $isStale => 'failed',
             $cachedStatus === 'running' || $cachedStatus === 'queued' => $cachedStatus,
             $cachedStatus === 'failed' => 'failed',
             $cycleCompleted => 'cycle_completed',
             default => 'idle',
         };
 
+        $lastError = $state['last_error'] ?? null;
+        if ($isStale && empty($lastError)) {
+            $lastError = 'El lote anterior superó el tiempo máximo de ejecución y quedó interrumpido. Puedes reanudar o destrabar.';
+        }
+
         return [
             'runtime_status' => $runtimeStatus,
+            'is_stale' => $isStale,
+            'continuous' => (bool) ($state['continuous'] ?? false),
+            'stop_requested' => $this->isStopRequested(),
+            'queue_connection' => (string) config('queue.default', 'sync'),
             'cycle_completed' => $cycleCompleted,
             'total_products' => $totalProducts,
             'locked_count' => $lockedCount,
@@ -1446,7 +1748,65 @@ PROMPT;
             'started_at' => $state['started_at'] ?? null,
             'finished_at' => $state['finished_at'] ?? null,
             'last_run_stats' => $state['last_run_stats'] ?? null,
-            'last_error' => $state['last_error'] ?? null,
+            'last_error' => $lastError,
         ];
+    }
+
+    /**
+     * Determina si un estado en ejecución/encolado quedó colgado más allá de STALE_LOCK_MINUTES.
+     *
+     * @param array<string, mixed> $state
+     */
+    public function isRunStateStale(array $state): bool
+    {
+        $status = (string) ($state['status'] ?? 'idle');
+        if (!in_array($status, ['running', 'queued'], true)) {
+            return false;
+        }
+
+        $heartbeat = $state['heartbeat_at'] ?? $state['started_at'] ?? null;
+        if (!is_string($heartbeat) || trim($heartbeat) === '') {
+            return true;
+        }
+
+        try {
+            return \Illuminate\Support\Carbon::parse($heartbeat)
+                ->addMinutes(self::STALE_LOCK_MINUTES)
+                ->isPast();
+        } catch (\Throwable) {
+            return true;
+        }
+    }
+
+    /**
+     * Solicita detener la ejecución continua y libera un estado bloqueado/colgado si aplica.
+     */
+    public function stopOrResetRunState(): void
+    {
+        \Illuminate\Support\Facades\Cache::put(self::NAME_SYNC_STOP_CACHE_KEY, true, now()->addHours(2));
+
+        $state = \Illuminate\Support\Facades\Cache::get(self::NAME_SYNC_STATE_CACHE_KEY, []);
+        $state['status'] = 'idle';
+        $state['continuous'] = false;
+        $state['finished_at'] = now()->toIso8601String();
+        $state['last_error'] = null;
+
+        \Illuminate\Support\Facades\Cache::put(self::NAME_SYNC_STATE_CACHE_KEY, $state, now()->addDays(7));
+    }
+
+    /**
+     * Limpia la bandera de detención al iniciar un nuevo lote.
+     */
+    public function clearStopRequest(): void
+    {
+        \Illuminate\Support\Facades\Cache::forget(self::NAME_SYNC_STOP_CACHE_KEY);
+    }
+
+    /**
+     * Indica si el usuario solicitó detener la corrida continua.
+     */
+    public function isStopRequested(): bool
+    {
+        return (bool) \Illuminate\Support\Facades\Cache::get(self::NAME_SYNC_STOP_CACHE_KEY, false);
     }
 }

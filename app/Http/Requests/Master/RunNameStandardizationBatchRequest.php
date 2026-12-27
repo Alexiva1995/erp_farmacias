@@ -20,8 +20,9 @@ class RunNameStandardizationBatchRequest extends FormRequest
     {
         return [
             'limit' => ['sometimes', 'integer', 'min:10', 'max:200'],
-            'batch_size' => ['sometimes', 'integer', 'min:10', 'max:50'],
+            'batch_size' => ['sometimes', 'integer', 'min:10', 'max:30'],
             'mode' => ['sometimes', 'string', 'in:ai,deterministic'],
+            'continuous' => ['sometimes', 'boolean'],
         ];
     }
 }

@@ -104,7 +104,10 @@ class MasterNormalizationController extends Controller
     public function runNameBatch(RunNameStandardizationBatchRequest $request): JsonResponse
     {
         $state = Cache::get(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY, []);
-        if (in_array($state['status'] ?? 'idle', ['queued', 'running'], true)) {
+        $isActive = in_array($state['status'] ?? 'idle', ['queued', 'running'], true)
+            && !$this->nameStandardizationService->isRunStateStale($state);
+
+        if ($isActive) {
             return response()->json([
                 'success' => false,
                 'message' => 'Ya hay un lote de normalización de nombres en ejecución.',
@@ -112,21 +115,47 @@ class MasterNormalizationController extends Controller
         }
 
         $limit = (int) ($request->validated('limit') ?? 60);
-        $batchSize = (int) ($request->validated('batch_size') ?? 30);
+        $batchSize = (int) ($request->validated('batch_size') ?? 20);
         $mode = (string) ($request->validated('mode') ?? 'ai');
+        $continuous = (bool) ($request->validated('continuous') ?? false);
 
-        Cache::forever(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY, array_merge($state, [
+        $this->nameStandardizationService->clearStopRequest();
+
+        $nowIso = now()->toIso8601String();
+        Cache::put(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY, array_merge($state, [
             'status' => 'queued',
-            'started_at' => now()->toIso8601String(),
+            'continuous' => $continuous,
+            'started_at' => $nowIso,
+            'heartbeat_at' => $nowIso,
             'finished_at' => null,
             'last_error' => null,
-        ]));
+        ]), now()->addDays(7));
 
-        StandardizeMasterNamesJob::dispatch($limit, $batchSize, $mode);
+        StandardizeMasterNamesJob::dispatch($limit, $batchSize, $mode, $continuous);
+
+        $isSync = config('queue.default', 'sync') === 'sync';
+        $message = $isSync
+            ? "Lote de normalización ({$limit} productos) procesado."
+            : ($continuous
+                ? "Normalización continua iniciada en lotes de {$limit} productos."
+                : "Lote de normalización ({$limit} productos) encolado. Las propuestas aparecerán en Solicitudes de Cambio.");
 
         return response()->json([
             'success' => true,
-            'message' => "Lote de normalización ({$limit} productos) encolado. Las propuestas aparecerán en Solicitudes de Cambio.",
+            'message' => $message,
         ], 202);
+    }
+
+    /**
+     * Detiene una corrida continua de normalización de nombres o libera un estado bloqueado.
+     */
+    public function stopNameBatch(): JsonResponse
+    {
+        $this->nameStandardizationService->stopOrResetRunState();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Normalización detenida y estado liberado correctamente.',
+        ]);
     }
 }

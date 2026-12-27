@@ -14,7 +14,7 @@ class StandardizeMasterNamesCommand extends Command
      * @var string
      */
     protected $signature = 'products:standardize-master-names
-                            {--batch=30 : Cantidad de productos por petición a la API de Gemini}
+                            {--batch=20 : Cantidad de productos por petición a la API de Gemini}
                             {--limit=100 : Máximo de productos a procesar en esta corrida}
                             {--sleep=3 : Segundos de pausa entre lotes para evitar saturar la API}
                             {--exclude-tenant= : ID, BD o dominio del tenant a excluir (ej: victoriadoreshop.com)}
@@ -78,13 +78,16 @@ class StandardizeMasterNamesCommand extends Command
             return self::SUCCESS;
         }
 
+        $startedAt = now()->toIso8601String();
         if (!$dryRun) {
-            \Illuminate\Support\Facades\Cache::forever(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY, [
+            \Illuminate\Support\Facades\Cache::put(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY, [
                 'status' => 'running',
-                'started_at' => now()->toIso8601String(),
+                'continuous' => false,
+                'started_at' => $startedAt,
+                'heartbeat_at' => $startedAt,
                 'finished_at' => null,
                 'last_error' => null,
-            ]);
+            ], now()->addDays(7));
         }
 
         $this->info("Productos pendientes seleccionados: {$products->count()}");
@@ -96,14 +99,27 @@ class StandardizeMasterNamesCommand extends Command
         $needsReview = 0;
         $requestsCreated = 0;
         $consecutiveFailures = 0;
+        $lastError = null;
 
         foreach ($chunks as $index => $chunk) {
             $chunkNum = $index + 1;
             $this->line("Procesando lote {$chunkNum}/{$totalChunks} ({$chunk->count()} productos)...");
 
+            if (!$dryRun) {
+                \Illuminate\Support\Facades\Cache::put(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY, [
+                    'status' => 'running',
+                    'continuous' => false,
+                    'started_at' => $startedAt,
+                    'heartbeat_at' => now()->toIso8601String(),
+                    'finished_at' => null,
+                    'last_error' => $lastError,
+                ], now()->addDays(7));
+            }
+
             $results = $service->processBatch($chunk->values(), $apiKey, $batchId, $connection);
             if (empty($results)) {
                 $consecutiveFailures++;
+                $lastError = $service->getLastAiError() ?: "El lote {$chunkNum} no devolvió resultados válidos.";
                 $this->warn("El lote {$chunkNum} no devolvió resultados válidos (fallo consecutivo {$consecutiveFailures}/3).");
 
                 if ($consecutiveFailures >= 3) {
@@ -160,9 +176,11 @@ class StandardizeMasterNamesCommand extends Command
         $this->info("Finalizado. Procesados: {$processed} | Aprobados: {$approved} | Requiere revisión: {$needsReview} | Solicitudes creadas: {$requestsCreated}");
 
         if (!$dryRun) {
-            \Illuminate\Support\Facades\Cache::forever(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY, [
-                'status' => 'idle',
-                'started_at' => \Illuminate\Support\Facades\Cache::get(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY . '.started_at') ?? now()->toIso8601String(),
+            \Illuminate\Support\Facades\Cache::put(ProductNameStandardizationService::NAME_SYNC_STATE_CACHE_KEY, [
+                'status' => ($processed === 0 && $lastError !== null) ? 'failed' : 'idle',
+                'continuous' => false,
+                'started_at' => $startedAt,
+                'heartbeat_at' => now()->toIso8601String(),
                 'finished_at' => now()->toIso8601String(),
                 'last_run_stats' => [
                     'processed' => $processed,
@@ -170,8 +188,8 @@ class StandardizeMasterNamesCommand extends Command
                     'needs_review' => $needsReview,
                     'requests_created' => $requestsCreated,
                 ],
-                'last_error' => null,
-            ]);
+                'last_error' => $lastError,
+            ], now()->addDays(7));
             $this->renderSummary($service, $connection);
         }
 

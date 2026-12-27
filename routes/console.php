@@ -57,7 +57,7 @@ Schedule::command('products:sync-farmatodo-images --limit=50')
     ->everyTenMinutes()
     ->withoutOverlapping()
     ->runInBackground();
-Schedule::command('products:standardize-master-names --batch=30 --limit=60')
+Schedule::command('products:standardize-master-names --batch=20 --limit=60')
     ->everyThirtyMinutes()
     ->withoutOverlapping()
     ->runInBackground();
