@@ -18,10 +18,9 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['update:modelValue', 'open-payout', 'generated'])
+const emit = defineEmits(['update:modelValue', 'open-payout'])
 
 const isLoading = ref(false)
-const isGenerating = ref(false)
 const items = ref([])
 const totalItems = ref(0)
 const page = ref(1)
@@ -115,44 +114,6 @@ const onTableOptions = (options) => {
   fetchPending()
 }
 
-const isRecalculating = ref(false)
-
-const generateForSeller = async (recalculate = false) => {
-  if (!props.seller?.id) return
-  if (recalculate) {
-    isRecalculating.value = true
-  } else {
-    isGenerating.value = true
-  }
-  try {
-    const { data } = await axios.post('/central/saas/sellers/commissions/generate-pending', {
-      seller_id: props.seller.id,
-      recalculate,
-    })
-    const created = Number(data?.data?.commissions_created ?? 0)
-    const updated = Number(data?.data?.commissions_updated ?? 0)
-    const amount = Number(data?.data?.total_generated_usd ?? 0)
-    if (recalculate) {
-      if (updated > 0 || created > 0) {
-        toast.success(`Corregidas ${updated} y generadas ${created} comisiones pendientes.`)
-      } else {
-        toast.info('Las comisiones ya tienen los montos y conceptos correctos.')
-      }
-    } else if (created > 0) {
-      toast.success(`Se generaron ${created} comisiones pendientes (${formatUsd(amount)}).`)
-    } else {
-      toast.info('No había comisiones nuevas pendientes por generar.')
-    }
-    await fetchPending(true)
-    emit('generated')
-  } catch (error) {
-    toast.error(error?.response?.data?.message || 'No se pudieron procesar las comisiones pendientes.')
-  } finally {
-    isGenerating.value = false
-    isRecalculating.value = false
-  }
-}
-
 const close = () => {
   emit('update:modelValue', false)
 }
@@ -177,25 +138,54 @@ watch(
 <template>
   <VDialog
     :model-value="modelValue"
-    max-width="880"
+    max-width="920px"
     scrollable
+    content-class="d-flex"
     :fullscreen="$vuetify.display.xs"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="rounded-lg">
-      <VCardTitle class="pa-4 d-flex align-center justify-space-between">
-        <div>
-          <div class="d-flex align-center ga-2">
-            <VIcon icon="tabler-wallet" color="primary" />
-            <span class="text-h6 font-weight-bold">
+    <VCard
+      :class="[$vuetify.display.xs ? 'rounded-0 d-flex flex-column h-100' : 'detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column']"
+      :style="$vuetify.display.xs ? undefined : 'max-block-size: 92vh;'"
+    >
+      <!-- Cabecera estilo modal de producto/inventario -->
+      <VCardTitle class="pa-0 flex-shrink-0">
+        <div :class="[$vuetify.display.xs ? 'pa-2' : 'py-3 px-5', 'header-gradient d-flex align-center shadow-sm']">
+          <VAvatar
+            color="white"
+            variant="flat"
+            :size="$vuetify.display.xs ? 34 : 40"
+            class="me-3 elevation-1 rounded-lg"
+          >
+            <VIcon
+              icon="tabler-wallet"
+              :size="$vuetify.display.xs ? 20 : 24"
+              class="modal-avatar-icon"
+            />
+          </VAvatar>
+          <div class="d-flex flex-column leading-none">
+            <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
               Por Cobrar — {{ seller?.name }}
-            </span>
+            </h2>
+            <div class="d-flex align-center gap-2 mt-1">
+              <span
+                class="text-white opacity-75 uppercase font-weight-bold"
+                style="font-size: 0.65rem; letter-spacing: 0.05em;"
+              >
+                Desglose de comisiones pendientes por liquidar · Cierre mensual día 5 de cada mes
+              </span>
+            </div>
           </div>
-          <div class="text-caption text-medium-emphasis">
-            Desglose de comisiones pendientes por liquidar · Cierre mensual día 5 de cada mes
-          </div>
+          <VSpacer />
+          <VBtn
+            icon="tabler-x"
+            variant="tonal"
+            color="white"
+            size="small"
+            class="rounded-lg"
+            @click="close"
+          />
         </div>
-        <VBtn icon="tabler-x" variant="text" size="small" @click="close" />
       </VCardTitle>
 
       <VDivider />
@@ -283,20 +273,9 @@ watch(
               <div class="text-subtitle-2 font-weight-medium mb-1">
                 Sin comisiones pendientes por liquidar
               </div>
-              <div class="text-caption text-medium-emphasis mb-3">
-                Si existen pagos aprobados sin comisión generada, puedes sincronizarlos ahora.
+              <div class="text-caption text-medium-emphasis">
+                Las comisiones se generan automáticamente al registrar o aprobar un pago.
               </div>
-              <VBtn
-                v-if="canManage"
-                size="small"
-                variant="tonal"
-                color="primary"
-                prepend-icon="tabler-sparkles"
-                :loading="isGenerating"
-                @click="generateForSeller"
-              >
-                Generar pendientes de este vendedor
-              </VBtn>
             </div>
           </template>
 
@@ -333,54 +312,74 @@ watch(
 
       <VDivider />
 
-      <VCardActions class="pa-4 flex-wrap justify-end ga-2">
-        <VBtn
-          size="small"
-          variant="outlined"
-          color="secondary"
-          min-width="110"
-          @click="close"
-        >
-          Cerrar
-        </VBtn>
-        <VBtn
-          v-if="canManage"
-          size="small"
-          variant="outlined"
-          color="secondary"
-          min-width="140"
-          prepend-icon="tabler-refresh-alert"
-          :loading="isRecalculating"
-          :disabled="isGenerating || isRecalculating"
-          @click="generateForSeller(true)"
-        >
-          Corregir
-        </VBtn>
-        <VBtn
-          v-if="canManage"
-          size="small"
-          variant="outlined"
-          color="secondary"
-          min-width="140"
-          prepend-icon="tabler-sparkles"
-          :loading="isGenerating"
-          :disabled="isGenerating || isRecalculating"
-          @click="generateForSeller(false)"
-        >
-          Generar Pendientes
-        </VBtn>
-        <VBtn
-          v-if="canManage && hasPendingBalance"
-          size="small"
-          variant="flat"
-          color="primary"
-          min-width="150"
-          prepend-icon="tabler-cash-banknote"
-          @click="goToPayout"
-        >
-          Liquidar Comisiones
-        </VBtn>
+      <!-- Acciones de modal al 50% -->
+      <VCardActions :class="[$vuetify.display.xs ? 'pa-2' : 'py-3 px-5', 'bg-surface border-t flex-shrink-0']">
+        <div class="d-flex w-100 gap-3 flex-row">
+          <div style="flex: 1 1 0;">
+            <VBtn
+              color="secondary"
+              variant="outlined"
+              :height="44"
+              block
+              class="font-weight-black rounded-lg text-button uppercase"
+              @click="close"
+            >
+              Cerrar
+            </VBtn>
+          </div>
+          <div
+            v-if="canManage && hasPendingBalance"
+            style="flex: 1 1 0;"
+          >
+            <VBtn
+              color="primary"
+              variant="flat"
+              :height="44"
+              block
+              class="font-weight-black rounded-lg shadow-primary text-button uppercase"
+              prepend-icon="tabler-cash-banknote"
+              @click="goToPayout"
+            >
+              Liquidar Comisiones
+            </VBtn>
+          </div>
+        </div>
       </VCardActions>
     </VCard>
   </VDialog>
 </template>
+
+<style scoped>
+.header-gradient {
+  background: linear-gradient(135deg, rgb(var(--v-theme-secondary)) 0%, rgb(var(--v-theme-primary)) 100%) !important;
+}
+
+.detail-dialog-card {
+  border-radius: 12px !important;
+}
+
+.modal-avatar-icon {
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+.shadow-primary {
+  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.39) !important;
+}
+
+.leading-none {
+  line-height: 1 !important;
+}
+
+.border-t {
+  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+}
+
+.text-button {
+  font-size: 0.875rem !important;
+  letter-spacing: 1px !important;
+}
+
+.uppercase {
+  text-transform: uppercase;
+}
+</style>

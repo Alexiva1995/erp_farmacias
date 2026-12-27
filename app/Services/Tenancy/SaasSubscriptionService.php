@@ -559,6 +559,7 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
         });
 
         if ($autoApprove) {
+            $this->syncSellerCommissionForPayment($payment);
             $this->sendPaymentProcessedEmail($payment);
         }
 
@@ -623,10 +624,43 @@ class SaasSubscriptionService implements SaasSubscriptionServiceInterface
         });
 
         if ($shouldNotify) {
+            $this->syncSellerCommissionForPayment($payment);
             $this->sendPaymentProcessedEmail($payment);
         }
 
         return $payment;
+    }
+
+    /**
+     * Genera automáticamente la comisión del vendedor asignado al aprobar o registrar un pago.
+     */
+    private function syncSellerCommissionForPayment(SaasSubscriptionPayment $payment): void
+    {
+        try {
+            $sellerId = null;
+
+            if (!empty($payment->saas_invoice_id)) {
+                $sellerId = \App\Models\SaasInvoice::query()
+                    ->where('id', (int) $payment->saas_invoice_id)
+                    ->value('seller_id');
+            }
+
+            if (!$sellerId && $payment->subscription) {
+                $sellerId = $payment->subscription->seller_id;
+            }
+
+            if (!$sellerId) {
+                return;
+            }
+
+            app(\App\Contracts\Tenancy\SaasSellerCommissionServiceInterface::class)
+                ->generatePendingCommissions((int) $sellerId, false);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('No se pudo generar automáticamente la comisión del vendedor tras el pago SaaS.', [
+                'payment_id' => $payment->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**
