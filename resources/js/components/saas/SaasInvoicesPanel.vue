@@ -1358,13 +1358,26 @@ defineExpose({
     </VWindow>
 
     <!-- MODAL: Emitir Factura -->
-    <VDialog v-model="isCreateDialogOpen" max-width="600" persistent>
-      <VCard class="rounded-lg">
-        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-          <span class="text-h6 font-weight-bold">
-            {{ createMode === 'subscription' ? 'Emitir Factura desde Suscripción' : 'Emitir Cargo / Factura Manual' }}
-          </span>
-          <VBtn icon="tabler-x" variant="text" size="small" @click="isCreateDialogOpen = false" />
+    <VDialog v-model="isCreateDialogOpen" max-width="640px" persistent content-class="d-flex">
+      <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column" style="max-block-size: 92vh;">
+        <VCardTitle class="pa-0 flex-shrink-0">
+          <div class="py-3 px-5 header-gradient d-flex align-center shadow-sm">
+            <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-1 rounded-lg">
+              <VIcon icon="tabler-file-plus" size="24" class="modal-avatar-icon" />
+            </VAvatar>
+            <div class="d-flex flex-column leading-none">
+              <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
+                {{ createMode === 'subscription' ? 'Emitir Factura desde Suscripción' : 'Emitir Cargo / Factura Manual' }}
+              </h2>
+              <div class="d-flex align-center gap-2 mt-1">
+                <span class="text-white opacity-75 uppercase font-weight-bold" style="font-size: 0.65rem; letter-spacing: 0.05em;">
+                  Generación de facturación SaaS
+                </span>
+              </div>
+            </div>
+            <VSpacer />
+            <VBtn icon="tabler-x" variant="tonal" color="white" size="small" class="rounded-lg" @click="isCreateDialogOpen = false" />
+          </div>
         </VCardTitle>
         <VDivider />
         <VCardText class="pa-5">
@@ -1516,50 +1529,93 @@ defineExpose({
           </VRow>
         </VCardText>
         <VDivider />
-        <VCardActions class="pa-4 justify-end ga-2">
-          <VBtn variant="outlined" :disabled="isSavingInvoice || isSimulatingRecurring" @click="isCreateDialogOpen = false">
-            Cancelar
-          </VBtn>
-          <template v-if="isBulkSubscriptionMode">
-            <VBtn
-              color="primary"
-              variant="tonal"
-              :loading="isSimulatingRecurring"
-              :disabled="isSavingInvoice || isSimulatingRecurring"
-              prepend-icon="tabler-eye"
-              @click="runRecurringGeneration(true)"
-            >
-              Simular
-            </VBtn>
-            <VBtn
-              color="primary"
-              :loading="isSavingInvoice"
-              :disabled="isSavingInvoice || isSimulatingRecurring"
-              prepend-icon="tabler-bolt"
-              @click="runRecurringGeneration(false)"
-            >
-              Generar Todas
-            </VBtn>
-          </template>
-          <VBtn
-            v-else
-            color="primary"
-            :loading="isSavingInvoice"
-            :disabled="isSavingInvoice"
-            @click="submitCreateInvoice"
-          >
-            Emitir Factura
-          </VBtn>
+        <VCardActions class="py-3 px-5 bg-surface border-t flex-shrink-0">
+          <div class="d-flex w-100 gap-3 flex-row">
+            <div style="flex: 1 1 0;">
+              <VBtn
+                color="secondary"
+                variant="outlined"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg text-button uppercase"
+                :disabled="isSavingInvoice || isSimulatingRecurring"
+                @click="isCreateDialogOpen = false"
+              >
+                Cancelar
+              </VBtn>
+            </div>
+            <template v-if="isBulkSubscriptionMode">
+              <div style="flex: 1 1 0;">
+                <VBtn
+                  color="primary"
+                  variant="tonal"
+                  :height="44"
+                  block
+                  class="font-weight-black rounded-lg text-button uppercase"
+                  :loading="isSimulatingRecurring"
+                  :disabled="isSavingInvoice || isSimulatingRecurring"
+                  prepend-icon="tabler-eye"
+                  @click="runRecurringGeneration(true)"
+                >
+                  Simular
+                </VBtn>
+              </div>
+              <div style="flex: 1 1 0;">
+                <VBtn
+                  color="primary"
+                  variant="flat"
+                  :height="44"
+                  block
+                  class="font-weight-black rounded-lg shadow-primary text-button uppercase"
+                  :loading="isSavingInvoice"
+                  :disabled="isSavingInvoice || isSimulatingRecurring"
+                  prepend-icon="tabler-bolt"
+                  @click="runRecurringGeneration(false)"
+                >
+                  Generar Todas
+                </VBtn>
+              </div>
+            </template>
+            <div v-else style="flex: 1 1 0;">
+              <VBtn
+                color="primary"
+                variant="flat"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg shadow-primary text-button uppercase"
+                :loading="isSavingInvoice"
+                :disabled="isSavingInvoice"
+                @click="submitCreateInvoice"
+              >
+                Emitir Factura
+              </VBtn>
+            </div>
+          </div>
         </VCardActions>
       </VCard>
     </VDialog>
 
     <!-- MODAL: Anular Factura -->
-    <VDialog v-model="isVoidDialogOpen" max-width="480" persistent>
-      <VCard class="rounded-lg">
-        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-          <span class="text-h6 font-weight-bold text-error">Anular Factura</span>
-          <VBtn icon="tabler-x" variant="text" size="small" @click="isVoidDialogOpen = false" />
+    <VDialog v-model="isVoidDialogOpen" max-width="520px" persistent content-class="d-flex">
+      <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column">
+        <VCardTitle class="pa-0 flex-shrink-0">
+          <div class="py-3 px-5 header-gradient d-flex align-center shadow-sm">
+            <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-1 rounded-lg">
+              <VIcon icon="tabler-file-x" size="24" class="modal-avatar-icon" />
+            </VAvatar>
+            <div class="d-flex flex-column leading-none">
+              <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
+                Anular Factura
+              </h2>
+              <div class="d-flex align-center gap-2 mt-1">
+                <span class="text-white opacity-75 uppercase font-weight-bold" style="font-size: 0.65rem; letter-spacing: 0.05em;">
+                  Solo permitido si no tiene pagos aprobados
+                </span>
+              </div>
+            </div>
+            <VSpacer />
+            <VBtn icon="tabler-x" variant="tonal" color="white" size="small" class="rounded-lg" @click="isVoidDialogOpen = false" />
+          </div>
         </VCardTitle>
         <VDivider />
         <VCardText class="pa-5">
@@ -1575,42 +1631,69 @@ defineExpose({
           />
         </VCardText>
         <VDivider />
-        <VCardActions class="pa-4 justify-end ga-2">
-          <VBtn variant="outlined" @click="isVoidDialogOpen = false">Cancelar</VBtn>
-          <VBtn color="error" :loading="isVoiding" :disabled="isVoiding" @click="submitVoidInvoice">
-            Confirmar Anulación
-          </VBtn>
+        <VCardActions class="py-3 px-5 bg-surface border-t flex-shrink-0">
+          <div class="d-flex w-100 gap-3 flex-row">
+            <div style="flex: 1 1 0;">
+              <VBtn
+                color="secondary"
+                variant="outlined"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg text-button uppercase"
+                @click="isVoidDialogOpen = false"
+              >
+                Cancelar
+              </VBtn>
+            </div>
+            <div style="flex: 1 1 0;">
+              <VBtn
+                color="error"
+                variant="flat"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg text-button uppercase"
+                :loading="isVoiding"
+                :disabled="isVoiding"
+                @click="submitVoidInvoice"
+              >
+                Confirmar Anulación
+              </VBtn>
+            </div>
+          </div>
         </VCardActions>
       </VCard>
     </VDialog>
 
     <!-- MODAL: Registrar Abono / Pago Total con Comprobante -->
-    <VDialog v-model="isPayDialogOpen" max-width="620" persistent>
-      <VCard class="rounded-xl overflow-hidden">
-        <div class="pa-5 d-flex align-center justify-space-between bg-var-theme-background">
-          <div class="d-flex align-center ga-3">
-            <VAvatar size="44" rounded="lg" color="success" variant="tonal">
-              <VIcon icon="tabler-cash-plus" size="24" />
+    <VDialog v-model="isPayDialogOpen" max-width="660px" persistent content-class="d-flex">
+      <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column" style="max-block-size: 92vh;">
+        <VCardTitle class="pa-0 flex-shrink-0">
+          <div class="py-3 px-5 header-gradient d-flex align-center shadow-sm">
+            <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-1 rounded-lg">
+              <VIcon icon="tabler-cash-plus" size="24" class="modal-avatar-icon" />
             </VAvatar>
-            <div>
-              <h3 class="text-h6 font-weight-bold text-high-emphasis mb-0">
+            <div class="d-flex flex-column leading-none">
+              <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
                 Registrar Abono / Pago
-              </h3>
-              <div class="text-caption text-medium-emphasis">
-                {{ getInvoiceDisplayNumber(payTarget) }} · Saldo pendiente: <strong>{{ formatUsd(payTarget?.balance_usd) }}</strong>
+              </h2>
+              <div class="d-flex align-center gap-2 mt-1">
+                <span class="text-white opacity-75 uppercase font-weight-bold" style="font-size: 0.65rem; letter-spacing: 0.05em;">
+                  {{ getInvoiceDisplayNumber(payTarget) }} · Saldo pendiente: {{ formatUsd(payTarget?.balance_usd) }}
+                </span>
               </div>
             </div>
+            <VSpacer />
+            <VBtn
+              icon="tabler-x"
+              variant="tonal"
+              color="white"
+              size="small"
+              class="rounded-lg"
+              :disabled="isSavingPayment"
+              @click="isPayDialogOpen = false"
+            />
           </div>
-          <VBtn
-            icon="tabler-x"
-            variant="tonal"
-            color="secondary"
-            size="small"
-            rounded="lg"
-            :disabled="isSavingPayment"
-            @click="isPayDialogOpen = false"
-          />
-        </div>
+        </VCardTitle>
         <VDivider />
         <VCardText class="pa-5">
           <VRow>
@@ -1713,24 +1796,28 @@ defineExpose({
           </VRow>
         </VCardText>
         <VDivider />
-        <VCardActions class="pa-4">
-          <VRow dense class="w-100 ma-0">
-            <VCol cols="12" sm="5">
+        <VCardActions class="py-3 px-5 bg-surface border-t flex-shrink-0">
+          <div class="d-flex w-100 gap-3 flex-row">
+            <div style="flex: 1 1 0;">
               <VBtn
-                block
-                variant="outlined"
                 color="secondary"
+                variant="outlined"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg text-button uppercase"
                 :disabled="isSavingPayment"
                 @click="isPayDialogOpen = false"
               >
                 Cancelar
               </VBtn>
-            </VCol>
-            <VCol cols="12" sm="7">
+            </div>
+            <div style="flex: 1 1 0;">
               <VBtn
-                block
                 color="primary"
                 variant="flat"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg shadow-primary text-button uppercase"
                 prepend-icon="tabler-check"
                 :loading="isSavingPayment"
                 :disabled="isSavingPayment"
@@ -1738,31 +1825,47 @@ defineExpose({
               >
                 Registrar Abono
               </VBtn>
-            </VCol>
-          </VRow>
+            </div>
+          </div>
         </VCardActions>
       </VCard>
     </VDialog>
 
     <!-- MODAL: Preview de comprobante -->
-    <VDialog v-model="isProofPreviewOpen" max-width="760">
-      <VCard class="rounded-lg">
-        <VCardTitle class="pa-4 d-flex align-center justify-space-between">
-          <span class="text-h6 font-weight-bold">Comprobante: {{ proofPreviewTitle }}</span>
-          <div class="d-flex ga-2">
-            <VBtn
-              v-if="proofPreviewUrl"
-              variant="tonal"
-              color="primary"
-              size="small"
-              prepend-icon="tabler-external-link"
-              :href="proofPreviewUrl"
-              target="_blank"
-              rel="noopener"
-            >
-              Abrir archivo
-            </VBtn>
-            <VBtn icon="tabler-x" variant="text" size="small" @click="isProofPreviewOpen = false" />
+    <VDialog v-model="isProofPreviewOpen" max-width="780px" content-class="d-flex">
+      <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column">
+        <VCardTitle class="pa-0 flex-shrink-0">
+          <div class="py-3 px-5 header-gradient d-flex align-center shadow-sm">
+            <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-1 rounded-lg">
+              <VIcon icon="tabler-paperclip" size="24" class="modal-avatar-icon" />
+            </VAvatar>
+            <div class="d-flex flex-column leading-none">
+              <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
+                Comprobante: {{ proofPreviewTitle }}
+              </h2>
+              <div class="d-flex align-center gap-2 mt-1">
+                <span class="text-white opacity-75 uppercase font-weight-bold" style="font-size: 0.65rem; letter-spacing: 0.05em;">
+                  Vista previa del soporte de pago
+                </span>
+              </div>
+            </div>
+            <VSpacer />
+            <div class="d-flex align-center ga-2">
+              <VBtn
+                v-if="proofPreviewUrl"
+                variant="tonal"
+                color="white"
+                size="small"
+                class="rounded-lg font-weight-bold text-none"
+                prepend-icon="tabler-external-link"
+                :href="proofPreviewUrl"
+                target="_blank"
+                rel="noopener"
+              >
+                Abrir archivo
+              </VBtn>
+              <VBtn icon="tabler-x" variant="tonal" color="white" size="small" class="rounded-lg" @click="isProofPreviewOpen = false" />
+            </div>
           </div>
         </VCardTitle>
         <VDivider />
@@ -1790,48 +1893,45 @@ defineExpose({
     </VDialog>
 
     <!-- MODAL: Detalle de Factura -->
-    <VDialog v-model="isDetailDialogOpen" max-width="680">
-      <VCard class="rounded-xl overflow-hidden">
-        <!-- Cabecera estilo sistema -->
-        <div class="pa-5 d-flex align-center justify-space-between bg-var-theme-background">
-          <div class="d-flex align-center ga-3">
-            <VAvatar
-              size="44"
-              rounded="lg"
-              :color="detailInvoice?.status_color || 'primary'"
-              variant="tonal"
-            >
-              <VIcon icon="tabler-file-invoice" size="24" />
+    <VDialog v-model="isDetailDialogOpen" max-width="720px" content-class="d-flex">
+      <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column" style="max-block-size: 92vh;">
+        <VCardTitle class="pa-0 flex-shrink-0">
+          <div class="py-3 px-5 header-gradient d-flex align-center shadow-sm">
+            <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-1 rounded-lg">
+              <VIcon icon="tabler-file-invoice" size="24" class="modal-avatar-icon" />
             </VAvatar>
-            <div>
+            <div class="d-flex flex-column leading-none">
               <div class="d-flex align-center ga-2 flex-wrap">
-                <h3 class="text-h6 font-weight-bold text-high-emphasis mb-0">
+                <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
                   Factura {{ getInvoiceDisplayNumber(detailInvoice) }}
-                </h3>
+                </h2>
                 <VChip
                   v-if="detailInvoice"
                   size="small"
+                  color="white"
                   variant="tonal"
-                  :color="detailInvoice.status_color || 'warning'"
-                  class="font-weight-bold"
+                  class="font-weight-black rounded-lg"
                 >
                   {{ detailInvoice.status_label || detailInvoice.status }}
                 </VChip>
               </div>
-              <div class="text-caption text-medium-emphasis">
-                {{ detailInvoice?.invoice_number || 'Detalle del cargo SaaS' }}
+              <div class="d-flex align-center gap-2 mt-1">
+                <span class="text-white opacity-75 uppercase font-weight-bold" style="font-size: 0.65rem; letter-spacing: 0.05em;">
+                  {{ detailInvoice?.invoice_number || 'Detalle del cargo SaaS' }}
+                </span>
               </div>
             </div>
+            <VSpacer />
+            <VBtn
+              icon="tabler-x"
+              variant="tonal"
+              color="white"
+              size="small"
+              class="rounded-lg"
+              @click="isDetailDialogOpen = false"
+            />
           </div>
-          <VBtn
-            icon="tabler-x"
-            variant="tonal"
-            color="secondary"
-            size="small"
-            rounded="lg"
-            @click="isDetailDialogOpen = false"
-          />
-        </div>
+        </VCardTitle>
 
         <VDivider />
 
@@ -2007,59 +2107,78 @@ defineExpose({
         <VDivider />
 
         <!-- Botones inferiores al 100% con estilos explícitos del sistema -->
-        <VCardActions class="pa-4">
-          <VRow dense class="w-100 ma-0">
-            <VCol cols="12" :sm="detailInvoice && (canMarkReferencePaid(detailInvoice) || canReceivePayment(detailInvoice)) ? 3 : 12">
+        <VCardActions class="py-3 px-5 bg-surface border-t flex-shrink-0">
+          <div class="d-flex w-100 gap-3 flex-row">
+            <div style="flex: 1 1 0;">
               <VBtn
-                block
-                variant="outlined"
                 color="secondary"
+                variant="outlined"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg text-button uppercase"
                 @click="isDetailDialogOpen = false"
               >
                 Cerrar
               </VBtn>
-            </VCol>
-            <VCol
+            </div>
+            <div
               v-if="detailInvoice && canMarkReferencePaid(detailInvoice)"
-              cols="12"
-              :sm="canReceivePayment(detailInvoice) ? 5 : 9"
+              style="flex: 1 1 0;"
             >
               <VBtn
-                block
                 color="success"
                 variant="tonal"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg text-button uppercase"
                 prepend-icon="tabler-circle-check"
                 @click="openRefPaidDialog(detailInvoice)"
               >
                 Marcar Pagada (Ref.)
               </VBtn>
-            </VCol>
-            <VCol
+            </div>
+            <div
               v-if="detailInvoice && canReceivePayment(detailInvoice)"
-              cols="12"
-              :sm="canMarkReferencePaid(detailInvoice) ? 4 : 9"
+              style="flex: 1 1 0;"
             >
               <VBtn
-                block
                 color="primary"
                 variant="flat"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg shadow-primary text-button uppercase"
                 prepend-icon="tabler-cash-plus"
                 @click="isDetailDialogOpen = false; openPayDialog(detailInvoice)"
               >
                 Registrar Abono
               </VBtn>
-            </VCol>
-          </VRow>
+            </div>
+          </div>
         </VCardActions>
       </VCard>
     </VDialog>
 
     <!-- MODAL: Marcar como Pagada por Referencia -->
-    <VDialog v-model="isRefPaidDialogOpen" max-width="480" persistent>
-      <VCard class="rounded-lg">
-        <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-          <span class="text-h6 font-weight-bold text-success">Marcar como pagada (Referencial)</span>
-          <VBtn icon="tabler-x" variant="text" size="small" :disabled="isMarkingRefPaid" @click="isRefPaidDialogOpen = false" />
+    <VDialog v-model="isRefPaidDialogOpen" max-width="520px" persistent content-class="d-flex">
+      <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column">
+        <VCardTitle class="pa-0 flex-shrink-0">
+          <div class="py-3 px-5 header-gradient d-flex align-center shadow-sm">
+            <VAvatar color="white" variant="flat" size="40" class="me-3 elevation-1 rounded-lg">
+              <VIcon icon="tabler-circle-check" size="24" class="modal-avatar-icon" />
+            </VAvatar>
+            <div class="d-flex flex-column leading-none">
+              <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
+                Marcar como Pagada (Referencial)
+              </h2>
+              <div class="d-flex align-center gap-2 mt-1">
+                <span class="text-white opacity-75 uppercase font-weight-bold" style="font-size: 0.65rem; letter-spacing: 0.05em;">
+                  Sin impacto en caja, ingresos ni comisiones
+                </span>
+              </div>
+            </div>
+            <VSpacer />
+            <VBtn icon="tabler-x" variant="tonal" color="white" size="small" class="rounded-lg" :disabled="isMarkingRefPaid" @click="isRefPaidDialogOpen = false" />
+          </div>
         </VCardTitle>
         <VDivider />
         <VCardText class="pa-5">
@@ -2076,17 +2195,37 @@ defineExpose({
           />
         </VCardText>
         <VDivider />
-        <VCardActions class="pa-4 justify-end ga-2">
-          <VBtn variant="outlined" :disabled="isMarkingRefPaid" @click="isRefPaidDialogOpen = false">Cancelar</VBtn>
-          <VBtn
-            color="success"
-            :loading="isMarkingRefPaid"
-            :disabled="isMarkingRefPaid"
-            prepend-icon="tabler-circle-check"
-            @click="submitMarkReferencePaid"
-          >
-            Confirmar
-          </VBtn>
+        <VCardActions class="py-3 px-5 bg-surface border-t flex-shrink-0">
+          <div class="d-flex w-100 gap-3 flex-row">
+            <div style="flex: 1 1 0;">
+              <VBtn
+                color="secondary"
+                variant="outlined"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg text-button uppercase"
+                :disabled="isMarkingRefPaid"
+                @click="isRefPaidDialogOpen = false"
+              >
+                Cancelar
+              </VBtn>
+            </div>
+            <div style="flex: 1 1 0;">
+              <VBtn
+                color="primary"
+                variant="flat"
+                :height="44"
+                block
+                class="font-weight-black rounded-lg shadow-primary text-button uppercase"
+                :loading="isMarkingRefPaid"
+                :disabled="isMarkingRefPaid"
+                prepend-icon="tabler-circle-check"
+                @click="submitMarkReferencePaid"
+              >
+                Confirmar
+              </VBtn>
+            </div>
+          </div>
         </VCardActions>
       </VCard>
     </VDialog>
@@ -2098,3 +2237,38 @@ defineExpose({
     />
   </VCardText>
 </template>
+
+<style scoped>
+.header-gradient {
+  background: linear-gradient(135deg, rgb(var(--v-theme-secondary)) 0%, rgb(var(--v-theme-primary)) 100%) !important;
+}
+
+.detail-dialog-card {
+  border-radius: 12px !important;
+}
+
+.modal-avatar-icon {
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+.shadow-primary {
+  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.39) !important;
+}
+
+.leading-none {
+  line-height: 1 !important;
+}
+
+.border-t {
+  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+}
+
+.text-button {
+  font-size: 0.875rem !important;
+  letter-spacing: 1px !important;
+}
+
+.uppercase {
+  text-transform: uppercase;
+}
+</style>

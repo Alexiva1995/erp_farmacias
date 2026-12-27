@@ -78,26 +78,48 @@ const handleRemoveDomain = async (domainItem) => {
 <template>
   <VDialog
     :model-value="modelValue"
-    max-width="560"
+    max-width="600px"
+    content-class="d-flex"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="rounded-xl">
-      <VCardTitle class="pa-5 d-flex align-center justify-space-between">
-        <div>
-          <div class="d-flex align-center ga-2">
-            <VIcon icon="tabler-world" color="primary" />
-            <span class="text-h6 font-weight-bold">Gestionar Dominios</span>
+    <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column">
+      <VCardTitle class="pa-0 flex-shrink-0">
+        <div class="py-3 px-5 header-gradient d-flex align-center shadow-sm">
+          <VAvatar
+            color="white"
+            variant="flat"
+            size="40"
+            class="me-3 elevation-1 rounded-lg"
+          >
+            <VIcon
+              icon="tabler-world"
+              size="24"
+              class="modal-avatar-icon"
+            />
+          </VAvatar>
+          <div class="d-flex flex-column leading-none">
+            <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
+              Gestionar Dominios
+            </h2>
+            <div class="d-flex align-center gap-2 mt-1">
+              <span
+                class="text-white opacity-75 uppercase font-weight-bold"
+                style="font-size: 0.65rem; letter-spacing: 0.05em;"
+              >
+                {{ tenant?.company_name ?? tenant?.raw?.company_name ?? tenant?.id }}
+              </span>
+            </div>
           </div>
-          <div class="text-caption text-medium-emphasis">
-            {{ tenant?.company_name ?? tenant?.raw?.company_name ?? tenant?.id }}
-          </div>
+          <VSpacer />
+          <VBtn
+            icon="tabler-x"
+            variant="tonal"
+            color="white"
+            size="small"
+            class="rounded-lg"
+            @click="close"
+          />
         </div>
-        <VBtn
-          icon="tabler-x"
-          variant="text"
-          size="small"
-          @click="close"
-        />
       </VCardTitle>
 
       <VDivider />
@@ -161,24 +183,72 @@ const handleRemoveDomain = async (domainItem) => {
 
       <VDivider />
 
-      <VCardActions class="pa-4 justify-end ga-2">
-        <VBtn
-          variant="text"
-          @click="close"
-        >
-          Cerrar
-        </VBtn>
-        <VBtn
-          color="primary"
-          variant="flat"
-          prepend-icon="tabler-plus"
-          :loading="isAdding"
-          :disabled="isAdding || !newDomainInput.trim()"
-          @click="handleAddDomain"
-        >
-          Agregar Dominio
-        </VBtn>
+      <VCardActions class="py-3 px-5 bg-surface border-t flex-shrink-0">
+        <div class="d-flex w-100 gap-3 flex-row">
+          <div style="flex: 1 1 0;">
+            <VBtn
+              color="secondary"
+              variant="outlined"
+              :height="44"
+              block
+              class="font-weight-black rounded-lg text-button uppercase"
+              @click="close"
+            >
+              Cerrar
+            </VBtn>
+          </div>
+          <div style="flex: 1 1 0;">
+            <VBtn
+              color="primary"
+              variant="flat"
+              :height="44"
+              block
+              class="font-weight-black rounded-lg shadow-primary text-button uppercase"
+              prepend-icon="tabler-plus"
+              :loading="isAdding"
+              :disabled="isAdding || !newDomainInput.trim()"
+              @click="handleAddDomain"
+            >
+              Agregar Dominio
+            </VBtn>
+          </div>
+        </div>
       </VCardActions>
     </VCard>
   </VDialog>
 </template>
+
+<style scoped>
+.header-gradient {
+  background: linear-gradient(135deg, rgb(var(--v-theme-secondary)) 0%, rgb(var(--v-theme-primary)) 100%) !important;
+}
+
+.detail-dialog-card {
+  border-radius: 12px !important;
+}
+
+.modal-avatar-icon {
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+.shadow-primary {
+  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.39) !important;
+}
+
+.leading-none {
+  line-height: 1 !important;
+}
+
+.border-t {
+  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+}
+
+.text-button {
+  font-size: 0.875rem !important;
+  letter-spacing: 1px !important;
+}
+
+.uppercase {
+  text-transform: uppercase;
+}
+</style>

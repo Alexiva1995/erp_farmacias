@@ -96,35 +96,55 @@ const submit = async () => {
 <template>
   <VDialog
     :model-value="modelValue"
-    max-width="580"
+    max-width="620px"
     persistent
+    content-class="d-flex"
+    :fullscreen="$vuetify.display.xs"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="rounded-xl overflow-hidden">
-      <div class="pa-5 d-flex align-center justify-space-between bg-var-theme-background">
-        <div class="d-flex align-center ga-3">
-          <VAvatar size="44" rounded="lg" color="primary" variant="tonal">
-            <VIcon icon="tabler-edit" size="24" />
+    <VCard
+      :class="[$vuetify.display.xs ? 'rounded-0 d-flex flex-column h-100' : 'detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column']"
+      :style="$vuetify.display.xs ? undefined : 'max-block-size: 92vh;'"
+    >
+      <VCardTitle class="pa-0 flex-shrink-0">
+        <div :class="[$vuetify.display.xs ? 'pa-2' : 'py-3 px-5', 'header-gradient d-flex align-center shadow-sm']">
+          <VAvatar
+            color="white"
+            variant="flat"
+            :size="$vuetify.display.xs ? 34 : 40"
+            class="me-3 elevation-1 rounded-lg"
+          >
+            <VIcon
+              icon="tabler-edit"
+              :size="$vuetify.display.xs ? 20 : 24"
+              class="modal-avatar-icon"
+            />
           </VAvatar>
-          <div>
-            <h3 class="text-h6 font-weight-bold text-high-emphasis mb-0">
+          <div class="d-flex flex-column leading-none">
+            <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
               Editar Pago {{ form.id ? `#${String(form.id).padStart(4, '0')}` : form.receipt_number }}
-            </h3>
-            <div class="text-caption text-medium-emphasis">
-              {{ form.company_name || 'Registro de pago SaaS' }}
+            </h2>
+            <div class="d-flex align-center gap-2 mt-1">
+              <span
+                class="text-white opacity-75 uppercase font-weight-bold"
+                style="font-size: 0.65rem; letter-spacing: 0.05em;"
+              >
+                {{ form.company_name || 'Registro de pago SaaS' }}
+              </span>
             </div>
           </div>
+          <VSpacer />
+          <VBtn
+            icon="tabler-x"
+            variant="tonal"
+            color="white"
+            size="small"
+            class="rounded-lg"
+            :disabled="isUpdating"
+            @click="close"
+          />
         </div>
-        <VBtn
-          icon="tabler-x"
-          variant="tonal"
-          color="secondary"
-          size="small"
-          rounded="lg"
-          :disabled="isUpdating"
-          @click="close"
-        />
-      </div>
+      </VCardTitle>
       <VDivider />
       <VCardText class="pa-5">
         <VRow>
@@ -219,24 +239,28 @@ const submit = async () => {
         </VRow>
       </VCardText>
       <VDivider />
-      <VCardActions class="pa-4">
-        <VRow dense class="w-100 ma-0">
-          <VCol cols="12" sm="5">
+      <VCardActions :class="[$vuetify.display.xs ? 'pa-2' : 'py-3 px-5', 'bg-surface border-t flex-shrink-0']">
+        <div class="d-flex w-100 gap-3 flex-row">
+          <div style="flex: 1 1 0;">
             <VBtn
-              block
-              variant="outlined"
               color="secondary"
+              variant="outlined"
+              :height="44"
+              block
+              class="font-weight-black rounded-lg text-button uppercase"
               :disabled="isUpdating"
               @click="close"
             >
               Cancelar
             </VBtn>
-          </VCol>
-          <VCol cols="12" sm="7">
+          </div>
+          <div style="flex: 1 1 0;">
             <VBtn
-              block
               color="primary"
               variant="flat"
+              :height="44"
+              block
+              class="font-weight-black rounded-lg shadow-primary text-button uppercase"
               :loading="isUpdating"
               :disabled="isUpdating"
               prepend-icon="tabler-check"
@@ -244,9 +268,44 @@ const submit = async () => {
             >
               Guardar Cambios
             </VBtn>
-          </VCol>
-        </VRow>
+          </div>
+        </div>
       </VCardActions>
     </VCard>
   </VDialog>
 </template>
+
+<style scoped>
+.header-gradient {
+  background: linear-gradient(135deg, rgb(var(--v-theme-secondary)) 0%, rgb(var(--v-theme-primary)) 100%) !important;
+}
+
+.detail-dialog-card {
+  border-radius: 12px !important;
+}
+
+.modal-avatar-icon {
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+.shadow-primary {
+  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.39) !important;
+}
+
+.leading-none {
+  line-height: 1 !important;
+}
+
+.border-t {
+  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+}
+
+.text-button {
+  font-size: 0.875rem !important;
+  letter-spacing: 1px !important;
+}
+
+.uppercase {
+  text-transform: uppercase;
+}
+</style>
