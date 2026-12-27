@@ -111,26 +111,40 @@ export const formatPlanLabel = (codeOrName) => {
 }
 
 export const buildPlanOptions = (saasPlans = []) => {
-  const byCode = new Map(
-    saasPlans.map(p => [String(p.code || '').toLowerCase(), p]),
-  )
-  const basicPlan = byCode.get('basic')
-  const proPlan = byCode.get('pro')
+  const activePlans = Array.isArray(saasPlans)
+    ? saasPlans.filter(p => p && p.code && p.is_active !== false)
+    : []
+
+  if (activePlans.length > 0) {
+    return activePlans.map((plan) => {
+      const code = String(plan.code).trim().toLowerCase()
+      const label = plan.commercial_name || formatPlanLabel(plan.name || code)
+      const price = Number(plan.price_usd ?? 0)
+
+      return {
+        title: `${label} ($${price.toFixed(2)} USD)`,
+        value: code,
+        defaultPrice: price,
+        maxBranches: Number(plan.max_branches || 1),
+        maxUsers: Number(plan.max_users || 5),
+      }
+    })
+  }
 
   return [
     {
-      title: `Esencial ($${Number(basicPlan?.price_usd ?? 30).toFixed(2)} USD)`,
+      title: 'Esencial ($30.00 USD)',
       value: 'basic',
-      defaultPrice: Number(basicPlan?.price_usd ?? 30),
-      maxBranches: Number(basicPlan?.max_branches || 1),
-      maxUsers: Number(basicPlan?.max_users || 5),
+      defaultPrice: 30,
+      maxBranches: 1,
+      maxUsers: 5,
     },
     {
-      title: `Pro ($${Number(proPlan?.price_usd ?? 50).toFixed(2)} USD)`,
+      title: 'Pro ($50.00 USD)',
       value: 'pro',
-      defaultPrice: Number(proPlan?.price_usd ?? 50),
-      maxBranches: Number(proPlan?.max_branches || 5),
-      maxUsers: Number(proPlan?.max_users || 20),
+      defaultPrice: 50,
+      maxBranches: 5,
+      maxUsers: 20,
     },
   ]
 }

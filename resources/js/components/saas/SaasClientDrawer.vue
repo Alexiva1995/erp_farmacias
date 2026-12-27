@@ -2,7 +2,7 @@
 import { ref, reactive, computed, watch } from 'vue'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
-import { getVerticalBadge, isDemoTenantRow } from '@/composables/useSaasHelpers'
+import { formatPlanLabel, getVerticalBadge, isDemoTenantRow } from '@/composables/useSaasHelpers'
 
 const props = defineProps({
   modelValue: {
@@ -139,20 +139,38 @@ const statusBadgeMeta = computed(() => {
 })
 
 const planOptions = computed(() => {
-  const byCode = new Map(
-    props.plans.map(p => [String(p.code || '').toLowerCase(), p]),
-  )
+  const currentCode = String(form.plan_code || '').trim().toLowerCase()
+  const list = Array.isArray(props.plans)
+    ? props.plans.filter((p) => {
+      if (!p || !p.code) return false
+      const code = String(p.code).trim().toLowerCase()
+      return p.is_active !== false || code === currentCode
+    })
+    : []
+
+  if (list.length > 0) {
+    return list.map((p) => {
+      const code = String(p.code).trim().toLowerCase()
+      const label = p.commercial_name || formatPlanLabel(p.name || code)
+
+      return {
+        title: p.is_active === false ? `${label} (Inactivo)` : label,
+        value: code,
+        price: Number(p.price_usd ?? 0),
+      }
+    })
+  }
 
   return [
     {
       title: 'Esencial',
       value: 'basic',
-      price: byCode.get('basic')?.price_usd ?? 30,
+      price: 30,
     },
     {
       title: 'Pro',
       value: 'pro',
-      price: byCode.get('pro')?.price_usd ?? 50,
+      price: 50,
     },
   ]
 })

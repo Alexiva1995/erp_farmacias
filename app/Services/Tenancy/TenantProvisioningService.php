@@ -54,11 +54,27 @@ class TenantProvisioningService
         }
 
         // 1. Crear el registro del Tenant (gatilla la creación y migración automática de la BD)
-        $planCode = !empty($data['plan']) ? (string) $data['plan'] : (!empty($data['plan_id']) ? (string) $data['plan_id'] : 'basic');
-        $monthlyPrice = isset($data['monthly_price']) ? (float) $data['monthly_price'] : ($planCode === 'pro' ? 50.0 : ($planCode === 'enterprise' ? 499.0 : 30.0));
+        $planCode = strtolower(trim(!empty($data['plan']) ? (string) $data['plan'] : (!empty($data['plan_id']) ? (string) $data['plan_id'] : 'basic')));
+        $planModel = null;
+        try {
+            if (\Illuminate\Support\Facades\Schema::connection($centralConn)->hasTable('saas_plans')) {
+                $planModel = \App\Models\SaasPlan::where('code', $planCode)->first();
+            }
+        } catch (\Throwable) {
+            $planModel = null;
+        }
+
+        $defaultPrice = $planModel !== null
+            ? (float) $planModel->price_usd
+            : ($planCode === 'pro' ? 50.0 : 30.0);
+        $defaultMaxBranches = $planModel !== null
+            ? max(1, (int) $planModel->max_branches)
+            : ($planCode === 'pro' ? 5 : 1);
+
+        $monthlyPrice = isset($data['monthly_price']) ? (float) $data['monthly_price'] : $defaultPrice;
         $rawStart = $data['starts_at'] ?? $data['start_date'] ?? null;
         $startCarbon = !empty($rawStart) ? \Carbon\Carbon::parse((string) $rawStart)->startOfDay() : \Carbon\Carbon::today();
-        $billingCycleValue = (string) ($data['billing_cycle'] ?? \App\Enums\SaasBillingCycleEnum::MONTHLY->value);
+        $billingCycleValue = (string) ($data['billing_cycle'] ?? $planModel?->billing_cycle ?? \App\Enums\SaasBillingCycleEnum::MONTHLY->value);
         $billingCycleEnum = \App\Enums\SaasBillingCycleEnum::tryFrom($billingCycleValue) ?? \App\Enums\SaasBillingCycleEnum::MONTHLY;
         $billingDate = !empty($data['billing_date'])
             ? (string) $data['billing_date']
@@ -67,6 +83,7 @@ class TenantProvisioningService
                 : null);
         $data['starts_at'] = $startCarbon->format('Y-m-d');
         $data['billing_date'] = $billingDate;
+        $resolvedMaxBranches = (int) ($data['max_branches'] ?? $defaultMaxBranches);
 
         /** @var Tenant $tenant */
         $tenant = Tenant::create([
@@ -77,8 +94,8 @@ class TenantProvisioningService
             'plan' => $planCode,
             'monthly_price' => $monthlyPrice,
             'billing_date' => $billingDate,
-            'can_create_branches' => (bool) ($data['can_create_branches'] ?? ($planCode !== 'basic')),
-            'max_branches' => (int) ($data['max_branches'] ?? ($planCode === 'pro' ? 5 : ($planCode === 'enterprise' ? 50 : 1))),
+            'can_create_branches' => (bool) ($data['can_create_branches'] ?? ($resolvedMaxBranches > 1)),
+            'max_branches' => $resolvedMaxBranches,
             'seller_id' => !empty($data['seller_id']) ? (int) $data['seller_id'] : null,
             'is_master' => false,
         ]);

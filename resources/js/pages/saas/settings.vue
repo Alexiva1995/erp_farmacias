@@ -6,7 +6,6 @@ import { toast, confirmDialog } from '@/plugins/sweetalert'
 import { useBrandingStore } from '@/stores/useBrandingStore'
 import SaasGlobalSettingsPanel from '@/components/saas/SaasGlobalSettingsPanel.vue'
 import SaasPlanFormDialog from '@/components/saas/SaasPlanFormDialog.vue'
-import SaasLicenseKeyVerifier from '@/components/saas/SaasLicenseKeyVerifier.vue'
 import {
   BILLING_CYCLE_OPTIONS,
   formatPlanLabel,
@@ -259,6 +258,13 @@ onMounted(() => {
 
                 <div class="d-flex flex-column ga-1 text-body-2 mb-3">
                   <div>
+                    <VIcon icon="tabler-building-store" size="16" color="primary" class="me-2" />
+                    Hasta <strong>{{ plan.max_branches }}</strong> {{ Number(plan.max_branches) === 1 ? 'sede' : 'sedes' }}
+                    <span v-if="plan.subscriptions_count !== undefined" class="text-medium-emphasis">
+                      · {{ plan.subscriptions_count }} {{ Number(plan.subscriptions_count) === 1 ? 'cliente' : 'clientes' }}
+                    </span>
+                  </div>
+                  <div>
                     <VIcon icon="tabler-clock" size="16" color="primary" class="me-2" />
                     Prueba: <strong>{{ plan.trial_days }}d</strong> · Gracia antes de corte: <strong>{{ plan.grace_days }}d</strong>
                   </div>
@@ -294,9 +300,7 @@ onMounted(() => {
 
         <VDivider class="my-6" />
 
-        <SaasGlobalSettingsPanel v-if="isMasterContext" class="mb-6" />
-
-        <SaasLicenseKeyVerifier />
+        <SaasGlobalSettingsPanel v-if="isMasterContext" />
       </VCardText>
     </VCard>
 
