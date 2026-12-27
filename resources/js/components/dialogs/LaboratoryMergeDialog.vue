@@ -201,6 +201,8 @@ const handleMerge = async () => {
               :placeholder="`Buscar ${entityLabel.toLowerCase()} que quedará activo...`"
               variant="outlined"
               density="comfortable"
+              autocomplete="off"
+              name="merge-target-laboratory-search"
               clearable
               hide-details="auto"
             >
@@ -269,6 +271,8 @@ const handleMerge = async () => {
               :placeholder="`Selecciona uno o varios ${entityLabelPlural.toLowerCase()} duplicados...`"
               variant="outlined"
               density="comfortable"
+              autocomplete="off"
+              name="merge-source-laboratories-search"
               multiple
               chips
               closable-chips
