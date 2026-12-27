@@ -100,12 +100,13 @@ class ProductNameStandardizationService
         $text = preg_replace('/\(\s+/u', '(', $text) ?? $text;
         $text = preg_replace('/\s+\)/u', ')', $text) ?? $text;
 
-        // Corregir errores tipográficos frecuentes de catálogos legados
+        // Corregir errores tipográficos frecuentes de catálogos legados y expandir abreviatura de desodorante
         $typoReplacements = [
             '/\bACETAMINOFEM\b/u' => 'ACETAMINOFEN',
             '/\bMLO\b/u' => 'ML',
             '/\bMINERALUSO\b/u' => 'MINERAL USO',
             '/\bVTAMINA\b/u' => 'VITAMINA',
+            '/\bDESOD(?:OR(?:ANT)?)?\.?(?=\s|$|[),.;:\-\/])/u' => 'DESODORANTE',
         ];
         foreach ($typoReplacements as $pattern => $replacement) {
             $text = preg_replace($pattern, $replacement, $text) ?? $text;
@@ -1114,6 +1115,7 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Cuando la presentación sea vaginal (VAGINAL, VAGINALES, VAG.), conservar SIEMPRE "VAG" junto a la forma (ej: "CAP VAG", "TAB VAG", "CREM VAG", "GEL VAG").
    - Cuando la presentación sea tópica (TOPICO, TOPICA, TOPICOS, TOPICAS, TOP.), conservar SIEMPRE "TOP" junto a la forma (ej: "SOL TOP", "CREM TOP", "UNG TOP", "GEL TOP").
    - Todo lo referente a inyectable, inyectado, ampolla o ampolleta (INYECTABLE, INYECTADO, INJ, INY, AMPOLLA, AMPOLLETA) se estandariza SIEMPRE a "AMP".
+   - Expandir abreviaturas de desodorante (DESOD, DESOD., DESODOR, DESODOR., DESODORANT) siempre a "DESODORANTE".
    - Usar únicamente formas del glosario cerrado en "form" y en "standardized_name": {$forms}.
    - Sin paréntesis innecesarios, sin guiones sueltos, sin fechas de vencimiento (FV/EXP).
 5. ANTI-ALUCINACION, LIMPIEZA DE CODIGOS Y VARIANTES (CRITICO):
