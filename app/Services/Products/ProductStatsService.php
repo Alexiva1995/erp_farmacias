@@ -1015,8 +1015,33 @@ class ProductStatsService
         $marketHistory = [];
         $marketMinVariationPct = null;
 
-        if ($barcode !== '' && $this->hasTable('product_market_snapshots')) {
-            // Máximo 6 meses (26 semanas ISO) de histórico semanal de mercado
+        if ($barcode !== '' && $this->hasTable('product_suppliers') && $this->hasTable('suppliers')) {
+            // Histórico semanal calculado con precio de droguería (sin descuentos por farmacia), máx. 6 meses
+            $minDate = Carbon::now()->subMonths(6)->startOfWeek();
+
+            $snapshotRows = DB::table('product_suppliers')
+                ->join('suppliers', 'suppliers.id', '=', 'product_suppliers.supplier_id')
+                ->whereNull('product_suppliers.deleted_at')
+                ->where('product_suppliers.barcode_match', $barcode)
+                ->where('product_suppliers.unit_cost_usd', '>', 0)
+                ->where('product_suppliers.connection_date', '>=', $minDate)
+                ->select([
+                    DB::raw("DATE_FORMAT(product_suppliers.connection_date, '%x-W%v') as week_key"),
+                    DB::raw('MIN(product_suppliers.unit_cost_usd) as min_usd'),
+                    DB::raw('AVG(product_suppliers.unit_cost_usd) as avg_usd'),
+                    DB::raw('SUM(GREATEST(COALESCE(product_suppliers.quantity, 0), 0)) as total_supplier_stock'),
+                    DB::raw('COUNT(DISTINCT product_suppliers.supplier_id) as suppliers_count'),
+                ])
+                ->groupBy(DB::raw("DATE_FORMAT(product_suppliers.connection_date, '%x-W%v')"))
+                ->orderByDesc('week_key')
+                ->limit(26)
+                ->get();
+        } else {
+            $snapshotRows = collect();
+        }
+
+        if ($snapshotRows->isEmpty() && $barcode !== '' && $this->hasTable('product_market_snapshots')) {
+            // Respaldo con snapshots semanales cuando no hay filas recientes en product_suppliers
             $minWeekKey = Carbon::now()->subMonths(6)->format('o-\WW');
 
             $snapshotRows = DB::table('product_market_snapshots')
@@ -1032,7 +1057,9 @@ class ProductStatsService
                     'suppliers_count',
                 ])
                 ->get();
+        }
 
+        if ($snapshotRows->isNotEmpty()) {
             $snapshot = $snapshotRows->first();
 
             if ($snapshotRows->count() >= 2) {

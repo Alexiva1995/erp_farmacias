@@ -390,6 +390,16 @@ const isLossSale = computed(() => {
       </template>
 
       <template v-else-if="mode === 'master'">
+        <VBtn
+          color="primary"
+          variant="text"
+          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center"
+          height="38"
+          @click="emit('view-stats', item)"
+        >
+          <VIcon icon="tabler-chart-line" size="18" />
+        </VBtn>
+        <VDivider v-if="canEdit || canEditPrice" vertical class="border-opacity-10" />
         <VBtn 
           v-if="canEdit || canEditPrice"
           color="warning" 

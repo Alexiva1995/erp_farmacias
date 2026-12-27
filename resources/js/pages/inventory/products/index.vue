@@ -3,6 +3,7 @@ import ProductEditDialog from "@/components/dialogs/ProductEditDialog.vue";
 import ProductFilters from "@/components/ProductFilters.vue";
 import ProductKpiBar from "@/components/inventory/ProductKpiBar.vue";
 import ProductStatsDialog from "@/components/dialogs/ProductStatsDialog.vue";
+import MasterMarketHistoryDialog from "@/components/dialogs/MasterMarketHistoryDialog.vue";
 import ProductTable from "@/components/ProductTable.vue";
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
@@ -141,6 +142,7 @@ const isSavingProduct = ref(false);
 const currentProduct = ref({});
 const productFormErrors = ref({});
 const isStatsDialogVisible = ref(false);
+const isMasterMarketHistoryVisible = ref(false);
 const selectedProductForStats = ref(null);
 
 const fetchSelectOptions = async (force = false) => {
@@ -450,6 +452,10 @@ const handleCreateFromSearch = (term) => {
 
 const handleViewStats = product => {
   selectedProductForStats.value = product;
+  if (isMasterMode.value) {
+    isMasterMarketHistoryVisible.value = true;
+    return;
+  }
   isStatsDialogVisible.value = true;
 };
 
@@ -758,7 +764,7 @@ const handleSort = sortOptions => {
       v-model:noSalesDays="noSalesDays"
       v-model:tableDensity="tableDensity"
       :locations="locations"
-      :dialog-open="isEditDialogVisible || isStatsDialogVisible"
+      :dialog-open="isEditDialogVisible || isStatsDialogVisible || isMasterMarketHistoryVisible"
       :laboratories="laboratories"
       :origins="origins"
       :groups="groups"
@@ -825,7 +831,14 @@ const handleSort = sortOptions => {
     />
 
     <ProductStatsDialog
+      v-if="!isMasterMode"
       v-model="isStatsDialogVisible"
+      :product="selectedProductForStats"
+    />
+
+    <MasterMarketHistoryDialog
+      v-if="isMasterMode"
+      v-model="isMasterMarketHistoryVisible"
       :product="selectedProductForStats"
     />
   </div>

@@ -484,8 +484,9 @@ class SupplierComparatorService
             ->where('product_suppliers.unit_cost_usd', '>', 0)
             ->select([
                 'product_suppliers.barcode_match as barcode',
-                DB::raw('MIN(CASE WHEN product_suppliers.unit_cost_usd_with_discount > 0 THEN product_suppliers.unit_cost_usd_with_discount ELSE product_suppliers.unit_cost_usd END) as min_usd'),
-                DB::raw('AVG(CASE WHEN product_suppliers.unit_cost_usd_with_discount > 0 THEN product_suppliers.unit_cost_usd_with_discount ELSE product_suppliers.unit_cost_usd END) as avg_usd'),
+                // Precio de droguería sin aplicar descuentos por farmacia
+                DB::raw('MIN(product_suppliers.unit_cost_usd) as min_usd'),
+                DB::raw('AVG(product_suppliers.unit_cost_usd) as avg_usd'),
                 DB::raw('SUM(GREATEST(COALESCE(product_suppliers.quantity, 0), 0)) as total_supplier_stock'),
                 DB::raw('COUNT(DISTINCT product_suppliers.supplier_id) as suppliers_count'),
             ])
@@ -520,44 +521,146 @@ class SupplierComparatorService
     }
 
     /**
-     * Obtiene el histórico de 8 semanas y señales tempranas para un código de barras.
+     * Obtiene el histórico semanal de precios de mercado y señales tempranas para un código de barras.
      */
-    public function getMarketHistory(string $barcode): array
-    {
-        $snapshots = ProductMarketSnapshot::where('barcode', trim($barcode))
-            ->orderByDesc('week_key')
-            ->limit(8)
-            ->get()
-            ->reverse()
-            ->values();
+    public function getMarketHistory(
+        string $barcode,
+        bool $rawSupplierPrice = false,
+        ?int $maxWeeks = null,
+        bool $includeOffers = false
+    ): array {
+        $cleanBarcode = trim($barcode);
+        $limit = $maxWeeks !== null ? max(1, min(26, $maxWeeks)) : 8;
+        $minWeekKey = $limit > 8 ? now()->subMonths(6)->format('o-\WW') : null;
+
+        if ($rawSupplierPrice && \Illuminate\Support\Facades\Schema::hasTable('product_suppliers')) {
+            // Calcular directamente desde unit_cost_usd para excluir descuentos por farmacia
+            $minDate = now()->subMonths(6)->startOfWeek();
+
+            $weeklyQuery = DB::table('product_suppliers')
+                ->join('suppliers', 'suppliers.id', '=', 'product_suppliers.supplier_id')
+                ->whereNull('product_suppliers.deleted_at')
+                ->where('product_suppliers.barcode_match', $cleanBarcode)
+                ->where('product_suppliers.unit_cost_usd', '>', 0)
+                ->where('product_suppliers.connection_date', '>=', $minDate)
+                ->select([
+                    DB::raw("DATE_FORMAT(product_suppliers.connection_date, '%x-W%v') as week_key"),
+                    DB::raw('MIN(product_suppliers.unit_cost_usd) as min_usd'),
+                    DB::raw('AVG(product_suppliers.unit_cost_usd) as avg_usd'),
+                    DB::raw('SUM(GREATEST(COALESCE(product_suppliers.quantity, 0), 0)) as total_supplier_stock'),
+                    DB::raw('COUNT(DISTINCT product_suppliers.supplier_id) as suppliers_count'),
+                ])
+                ->groupBy(DB::raw("DATE_FORMAT(product_suppliers.connection_date, '%x-W%v')"))
+                ->orderByDesc('week_key')
+                ->limit($limit)
+                ->get()
+                ->reverse()
+                ->values();
+
+            $snapshots = $weeklyQuery->map(fn (object $r) => [
+                'week_key'             => (string) $r->week_key,
+                'min_usd'              => round((float) $r->min_usd, 4),
+                'avg_usd'              => round((float) $r->avg_usd, 4),
+                'total_supplier_stock' => (int) $r->total_supplier_stock,
+                'suppliers_count'      => (int) $r->suppliers_count,
+            ]);
+        } else {
+            $snapshotQuery = ProductMarketSnapshot::where('barcode', $cleanBarcode)
+                ->orderByDesc('week_key')
+                ->limit($limit);
+
+            if ($minWeekKey !== null) {
+                $snapshotQuery->where('week_key', '>=', $minWeekKey);
+            }
+
+            $snapshots = $snapshotQuery
+                ->get()
+                ->reverse()
+                ->values()
+                ->map(fn (ProductMarketSnapshot $s) => [
+                    'week_key'             => (string) $s->week_key,
+                    'min_usd'              => round((float) $s->min_usd, 4),
+                    'avg_usd'              => round((float) $s->avg_usd, 4),
+                    'total_supplier_stock' => (int) $s->total_supplier_stock,
+                    'suppliers_count'      => (int) $s->suppliers_count,
+                ]);
+        }
 
         $signals = [];
+        $variationPct = null;
         if ($snapshots->count() >= 2) {
             $first = $snapshots->first();
             $last = $snapshots->last();
+            $prev = $snapshots->get($snapshots->count() - 2);
             $minPrice = $snapshots->min('min_usd');
 
-            if ((float) $last->min_usd <= (float) $minPrice) {
-                $signals[] = 'Mínimo 8s';
+            if ((float) $last['min_usd'] <= (float) $minPrice) {
+                $signals[] = $limit > 8 ? 'Mínimo ' . $snapshots->count() . 's' : 'Mínimo 8s';
             }
-            if ((float) $first->avg_usd > 0) {
-                $pctChange = (((float) $last->avg_usd - (float) $first->avg_usd) / (float) $first->avg_usd) * 100;
+            if ((float) $first['avg_usd'] > 0) {
+                $pctChange = (((float) $last['avg_usd'] - (float) $first['avg_usd']) / (float) $first['avg_usd']) * 100;
                 if ($pctChange <= -5) {
                     $signals[] = 'P. Baja';
                 } elseif ($pctChange >= 5) {
                     $signals[] = 'P. Alza';
                 }
             }
-            if ((int) $last->total_supplier_stock <= 10 || (int) $last->suppliers_count <= 1) {
+            if ((int) $last['total_supplier_stock'] <= 10 || (int) $last['suppliers_count'] <= 1) {
                 $signals[] = 'Escasez';
+            }
+            if ($prev && (float) $prev['min_usd'] > 0) {
+                $variationPct = round((((float) $last['min_usd'] - (float) $prev['min_usd']) / (float) $prev['min_usd']) * 100, 2);
             }
         }
 
-        return [
-            'barcode'   => trim($barcode),
-            'signals'   => $signals,
-            'snapshots' => $snapshots->toArray(),
+        $response = [
+            'barcode'          => $cleanBarcode,
+            'signals'          => $signals,
+            'min_variation_pct' => $variationPct,
+            'snapshots'        => $snapshots->all(),
         ];
+
+        if ($includeOffers && \Illuminate\Support\Facades\Schema::hasTable('product_suppliers')) {
+            $cutoffDate = now()->subDays(60)->toDateString();
+
+            $offersRaw = DB::table('product_suppliers')
+                ->join('suppliers', 'suppliers.id', '=', 'product_suppliers.supplier_id')
+                ->whereNull('product_suppliers.deleted_at')
+                ->where('product_suppliers.is_active', true)
+                ->where('suppliers.is_active', true)
+                ->where('product_suppliers.barcode_match', $cleanBarcode)
+                ->where('product_suppliers.unit_cost_usd', '>', 0)
+                ->where(function ($query) use ($cutoffDate): void {
+                    $query->whereNull('product_suppliers.connection_date')
+                        ->orWhere('product_suppliers.connection_date', '>=', $cutoffDate);
+                })
+                ->select([
+                    'product_suppliers.supplier_id',
+                    'suppliers.name as supplier_name',
+                    'product_suppliers.unit_cost_usd',
+                    'product_suppliers.quantity',
+                    'product_suppliers.connection_date',
+                ])
+                ->orderByDesc('product_suppliers.connection_date')
+                ->get()
+                ->unique('supplier_id')
+                ->sortBy('unit_cost_usd')
+                ->values();
+
+            $bestOffer = $offersRaw->first(fn (object $o) => (int) ($o->quantity ?? 0) > 0) ?? $offersRaw->first();
+            $bestSupplierId = $bestOffer ? (int) $bestOffer->supplier_id : null;
+
+            $response['offers'] = $offersRaw->map(fn (object $o) => [
+                'supplier_id'     => (int) $o->supplier_id,
+                'supplier_name'   => (string) $o->supplier_name,
+                'price_usd'       => round((float) $o->unit_cost_usd, 4),
+                'stock'           => (int) ($o->quantity ?? 0),
+                'connection_date' => $o->connection_date ? substr((string) $o->connection_date, 0, 10) : null,
+                'is_best'         => $bestSupplierId !== null && (int) $o->supplier_id === $bestSupplierId,
+            ])->all();
+        }
+
+        return $response;
     }
 
     /**
@@ -876,8 +979,9 @@ class SupplierComparatorService
             ->select([
                 'product_suppliers.barcode_match as barcode',
                 DB::raw("DATE_FORMAT(product_suppliers.connection_date, '%x-W%v') as week_key"),
-                DB::raw('MIN(CASE WHEN product_suppliers.unit_cost_usd_with_discount > 0 THEN product_suppliers.unit_cost_usd_with_discount ELSE product_suppliers.unit_cost_usd END) as min_usd'),
-                DB::raw('AVG(CASE WHEN product_suppliers.unit_cost_usd_with_discount > 0 THEN product_suppliers.unit_cost_usd_with_discount ELSE product_suppliers.unit_cost_usd END) as avg_usd'),
+                // Precio de droguería sin aplicar descuentos por farmacia
+                DB::raw('MIN(product_suppliers.unit_cost_usd) as min_usd'),
+                DB::raw('AVG(product_suppliers.unit_cost_usd) as avg_usd'),
                 DB::raw('SUM(GREATEST(COALESCE(product_suppliers.quantity, 0), 0)) as total_supplier_stock'),
                 DB::raw('COUNT(DISTINCT product_suppliers.supplier_id) as suppliers_count'),
             ])

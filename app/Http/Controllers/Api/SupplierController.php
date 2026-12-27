@@ -1662,14 +1662,17 @@ class SupplierController extends Controller
     }
 
     public function marketHistory(
-        \Illuminate\Http\Request $request,
+        \App\Http\Requests\Suppliers\MarketHistoryRequest $request,
         \App\Services\Suppliers\SupplierComparatorService $comparatorService
     ) {
-        $barcode = trim((string) $request->query('barcode', ''));
-        if ($barcode === '') {
-            return ApiResponse::error('El parámetro barcode es requerido.', [], 422);
-        }
-        return ApiResponse::success($comparatorService->getMarketHistory($barcode));
+        $validated = $request->validated();
+
+        return ApiResponse::success($comparatorService->getMarketHistory(
+            trim((string) $validated['barcode']),
+            (bool) ($validated['raw_supplier_price'] ?? false),
+            isset($validated['max_weeks']) ? (int) $validated['max_weeks'] : null,
+            (bool) ($validated['include_offers'] ?? false)
+        ));
     }
 
     public function rnk1Deviations(
