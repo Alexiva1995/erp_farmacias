@@ -362,7 +362,8 @@ class MasterCatalogSupplierService
         }
 
         $branchService = app(MasterCatalogBranchService::class);
-        $branches = $branchService->getAvailableBranches();
+        // Incluir sucursales excluidas del conteo de inventario porque product_suppliers sí debe leerse
+        $branches = $branchService->getAvailableBranches(true);
         $cutoffDate = now()->subDays(max(1, $maxAgeDays))->toDateTimeString();
 
         // Elegir para cada (master_supplier_id, catalog_format) la sucursal con el catálogo más reciente

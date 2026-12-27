@@ -65,6 +65,7 @@ class TenantResource extends JsonResource
 
         $isMaster = (bool) ($this->is_master ?? false);
         $isDemo = (bool) ($this->is_demo ?? false);
+        $excludeFromInventoryCount = (bool) ($this->exclude_from_inventory_count ?? false);
         $resolvedPlanCode = strtolower((string) ($subscription?->plan_code ?: $plan));
         $planLabel = match ($resolvedPlanCode) {
             'basic', 'esencial' => 'Esencial',
@@ -97,6 +98,7 @@ class TenantResource extends JsonResource
             'is_remote' => $isRemote,
             'is_master' => $isMaster,
             'is_demo' => $isDemo,
+            'exclude_from_inventory_count' => $excludeFromInventoryCount,
             'is_orphan' => false,
             'vertical' => $vertical,
             'plan_id' => $this->plan_id ?? $subscription?->plan_code ?? $plan,

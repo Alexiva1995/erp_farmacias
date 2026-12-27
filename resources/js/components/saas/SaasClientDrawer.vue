@@ -395,8 +395,33 @@ const handleToggleStatus = async () => {
 }
 
 const isTogglingDemo = ref(false)
+const isTogglingInventoryCount = ref(false)
 
 const isDemoFlag = computed(() => Boolean(subscription.value?.is_demo ?? props.tenantRow?.is_demo ?? false))
+const isExcludedFromInventoryCount = computed(() => Boolean(subscription.value?.exclude_from_inventory_count ?? props.tenantRow?.exclude_from_inventory_count ?? false))
+
+const handleToggleInventoryCount = async (nextValue) => {
+  if (!props.tenantId || isMaster.value || isTogglingInventoryCount.value) return
+  const excluded = Boolean(nextValue)
+
+  isTogglingInventoryCount.value = true
+  try {
+    const { data } = await axios.patch(`/central/tenants/${props.tenantId}/inventory-count`, {
+      exclude_from_inventory_count: excluded,
+    })
+    if (subscription.value) {
+      subscription.value = { ...subscription.value, exclude_from_inventory_count: excluded }
+    }
+    toast.success(data?.message || (excluded
+      ? 'Cliente excluido del conteo de inventario y stock.'
+      : 'Cliente incluido nuevamente en el conteo de inventario y stock.'))
+    emit('saved', subscription.value)
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo actualizar la exclusión de inventario.')
+  } finally {
+    isTogglingInventoryCount.value = false
+  }
+}
 
 const handleToggleDemo = async () => {
   if (!props.tenantId || isMaster.value || isTogglingDemo.value) return
@@ -896,6 +921,30 @@ watch(
                 />
                 <div class="text-caption text-medium-emphasis mt-1">
                   Marca si este cliente opera fuera del servidor principal. Guarda los cambios en la pestaña General para aplicar.
+                </div>
+              </VSheet>
+
+              <VSheet border rounded="lg" class="pa-4">
+                <div class="d-flex align-center justify-space-between ga-2">
+                  <VCheckbox
+                    :model-value="isExcludedFromInventoryCount"
+                    label="Excluir del conteo de inventario y stock"
+                    color="warning"
+                    density="compact"
+                    hide-details
+                    :disabled="isMaster || isTogglingInventoryCount"
+                    @update:model-value="handleToggleInventoryCount"
+                  />
+                  <VProgressCircular
+                    v-if="isTogglingInventoryCount"
+                    indeterminate
+                    size="18"
+                    width="2"
+                    color="warning"
+                  />
+                </div>
+                <div class="text-caption text-medium-emphasis mt-1">
+                  Si se activa, esta sucursal no suma en el conteo de sucursales ni stock del catálogo maestro. Sus registros de proveedores (product_suppliers) se siguen consultando normalmente.
                 </div>
               </VSheet>
 

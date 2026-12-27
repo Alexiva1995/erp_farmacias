@@ -95,11 +95,15 @@ class TenantManagementService
         ];
 
         $hasDemoCol = Schema::connection($centralConn)->hasColumn('tenants', 'is_demo');
+        $hasExcludeInventoryCol = Schema::connection($centralConn)->hasColumn('tenants', 'exclude_from_inventory_count');
         if (Schema::connection($centralConn)->hasColumn('tenants', 'logo_path')) {
             $selectColumns[] = 'tenants.logo_path';
         }
         if ($hasDemoCol) {
             $selectColumns[] = 'tenants.is_demo';
+        }
+        if ($hasExcludeInventoryCol) {
+            $selectColumns[] = 'tenants.exclude_from_inventory_count';
         }
 
         if ($hasInvoicesTable) {
@@ -799,6 +803,34 @@ class TenantManagementService
 
         // Si pasa a demo, quitar caché de suscripción para reflejar el cambio de inmediato
         \Illuminate\Support\Facades\Cache::forget("saas_sub_status_{$tenant->id}");
+        \App\Services\Catalog\MasterCatalogBranchService::forgetCache();
+
+        return $tenant->fresh(['domains:id,domain,tenant_id', 'seller:id,code,name,is_active', 'subscription']);
+    }
+
+    /**
+     * Activa o desactiva la exclusión de un tenant del conteo de inventario y stock del catálogo maestro.
+     */
+    public function toggleInventoryCount(string $id, bool $excluded): Tenant
+    {
+        $centralConn = $this->centralConnection();
+        if (!Schema::connection($centralConn)->hasColumn('tenants', 'exclude_from_inventory_count')) {
+            throw new \RuntimeException('La columna exclude_from_inventory_count no existe en la tabla tenants. Ejecuta php artisan migrate.');
+        }
+
+        $tenant = Tenant::on($centralConn)->find($id);
+        if (!$tenant) {
+            throw new \InvalidArgumentException("Tenant '{$id}' no encontrado.");
+        }
+
+        if ($tenant->isMaster()) {
+            throw new \DomainException('El Tenant Maestro no requiere esta configuración.');
+        }
+
+        $tenant->exclude_from_inventory_count = $excluded;
+        $tenant->save();
+
+        \App\Services\Catalog\MasterCatalogBranchService::forgetCache();
 
         return $tenant->fresh(['domains:id,domain,tenant_id', 'seller:id,code,name,is_active', 'subscription']);
     }

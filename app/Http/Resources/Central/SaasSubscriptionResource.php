@@ -25,6 +25,7 @@ class SaasSubscriptionResource extends JsonResource
         $isMaster = $this->isMasterTenant();
         $tenant = $this->relationLoaded('tenant') ? $this->getRelation('tenant') : null;
         $isDemo = (bool) ($tenant?->is_demo ?? false);
+        $excludeFromInventoryCount = (bool) ($tenant?->exclude_from_inventory_count ?? false);
         $daysRemaining = $this->daysRemaining();
         $graceDaysRemaining = $this->graceDaysRemaining();
         $effectiveModules = $this->effectiveModules();
@@ -62,6 +63,7 @@ class SaasSubscriptionResource extends JsonResource
             'tenant_id' => $this->tenant_id,
             'is_master' => $isMaster,
             'is_demo' => $isDemo,
+            'exclude_from_inventory_count' => $excludeFromInventoryCount,
             'company_name' => $this->company_name,
             'logo_url' => $logoUrl,
             'domains' => $domains,

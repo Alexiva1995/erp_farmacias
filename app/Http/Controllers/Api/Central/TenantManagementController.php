@@ -10,6 +10,7 @@ use App\Http\Requests\Central\CreateTenantRequest;
 use App\Http\Requests\Central\LinkTenantRequest;
 use App\Http\Requests\Central\StoreExternalTenantRequest;
 use App\Http\Requests\Central\ToggleTenantDemoRequest;
+use App\Http\Requests\Central\ToggleTenantInventoryCountRequest;
 use App\Http\Requests\Central\UpdateTenantBillingRequest;
 use App\Http\Requests\Central\UploadTenantLogoRequest;
 use App\Http\Resources\TenantResource;
@@ -267,6 +268,30 @@ class TenantManagementController extends Controller
 
             return response()->json([
                 'message' => 'Error al actualizar el estado demo: ' . $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Excluir o incluir un tenant en el conteo de inventario y stock del catálogo maestro.
+     */
+    public function toggleInventoryCount(ToggleTenantInventoryCountRequest $request, string $id): JsonResponse
+    {
+        try {
+            $excluded = (bool) $request->validated('exclude_from_inventory_count');
+            $tenant = $this->managementService->toggleInventoryCount($id, $excluded);
+
+            return response()->json([
+                'message' => $excluded
+                    ? 'Cliente excluido del conteo de productos y stock en el catálogo maestro (product_suppliers sigue activo).'
+                    : 'Cliente incluido nuevamente en el conteo de productos y stock.',
+                'data' => new TenantResource($tenant),
+            ]);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error("Error cambiando exclusión de inventario del tenant {$id}: " . $e->getMessage());
+
+            return response()->json([
+                'message' => 'Error al actualizar la configuración de conteo: ' . $e->getMessage(),
             ], 422);
         }
     }

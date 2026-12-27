@@ -23,6 +23,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     protected $casts = [
         'is_master' => 'boolean',
         'is_demo' => 'boolean',
+        'exclude_from_inventory_count' => 'boolean',
         'can_create_branches' => 'boolean',
         'is_branch_active' => 'boolean',
         'max_branches' => 'integer',
@@ -75,6 +76,7 @@ class Tenant extends BaseTenant implements TenantWithDatabase
             'is_branch_active',
             'is_master',
             'is_demo',
+            'exclude_from_inventory_count',
             'seller_id',
             'vertical',
             'plan_id',
@@ -98,6 +100,14 @@ class Tenant extends BaseTenant implements TenantWithDatabase
     public function isDemo(): bool
     {
         return (bool) ($this->is_demo ?? false);
+    }
+
+    /**
+     * Indica si este tenant se excluye del conteo de inventario y stock del catálogo maestro.
+     */
+    public function isExcludedFromInventoryCount(): bool
+    {
+        return (bool) ($this->exclude_from_inventory_count ?? false);
     }
 
     public function parentTenant(): BelongsTo

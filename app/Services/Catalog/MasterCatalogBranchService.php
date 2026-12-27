@@ -173,17 +173,31 @@ class MasterCatalogBranchService
         }
     }
 
+    public const CACHE_KEY_DEFAULT = 'master_catalog_active_branches_list_v8';
+    public const CACHE_KEY_ALL = 'master_catalog_active_branches_list_all_v8';
+
+    /**
+     * Invalida la caché de sucursales disponibles para reflejar cambios de configuración inmediatamente.
+     */
+    public static function forgetCache(): void
+    {
+        Cache::forget(self::CACHE_KEY_DEFAULT);
+        Cache::forget(self::CACHE_KEY_ALL);
+    }
+
     /**
      * Detecta y configura las conexiones de todas las sucursales conocidas
      * (base local, bases hermanas en VPS y tenants multi-empresa).
      *
+     * @param bool $includeExcluded Si es true, incluye sucursales excluidas del conteo de inventario/stock (ej. para sincronizar product_suppliers).
      * @return array<int, array{id: string, name: string, conn_key: string, database?: string|null, env?: string|null}>
      */
-    public function getAvailableBranches(): array
+    public function getAvailableBranches(bool $includeExcluded = false): array
     {
         $centralConn = config('tenancy.database.central_connection', 'mysql');
+        $cacheKey = $includeExcluded ? self::CACHE_KEY_ALL : self::CACHE_KEY_DEFAULT;
 
-        $branches = Cache::remember('master_catalog_active_branches_list_v6', 300, function () use ($centralConn) {
+        $branches = Cache::remember($cacheKey, 300, function () use ($centralConn, $includeExcluded) {
             $branches = [];
             $configuredDatabases = [];
 
@@ -209,12 +223,25 @@ class MasterCatalogBranchService
                     if (Schema::connection($centralConn)->hasColumn('tenants', 'deleted_at')) {
                         $tenantsQuery->whereNull('deleted_at');
                     }
+                    if (!$includeExcluded && Schema::connection($centralConn)->hasColumn('tenants', 'is_demo')) {
+                        $tenantsQuery->where(function ($q) {
+                            $q->whereNull('is_demo')->orWhere('is_demo', false);
+                        });
+                    }
+                    if (!$includeExcluded && Schema::connection($centralConn)->hasColumn('tenants', 'exclude_from_inventory_count')) {
+                        $tenantsQuery->where(function ($q) {
+                            $q->whereNull('exclude_from_inventory_count')->orWhere('exclude_from_inventory_count', false);
+                        });
+                    }
                     $tenants = $tenantsQuery->get();
                     $prefix = config('tenancy.database.prefix', 'tovaerp_tenant_');
                     $suffix = config('tenancy.database.suffix', '');
 
                     foreach ($tenants as $t) {
                         $data = json_decode((string) ($t->data ?? '{}'), true) ?: [];
+                        if (!$includeExcluded && $this->shouldExcludeFromInventoryCount($t, $data)) {
+                            continue;
+                        }
                         $tDb = !empty($data['tenancy_db_name'])
                             ? (string) $data['tenancy_db_name']
                             : ($prefix . $t->id . $suffix);
@@ -279,11 +306,24 @@ class MasterCatalogBranchService
                             if (Schema::connection($connKey)->hasColumn('tenants', 'deleted_at')) {
                                 $sTenantsQuery->whereNull('deleted_at');
                             }
+                            if (!$includeExcluded && Schema::connection($connKey)->hasColumn('tenants', 'is_demo')) {
+                                $sTenantsQuery->where(function ($q) {
+                                    $q->whereNull('is_demo')->orWhere('is_demo', false);
+                                });
+                            }
+                            if (!$includeExcluded && Schema::connection($connKey)->hasColumn('tenants', 'exclude_from_inventory_count')) {
+                                $sTenantsQuery->where(function ($q) {
+                                    $q->whereNull('exclude_from_inventory_count')->orWhere('exclude_from_inventory_count', false);
+                                });
+                            }
                             $sTenants = $sTenantsQuery->get();
                             $prefix = 'tovaerp_tenant_';
 
                             foreach ($sTenants as $st) {
                                 $stData = json_decode((string) ($st->data ?? '{}'), true) ?: [];
+                                if (!$includeExcluded && $this->shouldExcludeFromInventoryCount($st, $stData)) {
+                                    continue;
+                                }
                                 $stDb = !empty($stData['tenancy_db_name'])
                                     ? (string) $stData['tenancy_db_name']
                                     : ($prefix . $st->id);
@@ -420,6 +460,31 @@ class MasterCatalogBranchService
             'minimarket'                     => 'Minimarket Central',
             default                          => ucfirst(str_replace(['tovaerp_tenant_', 'tovaerp_', '_'], ['', '', ' '], $dbName)),
         };
+    }
+
+    /**
+     * Determina si un registro de tenant debe excluirse del conteo de inventario/stock
+     * (por bandera exclude_from_inventory_count, is_demo o identificador/nombre demo).
+     *
+     * @param array<string, mixed> $data
+     */
+    protected function shouldExcludeFromInventoryCount(object $tenant, array $data = []): bool
+    {
+        if (!empty($tenant->exclude_from_inventory_count)) {
+            return true;
+        }
+
+        if (!empty($tenant->is_demo)) {
+            return true;
+        }
+
+        if (strtolower(trim((string) ($tenant->id ?? ''))) === 'demo') {
+            return true;
+        }
+
+        $name = strtolower(trim((string) ($tenant->company_name ?? $data['company_name'] ?? $data['name'] ?? '')));
+
+        return $name !== '' && str_contains($name, 'demo');
     }
 
     /**
