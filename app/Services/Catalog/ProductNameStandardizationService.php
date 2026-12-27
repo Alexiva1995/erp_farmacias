@@ -27,7 +27,7 @@ class ProductNameStandardizationService
      */
     private const ALLOWED_FORMS = [
         'TAB', 'CAP', 'AMP', 'JBE', 'SUSP', 'SOL', 'CREM', 'GEL', 'UNG',
-        'GOT', 'SUP', 'SOB', 'FCO', 'OVU', 'INJ', 'SPRAY', 'AER', 'LOC',
+        'GOT', 'SUP', 'SOB', 'FCO', 'OVU', 'SPRAY', 'AER', 'LOC',
         'SHAMP', 'JAB', 'POLV', 'PAR', 'VIAL', 'COL', 'POM', 'EMUL', 'ELIX',
         'COMP', 'GRAG', 'CAPS', 'UNI', 'KIT', 'BLIS', 'TUBO', 'BOLSA', 'ESTU',
     ];
@@ -167,10 +167,11 @@ class ProductNameStandardizationService
             '/\bTABLETAS?\b/u' => 'TAB',
             '/\bCAPSULAS?\s+(?:BLANDAS?|DURAS?|DE\s+LIBERACION\s+PROLONGADA)\b/u' => 'CAP',
             '/\bCAPSULAS?\b/u' => 'CAP',
-            '/\bAMPOLLAS?(?:\s+(?:BEBIBLES?|INYECTABLES?))?\b/u' => 'AMP',
+            '/\b(?:AMPOLLAS?|AMPOLLETAS?|AMPLLAS?|APÑLLAS?)(?:\s+(?:BEBIBLES?|INYECTABLES?|INYECTAD[OA]S?))?\b/u' => 'AMP',
+            '/\bAMP\.(?=\s|$|[),.;:\-\/])/u' => 'AMP',
             '/\bJARABES?\b/u' => 'JBE',
-            '/\bSUSPENSION(?:ES)?(?:\s+(?:ORAL|OFTALMICA|INY(?:ECTABLE)?))?\b/u' => 'SUSP',
-            '/\bSOLUCION(?:ES)?(?:\s+(?:ORAL|OFTALMICA|NASAL|INYECTABLE))?\b/u' => 'SOL',
+            '/\bSUSPENSION(?:ES)?(?:\s+(?:ORAL|OFTALMICA))?\b/u' => 'SUSP',
+            '/\bSOLUCION(?:ES)?(?:\s+(?:ORAL|OFTALMICA|NASAL))?\b/u' => 'SOL',
             '/\bCREMAS?(?:\s+(?:DERMICA))?\b/u' => 'CREM',
             '/\bVAGINAL(?:ES)?\.?(?=\s|$|[),.;:\-\/])/u' => 'VAG',
             '/\bVAG\.(?=\s|$|[),.;:\-\/])/u' => 'VAG',
@@ -182,7 +183,8 @@ class ProductNameStandardizationService
             '/\bSOBRES?\b/u' => 'SOB',
             '/\bFRASCOS?\b/u' => 'FCO',
             '/\bOVULOS?\b/u' => 'OVU',
-            '/\bINYECTABLES?\b/u' => 'INJ',
+            '/\b(?:INYECTABLES?|INYECTAD[OA]S?|INJ\.?|INY\.?)(?=\s|$|[),.;:\-\/])/u' => 'AMP',
+            '/\bAMP\s+AMP\b/u' => 'AMP',
             '/\bLOCION(?:ES)?\b/u' => 'LOC',
             '/\b(?:SHAMPOO|CHAMPU)\b/u' => 'SHAMP',
             '/\bJABON(?:ES)?\b/u' => 'JAB',
@@ -1111,6 +1113,7 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Estandarizar público/edad SIEMPRE a "ADU" (ADULTO, ADULTOS, AD., ADU., ADUL.) y "PED" (PEDIATRICO, PEDIATRICA, PED., INFANTIL, NIÑO, NIÑOS). Excepción: no alterar "VITAMINA AD".
    - Cuando la presentación sea vaginal (VAGINAL, VAGINALES, VAG.), conservar SIEMPRE "VAG" junto a la forma (ej: "CAP VAG", "TAB VAG", "CREM VAG", "GEL VAG").
    - Cuando la presentación sea tópica (TOPICO, TOPICA, TOPICOS, TOPICAS, TOP.), conservar SIEMPRE "TOP" junto a la forma (ej: "SOL TOP", "CREM TOP", "UNG TOP", "GEL TOP").
+   - Todo lo referente a inyectable, inyectado, ampolla o ampolleta (INYECTABLE, INYECTADO, INJ, INY, AMPOLLA, AMPOLLETA) se estandariza SIEMPRE a "AMP".
    - Usar únicamente formas del glosario cerrado en "form" y en "standardized_name": {$forms}.
    - Sin paréntesis innecesarios, sin guiones sueltos, sin fechas de vencimiento (FV/EXP).
 5. ANTI-ALUCINACION, LIMPIEZA DE CODIGOS Y VARIANTES (CRITICO):

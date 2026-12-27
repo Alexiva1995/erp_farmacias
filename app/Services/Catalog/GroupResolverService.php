@@ -121,8 +121,8 @@ class GroupResolverService
             if (preg_match('/\b(\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?\s*(?:MG|MCG|UG|ML|CC|UI|MEQ|G|%)(?:\/\d*(?:ML|CC|G|L))?)\b/u', $upperName, $m) === 1) {
                 $dosage = preg_replace('/\s+/u', '', $m[1]) ?? $m[1];
             }
-            if (preg_match('/\b(TAB|COMP|CAP|AMP|JBE|SUSP|SOL|CREM|GEL|UNG|GOT|SUP|SOB|OVU|INJ|SPRAY|LOC|POLV|POM|EMUL|ELIX|GRAG)\b/u', $upperName, $m) === 1) {
-                $form = $m[1];
+            if (preg_match('/\b(TAB|COMP|CAP|AMP|JBE|SUSP|SOL|CREM|GEL|UNG|GOT|SUP|SOB|OVU|INJ|INY|SPRAY|LOC|POLV|POM|EMUL|ELIX|GRAG)\b/u', $upperName, $m) === 1) {
+                $form = in_array($m[1], ['INJ', 'INY'], true) ? 'AMP' : $m[1];
             }
             if ($form !== 'OVU' && preg_match('/\b(?:VAGINAL(?:ES)?|VAG)\b/u', $upperName) === 1) {
                 $form = trim(($form ?? '') . ' VAG');
