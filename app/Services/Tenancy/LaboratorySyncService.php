@@ -333,6 +333,227 @@ class LaboratorySyncService
     }
 
     /**
+     * Desvincula productos (laboratory_id = NULL) y elimina laboratorios en master_catalog,
+     * la base central, bases hermanas y todos los tenants.
+     *
+     * @param array<int, int> $laboratoryIds
+     * @return array{deleted_ids: array<int, int>, deleted_names: array<int, string>, skipped_protected: array<int, string>, deleted_laboratories: int, products_unlinked: int, databases_updated: int}
+     */
+    public function deleteAndUnlinkEverywhere(array $laboratoryIds, bool $protectGenerales = true): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $laboratoryIds),
+            static fn (int $id): bool => $id > 0
+        )));
+
+        if (empty($ids)) {
+            throw new \InvalidArgumentException('Debe seleccionar al menos un laboratorio válido para eliminar.');
+        }
+
+        $masterConn = 'master_catalog';
+        $deletedNames = [];
+        $skippedProtected = [];
+        $allowedIds = $ids;
+
+        if (Schema::connection($masterConn)->hasTable('laboratories')) {
+            $rows = DB::connection($masterConn)
+                ->table('laboratories')
+                ->select(['id', 'name'])
+                ->whereIn('id', $ids)
+                ->get();
+
+            $allowedIds = [];
+            foreach ($rows as $row) {
+                $upper = mb_strtoupper(trim((string) $row->name));
+                if ($protectGenerales && in_array($upper, ['GENERAL', 'GENERALES'], true)) {
+                    $skippedProtected[] = (string) $row->name;
+                    continue;
+                }
+                $allowedIds[] = (int) $row->id;
+                $deletedNames[] = (string) $row->name;
+            }
+        }
+
+        if (empty($allowedIds)) {
+            throw new \InvalidArgumentException('No quedaron laboratorios elegibles para eliminar (los registros GENERAL/GENERALES están protegidos).');
+        }
+
+        $activeConn = DB::getDefaultConnection();
+        $centralConn = (string) config('tenancy.database.central_connection', 'mysql');
+        $processedDatabases = [];
+        $totalProductsUnlinked = 0;
+        $totalMasterDeleted = 0;
+        $totalDatabasesUpdated = 0;
+
+        $runOnConnection = function (string $connName, string $label, bool $isMaster = false) use (
+            $allowedIds,
+            &$processedDatabases,
+            &$totalProductsUnlinked,
+            &$totalMasterDeleted,
+            &$totalDatabasesUpdated
+        ): void {
+            try {
+                $dbName = (string) DB::connection($connName)->getDatabaseName();
+                if ($dbName !== '' && isset($processedDatabases[$dbName])) {
+                    return;
+                }
+
+                if (!Schema::connection($connName)->hasTable('laboratories')) {
+                    return;
+                }
+
+                $stats = $this->unlinkAndDeleteInSingleConnection($connName, $allowedIds);
+                if ($dbName !== '') {
+                    $processedDatabases[$dbName] = $stats;
+                }
+
+                $totalProductsUnlinked += $stats['products_unlinked'];
+                if ($isMaster) {
+                    $totalMasterDeleted = $stats['laboratories_deleted'];
+                }
+                $totalDatabasesUpdated++;
+            } catch (\Throwable $e) {
+                Log::warning("Aviso al eliminar y desvincular laboratorios en {$label} ({$connName}): " . $e->getMessage());
+            }
+        };
+
+        $runOnConnection($masterConn, 'Master Catalog', true);
+        $runOnConnection($activeConn, 'Activa', $activeConn === $masterConn);
+        $runOnConnection($centralConn, 'Central');
+
+        $siblingConfigs = array_filter(
+            (array) config('catalog.sibling_envs', []),
+            static fn (mixed $path): bool => is_string($path) && trim($path) !== ''
+        );
+
+        $tenantIds = [];
+        try {
+            if (Schema::connection($centralConn)->hasTable('tenants')) {
+                $tenantIds = DB::connection($centralConn)->table('tenants')->pluck('id')->map(fn ($id) => (string) $id)->toArray();
+            }
+        } catch (\Throwable) {
+        }
+
+        foreach ($siblingConfigs as $siblingDb => $envPath) {
+            if (isset($processedDatabases[$siblingDb])) {
+                continue;
+            }
+
+            $connKey = 'unlink_ext_' . $siblingDb;
+            if ($this->configureExternalDatabaseConnection($connKey, $siblingDb, $envPath, $centralConn)) {
+                $runOnConnection($connKey, $siblingDb);
+
+                if (empty($tenantIds)) {
+                    try {
+                        if (Schema::connection($connKey)->hasTable('tenants')) {
+                            $tenantIds = DB::connection($connKey)->table('tenants')->pluck('id')->map(fn ($id) => (string) $id)->toArray();
+                        }
+                    } catch (\Throwable) {
+                    }
+                }
+            }
+        }
+
+        $tenantPrefix = (string) config('tenancy.database.prefix', 'tovaerp_tenant_');
+        $tenantSuffix = (string) config('tenancy.database.suffix', '');
+        $masterSiblingEnv = (string) (config('catalog.master_sibling_env') ?: config('catalog.sibling_envs.tovaerp_zorca', ''));
+
+        foreach (array_unique($tenantIds) as $tenantIdStr) {
+            $tenantDbName = $tenantPrefix . $tenantIdStr . $tenantSuffix;
+            if (isset($processedDatabases[$tenantDbName])) {
+                continue;
+            }
+
+            if ($masterSiblingEnv !== '') {
+                $tenantConnKey = 'unlink_tenant_' . preg_replace('/[^a-zA-Z0-9_]/', '_', $tenantIdStr);
+                if ($this->configureExternalDatabaseConnection($tenantConnKey, $tenantDbName, $masterSiblingEnv, $centralConn)) {
+                    $runOnConnection($tenantConnKey, "Tenant {$tenantIdStr}");
+                    DB::purge($tenantConnKey);
+                }
+                continue;
+            }
+
+            try {
+                $tenant = Tenant::find($tenantIdStr);
+                if ($tenant) {
+                    $tenant->run(function () use ($allowedIds, $tenantDbName, &$processedDatabases, &$totalProductsUnlinked, &$totalDatabasesUpdated): void {
+                        if (!Schema::hasTable('laboratories')) {
+                            return;
+                        }
+                        $stats = $this->unlinkAndDeleteInSingleConnection(DB::getDefaultConnection(), $allowedIds);
+                        $processedDatabases[$tenantDbName] = $stats;
+                        $totalProductsUnlinked += $stats['products_unlinked'];
+                        $totalDatabasesUpdated++;
+                    });
+                }
+            } catch (\Throwable $e) {
+                Log::warning("Aviso al eliminar y desvincular laboratorios en Tenant {$tenantIdStr}: " . $e->getMessage());
+            }
+        }
+
+        try {
+            Cache::forget('resources.laboratories');
+            Cache::forget('resources.laboratories.mysql');
+            Cache::forget('resources.laboratories.master_catalog');
+            Cache::forget('resources.laboratories.tenant');
+        } catch (\Throwable) {
+        }
+
+        return [
+            'deleted_ids' => $allowedIds,
+            'deleted_names' => $deletedNames,
+            'skipped_protected' => $skippedProtected,
+            'deleted_laboratories' => $totalMasterDeleted > 0 ? $totalMasterDeleted : count($allowedIds),
+            'products_unlinked' => $totalProductsUnlinked,
+            'databases_updated' => $totalDatabasesUpdated,
+        ];
+    }
+
+    /**
+     * Desvincula productos y elimina los laboratorios indicados en una única conexión.
+     *
+     * @param array<int, int> $laboratoryIds
+     * @return array{products_unlinked: int, laboratories_deleted: int}
+     */
+    private function unlinkAndDeleteInSingleConnection(string $connName, array $laboratoryIds): array
+    {
+        return DB::connection($connName)->transaction(function () use ($connName, $laboratoryIds): array {
+            $productsUnlinked = 0;
+
+            if (Schema::connection($connName)->hasTable('products') && Schema::connection($connName)->hasColumn('products', 'laboratory_id')) {
+                $productsUnlinked = DB::connection($connName)
+                    ->table('products')
+                    ->whereIn('laboratory_id', $laboratoryIds)
+                    ->update(['laboratory_id' => null]);
+            }
+
+            if (Schema::connection($connName)->hasTable('supplier_laboratories') && Schema::connection($connName)->hasColumn('supplier_laboratories', 'laboratory_id')) {
+                DB::connection($connName)
+                    ->table('supplier_laboratories')
+                    ->whereIn('laboratory_id', $laboratoryIds)
+                    ->delete();
+            }
+
+            if (Schema::connection($connName)->hasTable('employee_laboratory') && Schema::connection($connName)->hasColumn('employee_laboratory', 'laboratory_id')) {
+                DB::connection($connName)
+                    ->table('employee_laboratory')
+                    ->whereIn('laboratory_id', $laboratoryIds)
+                    ->delete();
+            }
+
+            $deleted = DB::connection($connName)
+                ->table('laboratories')
+                ->whereIn('id', $laboratoryIds)
+                ->delete();
+
+            return [
+                'products_unlinked' => (int) $productsUnlinked,
+                'laboratories_deleted' => (int) $deleted,
+            ];
+        });
+    }
+
+    /**
      * Realiza la reasignación de llaves foráneas y eliminación de laboratorios duplicados en una conexión dada.
      *
      * @param string $conn

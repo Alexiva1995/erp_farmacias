@@ -9,6 +9,7 @@ import LaboratoryGroupDialog from '@/components/dialogs/LaboratoryGroupDialog.vu
 import LaboratoryMergeDialog from '@/components/dialogs/LaboratoryMergeDialog.vue'
 import MasterLaboratoryDetailDialog from '@/components/dialogs/MasterLaboratoryDetailDialog.vue'
 import MasterLaboratoryDuplicatesDialog from '@/components/dialogs/MasterLaboratoryDuplicatesDialog.vue'
+import MasterLaboratoryLongNamesDialog from '@/components/dialogs/MasterLaboratoryLongNamesDialog.vue'
 import { toast } from '@/plugins/sweetalert'
 import Swal from 'sweetalert2'
 import { useAbility } from '@casl/vue'
@@ -41,6 +42,7 @@ const isGroupDialogOpen = ref(false)
 const isMergeDialogOpen = ref(false)
 const isDetailDialogOpen = ref(false)
 const isDuplicatesDialogOpen = ref(false)
+const isLongNamesDialogOpen = ref(false)
 
 const currentLab = ref({ id: null, name: '', group_id: null })
 const currentGroup = ref({ id: null, name: '', laboratory_ids: [] })
@@ -392,6 +394,15 @@ onUnmounted(() => {
           @click="purgeEmptyLabs"
         >
           Limpiar sin productos
+        </VBtn>
+        <VBtn
+          v-if="can('manage', 'admin')"
+          color="error"
+          variant="outlined"
+          prepend-icon="tabler-alert-triangle"
+          @click="isLongNamesDialogOpen = true"
+        >
+          Analizar nombres largos
         </VBtn>
         <VBtn
           color="warning"
@@ -835,6 +846,11 @@ onUnmounted(() => {
 
     <MasterLaboratoryDuplicatesDialog
       v-model="isDuplicatesDialogOpen"
+      @changed="refreshAll"
+    />
+
+    <MasterLaboratoryLongNamesDialog
+      v-model="isLongNamesDialogOpen"
       @changed="refreshAll"
     />
   </VContainer>

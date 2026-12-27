@@ -976,6 +976,8 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
         Route::delete('/groups/{id}', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'destroyGroup'])->whereNumber('id');
         Route::post('/duplicates/analyze', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'analyzeDuplicates']);
         Route::post('/duplicates/reject', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'rejectDuplicate']);
+        Route::post('/long/analyze', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'analyzeLong']);
+        Route::post('/bulk-delete', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'bulkDelete']);
         Route::post('/merge', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'merge']);
         Route::post('/purge-empty', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'purgeEmpty']);
         Route::get('/{id}', [\App\Http\Controllers\Api\MasterLaboratoryController::class, 'show'])->whereNumber('id');

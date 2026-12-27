@@ -581,6 +581,180 @@ class MasterLaboratoryService
     }
 
     /**
+     * Analiza laboratorios con nombres excesivamente largos o que parecen nombres de productos.
+     *
+     * @return array<string, mixed>
+     */
+    public function analyzeLongLaboratories(int $minLength = 30, int $minWords = 1): array
+    {
+        $conn = $this->getMasterConnection();
+        $minLength = max(10, min($minLength, 200));
+        $minWords = max(1, min($minWords, 15));
+
+        $hasProductsTable = Schema::connection($conn)->hasTable('products');
+        $hasProductsDeletedAt = $hasProductsTable && Schema::connection($conn)->hasColumn('products', 'deleted_at');
+
+        $totalLaboratories = (int) DB::connection($conn)->table('laboratories')->count();
+
+        $query = DB::connection($conn)
+            ->table('laboratories as l')
+            ->select([
+                'l.id',
+                'l.name',
+                DB::raw('CHAR_LENGTH(l.name) as name_length'),
+            ])
+            ->whereRaw('CHAR_LENGTH(TRIM(l.name)) >= ?', [$minLength]);
+
+        if ($hasProductsTable) {
+            $query->leftJoin('products as p', function ($join) use ($hasProductsDeletedAt): void {
+                $join->on('l.id', '=', 'p.laboratory_id');
+                if ($hasProductsDeletedAt) {
+                    $join->whereNull('p.deleted_at');
+                }
+            })
+                ->addSelect(DB::raw('COUNT(DISTINCT p.id) as products_count'))
+                ->groupBy('l.id', 'l.name');
+        } else {
+            $query->addSelect(DB::raw('0 as products_count'));
+        }
+
+        $rows = $query
+            ->orderByDesc('name_length')
+            ->orderBy('l.id')
+            ->get();
+
+        $dosagePattern = '/\b\d+\s*(mg|mcg|ml|g|gr|kg|ui|%|tab|tabs|cap|caps|comp|amp|sob|fco|jbe|got|crem|gel|ung|susp|sol|spray|parche|unid|und|cc)\b|\bx\s*\d+\b/iu';
+
+        $candidates = [];
+        $labIds = [];
+
+        foreach ($rows as $row) {
+            $name = trim((string) $row->name);
+            $upper = mb_strtoupper($name);
+
+            if (in_array($upper, ['GENERAL', 'GENERALES'], true)) {
+                continue;
+            }
+
+            $words = preg_split('/\s+/u', $name, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $wordCount = count($words);
+
+            if ($wordCount < $minWords) {
+                continue;
+            }
+
+            $nameLength = mb_strlen($name);
+            $reasons = [];
+            $score = 0;
+
+            if ($nameLength >= 45) {
+                $reasons[] = 'Muy largo (45+ caracteres)';
+                $score += 3;
+            } elseif ($nameLength >= $minLength) {
+                $reasons[] = "Largo ({$nameLength} caracteres)";
+                $score += 1;
+            }
+
+            if ($wordCount >= 5) {
+                $reasons[] = "Muchas palabras ({$wordCount})";
+                $score += 3;
+            } elseif ($wordCount >= 3) {
+                $reasons[] = "{$wordCount} palabras";
+                $score += 1;
+            }
+
+            if (preg_match($dosagePattern, $name) === 1) {
+                $reasons[] = 'Dosis o presentación';
+                $score += 4;
+            }
+
+            $labId = (int) $row->id;
+            $labIds[] = $labId;
+
+            $candidates[$labId] = [
+                'id' => $labId,
+                'name' => $name,
+                'name_length' => $nameLength,
+                'word_count' => $wordCount,
+                'products_count' => (int) ($row->products_count ?? 0),
+                'suspect_score' => $score,
+                'reasons' => $reasons,
+                'sample_products' => [],
+            ];
+        }
+
+        // Cargar hasta 3 productos de muestra en una sola consulta (evitar N+1)
+        if ($hasProductsTable && !empty($labIds)) {
+            foreach (array_chunk($labIds, 500) as $chunk) {
+                $sampleQuery = DB::connection($conn)
+                    ->table('products')
+                    ->select(['laboratory_id', 'name'])
+                    ->whereIn('laboratory_id', $chunk)
+                    ->orderBy('id');
+
+                if ($hasProductsDeletedAt) {
+                    $sampleQuery->whereNull('deleted_at');
+                }
+
+                $sampleRows = $sampleQuery->get();
+                foreach ($sampleRows as $sRow) {
+                    $lId = (int) $sRow->laboratory_id;
+                    if (!isset($candidates[$lId])) {
+                        continue;
+                    }
+                    if (count($candidates[$lId]['sample_products']) < 3) {
+                        $candidates[$lId]['sample_products'][] = (string) $sRow->name;
+                    }
+                }
+            }
+        }
+
+        $items = array_values($candidates);
+        usort($items, static function (array $a, array $b): int {
+            if ($b['suspect_score'] !== $a['suspect_score']) {
+                return $b['suspect_score'] <=> $a['suspect_score'];
+            }
+            if ($b['name_length'] !== $a['name_length']) {
+                return $b['name_length'] <=> $a['name_length'];
+            }
+            return $b['products_count'] <=> $a['products_count'];
+        });
+
+        $totalProductsAffected = array_sum(array_map(
+            static fn (array $item): int => (int) $item['products_count'],
+            $items
+        ));
+
+        return [
+            'total_laboratories' => $totalLaboratories,
+            'min_length' => $minLength,
+            'min_words' => $minWords,
+            'total_found' => count($items),
+            'total_products_affected' => $totalProductsAffected,
+            'items' => $items,
+        ];
+    }
+
+    /**
+     * Elimina uno o varios laboratorios desvinculando sus productos en master, central y tenants.
+     *
+     * @param array<int, int> $laboratoryIds
+     * @return array<string, mixed>
+     */
+    public function bulkDeleteLaboratories(array $laboratoryIds, bool $protectGenerales = true): array
+    {
+        $result = $this->syncService->deleteAndUnlinkEverywhere($laboratoryIds, $protectGenerales);
+        $this->forgetAggregationCache();
+
+        try {
+            ResourceService::clearLaboratoriesCache();
+        } catch (Throwable) {
+        }
+
+        return $result;
+    }
+
+    /**
      * Agrega productos y stock por laboratorio desde todas las farmacias/tenants disponibles.
      *
      * @return array<int, array{branches: array<int, array<string, mixed>>, total_stock: float}>

@@ -6,7 +6,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Inventory\MergeLaboratoriesRequest;
+use App\Http\Requests\Master\AnalyzeLongMasterLaboratoriesRequest;
 use App\Http\Requests\Master\AnalyzeMasterLaboratoriesRequest;
+use App\Http\Requests\Master\BulkDeleteMasterLaboratoriesRequest;
 use App\Http\Requests\Master\PurgeEmptyMasterLaboratoriesRequest;
 use App\Http\Requests\Master\RejectMasterLaboratoryDuplicateRequest;
 use App\Http\Requests\Master\StoreMasterLaboratoryGroupRequest;
@@ -252,6 +254,54 @@ class MasterLaboratoryController extends Controller
                 'message' => sprintf('Se eliminaron %d laboratorio(s) sin productos en el Catálogo Maestro.', $result['deleted']),
                 'data' => $result,
             ]);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
+     * Analiza laboratorios con nombres largos o con apariencia de nombre de producto.
+     */
+    public function analyzeLong(AnalyzeLongMasterLaboratoriesRequest $request): JsonResponse
+    {
+        try {
+            $validated = $request->validated();
+            $result = $this->masterLaboratoryService->analyzeLongLaboratories(
+                (int) ($validated['min_length'] ?? 30),
+                (int) ($validated['min_words'] ?? 1)
+            );
+
+            return response()->json([
+                'data' => $result,
+            ]);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
+     * Elimina múltiples laboratorios desvinculando sus productos en Master, central y tenants.
+     */
+    public function bulkDelete(BulkDeleteMasterLaboratoriesRequest $request): JsonResponse
+    {
+        try {
+            $validated = $request->validated();
+            $result = $this->masterLaboratoryService->bulkDeleteLaboratories(
+                $validated['laboratory_ids'],
+                (bool) ($validated['protect_generales'] ?? true)
+            );
+
+            return response()->json([
+                'message' => sprintf(
+                    'Se eliminaron %d laboratorio(s) y %d producto(s) quedaron sin laboratorio en %d base(s) de datos.',
+                    $result['deleted_laboratories'],
+                    $result['products_unlinked'],
+                    $result['databases_updated']
+                ),
+                'data' => $result,
+            ]);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 503);
         }
