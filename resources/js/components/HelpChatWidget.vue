@@ -308,13 +308,13 @@ const sendMessage = async () => {
               class="d-flex flex-column align-center justify-center h-100 pa-6 text-center"
             >
               <VAvatar
-                size="72"
+                size="56"
                 variant="tonal"
                 color="primary"
-                class="mb-4"
+                class="mb-3"
               >
                 <VIcon
-                  size="36"
+                  size="28"
                   icon="tabler-message-2"
                 />
               </VAvatar>
@@ -443,27 +443,29 @@ const sendMessage = async () => {
 
           <!-- Barra de envío estilo .chat-log-message-form -->
           <VForm
-            class="chat-log-message-form px-4 pt-2 pb-2"
+            class="chat-log-message-form px-3 pt-2 pb-2"
             @submit.prevent="sendMessage"
           >
             <VTextField
               v-model="draftMessage"
               variant="solo"
-              density="comfortable"
+              density="compact"
               class="chat-message-input"
               placeholder="Escribe tu duda sobre esta vista..."
               maxlength="600"
               :disabled="isLoading"
               hide-details
               autofocus
+              @keydown.enter.prevent="sendMessage"
             >
               <template #append-inner>
                 <IconBtn
-                  type="submit"
+                  type="button"
                   color="primary"
                   :disabled="!canSend"
                   :loading="isLoading"
                   title="Enviar pregunta"
+                  @click="sendMessage"
                 >
                   <VIcon
                     icon="tabler-send"
@@ -516,12 +518,12 @@ const sendMessage = async () => {
   position: fixed;
   // Por encima de ScrollToTop (999) y por debajo de diálogos/overlays de Vuetify (2400)
   z-index: 1005;
-  inset-block-end: calc(5% + 56px);
-  inset-inline-end: 25px;
+  inset-block-end: 20px;
+  inset-inline-end: 20px;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 12px;
+  gap: 10px;
   pointer-events: none;
 
   > * {
@@ -529,9 +531,9 @@ const sendMessage = async () => {
   }
 
   .help-chat-panel {
-    inline-size: 380px;
-    block-size: 520px;
-    max-block-size: calc(100vh - 150px);
+    inline-size: 370px;
+    block-size: 420px;
+    max-block-size: calc(100vh - 110px);
     overflow: hidden;
   }
 
@@ -589,12 +591,12 @@ const sendMessage = async () => {
 
 @media (max-width: 600px) {
   .help-chat-widget {
-    inset-block-end: 72px;
+    inset-block-end: 16px;
     inset-inline-end: 16px;
 
     .help-chat-panel {
       inline-size: calc(100vw - 32px);
-      block-size: calc(100vh - 156px);
+      block-size: min(420px, calc(100vh - 110px));
     }
   }
 }
