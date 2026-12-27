@@ -595,17 +595,22 @@ class SaasSellerController extends Controller
     }
 
     /**
-     * Generar de forma idempotente todas las comisiones pendientes (históricas y actuales).
+     * Generar o corregir de forma idempotente todas las comisiones pendientes (históricas y actuales).
      */
     public function generatePendingCommissions(GeneratePendingCommissionsRequest $request): JsonResponse
     {
         try {
             $validated = $request->validated();
             $sellerId = isset($validated['seller_id']) ? (int) $validated['seller_id'] : null;
-            $result = $this->commissionService->generatePendingCommissions($sellerId);
+            $recalculate = (bool) ($validated['recalculate'] ?? false);
+            $result = $this->commissionService->generatePendingCommissions($sellerId, $recalculate);
+
+            $message = $recalculate
+                ? 'Comisiones pendientes recalculadas y corregidas correctamente.'
+                : 'Comisiones pendientes generadas correctamente.';
 
             return response()->json([
-                'message' => 'Comisiones pendientes generadas correctamente.',
+                'message' => $message,
                 'data' => $result,
             ]);
         } catch (DomainException | InvalidArgumentException $e) {

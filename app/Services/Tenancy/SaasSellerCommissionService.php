@@ -121,7 +121,7 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
     /**
      * @inheritDoc
      */
-    public function generatePendingCommissions(?int $sellerId = null): array
+    public function generatePendingCommissions(?int $sellerId = null, bool $recalculate = false): array
     {
         $schema = Schema::connection($this->centralConnection());
         if (!$schema->hasTable('saas_seller_commissions')) {
@@ -148,29 +148,36 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
         $today = Carbon::now()->startOfDay();
 
         $createdCount = 0;
+        $updatedCount = 0;
         $totalGeneratedUsd = 0.0;
 
         foreach ($sellers as $seller) {
-            $result = $this->generateForSingleSeller($seller, $excludedTenantIds, $today);
+            $result = $this->generateForSingleSeller($seller, $excludedTenantIds, $today, $recalculate);
             $createdCount += $result['created'];
+            $updatedCount += $result['updated'];
             $totalGeneratedUsd += $result['total_usd'];
         }
 
         return [
             'sellers_processed' => $sellers->count(),
             'commissions_created' => $createdCount,
+            'commissions_updated' => $updatedCount,
             'total_generated_usd' => round($totalGeneratedUsd, 2),
         ];
     }
 
     /**
-     * Genera de forma idempotente todas las comisiones pendientes de un solo vendedor.
+     * Genera o corrige de forma idempotente todas las comisiones pendientes de un solo vendedor.
      *
      * @param array<int, string> $excludedTenantIds
-     * @return array{created: int, total_usd: float}
+     * @return array{created: int, updated: int, total_usd: float}
      */
-    protected function generateForSingleSeller(SaasSeller $seller, array $excludedTenantIds, Carbon $today): array
-    {
+    protected function generateForSingleSeller(
+        SaasSeller $seller,
+        array $excludedTenantIds,
+        Carbon $today,
+        bool $recalculate = false
+    ): array {
         $schema = Schema::connection($this->centralConnection());
         $resolved = $this->compensationService->resolveForSeller($seller);
         $rules = $resolved['effective_rules'];
@@ -179,6 +186,7 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
             ?? SaasCommissionTypeEnum::PERCENTAGE;
 
         $created = 0;
+        $updated = 0;
         $totalUsd = 0.0;
 
         // 1. Comisiones por pagos aprobados (1.er mes y recurrentes)
@@ -213,13 +221,11 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
                 ->get();
 
             if ($payments->isNotEmpty()) {
-                $existingPaymentIds = SaasSellerCommission::query()
+                $existingCommissionsByPayment = SaasSellerCommission::query()
                     ->where('seller_id', $seller->id)
                     ->whereNotNull('saas_subscription_payment_id')
-                    ->pluck('saas_subscription_payment_id')
-                    ->map(static fn ($id): int => (int) $id)
-                    ->flip()
-                    ->all();
+                    ->get()
+                    ->keyBy(static fn (SaasSellerCommission $c): int => (int) $c->saas_subscription_payment_id);
 
                 $tenantIds = $payments
                     ->pluck('tenant_id')
@@ -279,8 +285,18 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
 
                 foreach ($payments as $payment) {
                     $paymentId = (int) $payment->id;
-                    if (isset($existingPaymentIds[$paymentId])) {
+                    /** @var SaasSellerCommission|null $existingCommission */
+                    $existingCommission = $existingCommissionsByPayment->get($paymentId);
+                    if ($existingCommission !== null && !$recalculate) {
                         continue;
+                    }
+                    if ($existingCommission !== null) {
+                        $existingStatus = $existingCommission->status instanceof SaasSellerCommissionStatusEnum
+                            ? $existingCommission->status
+                            : SaasSellerCommissionStatusEnum::tryFrom((string) $existingCommission->status);
+                        if ($existingStatus === null || !$existingStatus->isUnpaid()) {
+                            continue;
+                        }
                     }
 
                     $baseAmount = round((float) $payment->amount_usd, 2);
@@ -314,7 +330,7 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
                                 continue;
                             }
                             if (($rules['closing']['type'] ?? 'percentage') === 'fixed') {
-                                if ($tenantId !== '' && isset($tenantsWithFixedClosing[$tenantId])) {
+                                if ($existingCommission === null && $tenantId !== '' && isset($tenantsWithFixedClosing[$tenantId])) {
                                     continue;
                                 }
                                 $commissionUsd = round((float) ($rules['closing']['value'] ?? 0), 2);
@@ -322,7 +338,7 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
                                     $tenantsWithFixedClosing[$tenantId] = true;
                                 }
                             } else {
-                                $ratePercent = round((float) ($rules['closing']['value'] ?? 0), 2);
+                                $ratePercent = 100.0;
                                 $commissionUsd = round($baseAmount * ($ratePercent / 100), 2);
                             }
                         } else {
@@ -333,8 +349,10 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
                             $commissionUsd = round($baseAmount * ($ratePercent / 100), 2);
                         }
                     } else {
-                        // Esquema porcentaje directo sobre cobros
-                        $ratePercent = round((float) ($seller->commission_value ?? 0), 2);
+                        // Regla comercial: cierre del primer mes es siempre 100%; mensualidades al porcentaje asignado
+                        $ratePercent = $isFirstMonth
+                            ? 100.0
+                            : round((float) ($seller->commission_value ?? 0), 2);
                         $commissionUsd = round($baseAmount * ($ratePercent / 100), 2);
                     }
 
@@ -352,11 +370,28 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
                         ?: (($tenantId !== '' && !empty($tenantNamesById[$tenantId]))
                             ? $tenantNamesById[$tenantId]
                             : ($tenantId !== '' ? $tenantId : 'Cliente SaaS'));
-                    $invoiceTag = $payment->invoice?->invoice_number
-                        ? " — Factura {$payment->invoice->invoice_number}"
-                        : '';
-                    $rateTag = $ratePercent !== null ? " ({$ratePercent}%)" : '';
-                    $description = $concept->label() . $rateTag . $invoiceTag;
+                    $description = $concept->label();
+
+                    if ($existingCommission !== null) {
+                        $changed = (string) ($existingCommission->concept instanceof SaasSellerCommissionConceptEnum ? $existingCommission->concept->value : $existingCommission->concept) !== $concept->value
+                            || (string) $existingCommission->description !== $description
+                            || round((float) $existingCommission->base_amount_usd, 2) !== $baseAmount
+                            || ($existingCommission->rate_percent === null ? null : round((float) $existingCommission->rate_percent, 2)) !== ($ratePercent === null ? null : round($ratePercent, 2))
+                            || round((float) $existingCommission->commission_usd, 2) !== $commissionUsd;
+
+                        if ($changed) {
+                            $existingCommission->update([
+                                'concept' => $concept->value,
+                                'description' => $description,
+                                'base_amount_usd' => $baseAmount,
+                                'rate_percent' => $ratePercent,
+                                'commission_usd' => $commissionUsd,
+                                'client_name' => $clientName,
+                            ]);
+                            $updated++;
+                        }
+                        continue;
+                    }
 
                     SaasSellerCommission::create([
                         'seller_id' => (int) $seller->id,
@@ -523,6 +558,7 @@ class SaasSellerCommissionService implements SaasSellerCommissionServiceInterfac
 
         return [
             'created' => $created,
+            'updated' => $updated,
             'total_usd' => round($totalUsd, 2),
         ];
     }

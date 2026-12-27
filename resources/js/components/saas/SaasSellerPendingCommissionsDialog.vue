@@ -40,15 +40,15 @@ const summary = ref({
 
 const conceptOptions = [
   { title: 'Todos los conceptos', value: null },
-  { title: 'Cierre 1.er mes', value: 'first_month_closing' },
-  { title: 'Comisión recurrente', value: 'recurring' },
+  { title: 'Comisión Cierre', value: 'first_month_closing' },
+  { title: 'Comisión Mensualidad', value: 'recurring' },
   { title: 'Bono por hito', value: 'milestone_bonus' },
   { title: 'Viático de ruta', value: 'per_diem' },
 ]
 
 const headers = [
   { title: 'Cliente', key: 'client_name', sortable: false },
-  { title: 'Concepto', key: 'description', sortable: false },
+  { title: 'Concepto', key: 'concept_label', sortable: false },
   { title: 'Fecha', key: 'earned_at', sortable: false },
   { title: 'Período', key: 'period', align: 'center', sortable: false },
   { title: 'Monto', key: 'commission_usd', align: 'end', sortable: false },
@@ -116,16 +116,30 @@ const onTableOptions = (options) => {
   fetchPending()
 }
 
-const generateForSeller = async () => {
+const isRecalculating = ref(false)
+
+const generateForSeller = async (recalculate = false) => {
   if (!props.seller?.id) return
-  isGenerating.value = true
+  if (recalculate) {
+    isRecalculating.value = true
+  } else {
+    isGenerating.value = true
+  }
   try {
     const { data } = await axios.post('/central/saas/sellers/commissions/generate-pending', {
       seller_id: props.seller.id,
+      recalculate,
     })
     const created = Number(data?.data?.commissions_created ?? 0)
+    const updated = Number(data?.data?.commissions_updated ?? 0)
     const amount = Number(data?.data?.total_generated_usd ?? 0)
-    if (created > 0) {
+    if (recalculate) {
+      if (updated > 0 || created > 0) {
+        toast.success(`Corregidas ${updated} y generadas ${created} comisiones pendientes.`)
+      } else {
+        toast.info('Las comisiones ya tienen los montos y conceptos correctos.')
+      }
+    } else if (created > 0) {
       toast.success(`Se generaron ${created} comisiones pendientes (${formatUsd(amount)}).`)
     } else {
       toast.info('No había comisiones nuevas pendientes por generar.')
@@ -133,9 +147,10 @@ const generateForSeller = async () => {
     await fetchPending(true)
     emit('generated')
   } catch (error) {
-    toast.error(error?.response?.data?.message || 'No se pudieron generar las comisiones pendientes.')
+    toast.error(error?.response?.data?.message || 'No se pudieron procesar las comisiones pendientes.')
   } finally {
     isGenerating.value = false
+    isRecalculating.value = false
   }
 }
 
@@ -290,16 +305,18 @@ watch(
             <span class="font-weight-medium">{{ item.client_name }}</span>
           </template>
 
-          <template #item.description="{ item }">
-            <div class="d-flex flex-column py-1">
-              <div class="d-flex align-center ga-2">
-                <VChip size="x-small" :color="item.concept_color || 'primary'" variant="tonal">
-                  {{ item.concept_label }}
-                </VChip>
-                <span class="text-body-2">{{ item.description }}</span>
-              </div>
+          <template #item.concept_label="{ item }">
+            <div class="d-flex flex-column align-start py-1 ga-1">
+              <VChip
+                size="small"
+                :color="item.concept_color || 'primary'"
+                variant="tonal"
+                class="font-weight-medium"
+              >
+                {{ item.concept_label }}
+              </VChip>
               <span v-if="item.base_amount_usd > 0" class="text-caption text-medium-emphasis">
-                Base: {{ formatUsd(item.base_amount_usd) }}{{ item.rate_percent ? ` · ${item.rate_percent}%` : '' }}
+                Base: {{ formatUsd(item.base_amount_usd) }}{{ item.rate_percent !== null && item.rate_percent !== undefined ? ` · ${item.rate_percent}%` : '' }}
               </span>
             </div>
           </template>
@@ -326,9 +343,20 @@ watch(
 
       <VDivider />
 
-      <VCardActions class="pa-4 justify-end ga-2">
+      <VCardActions class="pa-4 flex-wrap justify-end ga-2">
         <VBtn variant="outlined" @click="close">
           Cerrar
+        </VBtn>
+        <VBtn
+          v-if="canManage"
+          variant="tonal"
+          color="warning"
+          prepend-icon="tabler-refresh-alert"
+          :loading="isRecalculating"
+          :disabled="isGenerating || isRecalculating"
+          @click="generateForSeller(true)"
+        >
+          Corregir Ya Generadas
         </VBtn>
         <VBtn
           v-if="canManage"
@@ -336,8 +364,8 @@ watch(
           color="secondary"
           prepend-icon="tabler-sparkles"
           :loading="isGenerating"
-          :disabled="isGenerating"
-          @click="generateForSeller"
+          :disabled="isGenerating || isRecalculating"
+          @click="generateForSeller(false)"
         >
           Generar Pendientes
         </VBtn>

@@ -257,27 +257,38 @@ const fetchSellers = async (resetPage = false) => {
   }
 }
 
-const generateAllPendingCommissions = async () => {
+const generateAllPendingCommissions = async (recalculate = false) => {
   const confirmed = await confirmDialog({
-    title: 'Generar todas las comisiones pendientes',
-    text: 'Se sincronizarán todos los pagos aprobados sin comisión (1.er mes, recurrentes, hitos y viáticos validados) para todos los vendedores sin duplicar registros existentes.',
-    confirmButtonText: 'Sí, generar ahora',
+    title: recalculate ? 'Corregir y recalcular comisiones generadas' : 'Generar todas las comisiones pendientes',
+    text: recalculate
+      ? 'Se corregirán todas las comisiones no pagadas (cierre 1.er mes al 100%, mensualidades al porcentaje asignado y conceptos limpios) y se generarán las faltantes.'
+      : 'Se sincronizarán todos los pagos aprobados sin comisión (cierre 1.er mes al 100%, mensualidades, hitos y viáticos validados) para todos los vendedores sin duplicar registros existentes.',
+    confirmButtonText: recalculate ? 'Sí, corregir ahora' : 'Sí, generar ahora',
   })
   if (!confirmed) return
 
   isGeneratingAllPending.value = true
   try {
-    const { data } = await axios.post('/central/saas/sellers/commissions/generate-pending', {})
+    const { data } = await axios.post('/central/saas/sellers/commissions/generate-pending', {
+      recalculate,
+    })
     const created = Number(data?.data?.commissions_created ?? 0)
+    const updated = Number(data?.data?.commissions_updated ?? 0)
     const amount = Number(data?.data?.total_generated_usd ?? 0)
-    if (created > 0) {
+    if (recalculate) {
+      if (updated > 0 || created > 0) {
+        toast.success(`Corregidas ${updated} y generadas ${created} comisiones pendientes.`)
+      } else {
+        toast.info('Todas las comisiones ya tienen los montos y conceptos correctos.')
+      }
+    } else if (created > 0) {
       toast.success(`Generadas ${created} comisiones pendientes por ${formatUsd(amount)}.`)
     } else {
       toast.info('Todos los vendedores ya están al día; no había comisiones nuevas por generar.')
     }
     await fetchSellers()
   } catch (error) {
-    toast.error(error?.response?.data?.message || 'No se pudieron generar las comisiones pendientes.')
+    toast.error(error?.response?.data?.message || 'No se pudieron procesar las comisiones pendientes.')
   } finally {
     isGeneratingAllPending.value = false
   }
@@ -632,11 +643,22 @@ defineExpose({
         <VBtn
           v-if="isAdmin"
           color="warning"
+          variant="outlined"
+          prepend-icon="tabler-refresh-alert"
+          :loading="isGeneratingAllPending"
+          :disabled="isGeneratingAllPending"
+          @click="generateAllPendingCommissions(true)"
+        >
+          Corregir Ya Generadas
+        </VBtn>
+        <VBtn
+          v-if="isAdmin"
+          color="warning"
           variant="tonal"
           prepend-icon="tabler-sparkles"
           :loading="isGeneratingAllPending"
           :disabled="isGeneratingAllPending"
-          @click="generateAllPendingCommissions"
+          @click="generateAllPendingCommissions(false)"
         >
           Generar Todo lo Pendiente
         </VBtn>

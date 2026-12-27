@@ -25,6 +25,7 @@ class GeneratePendingCommissionsRequest extends FormRequest
     {
         return [
             'seller_id' => ['nullable', 'integer', 'min:1'],
+            'recalculate' => ['nullable', 'boolean'],
         ];
     }
 }

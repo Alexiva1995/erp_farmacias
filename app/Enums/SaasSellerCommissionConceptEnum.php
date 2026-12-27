@@ -17,8 +17,8 @@ enum SaasSellerCommissionConceptEnum: string
     public function label(): string
     {
         return match ($this) {
-            self::FIRST_MONTH_CLOSING => 'Cierre 1.er mes',
-            self::RECURRING => 'Comisión recurrente',
+            self::FIRST_MONTH_CLOSING => 'Comisión Cierre',
+            self::RECURRING => 'Comisión Mensualidad',
             self::MILESTONE_BONUS => 'Bono por hito',
             self::PER_DIEM => 'Viático de ruta',
         };

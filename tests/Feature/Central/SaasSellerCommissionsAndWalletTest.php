@@ -211,11 +211,100 @@ class SaasSellerCommissionsAndWalletTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.pending_commissions_usd', 115);
 
-        // 4. Desglose "Por Cobrar" devuelve cliente, concepto y monto
+        // 4. Desglose "Por Cobrar" devuelve cliente, concepto limpio y monto
         $this->getJson("/api/central/saas/sellers/{$seller->id}/pending-commissions")
             ->assertOk()
             ->assertJsonPath('summary.total_pending_usd', 115)
             ->assertJsonCount(2, 'data');
+    }
+
+    public function test_percentage_seller_gets_100_percent_on_first_month_and_can_recalculate_existing_commissions(): void
+    {
+        ['seller' => $seller, 'tenant' => $tenant, 'subscription' => $subscription] = $this->createSellerScenario();
+
+        // Configurar vendedora con esquema porcentaje (15%) como en producción
+        $seller->update([
+            'commission_type' => SaasCommissionTypeEnum::PERCENTAGE->value,
+            'commission_value' => 15.0,
+        ]);
+
+        $paymentClosing = SaasSubscriptionPayment::create([
+            'receipt_number' => 'REC-PCT-0001',
+            'tenant_id' => $tenant->id,
+            'saas_subscription_id' => $subscription->id,
+            'amount_usd' => 50.00,
+            'currency' => 'USD',
+            'exchange_rate' => 1,
+            'payment_method' => 'transfer',
+            'payment_cycle_type' => 'first_month',
+            'status' => 'approved',
+            'paid_at' => now(),
+        ]);
+
+        $paymentRecurring = SaasSubscriptionPayment::create([
+            'receipt_number' => 'REC-PCT-0002',
+            'tenant_id' => $tenant->id,
+            'saas_subscription_id' => $subscription->id,
+            'amount_usd' => 30.00,
+            'currency' => 'USD',
+            'exchange_rate' => 1,
+            'payment_method' => 'transfer',
+            'payment_cycle_type' => 'recurring',
+            'status' => 'approved',
+            'paid_at' => now(),
+        ]);
+
+        // Simular comisión previamente generada mal (15% en cierre y descripción con factura)
+        $badClosing = SaasSellerCommission::create([
+            'seller_id' => $seller->id,
+            'tenant_id' => $tenant->id,
+            'client_name' => $tenant->company_name,
+            'saas_subscription_payment_id' => $paymentClosing->id,
+            'concept' => SaasSellerCommissionConceptEnum::FIRST_MONTH_CLOSING->value,
+            'description' => 'Cierre 1.er mes (15%) — Factura INV-OLD-1',
+            'period' => now()->format('Y-m'),
+            'earned_at' => now(),
+            'cutoff_date' => now()->addMonthNoOverflow()->day(5)->toDateString(),
+            'base_amount_usd' => 50.00,
+            'rate_percent' => 15.0,
+            'commission_usd' => 7.50,
+            'status' => SaasSellerCommissionStatusEnum::PENDING->value,
+        ]);
+
+        $badRecurring = SaasSellerCommission::create([
+            'seller_id' => $seller->id,
+            'tenant_id' => $tenant->id,
+            'client_name' => $tenant->company_name,
+            'saas_subscription_payment_id' => $paymentRecurring->id,
+            'concept' => SaasSellerCommissionConceptEnum::RECURRING->value,
+            'description' => 'Comisión recurrente (15%) — Factura INV-OLD-2',
+            'period' => now()->format('Y-m'),
+            'earned_at' => now(),
+            'cutoff_date' => now()->addMonthNoOverflow()->day(5)->toDateString(),
+            'base_amount_usd' => 30.00,
+            'rate_percent' => 15.0,
+            'commission_usd' => 4.50,
+            'status' => SaasSellerCommissionStatusEnum::PENDING->value,
+        ]);
+
+        // Recalcular / corregir comisiones ya generadas
+        $this->postJson('/api/central/saas/sellers/commissions/generate-pending', [
+            'seller_id' => $seller->id,
+            'recalculate' => true,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.commissions_updated', 2);
+
+        $badClosing->refresh();
+        $badRecurring->refresh();
+
+        $this->assertSame(100.0, (float) $badClosing->rate_percent);
+        $this->assertSame(50.0, (float) $badClosing->commission_usd);
+        $this->assertSame('Comisión Cierre', $badClosing->description);
+
+        $this->assertSame(15.0, (float) $badRecurring->rate_percent);
+        $this->assertSame(4.5, (float) $badRecurring->commission_usd);
+        $this->assertSame('Comisión Mensualidad', $badRecurring->description);
     }
 
     public function test_monthly_cutoff_day_five_marks_previous_cycle_commissions_ready_for_payout(): void

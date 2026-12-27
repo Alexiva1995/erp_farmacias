@@ -107,8 +107,8 @@ const walletStatusOptions = [
 
 const walletConceptOptions = [
   { title: 'Todos los conceptos', value: null },
-  { title: 'Cierre 1.er mes', value: 'first_month_closing' },
-  { title: 'Comisión recurrente', value: 'recurring' },
+  { title: 'Comisión Cierre', value: 'first_month_closing' },
+  { title: 'Comisión Mensualidad', value: 'recurring' },
   { title: 'Bono por hito', value: 'milestone_bonus' },
   { title: 'Viático de ruta', value: 'per_diem' },
 ]
@@ -167,7 +167,7 @@ const openInvoicesOptions = computed(() =>
 const walletHeaders = [
   { title: 'Fecha', key: 'earned_at', sortable: false },
   { title: 'Cliente', key: 'client_name', sortable: false },
-  { title: 'Concepto', key: 'description', sortable: false },
+  { title: 'Concepto', key: 'concept_label', sortable: false },
   { title: 'Período', key: 'period', align: 'center', sortable: false },
   { title: 'Comisión', key: 'commission_usd', align: 'end', sortable: false },
   { title: 'Estado', key: 'status', align: 'center', sortable: false },
@@ -637,16 +637,18 @@ onMounted(() => {
                 <span class="font-weight-medium">{{ item.client_name }}</span>
               </template>
 
-              <template #item.description="{ item }">
-                <div class="d-flex flex-column py-1">
-                  <div class="d-flex align-center ga-2">
-                    <VChip size="x-small" :color="item.concept_color || 'primary'" variant="tonal">
-                      {{ item.concept_label }}
-                    </VChip>
-                    <span class="text-body-2">{{ item.description }}</span>
-                  </div>
+              <template #item.concept_label="{ item }">
+                <div class="d-flex flex-column align-start py-1 ga-1">
+                  <VChip
+                    size="small"
+                    :color="item.concept_color || 'primary'"
+                    variant="tonal"
+                    class="font-weight-medium"
+                  >
+                    {{ item.concept_label }}
+                  </VChip>
                   <span v-if="item.base_amount_usd > 0" class="text-caption text-medium-emphasis">
-                    Base: {{ formatMoney(item.base_amount_usd) }}{{ item.rate_percent ? ` · ${item.rate_percent}%` : '' }}
+                    Base: {{ formatMoney(item.base_amount_usd) }}{{ item.rate_percent !== null && item.rate_percent !== undefined ? ` · ${item.rate_percent}%` : '' }}
                   </span>
                 </div>
               </template>

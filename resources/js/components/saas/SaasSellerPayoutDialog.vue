@@ -44,7 +44,7 @@ const paymentMethodOptions = [
 
 const pendingHeaders = [
   { title: 'Cliente', key: 'client_name', sortable: false },
-  { title: 'Concepto', key: 'description', sortable: false },
+  { title: 'Concepto', key: 'concept_label', sortable: false },
   { title: 'Fecha', key: 'earned_at', sortable: false },
   { title: 'Monto', key: 'commission_usd', align: 'end', sortable: false },
   { title: 'Estado', key: 'status', align: 'center', sortable: false },
@@ -306,12 +306,19 @@ watch(
             class="border rounded-lg mb-4"
             no-data-text="Sin comisiones pendientes en el ledger. Pulsa 'Generar Pendientes' o registra un monto manual."
           >
-            <template #item.description="{ item }">
-              <div class="d-flex align-center ga-2 py-1">
-                <VChip size="x-small" :color="item.concept_color || 'primary'" variant="tonal">
+            <template #item.concept_label="{ item }">
+              <div class="d-flex flex-column align-start py-1 ga-1">
+                <VChip
+                  size="small"
+                  :color="item.concept_color || 'primary'"
+                  variant="tonal"
+                  class="font-weight-medium"
+                >
                   {{ item.concept_label }}
                 </VChip>
-                <span class="text-body-2">{{ item.description }}</span>
+                <span v-if="item.base_amount_usd > 0" class="text-caption text-medium-emphasis">
+                  Base: {{ formatUsd(item.base_amount_usd) }}{{ item.rate_percent !== null && item.rate_percent !== undefined ? ` · ${item.rate_percent}%` : '' }}
+                </span>
               </div>
             </template>
 

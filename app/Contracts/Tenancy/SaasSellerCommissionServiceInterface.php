@@ -11,10 +11,11 @@ interface SaasSellerCommissionServiceInterface
     /**
      * Genera de forma idempotente todas las comisiones pendientes (históricas y actuales)
      * para un vendedor específico o para todos los vendedores.
+     * Si $recalculate es true, corrige también las comisiones ya generadas no pagadas.
      *
-     * @return array{sellers_processed: int, commissions_created: int, total_generated_usd: float}
+     * @return array{sellers_processed: int, commissions_created: int, commissions_updated: int, total_generated_usd: float}
      */
-    public function generatePendingCommissions(?int $sellerId = null): array;
+    public function generatePendingCommissions(?int $sellerId = null, bool $recalculate = false): array;
 
     /**
      * Ejecuta el cierre mensual del día 5: genera pendientes faltantes y marca las comisiones
