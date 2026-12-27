@@ -355,11 +355,13 @@ router.beforeEach(async (to, from, next) => {
       return safeNext({ path: '/' })
     }
 
-    // Bloquear módulo de lotes cuando enable_lots === false (ej. sports_rental, saas_admin)
+    // Bloquear módulo de lotes cuando enable_lots === false (ej. sports_rental, saas_admin), excepto en contexto Master
     const isLotsDisabled =
-      brandingStore.settings?.enable_lots === false ||
-      currentVertical === 'sports_rental' ||
-      currentVertical === 'saas_admin'
+      !isMasterContext && (
+        brandingStore.settings?.enable_lots === false ||
+        currentVertical === 'sports_rental' ||
+        currentVertical === 'saas_admin'
+      )
     const lotRestrictedPaths = [
       '/lot/list',
       '/lot/products',

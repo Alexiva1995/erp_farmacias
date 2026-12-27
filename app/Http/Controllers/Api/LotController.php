@@ -34,9 +34,15 @@ class LotController extends Controller
      */
     private function ensureLotsEnabled(): void
     {
-        $tenantId = function_exists('tenancy') && tenancy()->initialized
-            ? (string) tenancy()->tenant?->id
-            : 'central';
+        $isTenant = function_exists('tenancy') && tenancy()->initialized;
+        $isMaster = !$isTenant || (bool) (tenancy()->tenant?->is_master ?? false);
+
+        // En contexto Master permitir siempre el acceso al módulo de lotes y optimización
+        if ($isMaster) {
+            return;
+        }
+
+        $tenantId = (string) tenancy()->tenant?->id;
 
         $config = Cache::remember("lots_enabled_guard:{$tenantId}", 60, function () {
             $setting = GeneralSetting::query()->select(['enable_lots', 'business_type'])->first();

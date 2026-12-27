@@ -90,7 +90,8 @@ const processedNavItems = computed(() => {
   });
 
   const isSimpleCyclic = brandingStore.settings.cyclic_inventory_mode === 'simple';
-  const enableLots = brandingStore.settings.enable_lots ?? true;
+  // En contexto Master mantener habilitados lotes y grupos para que los permisos de rol controlen Optimización
+  const enableLots = isMasterContext ? true : (brandingStore.settings.enable_lots ?? true);
   
   const filterNav = (navItemsList) => {
     return navItemsList.map((item) => {
@@ -342,8 +343,8 @@ const processedNavItems = computed(() => {
           );
         }
 
-        // Filtrar Grupos de Productos si está desactivado en la configuración
-        const enableGroups = brandingStore.settings.enable_groups ?? true;
+        // Filtrar Grupos de Productos si está desactivado en la configuración (excepto en contexto Master)
+        const enableGroups = isMasterContext ? true : (brandingStore.settings.enable_groups ?? true);
         if (!enableGroups) {
           childs = childs.filter((c) => 
             c.to !== 'inventory-group-products'
