@@ -1016,10 +1016,14 @@ class ProductStatsService
         $marketMinVariationPct = null;
 
         if ($barcode !== '' && $this->hasTable('product_market_snapshots')) {
+            // Máximo 6 meses (26 semanas ISO) de histórico semanal de mercado
+            $minWeekKey = Carbon::now()->subMonths(6)->format('o-\WW');
+
             $snapshotRows = DB::table('product_market_snapshots')
                 ->where('barcode', $barcode)
+                ->where('week_key', '>=', $minWeekKey)
                 ->orderByDesc('week_key')
-                ->limit(12)
+                ->limit(26)
                 ->select([
                     'week_key',
                     'min_usd',

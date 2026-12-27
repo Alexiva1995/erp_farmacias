@@ -337,6 +337,9 @@ const marketTrendOptions = computed(() => ({
   xaxis: {
     categories: marketHistory.value.map((r) => r.week_key),
     labels: {
+      rotate: -35,
+      rotateAlways: false,
+      hideOverlappingLabels: true,
       style: {
         colors: "rgba(var(--v-theme-on-surface), 0.55)",
         fontSize: "10px",
@@ -1733,6 +1736,9 @@ const closeDialog = () => {
                     <span class="text-super-xs font-weight-black uppercase text-medium-emphasis">
                       Tendencia Semanal de Precios de Mercado (Últimas {{ marketHistory.length }} semanas)
                     </span>
+                    <VChip size="x-small" color="secondary" variant="tonal" class="font-weight-bold">
+                      Máx. 6 meses
+                    </VChip>
                   </div>
                   <VueApexCharts
                     :key="`mkt-hist-${props.product?.id}`"
