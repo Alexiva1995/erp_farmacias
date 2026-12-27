@@ -705,6 +705,15 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
         Route::post('/test', [\App\Http\Controllers\Api\Configuration\EmailConfigurationController::class, 'testConnection']);
     });
 
+    // Rutas de Configuración de Inteligencia Artificial (Gemini por BD con rotación automática de modelos)
+    Route::prefix('configuration/ai')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Api\Configuration\AiConfigurationController::class, 'show']);
+        Route::post('/', [\App\Http\Controllers\Api\Configuration\AiConfigurationController::class, 'update']);
+        Route::post('/sync-models', [\App\Http\Controllers\Api\Configuration\AiConfigurationController::class, 'syncModels']);
+        Route::post('/test', [\App\Http\Controllers\Api\Configuration\AiConfigurationController::class, 'test']);
+        Route::post('/clear-cooldowns', [\App\Http\Controllers\Api\Configuration\AiConfigurationController::class, 'clearCooldowns']);
+    });
+
     // Rutas del Dashboard
     Route::prefix('dashboard')->group(function () {
         Route::get('/total-income', [DashboardController::class, 'getTotalIncome']);

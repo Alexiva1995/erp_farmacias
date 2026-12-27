@@ -65,8 +65,8 @@ class StandardizeMasterNamesJob implements ShouldQueue
             $batchId = 'ui_' . now()->format('Ymd_His') . '_' . Str::lower(Str::random(6));
 
             if ($products->isNotEmpty()) {
-                $apiKey = trim((string) (config('services.gemini.api_key') ?: config('services.telegram.gemini_api_key') ?: env('GEMINI_API_KEY') ?: ''));
-                $useAi = $this->mode === 'ai' && $apiKey !== '';
+                $geminiClient = app(\App\Services\Ai\GeminiClientService::class);
+                $useAi = $this->mode === 'ai' && $geminiClient->isConfigured($connection);
                 $sourceLabel = $useAi ? 'Normalizador Manual (IA)' : 'Normalizador Manual (Reglas)';
 
                 $chunks = $products->chunk(max(5, min(30, $this->batchSize)));
@@ -87,7 +87,7 @@ class StandardizeMasterNamesJob implements ShouldQueue
                     ]);
 
                     $results = $useAi
-                        ? $service->processBatch($chunk->values(), $apiKey, $batchId, $connection)
+                        ? $service->processBatch($chunk->values(), null, $batchId, $connection)
                         : $service->processDeterministicBatch($chunk->values(), $batchId, $connection);
 
                     if (empty($results)) {

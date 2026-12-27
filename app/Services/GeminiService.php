@@ -4,22 +4,18 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\Http;
+use App\Services\Ai\GeminiClientService;
 use Illuminate\Support\Facades\Log;
 
 class GeminiService
 {
-    protected ?string $apiKey;
+    public function __construct(
+        private readonly ?GeminiClientService $client = null
+    ) {}
 
-    public function __construct()
+    private function getClient(): GeminiClientService
     {
-        $this->apiKey = $this->getApiKey();
-    }
-
-    private function getApiKey(): ?string
-    {
-        $key = config('services.gemini.api_key') ?: config('services.telegram.gemini_api_key') ?: env('GEMINI_API_KEY');
-        return $key ? trim((string) $key) : null;
+        return $this->client ?? app(GeminiClientService::class);
     }
 
     /**
@@ -27,9 +23,9 @@ class GeminiService
      */
     public function analyzeInvoice(string $imagePath): ?array
     {
-        $key = $this->getApiKey();
-        if (empty($key)) {
-            Log::error('[GeminiService] GEMINI_API_KEY no está configurado.');
+        $client = $this->getClient();
+        if (!$client->isConfigured()) {
+            Log::error('[GeminiService] No hay API Key de Gemini configurada en BD (general_settings).');
             return null;
         }
 
@@ -56,9 +52,7 @@ class GeminiService
                 . "IMPORTANTE: Si el final de la factura está cortado o no se visualiza el bloque de totales, calcula el total sumando los precios de todos los artículos visibles y asígnalo a 'total_amount'.\n"
                 . "Devuelve exclusivamente el JSON estructurado, sin rodeos, sin markdown block de tipo ```json, solo el objeto plano.";
 
-            $response = Http::withHeaders([
-                'x-goog-api-key' => $key,
-            ])->timeout(30)->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$key}", [
+            $result = $client->generateContent([
                 'contents' => [
                     [
                         'parts' => [
@@ -66,38 +60,24 @@ class GeminiService
                             [
                                 'inlineData' => [
                                     'mimeType' => $mimeType,
-                                    'data' => $imageData
-                                ]
-                            ]
-                        ]
-                    ]
+                                    'data' => $imageData,
+                                ],
+                            ],
+                        ],
+                    ],
                 ],
                 'generationConfig' => [
-                    'responseMimeType' => 'application/json'
-                ]
-            ]);
+                    'responseMimeType' => 'application/json',
+                ],
+            ], null, 30, true);
 
-            if ($response->successful()) {
-                $result = $response->json();
-                $textResponse = $result['candidates'][0]['content']['parts'][0]['text'] ?? '';
-                
-                // Limpiar posibles bloques de código de markdown si la IA no obedeció del todo
-                $textResponse = preg_replace('/^```json\s*/i', '', trim($textResponse));
-                $textResponse = preg_replace('/```$/', '', trim($textResponse));
-
-                $data = json_decode($textResponse, true);
-                if (json_last_error() === JSON_ERROR_NONE) {
-                    return $data;
-                }
-
-                Log::error('[GeminiService] Error al decodificar JSON de la respuesta: ' . $textResponse);
-                return null;
+            if ($result['ok'] && is_array($result['json'])) {
+                return $result['json'];
             }
 
-            Log::error('[GeminiService] Error en la API de Gemini: ' . $response->body());
+            Log::error('[GeminiService] Error en la API de Gemini: ' . ($result['error'] ?? 'desconocido'));
             return null;
-
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('[GeminiService] Excepción al analizar factura: ' . $e->getMessage());
             return null;
         }
@@ -108,9 +88,9 @@ class GeminiService
      */
     public function extractPaymentReference(string $imagePath): ?string
     {
-        $key = $this->getApiKey();
-        if (empty($key)) {
-            Log::error('[GeminiService] GEMINI_API_KEY no está configurado.');
+        $client = $this->getClient();
+        if (!$client->isConfigured()) {
+            Log::error('[GeminiService] No hay API Key de Gemini configurada en BD (general_settings).');
             return null;
         }
 
@@ -127,70 +107,42 @@ class GeminiService
                 . "Extrae exclusivamente el número de referencia, número de operación, número de transacción, número de aprobación o identificador numérico único de la transacción. "
                 . "Si encuentras 'Operación: XXXXXXXXXX' o 'Referencia: XXXXXXXXXX', extrae exactamente esa secuencia de dígitos numéricos.";
 
-            $models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3.1-pro-preview'];
-            $response = null;
-
-            foreach ($models as $model) {
-                try {
-                    $response = Http::withHeaders([
-                        'x-goog-api-key' => $key,
-                    ])->timeout(20)->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$key}", [
-                        'contents' => [
+            $result = $client->generateContent([
+                'contents' => [
+                    [
+                        'parts' => [
+                            ['text' => $prompt],
                             [
-                                'parts' => [
-                                    ['text' => $prompt],
-                                    [
-                                        'inlineData' => [
-                                            'mimeType' => $mimeType,
-                                            'data' => $imageData
-                                        ]
-                                    ]
-                                ]
-                            ]
-                        ],
-                        'generationConfig' => [
-                            'responseMimeType' => 'application/json',
-                            'responseSchema' => [
-                                'type' => 'object',
-                                'properties' => [
-                                    'reference' => [
-                                        'type' => 'string',
-                                        'description' => 'Número de referencia o número de operación extraído del comprobante bancario'
-                                    ]
+                                'inlineData' => [
+                                    'mimeType' => $mimeType,
+                                    'data' => $imageData,
                                 ],
-                                'required' => ['reference']
-                            ]
-                        ]
-                    ]);
+                            ],
+                        ],
+                    ],
+                ],
+                'generationConfig' => [
+                    'responseMimeType' => 'application/json',
+                    'responseSchema' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'reference' => [
+                                'type' => 'string',
+                                'description' => 'Número de referencia o número de operación extraído del comprobante bancario',
+                            ],
+                        ],
+                        'required' => ['reference'],
+                    ],
+                ],
+            ], null, 25, true);
 
-                    if ($response->successful()) {
-                        break;
-                    }
-                } catch (\Throwable $netEx) {
-                    Log::warning("[GeminiService] Falló solicitud con modelo {$model}: " . $netEx->getMessage());
-                }
+            if ($result['ok'] && is_array($result['json']) && !empty($result['json']['reference'])) {
+                return ltrim(trim((string) $result['json']['reference']), '# ');
             }
 
-            if ($response && $response->successful()) {
-                $result = $response->json();
-                $textResponse = $result['candidates'][0]['content']['parts'][0]['text'] ?? '';
-                
-                $textResponse = preg_replace('/^```json\s*/i', '', trim($textResponse));
-                $textResponse = preg_replace('/```$/', '', trim($textResponse));
-
-                $data = json_decode($textResponse, true);
-                if (json_last_error() === JSON_ERROR_NONE && !empty($data['reference'])) {
-                    return ltrim(trim((string)$data['reference']), '# ');
-                }
-            } else {
-                $status = $response ? $response->status() : 'Error';
-                $body = $response ? $response->body() : 'No response';
-                Log::error("[GeminiService] Error API Gemini en extractPaymentReference ({$status}): {$body}");
-            }
-
+            Log::error('[GeminiService] Error API Gemini en extractPaymentReference: ' . ($result['error'] ?? 'sin respuesta'));
             return null;
-
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('[GeminiService] Excepción al extraer referencia de pago: ' . $e->getMessage());
             return null;
         }
@@ -198,24 +150,21 @@ class GeminiService
 
     /**
      * Emparejar un producto local con candidatos del catálogo de proveedor.
-     * Usa responseMimeType y responseSchema para garantizar JSON estructurado.
      * Retorna { matched, product_supplier_id, confidence_score, reason } o null.
      */
     public function matchProduct(array $product, array $candidates, array $rejections = []): ?array
     {
-        $key = $this->getApiKey();
-        if (empty($key) || empty($candidates)) {
+        $client = $this->getClient();
+        if (!$client->isConfigured() || empty($candidates)) {
             return null;
         }
 
-        // Construir lista de candidatos enriquecida
         $candidateLines = '';
         foreach ($candidates as $cand) {
             $candArr = (array) $cand;
-            $candidateLines .= "- ID:" . ($candArr['id'] ?? '') . " | " . ($candArr['name'] ?? '') . " | Lab: " . ($candArr['laboratory'] ?? '') . " | IA: " . ($candArr['active_ingredient'] ?? '') . "\n";
+            $candidateLines .= '- ID:' . ($candArr['id'] ?? '') . ' | ' . ($candArr['name'] ?? '') . ' | Lab: ' . ($candArr['laboratory'] ?? '') . ' | IA: ' . ($candArr['active_ingredient'] ?? '') . "\n";
         }
 
-        // Construir historial de rechazos si existe para aprendizaje en contexto (in-context learning)
         $rejectionsSection = '';
         if (!empty($rejections)) {
             $rejectionsSection = "\nHISTORIAL DE RECHAZOS ANTERIORES POR EL FARMACÉUTICO (NO SUGERIR ESTOS Y APRENDER DEL ERROR):\n";
@@ -246,103 +195,53 @@ class GeminiService
             . $candidateLines
             . "\nResponde con el ID del candidato que coincide o null si ninguno cumple las reglas.";
 
-        $maxRetries = 2;
-        $retryDelay = 2;
-
-        for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
-            try {
-                $response = Http::timeout(15)->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$key}", [
-                    'contents' => [
-                        ['parts' => [['text' => $prompt]]]
-                    ],
-                    // Forzar JSON estructurado con schema definido
-                    'generationConfig' => [
-                        'responseMimeType' => 'application/json',
-                        'responseSchema'   => [
-                            'type'       => 'object',
-                            'properties' => [
-                                'matched'             => ['type' => 'boolean'],
-                                'product_supplier_id' => [
-                                    'type'     => 'integer',
-                                    'nullable' => true,
-                                ],
-                                'confidence_score'    => ['type' => 'number', 'description' => '0.0 to 1.0'],
-                                'reason'              => ['type' => 'string'],
-                            ],
-                            'required' => ['matched'],
+        $result = $client->generateContent([
+            'contents' => [
+                ['parts' => [['text' => $prompt]]],
+            ],
+            'generationConfig' => [
+                'responseMimeType' => 'application/json',
+                'responseSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'matched' => ['type' => 'boolean'],
+                        'product_supplier_id' => [
+                            'type' => 'integer',
+                            'nullable' => true,
                         ],
+                        'confidence_score' => ['type' => 'number', 'description' => '0.0 to 1.0'],
+                        'reason' => ['type' => 'string'],
                     ],
-                ]);
+                    'required' => ['matched'],
+                ],
+            ],
+        ], null, 20, true);
 
-                if ($response->successful()) {
-                    $result       = $response->json();
-                    $textResponse = $result['candidates'][0]['content']['parts'][0]['text'] ?? '';
-                    $data         = json_decode($textResponse, true);
-
-                    if (json_last_error() === JSON_ERROR_NONE && isset($data['matched'])) {
-                        return $data;
-                    }
-
-                    Log::warning('[GeminiService::matchProduct] JSON inválido: ' . $textResponse);
-                    return null;
-                }
-
-                if ($response->status() === 401 || $response->status() === 400) {
-                    Log::warning('[GeminiService::matchProduct] Error en API Key o solicitud (' . $response->status() . '). Asegúrese de que GEMINI_API_KEY comience por AIzaSy...');
-                    break;
-                }
-
-                if (in_array($response->status(), [429, 503, 500], true)) {
-                    Log::warning("[GeminiService::matchProduct] Respuesta temporal ({$response->status()}). Reintento {$attempt} de {$maxRetries}...");
-                    sleep($retryDelay);
-                    $retryDelay *= 2;
-                    continue;
-                }
-
-                Log::error('[GeminiService::matchProduct] Error en API Gemini: ' . $response->body());
-                break;
-            } catch (\Illuminate\Http\Client\ConnectionException | \GuzzleHttp\Exception\ConnectException $e) {
-                Log::warning("[GeminiService::matchProduct] Timeout/Fallo de conexión en intento {$attempt} de {$maxRetries}: " . $e->getMessage());
-                if ($attempt < $maxRetries) {
-                    sleep($retryDelay);
-                }
-            } catch (\Throwable $e) {
-                Log::error('[GeminiService::matchProduct] Error inesperado: ' . $e->getMessage());
-                break;
-            }
+        if ($result['ok'] && is_array($result['json']) && isset($result['json']['matched'])) {
+            return $result['json'];
         }
 
+        Log::warning('[GeminiService::matchProduct] Error en Gemini: ' . ($result['error'] ?? 'sin respuesta'));
         return null;
     }
 
     /**
-     * Generar respuesta de texto libre usando Gemini 2.5 Flash.
+     * Generar respuesta de texto libre usando el modelo más económico disponible con cuota.
      */
     public function generateText(string $prompt): ?string
     {
-        $key = $this->getApiKey();
-        if (empty($key)) {
+        $client = $this->getClient();
+        if (!$client->isConfigured()) {
             return null;
         }
 
-        try {
-            $response = Http::withHeaders([
-                'x-goog-api-key' => $key,
-            ])->timeout(25)->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$key}", [
-                'contents' => [
-                    ['parts' => [['text' => $prompt]]]
-                ]
-            ]);
+        $result = $client->generateContent([
+            'contents' => [
+                ['parts' => [['text' => $prompt]]],
+            ],
+        ], null, 25, false);
 
-            if ($response->successful()) {
-                $result = $response->json();
-                return $result['candidates'][0]['content']['parts'][0]['text'] ?? null;
-            }
-        } catch (\Exception $e) {
-            // Silenciar excepción
-        }
-
-        return null;
+        return $result['ok'] ? $result['text'] : null;
     }
 
     /**
@@ -350,83 +249,59 @@ class GeminiService
      */
     public function classifyChronicProducts(array $products): array
     {
-        $key = $this->getApiKey();
-        if (empty($key) || empty($products)) {
+        $client = $this->getClient();
+        if (!$client->isConfigured() || empty($products)) {
             return [];
         }
 
-        $itemsText = "";
+        $itemsText = '';
         foreach ($products as $p) {
-            $act = !empty($p["active_ingredient"]) ? " | Principio Activo: {$p["active_ingredient"]}" : "";
-            $itemsText .= "- ID: {$p["id"]} | Nombre: {$p["name"]}{$act}
-";
+            $act = !empty($p['active_ingredient']) ? " | Principio Activo: {$p['active_ingredient']}" : '';
+            $itemsText .= "- ID: {$p['id']} | Nombre: {$p['name']}{$act}\n";
         }
 
-        $prompt = "Eres un profesional farmacéutico de alto nivel. Analiza los siguientes productos y determina cuáles corresponden a medicamentos para tratamientos crónicos o de uso continuado/recurrente (ejemplos: hipertensión, diabetes, tiroides, cardiología, asma, epilepsia, dislipidemias, glaucoma, salud prostática, anticonceptivos continuos, etc.).
-
-"
-            . "PRODUCTOS:
-"
-            . $itemsText . "
-
-"
-            . "REGLAS:
-"
-            . "1. is_chronic = true para medicamentos de patologías crónicas o recurrentes de larga duración.
-"
-            . "2. is_chronic = false para cosméticos, productos de higiene personal, analgésicos agudos de venta libre ocasional, suplementos comunes no esenciales, golosinas, accesorios.
-"
-            . "3. treatment_duration_days: Estima la duración típica en días por 1 unidad/caja del medicamento (por ejemplo 30 días para caja de 30 tabletas de 1 diaria, 15 días si son 2 al día, etc. Por defecto 30).
-"
+        $prompt = "Eres un profesional farmacéutico de alto nivel. Analiza los siguientes productos y determina cuáles corresponden a medicamentos para tratamientos crónicos o de uso continuado/recurrente (ejemplos: hipertensión, diabetes, tiroides, cardiología, asma, epilepsia, dislipidemias, glaucoma, salud prostática, anticonceptivos continuos, etc.).\n\n"
+            . "PRODUCTOS:\n"
+            . $itemsText . "\n\n"
+            . "REGLAS:\n"
+            . "1. is_chronic = true para medicamentos de patologías crónicas o recurrentes de larga duración.\n"
+            . "2. is_chronic = false para cosméticos, productos de higiene personal, analgésicos agudos de venta libre ocasional, suplementos comunes no esenciales, golosinas, accesorios.\n"
+            . "3. treatment_duration_days: Estima la duración típica en días por 1 unidad/caja del medicamento (por ejemplo 30 días para caja de 30 tabletas de 1 diaria, 15 días si son 2 al día, etc. Por defecto 30).\n"
             . "4. Devuelve estrictamente un objeto JSON con una propiedad results que es una lista de objetos: { id: int, is_chronic: bool, treatment_duration_days: int, reason: string }.";
 
-        try {
-            $response = Http::withHeaders([
-                "x-goog-api-key" => $key,
-            ])->timeout(60)->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$key}", [
-                "contents" => [
-                    ["parts" => [["text" => $prompt]]]
-                ],
-                "generationConfig" => [
-                    "responseMimeType" => "application/json",
-                    "responseSchema"   => [
-                        "type"       => "object",
-                        "properties" => [
-                            "results" => [
-                                "type"  => "array",
-                                "items" => [
-                                    "type"       => "object",
-                                    "properties" => [
-                                        "id"                      => ["type" => "integer"],
-                                        "is_chronic"              => ["type" => "boolean"],
-                                        "treatment_duration_days" => ["type" => "integer"],
-                                        "reason"                  => ["type" => "string"],
-                                    ],
-                                    "required"   => ["id", "is_chronic", "treatment_duration_days"],
+        $result = $client->generateContent([
+            'contents' => [
+                ['parts' => [['text' => $prompt]]],
+            ],
+            'generationConfig' => [
+                'responseMimeType' => 'application/json',
+                'responseSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'results' => [
+                            'type' => 'array',
+                            'items' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'id' => ['type' => 'integer'],
+                                    'is_chronic' => ['type' => 'boolean'],
+                                    'treatment_duration_days' => ['type' => 'integer'],
+                                    'reason' => ['type' => 'string'],
                                 ],
+                                'required' => ['id', 'is_chronic', 'treatment_duration_days'],
                             ],
                         ],
-                        "required"   => ["results"],
                     ],
+                    'required' => ['results'],
                 ],
-            ]);
+            ],
+        ], null, 60, true);
 
-            if ($response->successful()) {
-                $result = $response->json();
-                $textResponse = $result["candidates"][0]["content"]["parts"][0]["text"] ?? "";
-                $data = json_decode($textResponse, true);
-
-                if (json_last_error() === JSON_ERROR_NONE && isset($data["results"])) {
-                    return $data["results"];
-                }
-            } else {
-                Log::error("[GeminiService::classifyChronicProducts] Error API: " . $response->body());
-            }
-        } catch (\Exception $e) {
-            Log::error("[GeminiService::classifyChronicProducts] Excepción: " . $e->getMessage());
+        if ($result['ok'] && is_array($result['json']) && isset($result['json']['results'])) {
+            return $result['json']['results'];
         }
 
+        Log::error('[GeminiService::classifyChronicProducts] Error API: ' . ($result['error'] ?? 'sin respuesta'));
         return [];
     }
-
 }

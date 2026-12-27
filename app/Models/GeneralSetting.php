@@ -139,6 +139,14 @@ class GeneralSetting extends Model
         'mail_from_address',
         'mail_from_name',
         'ecommerce_email_templates',
+        'gemini_enabled',
+        'gemini_api_key',
+        'gemini_backup_api_key',
+        'gemini_strategy',
+        'gemini_model_priority',
+        'gemini_disabled_models',
+        'gemini_last_tested_at',
+        'gemini_last_status',
     ];
 
     protected $casts = [
@@ -220,5 +228,11 @@ class GeneralSetting extends Model
         'gmail_sync_enabled' => 'boolean',
         'gmail_sync_port' => 'integer',
         'gmail_sync_last_tested_at' => 'datetime',
+        'gemini_enabled' => 'boolean',
+        'gemini_api_key' => 'encrypted',
+        'gemini_backup_api_key' => 'encrypted',
+        'gemini_model_priority' => 'array',
+        'gemini_disabled_models' => 'array',
+        'gemini_last_tested_at' => 'datetime',
     ];
 }

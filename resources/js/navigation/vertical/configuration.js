@@ -96,6 +96,10 @@ export default [
         to: 'configuration-emails',
       },
       {
+        title: 'Inteligencia Artificial (IA)',
+        to: 'configuration-ai',
+      },
+      {
         title: 'Importar Datos',
         children: [
           {

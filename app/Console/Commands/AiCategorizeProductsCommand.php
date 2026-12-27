@@ -25,9 +25,9 @@ class AiCategorizeProductsCommand extends Command
      */
     public function handle()
     {
-        $apiKey = trim(config('services.gemini.api_key') ?: config('services.telegram.gemini_api_key') ?: env('GEMINI_API_KEY') ?: '');
-        if (empty($apiKey)) {
-            $this->error('No se encontró GEMINI_API_KEY en el archivo .env.');
+        $geminiClient = app(\App\Services\Ai\GeminiClientService::class);
+        if (!$geminiClient->isConfigured()) {
+            $this->error('No hay API Key de Gemini configurada en BD. Configúrala en Configuración → Inteligencia Artificial.');
             return 1;
         }
 
@@ -83,66 +83,34 @@ Analiza la siguiente lista de productos y clasifica CADA UNO en el category_id m
 IMPORTANTE: Responde ÚNICAMENTE un JSON válido (sin markdown, sin bloques ```json, solo texto plano JSON) con un array de objetos con formato exacto:
 [{\"id\": 1001, \"category_id\": 3}, ...]";
 
-            $maxRetries = 3;
-            $attempt = 0;
-            $success = false;
-
-            while ($attempt < $maxRetries && !$success) {
-                $attempt++;
-                $response = \Illuminate\Support\Facades\Http::withHeaders([
-                    'x-goog-api-key' => $apiKey,
-                    'Content-Type' => 'application/json',
-                ])->timeout(45)->post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}", [
-                    'contents' => [
-                        [
-                            'parts' => [
-                                ['text' => $prompt]
-                            ]
-                        ]
+            $result = $geminiClient->generateContent([
+                'contents' => [
+                    [
+                        'parts' => [
+                            ['text' => $prompt],
+                        ],
                     ],
-                    'generationConfig' => [
-                        'temperature' => 0.1,
-                        'responseMimeType' => 'application/json',
-                    ]
-                ]);
+                ],
+                'generationConfig' => [
+                    'temperature' => 0.1,
+                    'responseMimeType' => 'application/json',
+                ],
+            ], null, 45, true);
 
-                if ($response->successful()) {
-                    $resultText = $response->json('candidates.0.content.parts.0.text');
-                    $cleanedJson = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim($resultText));
-                    $assignments = json_decode($cleanedJson, true);
-
-                    if (is_array($assignments)) {
-                        foreach ($assignments as $item) {
-                            if (!empty($item['id']) && !empty($item['category_id'])) {
-                                \App\Models\Product::where('id', $item['id'])
-                                    ->update(['category_id' => $item['category_id']]);
-                            }
-                        }
-                        $processed += count($assignments);
-                        $this->info("Procesados con IA: {$processed} / {$totalPending}");
-                        $success = true;
-                    } else {
-                        $this->warn("La IA devolvió una respuesta que no pudo ser procesada como JSON en el intento {$attempt}.");
-                    }
-                } else {
-                    $errorData = $response->json('error');
-                    $status = $response->status();
-                    $errorMsg = $errorData['message'] ?? $response->body();
-
-                    if ($status === 400 || $status === 401 || $status === 403) {
-                        $errorMsg .= " (Verifica que la clave GEMINI_API_KEY en el archivo .env sea una API Key válida).";
-                        $this->error("Error de autenticación Gemini API: " . $errorMsg);
-                        \Illuminate\Support\Facades\Log::error("Gemini API auth error: " . $errorMsg);
-                        break; // No reintentar si las credenciales son inválidas
-                    }
-
-                    $this->warn("Gemini API alta demanda/error ({$status}): {$errorMsg}. Reintento {$attempt}/{$maxRetries}...");
-                    \Illuminate\Support\Facades\Log::warning("Gemini API (Google AI) reportó alta demanda/error: {$errorMsg} (Intento {$attempt})");
-
-                    if ($attempt < $maxRetries) {
-                        sleep($attempt * 3);
+            if ($result['ok'] && is_array($result['json'])) {
+                foreach ($result['json'] as $item) {
+                    if (!empty($item['id']) && !empty($item['category_id'])) {
+                        \App\Models\Product::where('id', $item['id'])
+                            ->update(['category_id' => $item['category_id']]);
                     }
                 }
+                $processed += count($result['json']);
+                $this->info("Procesados con IA ({$result['model_used']}): {$processed} / {$totalPending}");
+                $success = true;
+            } else {
+                $this->error('Error en Gemini API: ' . ($result['error'] ?? 'Sin respuesta válida.'));
+                \Illuminate\Support\Facades\Log::error('AiCategorizeProductsCommand Gemini error: ' . ($result['error'] ?? 'desconocido'));
+                $success = false;
             }
 
             if (!$success && ($status === 400 || $status === 401 || $status === 403)) {

@@ -31,6 +31,10 @@ export default [
         title: 'Solicitudes',
         to: 'master-change-requests',
       },
+      {
+        title: 'Configuración IA',
+        to: { name: 'configuration-ai', query: { scope: 'master' } },
+      },
     ],
   },
 ]

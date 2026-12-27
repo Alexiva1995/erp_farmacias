@@ -351,13 +351,9 @@ class FiscalZReportService
         $report->image_path = $path;
         $report->save();
 
-        // Obtener clave de Gemini de config o env
-        $apiKey = config('services.gemini.api_key') 
-            ?: config('services.telegram.gemini_api_key') 
-            ?: env('GEMINI_API_KEY');
-
-        if (!$apiKey) {
-            throw new \Exception("La clave de API de Gemini (GEMINI_API_KEY) no está configurada en el servidor.");
+        $geminiClient = app(\App\Services\Ai\GeminiClientService::class);
+        if (!$geminiClient->isConfigured()) {
+            throw new \Exception("No hay API Key de Gemini configurada en BD. Configúrala en Configuración → Inteligencia Artificial.");
         }
 
         $base64 = base64_encode(file_get_contents($file->path()));
@@ -401,59 +397,30 @@ class FiscalZReportService
             . "  ]\n"
             . "}";
 
-        // Modelos soportados en orden de prioridad
-        $candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3.1-pro-preview'];
-        $lastError = null;
-        $response = null;
-
-        foreach ($candidateModels as $model) {
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
-
-            try {
-                $res = \Illuminate\Support\Facades\Http::withHeaders([
-                    'x-goog-api-key' => $apiKey,
-                ])->timeout(35)->post($url, [
-                    'contents' => [
+        $aiResult = $geminiClient->generateContent([
+            'contents' => [
+                [
+                    'parts' => [
+                        ['text' => $prompt],
                         [
-                            'parts' => [
-                                ['text' => $prompt],
-                                [
-                                    'inlineData' => [
-                                        'mimeType' => $mimeType,
-                                        'data' => $base64,
-                                    ]
-                                ]
-                            ]
-                        ]
+                            'inlineData' => [
+                                'mimeType' => $mimeType,
+                                'data' => $base64,
+                            ],
+                        ],
                     ],
-                    'generationConfig' => [
-                        'responseMimeType' => 'application/json',
-                    ],
-                ]);
+                ],
+            ],
+            'generationConfig' => [
+                'responseMimeType' => 'application/json',
+            ],
+        ], null, 35, true);
 
-                if ($res->successful()) {
-                    $response = $res;
-                    break;
-                }
-
-                $lastError = $res->body();
-            } catch (\Exception $e) {
-                $lastError = $e->getMessage();
-            }
+        if (!$aiResult['ok'] || !is_array($aiResult['json'])) {
+            throw new \Exception("Error al comunicarse con la IA de Gemini: " . ($aiResult['error'] ?: 'Sin respuesta del modelo.'));
         }
 
-        if (!$response || !$response->successful()) {
-            throw new \Exception("Error al comunicarse con la IA de Gemini: " . ($lastError ?: 'Sin respuesta del modelo.'));
-        }
-
-        $aiData = $response->json();
-        $text = $aiData['candidates'][0]['content']['parts'][0]['text'] ?? '{}';
-        
-        // Limpiar JSON si viene con backticks de markdown
-        $text = preg_replace('/```json\s*(.*?)\s*```/is', '$1', $text);
-        $text = trim($text);
-
-        $result = json_decode($text, true) ?: [];
+        $result = $aiResult['json'];
         $extractedData = is_array($result['extracted_data'] ?? null) ? $result['extracted_data'] : [];
         $discrepancies = is_array($result['discrepancies'] ?? null) ? $result['discrepancies'] : [];
         $notes = $result['notes'] ?? 'Comprobación finalizada.';

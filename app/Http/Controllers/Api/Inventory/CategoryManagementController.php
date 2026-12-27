@@ -56,11 +56,10 @@ class CategoryManagementController extends Controller
     public function aiCategorize(): JsonResponse
     {
         try {
-            $apiKey = config('services.gemini.api_key') ?: env('GEMINI_API_KEY');
-            if (empty($apiKey)) {
+            if (!app(\App\Services\Ai\GeminiClientService::class)->isConfigured()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'No se ha configurado la clave GEMINI_API_KEY en el servidor.',
+                    'message' => 'No hay API Key de Gemini configurada en BD. Configúrala en Configuración → Inteligencia Artificial.',
                 ], 422);
             }
 

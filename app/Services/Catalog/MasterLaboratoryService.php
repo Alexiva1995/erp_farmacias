@@ -511,16 +511,10 @@ class MasterLaboratoryService
     public function analyzeDuplicates(bool $includeAi = false, bool $protectGenerales = true): array
     {
         $conn = $this->getMasterConnection();
-        $apiKey = trim((string) (
-            config('services.gemini.api_key')
-            ?: config('services.telegram.gemini_api_key')
-            ?: ''
-        ));
-
-        $aiAvailable = $apiKey !== '';
+        $aiAvailable = app(\App\Services\Ai\GeminiClientService::class)->isConfigured($conn);
         $runAi = $includeAi && $aiAvailable;
 
-        $analysis = $this->deduplicationService->analyze($conn, $runAi, $runAi ? $apiKey : null, $protectGenerales);
+        $analysis = $this->deduplicationService->analyze($conn, $runAi, $runAi ? 'db' : null, $protectGenerales);
         $analysis['ai_available'] = $aiAvailable;
         $analysis['ai_used'] = $runAi;
 

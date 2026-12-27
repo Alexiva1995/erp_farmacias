@@ -546,7 +546,7 @@ class ProductNameStandardizationService
      */
     public function processBatch(
         Collection $products,
-        string $apiKey,
+        ?string $apiKey,
         string $batchId,
         ?string $connection = null
     ): array {
@@ -579,7 +579,7 @@ class ProductNameStandardizationService
             ];
         })->values()->toArray();
 
-        $aiItems = $this->callGeminiWithBackoff($payload, $apiKey);
+        $aiItems = $this->callGeminiWithBackoff($payload, $conn);
         if ($aiItems === null) {
             return [];
         }
@@ -968,18 +968,15 @@ class ProductNameStandardizationService
     }
 
     /**
-     * Ejecutar llamada a Gemini 2.5 Flash con Structured Outputs, thinkingBudget=0 y backoff ante 429/503.
+     * Ejecutar llamada a Gemini mediante el cliente centralizado (rotación dinámica por costo/cuota, solo BD).
      *
      * @param array<int, array<string, mixed>> $productsPayload
      * @return array<int, array<string, mixed>>|null
      */
-    private function callGeminiWithBackoff(array $productsPayload, string $apiKey): ?array
+    private function callGeminiWithBackoff(array $productsPayload, ?string $connection = null): ?array
     {
         $this->lastAiError = null;
         $prompt = $this->buildPrompt($productsPayload);
-        $backoffDelays = [5, 15, 45];
-        $maxAttempts = count($backoffDelays);
-        $useThinkingConfig = true;
 
         $responseSchema = [
             'type' => 'ARRAY',
@@ -1006,76 +1003,28 @@ class ProductNameStandardizationService
             ],
         ];
 
-        for ($attempt = 0; $attempt < $maxAttempts; $attempt++) {
-            try {
-                $generationConfig = [
-                    'temperature' => 0,
-                    'responseMimeType' => 'application/json',
-                    'responseSchema' => $responseSchema,
-                ];
-                if ($useThinkingConfig) {
-                    $generationConfig['thinkingConfig'] = ['thinkingBudget' => 0];
-                }
+        $client = app(\App\Services\Ai\GeminiClientService::class);
+        $result = $client->generateContent([
+            'contents' => [
+                [
+                    'parts' => [
+                        ['text' => $prompt],
+                    ],
+                ],
+            ],
+            'generationConfig' => [
+                'temperature' => 0,
+                'responseMimeType' => 'application/json',
+                'responseSchema' => $responseSchema,
+                'thinkingConfig' => ['thinkingBudget' => 0],
+            ],
+        ], $connection, 90, true);
 
-                $response = Http::withHeaders([
-                    'x-goog-api-key' => $apiKey,
-                    'Content-Type' => 'application/json',
-                ])->timeout(90)->post(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}",
-                    [
-                        'contents' => [
-                            [
-                                'parts' => [
-                                    ['text' => $prompt],
-                                ],
-                            ],
-                        ],
-                        'generationConfig' => $generationConfig,
-                    ]
-                );
-
-                if ($response->successful()) {
-                    $resultText = (string) $response->json('candidates.0.content.parts.0.text', '');
-                    $cleanedJson = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim($resultText)) ?? trim($resultText);
-                    $decoded = json_decode($cleanedJson, true);
-
-                    if (is_array($decoded)) {
-                        return $decoded;
-                    }
-
-                    $this->lastAiError = 'Respuesta JSON inválida devuelta por Gemini.';
-                    Log::warning('ProductNameStandardizationService: respuesta JSON inválida de Gemini.', [
-                        'sample' => mb_substr($cleanedJson, 0, 500),
-                    ]);
-                } elseif ($response->status() === 400 && $useThinkingConfig) {
-                    // Fallback si la versión del modelo/endpoint rechaza thinkingConfig
-                    $useThinkingConfig = false;
-                    continue;
-                } elseif (in_array($response->status(), [429, 503], true)) {
-                    $this->lastAiError = "Límite o sobrecarga temporal de Gemini (HTTP {$response->status()}).";
-                    $retryAfter = (int) ($response->header('Retry-After') ?: $backoffDelays[$attempt]);
-                    sleep(max(1, min($retryAfter, 60)));
-                    continue;
-                } else {
-                    $this->lastAiError = "Error HTTP {$response->status()} de Gemini.";
-                    Log::error('ProductNameStandardizationService: error HTTP de Gemini.', [
-                        'status' => $response->status(),
-                        'body' => mb_substr($response->body(), 0, 500),
-                    ]);
-                }
-            } catch (\Throwable $e) {
-                $this->lastAiError = 'Excepción llamando a Gemini: ' . $e->getMessage();
-                Log::warning('ProductNameStandardizationService: excepción llamando a Gemini.', [
-                    'attempt' => $attempt + 1,
-                    'message' => $e->getMessage(),
-                ]);
-            }
-
-            if ($attempt < $maxAttempts - 1) {
-                sleep($backoffDelays[$attempt]);
-            }
+        if ($result['ok'] && is_array($result['json'])) {
+            return $result['json'];
         }
 
+        $this->lastAiError = $result['error'] ?? 'Gemini no devolvió resultados válidos.';
         return null;
     }
 

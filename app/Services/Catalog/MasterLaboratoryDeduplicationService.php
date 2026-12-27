@@ -917,30 +917,23 @@ class MasterLaboratoryDeduplicationService
             "\nSi no hay duplicados, responde [].";
 
         try {
-            $response = Http::withHeaders([
-                'x-goog-api-key' => $apiKey,
-                'Content-Type' => 'application/json',
-            ])->timeout(60)->post(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}",
-                [
-                    'contents' => [['parts' => [['text' => $prompt]]]],
-                    'generationConfig' => [
-                        'temperature' => 0,
-                        'responseMimeType' => 'application/json',
-                    ],
-                ]
-            );
+            $client = app(\App\Services\Ai\GeminiClientService::class);
+            $result = $client->generateContent([
+                'contents' => [['parts' => [['text' => $prompt]]]],
+                'generationConfig' => [
+                    'temperature' => 0,
+                    'responseMimeType' => 'application/json',
+                ],
+            ], 'master_catalog', 60, true);
 
-            if (!$response->successful()) {
-                Log::warning('MasterLaboratoryDeduplicationService: respuesta HTTP no exitosa de Gemini.', [
-                    'status' => $response->status(),
+            if (!$result['ok'] || !is_array($result['json'])) {
+                Log::warning('MasterLaboratoryDeduplicationService: respuesta no exitosa de Gemini.', [
+                    'error' => $result['error'] ?? 'desconocido',
                 ]);
                 return [];
             }
 
-            $rawText = (string) $response->json('candidates.0.content.parts.0.text', '[]');
-            $cleaned = preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim($rawText)) ?? trim($rawText);
-            $decoded = json_decode($cleaned, true);
+            $decoded = $result['json'];
 
             if (!is_array($decoded)) {
                 return [];

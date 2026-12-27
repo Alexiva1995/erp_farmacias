@@ -37,10 +37,12 @@ class DeduplicateMasterLaboratoriesCommand extends Command
 
         $apiKey = null;
         if ($useAi) {
-            $apiKey = trim((string) (config('services.gemini.api_key') ?: config('services.telegram.gemini_api_key') ?: env('GEMINI_API_KEY') ?: ''));
-            if ($apiKey === '') {
-                $this->warn('No se encontró GEMINI_API_KEY; se omitirá la detección asistida por IA.');
+            $geminiClient = app(\App\Services\Ai\GeminiClientService::class);
+            if (!$geminiClient->isConfigured($connection)) {
+                $this->warn('No hay API Key de Gemini configurada en BD; se omitirá la detección asistida por IA.');
                 $useAi = false;
+            } else {
+                $apiKey = 'db';
             }
         }
 

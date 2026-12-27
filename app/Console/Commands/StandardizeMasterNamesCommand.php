@@ -41,11 +41,12 @@ class StandardizeMasterNamesCommand extends Command
             return self::SUCCESS;
         }
 
-        $apiKey = trim((string) (config('services.gemini.api_key') ?: config('services.telegram.gemini_api_key') ?: env('GEMINI_API_KEY') ?: ''));
-        if ($apiKey === '') {
-            $this->error('No se encontró GEMINI_API_KEY en el archivo .env.');
+        $geminiClient = app(\App\Services\Ai\GeminiClientService::class);
+        if (!$geminiClient->isConfigured($connection)) {
+            $this->error('No hay API Key de Gemini configurada en BD (general_settings). Configúrala en Configuración → Inteligencia Artificial.');
             return self::FAILURE;
         }
+        $apiKey = null;
 
         $batchSize = max(1, min(50, (int) $this->option('batch')));
         $limit = max(1, (int) $this->option('limit'));
@@ -116,7 +117,7 @@ class StandardizeMasterNamesCommand extends Command
                 ], now()->addDays(7));
             }
 
-            $results = $service->processBatch($chunk->values(), $apiKey, $batchId, $connection);
+            $results = $service->processBatch($chunk->values(), null, $batchId, $connection);
             if (empty($results)) {
                 $consecutiveFailures++;
                 $lastError = $service->getLastAiError() ?: "El lote {$chunkNum} no devolvió resultados válidos.";
