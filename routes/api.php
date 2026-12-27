@@ -218,6 +218,10 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
     });
 
     Route::get('/general-settings', [GeneralSettingController::class, 'index']);
+
+    // Chat de ayuda contextual con IA (solo documentación Markdown estática)
+    Route::post('/help-chat/ask', [\App\Http\Controllers\Api\HelpChatController::class, 'ask'])
+        ->middleware('throttle:20,1');
     Route::post('/import-csv', [\App\Http\Controllers\Api\DataImportController::class, 'importCsv']);
     Route::post('/import-external-catalog', [\App\Http\Controllers\Api\DataImportController::class, 'importExternalCatalog']);
     Route::post('/import-hybrid-onboarding', [\App\Http\Controllers\Api\DataImportController::class, 'importHybridOnboarding']);
