@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Exports\ProductsExport;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Product\ApproveProductGroupsAiRequest;
+use App\Http\Requests\Product\ProposeProductGroupsAiRequest;
 use App\Http\Requests\Product\StoreProductRequest;
 use App\Http\Requests\Product\UpdateIncompleteProductRequest;
 use App\Http\Requests\Product\UpdateProductRequest;
@@ -12,10 +14,12 @@ use App\Http\Requests\Product\BulkActionsProductRequest;
 use App\Http\Requests\Product\SearchBarcodeProductRequest;
 use App\Http\Requests\Product\MergeProductsRequest;
 use App\Http\Resources\IncompleteProductResource;
+use App\Http\Resources\ProductGroupAiProposalResource;
 use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use App\Services\Catalog\MasterCatalogBranchService;
 use App\Services\Catalog\MasterCatalogSupplierService;
+use App\Services\Catalog\ProductGroupAiProposalService;
 use App\Services\Products\MasterProductStatsService;
 use App\Services\Products\ProductActionService;
 use App\Services\Products\ProductPermissionService;
@@ -38,7 +42,8 @@ class ProductController extends Controller
         private MasterProductStatsService $masterProductStatsService,
         private MasterCatalogBranchService $masterCatalogBranchService,
         private MasterCatalogSupplierService $masterCatalogSupplierService,
-        private ProductPermissionService $productPermissionService
+        private ProductPermissionService $productPermissionService,
+        private ProductGroupAiProposalService $productGroupAiProposalService
     ) {
     }
 
@@ -170,6 +175,43 @@ class ProductController extends Controller
         return response()->json([
             'message' => 'Grupo asignado con éxito.',
         ], 200);
+    }
+
+    /**
+     * Analiza un lote de productos sin grupo con IA y genera solicitudes de cambio.
+     */
+    public function proposeGroupsAi(ProposeProductGroupsAiRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $result = $this->productGroupAiProposalService->proposeForProductsWithoutGroup(
+            productIds: (array) ($request->validated('product_ids') ?? []),
+            limit: (int) ($request->validated('limit') ?? 20),
+            requestedByUserId: $user?->id ? (int) $user->id : null,
+            requestedByName: $user?->name ? (string) $user->name : null
+        );
+
+        return response()->json([
+            'data' => ProductGroupAiProposalResource::collection($result['proposals']),
+            'meta' => $result['meta'],
+        ]);
+    }
+
+    /**
+     * Aprueba en lote las propuestas de asignación de grupo desde el modal.
+     */
+    public function approveGroupsAi(ApproveProductGroupsAiRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $result = $this->productGroupAiProposalService->approveProposals(
+            approvals: (array) $request->validated('approvals'),
+            userId: $user?->id ? (int) $user->id : null,
+            userName: $user?->name ? (string) $user->name : null
+        );
+
+        return response()->json([
+            'message' => "Aprobados: {$result['processed']} | Fallidos: {$result['failed']}.",
+            'data' => $result,
+        ]);
     }
 
     public function bulkActions(BulkActionsProductRequest $request): JsonResponse

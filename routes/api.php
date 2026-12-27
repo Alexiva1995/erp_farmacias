@@ -322,6 +322,8 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
     Route::get('/products/kpis', [ProductController::class, 'kpis'])->middleware('can:viewAny,App\Models\Product');
     Route::get('/products/incomplete', [ProductController::class, 'incomplete'])->middleware('can:viewAny,App\Models\Product');
     Route::get('/products/without-group', [ProductController::class, 'withoutGroup'])->middleware('can:viewAny,App\Models\Product');
+    Route::post('/products/without-group/ai-propose', [ProductController::class, 'proposeGroupsAi'])->middleware('can:update,App\Models\Product');
+    Route::post('/products/without-group/ai-approve', [ProductController::class, 'approveGroupsAi'])->middleware('can:update,App\Models\Product');
     Route::get('/productsAll', [ProductController::class, 'getProducts'])->middleware('can:viewAny,App\Models\Product');
     Route::get('/products/autocomplete', [ProductController::class, 'forAutocomplete'])->middleware('can:viewAny,App\Models\Product');
     Route::put('/products/{product}', [ProductController::class, 'updateProducts'])->middleware('can:updateOrEditPrice,product');

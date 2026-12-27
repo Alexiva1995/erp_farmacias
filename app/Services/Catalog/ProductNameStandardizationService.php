@@ -72,11 +72,29 @@ class ProductNameStandardizationService
 
         $text = $this->stripAccentsUpper($text);
 
-        // Remover fechas de vencimiento incrustadas en el nombre (ej. FV. 07/2029, F.V. 08-2026)
-        $text = preg_replace('/\b(?:F\.?\s*V\.?|VENCE|EXP\.?)\s*[:\-]?\s*\d{1,2}[\/\-]\d{2,4}\b/u', '', $text) ?? $text;
+        // Remover fechas de vencimiento y códigos referenciales incrustados en el nombre
+        $text = $this->stripNonProductMetadata($text);
 
         // Normalizar comas decimales en concentraciones (ej. 0,9% -> 0.9%, 4,5 G -> 4.5 G)
         $text = preg_replace('/(\d),(\d)/u', '$1.$2', $text) ?? $text;
+
+        // Expandir preposiciones abreviadas seguras (C/ -> CON, S/ -> SIN), protegiendo C/U, S/N, S/A, S/L, S/R
+        $text = preg_replace('/\bC\/(?!(?:U|A)\b)([A-ZÑ]{2,})/u', 'CON $1', $text) ?? $text;
+        $text = preg_replace('/\bS\/(?!(?:N|A|L|R)\b)([A-ZÑ]{2,})/u', 'SIN $1', $text) ?? $text;
+
+        // Estandarizar variantes de público/edad a ADU y PED
+        // Proteger "AD" sin punto cuando va precedido de VIT/VITAMINA (ej. VITAMINA AD)
+        $text = preg_replace('/\bADULT(?:OS?|O)?\.?(?=\s|$|[),.;:\-\/])/u', 'ADU', $text) ?? $text;
+        $text = preg_replace('/\bADUL\.?(?=\s|$|[),.;:\-\/])/u', 'ADU', $text) ?? $text;
+        $text = preg_replace('/\bADU\.(?=\s|$|[),.;:\-\/])/u', 'ADU', $text) ?? $text;
+        $text = preg_replace('/\bAD\.(?=\s|$|[),.;:\-\/])/u', 'ADU', $text) ?? $text;
+        $text = preg_replace('/(?<!\bVIT\s)(?<!\bVITAMINA\s)(?<!\bVIT\.\s)\bAD\b(?=\s+(?:[A-ZÑ]{2,}|\d)|\s*$)/u', 'ADU', $text) ?? $text;
+
+        $text = preg_replace('/\bPEDIATRIC[OA]S?\.?(?=\s|$|[),.;:\-\/])/u', 'PED', $text) ?? $text;
+        $text = preg_replace('/\bPED\.?(?=\s|$|[),.;:\-\/])/u', 'PED', $text) ?? $text;
+        $text = preg_replace('/\bINFANTIL(?:ES)?\.?(?=\s|$|[),.;:\-\/])/u', 'PED', $text) ?? $text;
+        $text = preg_replace('/\bINF\.?(?=\s|$|[),.;:\-\/])/u', 'PED', $text) ?? $text;
+        $text = preg_replace('/\bNIN[OA]S?(?=\s|$|[),.;:\-\/])/u', 'PED', $text) ?? $text;
 
         // Limpiar espacios internos en paréntesis: "( BREXIN )" -> "(BREXIN)"
         $text = preg_replace('/\(\s+/u', '(', $text) ?? $text;
@@ -189,6 +207,21 @@ class ProductNameStandardizationService
         $text = trim($text, " -–/|.,;:");
 
         return mb_substr($text, 0, 255);
+    }
+
+    /**
+     * Eliminar metadatos ajenos al nombre comercial: fechas de vencimiento
+     * y códigos referenciales internos (COD, REF, ART, SKU, ITEM).
+     */
+    private function stripNonProductMetadata(string $text): string
+    {
+        // Remover fechas de vencimiento incrustadas (ej. FV. 07/2029, F.V. 08-2026, EXP 12/2027)
+        $clean = preg_replace('/\b(?:F\.?\s*V\.?|VENCE|EXP\.?)\s*[:\-]?\s*\d{1,2}[\/\-]\d{2,4}\b/u', '', $text) ?? $text;
+
+        // Remover códigos referenciales con prefijo (ej. COD.63120F, COD 1234, REF: AB-12, ART. 905, SKU-001)
+        $clean = preg_replace('/\b(?:COD(?:IGO)?|REF(?:ERENCIA)?|ART(?:ICULO)?|SKU|ITEM)\.?\s*[:#\-]?\s*[A-Z0-9][A-Z0-9\-\/]*\b/u', '', $clean) ?? $clean;
+
+        return $clean;
     }
 
     /**
@@ -1054,7 +1087,7 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
 2. SEPARACION MARCA COMERCIAL VS PRINCIPIO ACTIVO (CRITICO):
    - Si el producto tiene MARCA COMERCIAL (ej: ATAMEL, COZAAR, BRUGESIC, AUGMENTIN, BREXIN, DOL, TERAGRIP, TACHIPIRIN, LOSEC, FUNGEX):
      * "is_generic" = false
-     * "brand_name" = SOLO la marca comercial (y su variante comercial como FORTE, PLUS, PEDIATRICO, RETARD, DUO, XR).
+     * "brand_name" = SOLO la marca comercial (y su variante comercial como FORTE, PLUS, PED, ADU, RETARD, DUO, XR).
      * "active_ingredient" = OBLIGATORIO identificar el principio activo real en MAYUSCULAS SIN TILDES (sin dosis ni forma), AUNQUE EL NOMBRE ORIGINAL NO LO MENCIONE (ej: FUNGEX -> "TERBINAFINA", ATAMEL -> "ACETAMINOFEN", COZAAR -> "LOSARTAN POTASICO"). Si es un medicamento de marca poco común y no estás seguro de su molécula, devuelve null y "confidence" = "medium".
      * PROHIBIDO incluir el principio activo dentro de "standardized_name" ni entre paréntesis ni pegado a la marca.
    - Si el producto es GENERICO (no tiene marca comercial, se vende por el nombre del principio activo):
@@ -1070,16 +1103,21 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Unidades pegadas al número: 50MG, 500MG, 60ML, 15G, 0.05%, 250MG/5ML, 875/125MG.
    - Separar siempre dosis y forma con un espacio: "500MG TAB", NUNCA "500MGTAB".
    - Separador de cantidad siempre "X " con espacio: "X 10", "X 30", "X 60ML", "X 15G".
+   - Expandir preposiciones abreviadas: "C/" -> "CON " (ej: C/BOLSA -> CON BOLSA, C/ORIFICIO -> CON ORIFICIO) y "S/" -> "SIN " (ej: S/AZUCAR -> SIN AZUCAR). No expandir C/U, S/N, S/A, S/L ni fracciones con números.
+   - Estandarizar público/edad SIEMPRE a "ADU" (ADULTO, ADULTOS, AD., ADU., ADUL.) y "PED" (PEDIATRICO, PEDIATRICA, PED., INFANTIL, NIÑO, NIÑOS). Excepción: no alterar "VITAMINA AD".
    - Usar únicamente formas del glosario cerrado en "form" y en "standardized_name": {$forms}.
    - Sin paréntesis innecesarios, sin guiones sueltos, sin fechas de vencimiento (FV/EXP).
-5. ANTI-ALUCINACION Y VARIANTES (CRITICO):
+5. ANTI-ALUCINACION, LIMPIEZA DE CODIGOS Y VARIANTES (CRITICO):
    - PROHIBIDO inventar dosis, concentraciones, formas o cantidades ("X 1", "X 10", etc.) que NO estén presentes en el nombre original. Si no trae cantidad, devuelve "pack_qty": null y NO agregues "X 1".
-   - PROHIBIDO eliminar atributos diferenciadores como TALLA (ej: TALLA S, TALLA M, TALLA L, TALLA XL, TALLA XXL, TALLA UNICA), tamaño, calibre, edad, sabor, color, presentación (NIÑO/ADULTO/PEDIATRICO) o número de modelo. En ortopedia e insumos (rodilleras, fajas, soportes, vendas, pañales, guantes), CONSERVA SIEMPRE la talla en "standardized_name" y en "brand_name".
+   - ELIMINAR siempre códigos referenciales con prefijo (COD, CODIGO, REF, REFERENCIA, ART, ARTICULO, SKU, ITEM) como "COD.63120F", "REF. 4450", "ART 123", "SKU-99".
+   - PROHIBIDO eliminar atributos diferenciadores como TALLA (ej: TALLA S, TALLA M, TALLA L, TALLA XL, TALLA XXL, TALLA UNICA), tamaño, calibre, edad (ADU/PED), sabor, color o presentación. En ortopedia e insumos (rodilleras, fajas, soportes, vendas, pañales, guantes), CONSERVA SIEMPRE la talla en "standardized_name" y en "brand_name".
    - Si el texto es ambiguo o truncado, marca "confidence" como "medium" o "low".
 
 EJEMPLOS EXACTOS (SEGUIR ESTE ESTANDAR):
+- Entrada: "CABESTRILLO C/BOLSA AD. FUCSIA FORMA ELASTICA COD.63120F"
+  Salida: {"id":10,"is_generic":false,"brand_name":"CABESTRILLO CON BOLSA ADU FUCSIA FORMA ELASTICA","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"CABESTRILLO CON BOLSA ADU FUCSIA FORMA ELASTICA","extracted_laboratory":null,"confidence":"high"}
 - Entrada: "RODILLERA C/ORIFICIO NEOPRENO TALLA XL DISPRO"
-  Salida: {"id":8,"is_generic":false,"brand_name":"RODILLERA C/ORIFICIO NEOPRENO TALLA XL","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"RODILLERA C/ORIFICIO NEOPRENO TALLA XL","extracted_laboratory":"DISPRO","confidence":"high"}
+  Salida: {"id":8,"is_generic":false,"brand_name":"RODILLERA CON ORIFICIO NEOPRENO TALLA XL","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"RODILLERA CON ORIFICIO NEOPRENO TALLA XL","extracted_laboratory":"DISPRO","confidence":"high"}
 - Entrada: "SOPORTE DE ROTULA TALLA L DISPROMED"
   Salida: {"id":9,"is_generic":false,"brand_name":"SOPORTE DE ROTULA TALLA L","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"SOPORTE DE ROTULA TALLA L","extracted_laboratory":"DISPROMED","confidence":"high"}
 - Entrada: "ATAMEL (ACETAMINOFEN) 500 MG TABLETAS X10 PFIZER"
@@ -1259,8 +1297,9 @@ PROMPT;
             $flags[] = 'contains_laboratory:' . $labInProposed;
         }
 
-        // Regla 2: Integridad numérica (ningún número del original debe perderse o alterarse)
-        $origNumbers = $this->extractNumbers($originalName);
+        // Regla 2: Integridad numérica (ningún número del producto debe perderse o alterarse; se ignoran fechas/códigos referenciales)
+        $cleanOriginalForNumbers = $this->stripNonProductMetadata($this->stripAccentsUpper($originalName));
+        $origNumbers = $this->extractNumbers($cleanOriginalForNumbers);
         $propNumbers = $this->extractNumbers($proposedName);
 
         foreach ($origNumbers as $num) {

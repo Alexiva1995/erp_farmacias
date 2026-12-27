@@ -1,4 +1,5 @@
 <script setup>
+import AiGroupAssignmentDialog from "@/components/dialogs/AiGroupAssignmentDialog.vue";
 import ProductFilters from "@/components/ProductFilters.vue";
 import ProductsWithoutGroupTable from "@/components/ProductsWithoutGroupTable.vue";
 import axios from "@/plugins/axios";
@@ -41,6 +42,18 @@ const origins = ref([]);
 const groups = ref([]);
 
 const isLoadingFilters = ref(false);
+const aiDialogOpen = ref(false);
+const aiLoading = ref(false);
+const aiSubmitting = ref(false);
+const aiProposals = ref([]);
+const aiMeta = ref({
+  analyzed: 0,
+  matched_existing: 0,
+  suggested_new: 0,
+  change_requests_created: 0,
+  change_requests_existing: 0,
+  ai_used: false,
+});
 
 const handleUpdateProduct = async ({ id, group_id }) => {
   if (productWithError.value === id) {
@@ -182,10 +195,126 @@ const handleGroupCreated = (newGroup) => {
   groups.value.push(newGroup);
   groups.value.sort((a, b) => a.name.localeCompare(b.name));
 };
+
+const runAiGroupProposal = async (useVisibleProducts = true) => {
+  if (aiLoading.value) return;
+  aiLoading.value = true;
+  aiDialogOpen.value = true;
+
+  try {
+    const productIds = useVisibleProducts
+      ? products.value.map((p) => p.id).filter(Boolean)
+      : [];
+
+    const response = await axios.post(
+      "/products/without-group/ai-propose",
+      {
+        product_ids: productIds,
+        limit: 20,
+      },
+      masterRequestConfig.value
+    );
+
+    aiProposals.value = Array.isArray(response.data?.data) ? response.data.data : [];
+    aiMeta.value = response.data?.meta || {
+      analyzed: aiProposals.value.length,
+      matched_existing: 0,
+      suggested_new: 0,
+      change_requests_created: 0,
+      change_requests_existing: 0,
+      ai_used: false,
+    };
+
+    const createdRequests = aiMeta.value.change_requests_created || 0;
+    if (aiProposals.value.length === 0) {
+      toast.info("No se encontraron productos pendientes para analizar.");
+    } else if (createdRequests > 0) {
+      toast.success(`Lote analizado: ${aiProposals.value.length} productos y ${createdRequests} solicitudes de cambio creadas.`);
+    } else {
+      toast.success(`Lote analizado: ${aiProposals.value.length} productos listos para revisar.`);
+    }
+  } catch (error) {
+    toast.error(
+      error?.response?.data?.message || "No se pudo ejecutar la asignación de grupos con IA."
+    );
+  } finally {
+    aiLoading.value = false;
+  }
+};
+
+const handleApproveAiProposals = async (approvals) => {
+  if (!Array.isArray(approvals) || approvals.length === 0 || aiSubmitting.value) return;
+  aiSubmitting.value = true;
+
+  try {
+    const response = await axios.post(
+      "/products/without-group/ai-approve",
+      { approvals },
+      masterRequestConfig.value
+    );
+
+    const result = response.data?.data || {};
+    const createdGroups = Array.isArray(result.created_groups) ? result.created_groups : [];
+    for (const newGroup of createdGroups) {
+      if (!groups.value.some((g) => Number(g.id) === Number(newGroup.id))) {
+        groups.value.push(newGroup);
+      }
+    }
+    if (createdGroups.length > 0) {
+      groups.value.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    const approvedIds = new Set(approvals.map((item) => item.product_id));
+    if ((result.failed || 0) === 0) {
+      aiProposals.value = aiProposals.value.filter((p) => !approvedIds.has(p.product_id));
+    }
+
+    const summaryMsg = response.data?.message || "Propuestas aprobadas correctamente.";
+    if ((result.failed || 0) > 0) {
+      toast.warning(summaryMsg);
+    } else {
+      toast.success(summaryMsg);
+    }
+
+    await fetchProducts();
+
+    if (aiProposals.value.length === 0) {
+      aiDialogOpen.value = false;
+    }
+  } catch (error) {
+    toast.error(
+      error?.response?.data?.message || "No se pudieron aprobar las propuestas seleccionadas."
+    );
+  } finally {
+    aiSubmitting.value = false;
+  }
+};
 </script>
 
 <template>
   <div>
+    <VCard class="mb-4 rounded-lg border shadow-sm">
+      <VCardText class="d-flex align-center justify-space-between flex-wrap gap-3 py-3">
+        <div>
+          <h1 class="text-h6 font-weight-bold mb-0">
+            Productos sin grupo
+          </h1>
+          <div class="text-body-2 text-medium-emphasis">
+            {{ totalProduct }} pendientes de asignación de grupo.
+          </div>
+        </div>
+        <VBtn
+          color="primary"
+          prepend-icon="tabler-sparkles"
+          :loading="aiLoading"
+          :disabled="loading || totalProduct === 0"
+          @click="runAiGroupProposal(true)"
+        >
+          Asignar grupos con IA
+        </VBtn>
+      </VCardText>
+    </VCard>
+
     <ProductFilters
       v-model:searchQuery="searchQuery"
       v-model:selectedLaboratory="selectedLaboratory"
@@ -215,6 +344,18 @@ const handleGroupCreated = (newGroup) => {
       @update:options="updateTableOptions"
       @update-product="handleUpdateProduct"
       @group-created="handleGroupCreated"
+    />
+
+    <AiGroupAssignmentDialog
+      v-model="aiDialogOpen"
+      :proposals="aiProposals"
+      :groups="groups"
+      :loading="aiLoading"
+      :submitting="aiSubmitting"
+      :is-master-context="isMasterContext"
+      :meta="aiMeta"
+      @approve="handleApproveAiProposals"
+      @rerun-batch="runAiGroupProposal(false)"
     />
   </div>
 </template>
