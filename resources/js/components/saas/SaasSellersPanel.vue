@@ -642,7 +642,8 @@ defineExpose({
       <div class="d-flex flex-wrap ga-2">
         <VBtn
           v-if="isAdmin"
-          color="warning"
+          size="small"
+          color="secondary"
           variant="outlined"
           prepend-icon="tabler-refresh-alert"
           :loading="isGeneratingAllPending"
@@ -653,17 +654,19 @@ defineExpose({
         </VBtn>
         <VBtn
           v-if="isAdmin"
-          color="warning"
-          variant="tonal"
+          size="small"
+          color="secondary"
+          variant="outlined"
           prepend-icon="tabler-sparkles"
           :loading="isGeneratingAllPending"
           :disabled="isGeneratingAllPending"
           @click="generateAllPendingCommissions(false)"
         >
-          Generar Todo lo Pendiente
+          Generar Pendientes
         </VBtn>
         <VBtn
           v-if="isAdmin"
+          size="small"
           color="secondary"
           variant="outlined"
           prepend-icon="tabler-settings-dollar"
@@ -673,7 +676,8 @@ defineExpose({
         </VBtn>
         <VBtn
           v-if="isAdmin"
-          color="primary"
+          size="small"
+          color="secondary"
           variant="outlined"
           prepend-icon="tabler-transfer"
           @click="openAssignDialog()"
@@ -682,6 +686,7 @@ defineExpose({
         </VBtn>
         <VBtn
           v-if="isAdmin"
+          size="small"
           color="primary"
           variant="flat"
           prepend-icon="tabler-user-plus"

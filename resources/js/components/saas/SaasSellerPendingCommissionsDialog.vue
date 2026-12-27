@@ -50,7 +50,6 @@ const headers = [
   { title: 'Cliente', key: 'client_name', sortable: false },
   { title: 'Concepto', key: 'concept_label', sortable: false },
   { title: 'Fecha', key: 'earned_at', sortable: false },
-  { title: 'Período', key: 'period', align: 'center', sortable: false },
   { title: 'Monto', key: 'commission_usd', align: 'end', sortable: false },
   { title: 'Estado', key: 'status', align: 'center', sortable: false },
 ]
@@ -201,7 +200,7 @@ watch(
 
       <VDivider />
 
-      <VCardText class="pa-5 pending-dialog-body">
+      <VCardText class="pa-5">
         <VRow dense class="mb-4">
           <VCol cols="6" sm="3">
             <VCard variant="tonal" color="warning" class="pa-3 rounded-lg text-center">
@@ -306,27 +305,18 @@ watch(
           </template>
 
           <template #item.concept_label="{ item }">
-            <div class="d-flex flex-column align-start py-1 ga-1">
-              <VChip
-                size="small"
-                :color="item.concept_color || 'primary'"
-                variant="tonal"
-                class="font-weight-medium"
-              >
-                {{ item.concept_label }}
-              </VChip>
-              <span v-if="item.base_amount_usd > 0" class="text-caption text-medium-emphasis">
-                Base: {{ formatUsd(item.base_amount_usd) }}{{ item.rate_percent !== null && item.rate_percent !== undefined ? ` · ${item.rate_percent}%` : '' }}
-              </span>
-            </div>
+            <VChip
+              size="small"
+              :color="item.concept_color || 'primary'"
+              variant="tonal"
+              class="font-weight-medium"
+            >
+              {{ item.concept_label }}
+            </VChip>
           </template>
 
           <template #item.earned_at="{ item }">
             <span class="text-caption">{{ formatDate(item.earned_at) }}</span>
-          </template>
-
-          <template #item.period="{ item }">
-            <span class="text-caption font-weight-medium">{{ item.period }}</span>
           </template>
 
           <template #item.commission_usd="{ item }">
@@ -344,24 +334,34 @@ watch(
       <VDivider />
 
       <VCardActions class="pa-4 flex-wrap justify-end ga-2">
-        <VBtn variant="outlined" @click="close">
+        <VBtn
+          size="small"
+          variant="outlined"
+          color="secondary"
+          min-width="110"
+          @click="close"
+        >
           Cerrar
         </VBtn>
         <VBtn
           v-if="canManage"
-          variant="tonal"
-          color="warning"
+          size="small"
+          variant="outlined"
+          color="secondary"
+          min-width="140"
           prepend-icon="tabler-refresh-alert"
           :loading="isRecalculating"
           :disabled="isGenerating || isRecalculating"
           @click="generateForSeller(true)"
         >
-          Corregir Ya Generadas
+          Corregir
         </VBtn>
         <VBtn
           v-if="canManage"
-          variant="tonal"
+          size="small"
+          variant="outlined"
           color="secondary"
+          min-width="140"
           prepend-icon="tabler-sparkles"
           :loading="isGenerating"
           :disabled="isGenerating || isRecalculating"
@@ -371,8 +371,10 @@ watch(
         </VBtn>
         <VBtn
           v-if="canManage && hasPendingBalance"
-          color="primary"
+          size="small"
           variant="flat"
+          color="primary"
+          min-width="150"
           prepend-icon="tabler-cash-banknote"
           @click="goToPayout"
         >
@@ -382,9 +384,3 @@ watch(
     </VCard>
   </VDialog>
 </template>
-
-<style scoped>
-.pending-dialog-body {
-  max-block-size: 72vh;
-}
-</style>

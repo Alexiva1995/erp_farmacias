@@ -168,7 +168,6 @@ const walletHeaders = [
   { title: 'Fecha', key: 'earned_at', sortable: false },
   { title: 'Cliente', key: 'client_name', sortable: false },
   { title: 'Concepto', key: 'concept_label', sortable: false },
-  { title: 'Período', key: 'period', align: 'center', sortable: false },
   { title: 'Comisión', key: 'commission_usd', align: 'end', sortable: false },
   { title: 'Estado', key: 'status', align: 'center', sortable: false },
 ]
@@ -638,23 +637,14 @@ onMounted(() => {
               </template>
 
               <template #item.concept_label="{ item }">
-                <div class="d-flex flex-column align-start py-1 ga-1">
-                  <VChip
-                    size="small"
-                    :color="item.concept_color || 'primary'"
-                    variant="tonal"
-                    class="font-weight-medium"
-                  >
-                    {{ item.concept_label }}
-                  </VChip>
-                  <span v-if="item.base_amount_usd > 0" class="text-caption text-medium-emphasis">
-                    Base: {{ formatMoney(item.base_amount_usd) }}{{ item.rate_percent !== null && item.rate_percent !== undefined ? ` · ${item.rate_percent}%` : '' }}
-                  </span>
-                </div>
-              </template>
-
-              <template #item.period="{ item }">
-                <span class="text-caption font-weight-medium">{{ item.period }}</span>
+                <VChip
+                  size="small"
+                  :color="item.concept_color || 'primary'"
+                  variant="tonal"
+                  class="font-weight-medium"
+                >
+                  {{ item.concept_label }}
+                </VChip>
               </template>
 
               <template #item.commission_usd="{ item }">

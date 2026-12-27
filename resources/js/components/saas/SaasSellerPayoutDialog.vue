@@ -307,19 +307,14 @@ watch(
             no-data-text="Sin comisiones pendientes en el ledger. Pulsa 'Generar Pendientes' o registra un monto manual."
           >
             <template #item.concept_label="{ item }">
-              <div class="d-flex flex-column align-start py-1 ga-1">
-                <VChip
-                  size="small"
-                  :color="item.concept_color || 'primary'"
-                  variant="tonal"
-                  class="font-weight-medium"
-                >
-                  {{ item.concept_label }}
-                </VChip>
-                <span v-if="item.base_amount_usd > 0" class="text-caption text-medium-emphasis">
-                  Base: {{ formatUsd(item.base_amount_usd) }}{{ item.rate_percent !== null && item.rate_percent !== undefined ? ` · ${item.rate_percent}%` : '' }}
-                </span>
-              </div>
+              <VChip
+                size="small"
+                :color="item.concept_color || 'primary'"
+                variant="tonal"
+                class="font-weight-medium"
+              >
+                {{ item.concept_label }}
+              </VChip>
             </template>
 
             <template #item.earned_at="{ item }">
@@ -441,13 +436,22 @@ watch(
 
       <VDivider />
 
-      <VCardActions class="pa-4 justify-end ga-2">
-        <VBtn variant="outlined" :disabled="isSaving" @click="close">
+      <VCardActions class="pa-4 flex-wrap justify-end ga-2">
+        <VBtn
+          size="small"
+          variant="outlined"
+          color="secondary"
+          min-width="110"
+          :disabled="isSaving"
+          @click="close"
+        >
           Cancelar
         </VBtn>
         <VBtn
-          color="primary"
+          size="small"
           variant="flat"
+          color="primary"
+          min-width="180"
           prepend-icon="tabler-cash-banknote"
           :loading="isSaving"
           :disabled="isSaving || isLoading || effectiveAmountToPay <= 0"
