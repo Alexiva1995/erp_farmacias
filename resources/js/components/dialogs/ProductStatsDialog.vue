@@ -753,7 +753,7 @@ const closeDialog = () => {
 <template>
   <VDialog
     :model-value="props.modelValue"
-    max-width="960px"
+    max-width="1160px"
     persistent
     :fullscreen="xs"
     scrollable
@@ -1760,7 +1760,7 @@ const closeDialog = () => {
 
             <VCard variant="flat" class="rounded-lg border shadow-sm bg-surface overflow-hidden">
               <div class="pa-3 border-b d-flex align-center justify-space-between">
-                <span class="text-xs font-weight-black uppercase">Últimos Cambios de Costo y P.V.P</span>
+                <span class="text-xs font-weight-black uppercase">Últimos Cambios de Costo</span>
                 <VChip size="x-small" color="secondary" variant="tonal" class="font-weight-bold">
                   Máx. 50 registros
                 </VChip>
@@ -1846,20 +1846,16 @@ const closeDialog = () => {
                 <VTable density="compact">
                   <thead>
                     <tr>
-                      <th class="text-uppercase text-caption font-weight-black">Fecha</th>
+                      <th class="text-uppercase text-caption font-weight-black text-no-wrap">Fecha</th>
                       <th class="text-uppercase text-caption font-weight-black">Proveedor</th>
-                      <th v-if="canViewCost" class="text-uppercase text-caption font-weight-black text-end">Costo (Ant → Nvo)</th>
-                      <th v-if="canViewPrice" class="text-uppercase text-caption font-weight-black text-end">PVP (Ant → Nvo)</th>
-                      <th v-if="canViewCost && canViewPrice" class="text-uppercase text-caption font-weight-black text-end">Margen</th>
-                      <th class="text-uppercase text-caption font-weight-black">Origen</th>
-                      <th class="text-uppercase text-caption font-weight-black">Usuario</th>
+                      <th v-if="canViewCost" class="text-uppercase text-caption font-weight-black text-end text-no-wrap">Costo (Ant → Nvo)</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr v-for="entry in priceHistory" :key="entry.id">
-                      <td class="text-caption">{{ formatDateTime(entry.created_at) }}</td>
+                      <td class="text-caption text-no-wrap">{{ formatDateSimple(entry.created_at) }}</td>
                       <td class="text-caption font-weight-bold">{{ entry.supplier_name || '—' }}</td>
-                      <td v-if="canViewCost" class="text-end text-caption">
+                      <td v-if="canViewCost" class="text-end text-caption text-no-wrap">
                         <span>{{ entry.old_unit_cost !== null ? formatPriceWithCurrency(entry.old_unit_cost) : '—' }} → </span>
                         <strong class="text-high-emphasis">{{ entry.new_unit_cost !== null ? formatPriceWithCurrency(entry.new_unit_cost) : '—' }}</strong>
                         <span
@@ -1870,27 +1866,6 @@ const closeDialog = () => {
                           ({{ entry.cost_diff_pct > 0 ? '+' : '' }}{{ entry.cost_diff_pct }}%)
                         </span>
                       </td>
-                      <td v-if="canViewPrice" class="text-end text-caption">
-                        <span>{{ entry.old_sale_price !== null ? formatPriceWithCurrency(entry.old_sale_price) : '—' }} → </span>
-                        <strong class="text-high-emphasis">{{ entry.new_sale_price !== null ? formatPriceWithCurrency(entry.new_sale_price) : '—' }}</strong>
-                        <span
-                          v-if="entry.price_diff_pct !== null && entry.price_diff_pct !== undefined"
-                          class="ms-1 text-super-xs font-weight-bold"
-                          :class="entry.price_diff_pct > 0 ? 'text-primary' : (entry.price_diff_pct < 0 ? 'text-warning' : 'text-disabled')"
-                        >
-                          ({{ entry.price_diff_pct > 0 ? '+' : '' }}{{ entry.price_diff_pct }}%)
-                        </span>
-                      </td>
-                      <td v-if="canViewCost && canViewPrice" class="text-end text-caption">
-                        <span>{{ entry.margin_before !== null && entry.margin_before !== undefined ? `${entry.margin_before}%` : '—' }} → </span>
-                        <strong class="text-high-emphasis">{{ entry.margin_after !== null && entry.margin_after !== undefined ? `${entry.margin_after}%` : '—' }}</strong>
-                      </td>
-                      <td class="text-caption">
-                        <VChip size="x-small" color="secondary" variant="tonal" class="font-weight-bold">
-                          {{ sourceLabels[entry.source] || entry.source || 'Manual' }}
-                        </VChip>
-                      </td>
-                      <td class="text-caption text-medium-emphasis">{{ entry.user?.name || '—' }}</td>
                     </tr>
                   </tbody>
                 </VTable>
