@@ -618,7 +618,8 @@ class ProductNameStandardizationService
                 dosage: isset($item['dosage']) && is_string($item['dosage']) ? trim($item['dosage']) : null,
                 form: isset($item['form']) && is_string($item['form']) ? trim($item['form']) : null,
                 packQty: isset($item['pack_qty']) && is_string($item['pack_qty']) ? trim($item['pack_qty']) : null,
-                laboratoryToStrip: $labToStrip
+                laboratoryToStrip: $labToStrip,
+                originalName: $originalName
             );
 
             // Resolver acción sobre el laboratorio (conservar, asignar existente, crear o conflicto)
@@ -1046,15 +1047,15 @@ PLANTILLAS DE "standardized_name":
 - Sólidos orales: [BASE] [DOSIS] [FORMA] X [CANTIDAD]
 - Líquidos/suspensiones/gotas: [BASE] [CONCENTRACION] [FORMA] X [VOLUMEN]
 - Tópicos: [BASE] [CONCENTRACION] [FORMA] X [PESO]
-- Misceláneos/insumos: [MARCA/PRODUCTO] [VARIANTE/TALLA] X [CANTIDAD/CONTENIDO]
+- Misceláneos/insumos/ortopedia: [MARCA/PRODUCTO] [VARIANTE/TALLA/MEDIDA/COLOR] (agregar "X [CANTIDAD]" SOLO si el nombre original trae una cantidad explícita)
 
 REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
 1. SIEMPRE EN MAYUSCULAS Y SIN TILDES (A, E, I, O, U sin acentos; conservar Ñ). Ejemplo: "ACIDO", "POTASICO", "SOLUCION", "PEDIATRICO".
 2. SEPARACION MARCA COMERCIAL VS PRINCIPIO ACTIVO (CRITICO):
-   - Si el producto tiene MARCA COMERCIAL (ej: ATAMEL, COZAAR, BRUGESIC, AUGMENTIN, BREXIN, DOL, TERAGRIP, TACHIPIRIN, LOSEC):
+   - Si el producto tiene MARCA COMERCIAL (ej: ATAMEL, COZAAR, BRUGESIC, AUGMENTIN, BREXIN, DOL, TERAGRIP, TACHIPIRIN, LOSEC, FUNGEX):
      * "is_generic" = false
      * "brand_name" = SOLO la marca comercial (y su variante comercial como FORTE, PLUS, PEDIATRICO, RETARD, DUO, XR).
-     * "active_ingredient" = principio activo limpio en MAYUSCULAS SIN TILDES (sin dosis ni forma).
+     * "active_ingredient" = OBLIGATORIO identificar el principio activo real en MAYUSCULAS SIN TILDES (sin dosis ni forma), AUNQUE EL NOMBRE ORIGINAL NO LO MENCIONE (ej: FUNGEX -> "TERBINAFINA", ATAMEL -> "ACETAMINOFEN", COZAAR -> "LOSARTAN POTASICO"). Si es un medicamento de marca poco común y no estás seguro de su molécula, devuelve null y "confidence" = "medium".
      * PROHIBIDO incluir el principio activo dentro de "standardized_name" ni entre paréntesis ni pegado a la marca.
    - Si el producto es GENERICO (no tiene marca comercial, se vende por el nombre del principio activo):
      * "is_generic" = true
@@ -1071,9 +1072,16 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Separador de cantidad siempre "X " con espacio: "X 10", "X 30", "X 60ML", "X 15G".
    - Usar únicamente formas del glosario cerrado en "form" y en "standardized_name": {$forms}.
    - Sin paréntesis innecesarios, sin guiones sueltos, sin fechas de vencimiento (FV/EXP).
-5. ANTI-ALUCINACION: PROHIBIDO inventar dosis, concentraciones, formas o cantidades (X N) que no estén presentes en los datos del producto. Si falta un dato, omite esa parte y devuelve null en ese campo atómico. Si el texto es ambiguo o truncado, marca "confidence" como "medium" o "low".
+5. ANTI-ALUCINACION Y VARIANTES (CRITICO):
+   - PROHIBIDO inventar dosis, concentraciones, formas o cantidades ("X 1", "X 10", etc.) que NO estén presentes en el nombre original. Si no trae cantidad, devuelve "pack_qty": null y NO agregues "X 1".
+   - PROHIBIDO eliminar atributos diferenciadores como TALLA (ej: TALLA S, TALLA M, TALLA L, TALLA XL, TALLA XXL, TALLA UNICA), tamaño, calibre, edad, sabor, color, presentación (NIÑO/ADULTO/PEDIATRICO) o número de modelo. En ortopedia e insumos (rodilleras, fajas, soportes, vendas, pañales, guantes), CONSERVA SIEMPRE la talla en "standardized_name" y en "brand_name".
+   - Si el texto es ambiguo o truncado, marca "confidence" como "medium" o "low".
 
 EJEMPLOS EXACTOS (SEGUIR ESTE ESTANDAR):
+- Entrada: "RODILLERA C/ORIFICIO NEOPRENO TALLA XL DISPRO"
+  Salida: {"id":8,"is_generic":false,"brand_name":"RODILLERA C/ORIFICIO NEOPRENO TALLA XL","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"RODILLERA C/ORIFICIO NEOPRENO TALLA XL","extracted_laboratory":"DISPRO","confidence":"high"}
+- Entrada: "SOPORTE DE ROTULA TALLA L DISPROMED"
+  Salida: {"id":9,"is_generic":false,"brand_name":"SOPORTE DE ROTULA TALLA L","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"SOPORTE DE ROTULA TALLA L","extracted_laboratory":"DISPROMED","confidence":"high"}
 - Entrada: "ATAMEL (ACETAMINOFEN) 500 MG TABLETAS X10 PFIZER"
   Salida: {"id":1,"is_generic":false,"brand_name":"ATAMEL","active_ingredient":"ACETAMINOFEN","dosage":"500MG","form":"TAB","pack_qty":"10","standardized_name":"ATAMEL 500MG TAB X 10","extracted_laboratory":"PFIZER","confidence":"high"}
 - Entrada: "BRUGESIC IBUPROFENO 400MGTAB X20"
@@ -1109,11 +1117,22 @@ PROMPT;
         ?string $dosage,
         ?string $form,
         ?string $packQty,
-        ?string $laboratoryToStrip
+        ?string $laboratoryToStrip,
+        ?string $originalName = null
     ): string {
         $ingredientToStrip = (!$isGeneric && $brandName !== null && $activeIngredient !== null)
             ? $activeIngredient
             : null;
+
+        $origUpper = $originalName !== null ? $this->stripAccentsUpper($originalName) : '';
+        // Evitar cantidad inventada "X 1" si el original no traía cantidad explícita
+        $origHasExplicitOne = $origUpper === ''
+            || preg_match('/(?:\bX\s*1\b|\b1\s*(?:UNI|UND|UNID|UNIDAD|PIEZA|PZA|PAR|CAJA|FCO|AMP|SOB|TAB|CAP)\b)/u', $origUpper) === 1;
+
+        $safePackQty = $packQty;
+        if ($safePackQty !== null && !$origHasExplicitOne && preg_match('/^X?\s*1$/u', trim($safePackQty)) === 1) {
+            $safePackQty = null;
+        }
 
         // Intentar ensamblar desde componentes atómicos si tenemos base clara
         $base = $isGeneric ? $activeIngredient : $brandName;
@@ -1137,8 +1156,8 @@ PROMPT;
                 }
             }
 
-            if ($packQty !== null && trim($packQty) !== '') {
-                $cleanPack = $this->stripAccentsUpper(trim($packQty));
+            if ($safePackQty !== null && trim($safePackQty) !== '') {
+                $cleanPack = $this->stripAccentsUpper(trim($safePackQty));
                 $cleanPack = preg_replace('/^X\s*/u', '', $cleanPack) ?? $cleanPack;
                 $cleanPack = preg_replace('/(\d+(?:\.\d+)?)\s*(ML|G|GR|CC|UNI|TAB|CAP|COMP|SOB|AMP)\b/u', '$1$2', $cleanPack) ?? $cleanPack;
                 $cleanPack = preg_replace('/(\d+(?:\.\d+)?)GR\b/u', '$1G', $cleanPack) ?? $cleanPack;
@@ -1154,11 +1173,29 @@ PROMPT;
         }
 
         // Si no se pudo ensamblar desde atómicos o la IA dio más detalle válido (ej. misceláneo sin dosificación), usar rawStandardized normalizado
-        if ($candidate === '' || ($dosage === null && $form === null && $packQty === null && trim($rawStandardized) !== '')) {
+        if ($candidate === '' || ($dosage === null && $form === null && $safePackQty === null && trim($rawStandardized) !== '')) {
             $candidate = trim($rawStandardized) !== '' ? $rawStandardized : $candidate;
         }
 
-        $final = $this->normalizeDeterministic($candidate, $laboratoryToStrip, $ingredientToStrip);
+        $final = $this->stripAccentsUpper($this->normalizeDeterministic($candidate, $laboratoryToStrip, $ingredientToStrip));
+
+        // Quitar "X 1" al final si fue inventado por la IA y el original no lo contenía
+        if (!$origHasExplicitOne) {
+            $final = trim(preg_replace('/\s+X\s*1$/u', '', $final) ?? $final);
+        }
+
+        // Restaurar TALLA del nombre original si la IA la omitió (ej. TALLA XL, TALLA L, TALLA M, TALLA UNICA)
+        if ($origUpper !== '' && preg_match('/\b(TALLA\s+(?:XXXS|XXS|XS|S|M|L|XL|XXL|XXXL|UNICA|U|\d+(?:[\/\-]\d+)?))\b/u', $origUpper, $sizeMatch) === 1) {
+            $sizeToken = preg_replace('/\s+/u', ' ', trim($sizeMatch[1])) ?? $sizeMatch[1];
+            if (!str_contains($final, $sizeToken)) {
+                if (preg_match('/\s+X\s+\d/u', $final) === 1) {
+                    $final = preg_replace('/(\s+X\s+\d)/u', ' ' . $sizeToken . '$1', $final, 1) ?? ($final . ' ' . $sizeToken);
+                } else {
+                    $final = trim($final . ' ' . $sizeToken);
+                }
+            }
+        }
+
         return $this->stripAccentsUpper($final);
     }
 
@@ -1540,6 +1577,14 @@ PROMPT;
 
         $toInsert = [];
         $now = now();
+        $groupResolver = app(GroupResolverService::class);
+        $groupResolver->loadFromConnection($conn);
+
+        $existingProducts = DB::connection($conn)
+            ->table('products')
+            ->whereIn('id', $productIds)
+            ->pluck('group_id', 'id')
+            ->toArray();
 
         foreach ($stagingRows as $row) {
             $productId = (int) ($row['product_id'] ?? 0);
@@ -1570,6 +1615,24 @@ PROMPT;
             if ($resolvedLabId !== null && $resolvedLabId !== $origLabId) {
                 $previous['laboratory_id'] = $origLabId;
                 $proposed['laboratory_id'] = $resolvedLabId;
+            }
+
+            // Enlazar automáticamente al grupo de equivalencia si el producto aún no tiene group_id
+            $currentGroupId = isset($existingProducts[$productId]) && $existingProducts[$productId] !== null
+                ? (int) $existingProducts[$productId]
+                : null;
+            $effectiveIngredient = ($propIngredient !== null && $propIngredient !== '') ? $propIngredient : $origIngredientNorm;
+            if ($currentGroupId === null && $effectiveIngredient !== null && $effectiveIngredient !== '') {
+                $groupMatch = $groupResolver->resolveGroup(
+                    $effectiveIngredient,
+                    $propName !== '' ? $propName : $origName,
+                    $conn,
+                    $productId
+                );
+                if ($groupMatch['group_id'] !== null) {
+                    $previous['group_id'] = null;
+                    $proposed['group_id'] = $groupMatch['group_id'];
+                }
             }
 
             if (empty($proposed)) {
@@ -1749,6 +1812,203 @@ PROMPT;
     public function clearStopRequest(): void
     {
         \Illuminate\Support\Facades\Cache::forget(self::NAME_SYNC_STOP_CACHE_KEY);
+    }
+
+    /**
+     * Regenera las propuestas de solicitudes pendientes (seleccionadas o todas las del normalizador)
+     * aplicando las reglas vigentes (sin tildes, tallas intactas, sin X 1 inventado, PA e intento de grupo).
+     *
+     * @param array<int, int> $requestIds
+     * @return array{processed: int, updated: int, failed: int, errors: array<int, string>}
+     */
+    public function regeneratePendingChangeRequests(
+        array $requestIds = [],
+        bool $useAi = true,
+        ?string $connection = null
+    ): array {
+        $conn = $connection ?? $this->getMasterConnection();
+        if (!Schema::connection($conn)->hasTable('master_product_change_requests')) {
+            return ['processed' => 0, 'updated' => 0, 'failed' => 0, 'errors' => []];
+        }
+
+        $crQuery = DB::connection($conn)
+            ->table('master_product_change_requests')
+            ->where('status', 'pending')
+            ->whereNull('deleted_at')
+            ->orderByDesc('id');
+
+        if (!empty($requestIds)) {
+            $crQuery->whereIn('id', array_map('intval', $requestIds));
+        } else {
+            $crQuery->where('tenant_id', self::NORMALIZER_TENANT_ID);
+        }
+
+        $changeRequests = $crQuery->limit(100)->get(['id', 'master_product_id']);
+        if ($changeRequests->isEmpty()) {
+            return ['processed' => 0, 'updated' => 0, 'failed' => 0, 'errors' => []];
+        }
+
+        $productIds = $changeRequests->pluck('master_product_id')
+            ->filter()
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->toArray();
+
+        $hasLabs = Schema::connection($conn)->hasTable('laboratories');
+        $productsQuery = DB::connection($conn)
+            ->table('products as p')
+            ->whereIn('p.id', $productIds);
+
+        if ($hasLabs) {
+            $productsQuery->leftJoin('laboratories as l', 'l.id', '=', 'p.laboratory_id')
+                ->select([
+                    'p.id',
+                    'p.barcode',
+                    'p.name',
+                    'p.active_ingredient',
+                    'p.laboratory_id',
+                    'l.name as laboratory_name',
+                    'p.group_id',
+                    'p.presentation',
+                    'p.unit_of_measure',
+                    'p.description',
+                ]);
+        } else {
+            $productsQuery->select([
+                'p.id',
+                'p.barcode',
+                'p.name',
+                'p.active_ingredient',
+                'p.laboratory_id',
+                DB::raw('NULL as laboratory_name'),
+                'p.group_id',
+                'p.presentation',
+                'p.unit_of_measure',
+                'p.description',
+            ]);
+        }
+
+        $products = $productsQuery->get();
+        if ($products->isEmpty()) {
+            return ['processed' => 0, 'updated' => 0, 'failed' => 0, 'errors' => ['No se encontraron productos maestros vinculados.']];
+        }
+
+        $aiConfigured = $useAi && app(\App\Services\Ai\GeminiClientService::class)->isConfigured($conn);
+        $batchId = 'regen_' . now()->format('Ymd_His') . '_' . Str::lower(Str::random(5));
+
+        $stagingByProductId = [];
+        $errors = [];
+
+        foreach ($products->chunk(20) as $chunk) {
+            $results = $aiConfigured
+                ? $this->processBatch($chunk->values(), null, $batchId, $conn)
+                : $this->processDeterministicBatch($chunk->values(), $batchId, $conn);
+
+            if (empty($results)) {
+                $errors[] = $aiConfigured
+                    ? ($this->getLastAiError() ?: 'Gemini no devolvió resultados para un lote de regeneración.')
+                    : 'El lote determinista no devolvió resultados.';
+                continue;
+            }
+
+            $this->saveStagingResults($results, $conn);
+            foreach ($results as $row) {
+                $stagingByProductId[(int) $row['product_id']] = $row;
+            }
+        }
+
+        $groupResolver = app(GroupResolverService::class);
+        $groupResolver->loadFromConnection($conn);
+        $productsById = $products->keyBy('id');
+
+        $processed = 0;
+        $updated = 0;
+        $failed = 0;
+        $now = now();
+
+        foreach ($changeRequests as $cr) {
+            $processed++;
+            $pid = (int) ($cr->master_product_id ?? 0);
+            $row = $stagingByProductId[$pid] ?? null;
+            if ($row === null) {
+                $failed++;
+                continue;
+            }
+
+            $previous = [];
+            $proposed = [];
+
+            $origName = trim((string) ($row['original_name'] ?? ''));
+            $propName = trim((string) ($row['proposed_name'] ?? ''));
+            if ($propName !== '' && $propName !== $origName) {
+                $previous['name'] = $origName;
+                $proposed['name'] = $propName;
+            }
+
+            $origIng = $row['original_active_ingredient'] !== null ? trim((string) $row['original_active_ingredient']) : null;
+            $propIng = $row['proposed_active_ingredient'] !== null ? trim((string) $row['proposed_active_ingredient']) : null;
+            $origIngNorm = $this->normalizeActiveIngredient($origIng);
+            if ($propIng !== null && $propIng !== '' && $propIng !== $origIngNorm) {
+                $previous['active_ingredient'] = $origIng;
+                $proposed['active_ingredient'] = $propIng;
+            }
+
+            $origLabId = $row['original_laboratory_id'] !== null ? (int) $row['original_laboratory_id'] : null;
+            $resolvedLabId = $row['resolved_laboratory_id'] !== null ? (int) $row['resolved_laboratory_id'] : null;
+            if ($resolvedLabId !== null && $resolvedLabId !== $origLabId) {
+                $previous['laboratory_id'] = $origLabId;
+                $proposed['laboratory_id'] = $resolvedLabId;
+            }
+
+            $prodObj = $productsById->get($pid);
+            $currentGroupId = ($prodObj && $prodObj->group_id !== null) ? (int) $prodObj->group_id : null;
+            $effectiveIng = ($propIng !== null && $propIng !== '') ? $propIng : $origIngNorm;
+            if ($currentGroupId === null && $effectiveIng !== null && $effectiveIng !== '') {
+                $groupMatch = $groupResolver->resolveGroup(
+                    $effectiveIng,
+                    $propName !== '' ? $propName : $origName,
+                    $conn,
+                    $pid
+                );
+                if ($groupMatch['group_id'] !== null) {
+                    $previous['group_id'] = null;
+                    $proposed['group_id'] = $groupMatch['group_id'];
+                }
+            }
+
+            if (empty($proposed)) {
+                $previous['name'] = $origName;
+                $proposed['name'] = $propName !== '' ? $propName : $origName;
+            }
+
+            $flags = json_decode((string) ($row['validation_flags'] ?? '[]'), true);
+            $confidence = (string) ($row['confidence'] ?? 'low');
+            $reasonParts = ["Confianza: {$confidence}"];
+            if (is_array($flags) && !empty($flags)) {
+                $reasonParts[] = 'Alertas: ' . implode(', ', $flags);
+            }
+
+            DB::connection($conn)
+                ->table('master_product_change_requests')
+                ->where('id', (int) $cr->id)
+                ->update([
+                    'previous_values' => json_encode($previous, JSON_UNESCAPED_UNICODE),
+                    'proposed_changes' => json_encode($proposed, JSON_UNESCAPED_UNICODE),
+                    'reason' => implode(' | ', $reasonParts),
+                    'requested_by_name' => $aiConfigured ? 'Regenerado (IA)' : 'Regenerado (Reglas)',
+                    'updated_at' => $now,
+                ]);
+
+            $updated++;
+        }
+
+        return [
+            'processed' => $processed,
+            'updated' => $updated,
+            'failed' => $failed,
+            'errors' => $errors,
+        ];
     }
 
     /**

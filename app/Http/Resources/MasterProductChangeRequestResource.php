@@ -29,6 +29,8 @@ class MasterProductChangeRequestResource extends JsonResource
             'proposed_changes' => $this->proposed_changes ?? [],
             'laboratory_labels' => $this->getAttribute('laboratory_labels') ?? [],
             'group_labels' => $this->getAttribute('group_labels') ?? [],
+            'current_product' => $this->getAttribute('current_product'),
+            'suggested_group_name' => $this->getAttribute('suggested_group_name'),
             'reason' => $this->reason,
             'status' => $statusEnum?->value ?? (string) $this->status,
             'status_label' => $statusEnum?->label() ?? (string) $this->status,

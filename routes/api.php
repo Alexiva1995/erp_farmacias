@@ -996,10 +996,14 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
     Route::prefix('master-catalog/change-requests')->middleware('master_context')->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'index'])
             ->middleware('can:viewAny,App\Models\MasterProductChangeRequest');
+        Route::get('/groups/all', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'groupsAll'])
+            ->middleware('can:viewAny,App\Models\MasterProductChangeRequest');
         Route::post('/bulk-approve', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'bulkApprove'])
             ->middleware('can:approve,App\Models\MasterProductChangeRequest');
         Route::post('/bulk-reject', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'bulkReject'])
             ->middleware('can:reject,App\Models\MasterProductChangeRequest');
+        Route::post('/regenerate', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'regenerate'])
+            ->middleware('can:approve,App\Models\MasterProductChangeRequest');
         Route::post('/{id}/approve', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'approve'])
             ->whereNumber('id')
             ->middleware('can:approve,App\Models\MasterProductChangeRequest');

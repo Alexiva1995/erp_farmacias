@@ -59,7 +59,9 @@ class MasterProductChangeRequestController extends Controller
                 $request->validated('edited_changes'),
                 $request->validated('review_notes'),
                 $user?->id ? (int) $user->id : null,
-                $user?->name ? (string) $user->name : null
+                $user?->name ? (string) $user->name : null,
+                $request->validated('new_laboratory_name'),
+                $request->validated('new_group_name')
             );
 
             return response()->json([
@@ -146,6 +148,42 @@ class MasterProductChangeRequestController extends Controller
             ]);
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
+     * Regenera solicitudes pendientes seleccionadas (o todas las del normalizador) con las reglas actuales.
+     */
+    public function regenerate(\App\Http\Requests\Master\RegenerateMasterChangeRequestsRequest $request): JsonResponse
+    {
+        try {
+            $ids = (array) ($request->validated('ids') ?? []);
+            $useAi = (bool) ($request->validated('use_ai') ?? true);
+
+            $result = app(\App\Services\Catalog\ProductNameStandardizationService::class)
+                ->regeneratePendingChangeRequests($ids, $useAi);
+
+            return response()->json([
+                'message' => "Regeneradas: {$result['updated']} | Fallidas: {$result['failed']}.",
+                'data' => $result,
+            ]);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
+     * Lista todos los grupos de equivalencia del catálogo maestro (id, name).
+     */
+    public function groupsAll(): JsonResponse
+    {
+        try {
+            return response()->json([
+                'success' => true,
+                'data' => $this->changeRequestService->listAllGroups(),
+            ]);
+        } catch (RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 503);
         }
     }
 }

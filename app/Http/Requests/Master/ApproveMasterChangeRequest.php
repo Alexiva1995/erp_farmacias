@@ -20,11 +20,14 @@ class ApproveMasterChangeRequest extends FormRequest
     {
         return [
             'review_notes' => ['nullable', 'string', 'max:1000'],
+            'new_laboratory_name' => ['nullable', 'string', 'max:255'],
+            'new_group_name' => ['nullable', 'string', 'max:255'],
             'edited_changes' => ['nullable', 'array'],
             'edited_changes.name' => ['nullable', 'string', 'max:255'],
             'edited_changes.barcode' => ['nullable', 'string', 'max:100'],
             'edited_changes.active_ingredient' => ['nullable', 'string', 'max:255'],
             'edited_changes.laboratory_id' => ['nullable', 'integer'],
+            'edited_changes.group_id' => ['nullable', 'integer'],
             'edited_changes.category_id' => ['nullable', 'integer'],
             'edited_changes.origin_id' => ['nullable', 'integer'],
             'edited_changes.presentation' => ['nullable', 'string', 'max:255'],

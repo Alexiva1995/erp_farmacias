@@ -175,16 +175,38 @@ class MasterProductChangeRequestService
 
         $paginator = $query->paginate(max(1, min($perPage, 100)));
 
-        // Precargar nombres de laboratorios y grupos referenciados en los cambios de la página actual (evita N+1)
+        // Precargar ficha actual del producto maestro y nombres legibles de laboratorios y grupos (evita N+1)
+        $masterProductIds = [];
         $labIds = [];
         $groupIds = [];
         foreach ($paginator->items() as $item) {
+            if (!empty($item->master_product_id)) {
+                $masterProductIds[(int) $item->master_product_id] = true;
+            }
             foreach ([$item->previous_values ?? [], $item->proposed_changes ?? []] as $bag) {
                 if (is_array($bag) && !empty($bag['laboratory_id']) && is_numeric($bag['laboratory_id'])) {
                     $labIds[(int) $bag['laboratory_id']] = true;
                 }
                 if (is_array($bag) && !empty($bag['group_id']) && is_numeric($bag['group_id'])) {
                     $groupIds[(int) $bag['group_id']] = true;
+                }
+            }
+        }
+
+        $currentProducts = [];
+        if (!empty($masterProductIds) && Schema::connection($conn)->hasTable('products')) {
+            $prodRows = DB::connection($conn)
+                ->table('products')
+                ->whereIn('id', array_keys($masterProductIds))
+                ->get(['id', 'name', 'active_ingredient', 'laboratory_id', 'group_id']);
+
+            foreach ($prodRows as $pr) {
+                $currentProducts[(int) $pr->id] = $pr;
+                if (!empty($pr->laboratory_id)) {
+                    $labIds[(int) $pr->laboratory_id] = true;
+                }
+                if (!empty($pr->group_id)) {
+                    $groupIds[(int) $pr->group_id] = true;
                 }
             }
         }
@@ -209,6 +231,9 @@ class MasterProductChangeRequestService
                 ->toArray();
         }
 
+        $groupResolver = app(GroupResolverService::class);
+        $groupResolver->loadFromConnection($conn);
+
         foreach ($paginator->items() as $item) {
             $itemLabels = [];
             $itemGroupLabels = [];
@@ -226,8 +251,40 @@ class MasterProductChangeRequestService
                     }
                 }
             }
+
+            $currentProd = !empty($item->master_product_id) ? ($currentProducts[(int) $item->master_product_id] ?? null) : null;
+            $currentProductData = null;
+            if ($currentProd !== null) {
+                $cLabId = $currentProd->laboratory_id !== null ? (int) $currentProd->laboratory_id : null;
+                $cGroupId = $currentProd->group_id !== null ? (int) $currentProd->group_id : null;
+                if ($cLabId !== null && isset($labMap[$cLabId])) {
+                    $itemLabels[(string) $cLabId] = $labMap[$cLabId];
+                }
+                if ($cGroupId !== null && isset($groupMap[$cGroupId])) {
+                    $itemGroupLabels[(string) $cGroupId] = $groupMap[$cGroupId];
+                }
+                $currentProductData = [
+                    'id' => (int) $currentProd->id,
+                    'name' => (string) ($currentProd->name ?? ''),
+                    'active_ingredient' => $currentProd->active_ingredient !== null ? (string) $currentProd->active_ingredient : null,
+                    'laboratory_id' => $cLabId,
+                    'laboratory_name' => $cLabId !== null ? ($labMap[$cLabId] ?? null) : null,
+                    'group_id' => $cGroupId,
+                    'group_name' => $cGroupId !== null ? ($groupMap[$cGroupId] ?? null) : null,
+                ];
+            }
+
+            $proposed = is_array($item->proposed_changes) ? $item->proposed_changes : [];
+            $effectiveName = (string) ($proposed['name'] ?? ($currentProductData['name'] ?? ''));
+            $effectiveIngredient = (string) ($proposed['active_ingredient'] ?? ($currentProductData['active_ingredient'] ?? ''));
+            $suggestedGroupName = $effectiveIngredient !== ''
+                ? $groupResolver->buildSuggestedGroupName($effectiveIngredient, $effectiveName)
+                : null;
+
             $item->setAttribute('laboratory_labels', $itemLabels);
             $item->setAttribute('group_labels', $itemGroupLabels);
+            $item->setAttribute('current_product', $currentProductData);
+            $item->setAttribute('suggested_group_name', $suggestedGroupName);
         }
 
         return $paginator;
@@ -244,7 +301,9 @@ class MasterProductChangeRequestService
         ?array $editedChanges,
         ?string $reviewNotes,
         ?int $reviewerId,
-        ?string $reviewerName
+        ?string $reviewerName,
+        ?string $newLaboratoryName = null,
+        ?string $newGroupName = null
     ): MasterProductChangeRequest {
         $conn = $this->getMasterConnection();
         $changeRequest = MasterProductChangeRequest::on($conn)->findOrFail($requestId);
@@ -256,6 +315,42 @@ class MasterProductChangeRequestService
         $finalChanges = !empty($editedChanges)
             ? array_intersect_key($editedChanges, array_flip(self::MASTER_FIELDS))
             : array_intersect_key((array) $changeRequest->proposed_changes, array_flip(self::MASTER_FIELDS));
+
+        // Permitir crear/enlazar laboratorio nuevo desde el modal de aprobación
+        if ($newLaboratoryName !== null && trim($newLaboratoryName) !== '' && Schema::connection($conn)->hasTable('laboratories')) {
+            $cleanLabName = app(LaboratoryResolverService::class)->formatCanonicalLabName($newLaboratoryName);
+            $existingLab = DB::connection($conn)->table('laboratories')
+                ->whereRaw('UPPER(TRIM(name)) = ?', [$cleanLabName])
+                ->value('id');
+            $finalChanges['laboratory_id'] = $existingLab
+                ? (int) $existingLab
+                : (int) DB::connection($conn)->table('laboratories')->insertGetId([
+                    'name' => $cleanLabName,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+        }
+
+        // Permitir crear/enlazar grupo de equivalencia nuevo desde el modal de aprobación
+        if ($newGroupName !== null && trim($newGroupName) !== '' && Schema::connection($conn)->hasTable('groups_products')) {
+            $cleanGroupName = app(GroupResolverService::class)->normalize($newGroupName);
+            $existingGroup = DB::connection($conn)->table('groups_products')
+                ->whereRaw('UPPER(TRIM(name)) = ?', [$cleanGroupName])
+                ->value('id');
+            $finalChanges['group_id'] = $existingGroup
+                ? (int) $existingGroup
+                : (int) DB::connection($conn)->table('groups_products')->insertGetId([
+                    'name' => $cleanGroupName,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+        }
+
+        // Normalizar active_ingredient si viene en la aprobación (mayúsculas sin tildes)
+        if (array_key_exists('active_ingredient', $finalChanges) && $finalChanges['active_ingredient'] !== null) {
+            $cleanIng = app(ProductNameStandardizationService::class)->normalizeActiveIngredient((string) $finalChanges['active_ingredient']);
+            $finalChanges['active_ingredient'] = $cleanIng;
+        }
 
         if (empty($finalChanges)) {
             throw new InvalidArgumentException('No hay atributos maestros válidos para aplicar.');
@@ -406,6 +501,32 @@ class MasterProductChangeRequestService
             'failed' => $failed,
             'errors' => $errors,
         ];
+    }
+
+    /**
+     * Lista todos los grupos de equivalencia (id, name) del catálogo maestro para selectores UI.
+     *
+     * @return array<int, array{id: int, name: string}>
+     */
+    public function listAllGroups(): array
+    {
+        $conn = $this->getMasterConnection();
+        if (!Schema::connection($conn)->hasTable('groups_products')) {
+            return [];
+        }
+
+        return DB::connection($conn)
+            ->table('groups_products')
+            ->select(['id', 'name'])
+            ->whereNotNull('name')
+            ->whereRaw("TRIM(name) != ''")
+            ->orderBy('name')
+            ->get()
+            ->map(static fn ($row): array => [
+                'id' => (int) $row->id,
+                'name' => (string) $row->name,
+            ])
+            ->toArray();
     }
 
     /**

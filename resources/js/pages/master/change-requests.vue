@@ -5,8 +5,11 @@ import axios from '@/plugins/axios'
 const loading = ref(false)
 const submitting = ref(false)
 const bulkSubmitting = ref(false)
+const regenerating = ref(false)
 const items = ref([])
 const selectedIds = ref([])
+const laboratories = ref([])
+const groups = ref([])
 
 const filters = reactive({
   status: 'pending',
@@ -36,13 +39,20 @@ const reviewDialog = reactive({
   item: null,
   reviewNotes: '',
   editedChanges: {},
+  creatingLab: false,
+  newLaboratoryName: '',
+  creatingGroup: false,
+  newGroupName: '',
 })
+
+const coreFields = ['name', 'active_ingredient', 'laboratory_id', 'group_id']
 
 const fieldLabels = {
   name: 'Nombre oficial',
   barcode: 'Código de barras',
   active_ingredient: 'Principio activo',
-  laboratory_id: 'Laboratorio (ID)',
+  laboratory_id: 'Laboratorio',
+  group_id: 'Grupo de equivalencia',
   category_id: 'Categoría (ID)',
   origin_id: 'Origen (ID)',
   presentation: 'Presentación',
@@ -105,13 +115,39 @@ const formatFieldValue = (item, key, value) => {
   if (value === null || value === undefined || value === '') return '—'
   if (key === 'laboratory_id') {
     const label = item?.laboratory_labels?.[String(value)]
-    return label ? `${label} (#${value})` : `#${value}`
+      || laboratories.value.find(l => l.id === Number(value))?.name
+    return label || `#${value}`
   }
   if (key === 'group_id') {
     const label = item?.group_labels?.[String(value)]
-    return label ? `${label} (#${value})` : `#${value}`
+      || groups.value.find(g => g.id === Number(value))?.name
+    return label || `#${value}`
   }
   return value
+}
+
+const extraEditedKeys = computed(() =>
+  Object.keys(reviewDialog.editedChanges || {}).filter(key => !coreFields.includes(key))
+)
+
+const fetchCatalogLookups = async () => {
+  try {
+    const [labsRes, groupsRes] = await Promise.all([
+      axios.get('/master-catalog/laboratories/all'),
+      axios.get('/master-catalog/change-requests/groups/all'),
+    ])
+    const rawLabs = labsRes?.data?.data ?? labsRes?.data ?? []
+    laboratories.value = Array.isArray(rawLabs)
+      ? rawLabs.map(l => ({ id: Number(l.id), name: String(l.name) }))
+      : []
+
+    const rawGroups = groupsRes?.data?.data ?? groupsRes?.data ?? []
+    groups.value = Array.isArray(rawGroups)
+      ? rawGroups.map(g => ({ id: Number(g.id), name: String(g.name) }))
+      : []
+  } catch {
+    // Los selectores siguen funcionando con los datos ya cargados
+  }
 }
 
 const fetchRequests = async () => {
@@ -144,10 +180,23 @@ const fetchRequests = async () => {
 }
 
 const openApproveDialog = item => {
+  const current = item.current_product || {}
+  const proposed = item.proposed_changes || {}
+
   reviewDialog.mode = 'approve'
   reviewDialog.item = item
   reviewDialog.reviewNotes = ''
-  reviewDialog.editedChanges = { ...(item.proposed_changes || {}) }
+  reviewDialog.creatingLab = false
+  reviewDialog.newLaboratoryName = ''
+  reviewDialog.creatingGroup = false
+  reviewDialog.newGroupName = item.suggested_group_name || ''
+  reviewDialog.editedChanges = {
+    ...proposed,
+    name: proposed.name ?? current.name ?? '',
+    active_ingredient: proposed.active_ingredient ?? current.active_ingredient ?? '',
+    laboratory_id: proposed.laboratory_id ?? current.laboratory_id ?? null,
+    group_id: proposed.group_id ?? current.group_id ?? null,
+  }
   reviewDialog.show = true
 }
 
@@ -156,6 +205,10 @@ const openRejectDialog = item => {
   reviewDialog.item = item
   reviewDialog.reviewNotes = ''
   reviewDialog.editedChanges = {}
+  reviewDialog.creatingLab = false
+  reviewDialog.newLaboratoryName = ''
+  reviewDialog.creatingGroup = false
+  reviewDialog.newGroupName = ''
   reviewDialog.show = true
 }
 
@@ -169,11 +222,28 @@ const submitReview = async () => {
   submitting.value = true
   try {
     if (reviewDialog.mode === 'approve') {
-      await axios.post(`/master-catalog/change-requests/${reviewDialog.item.id}/approve`, {
-        edited_changes: reviewDialog.editedChanges,
+      const payloadChanges = { ...reviewDialog.editedChanges }
+      if (payloadChanges.active_ingredient === '') {
+        payloadChanges.active_ingredient = null
+      }
+
+      const body = {
+        edited_changes: payloadChanges,
         review_notes: reviewDialog.reviewNotes || null,
-      })
+      }
+
+      if (reviewDialog.creatingLab && reviewDialog.newLaboratoryName.trim()) {
+        body.new_laboratory_name = reviewDialog.newLaboratoryName.trim()
+      }
+      if (reviewDialog.creatingGroup && reviewDialog.newGroupName.trim()) {
+        body.new_group_name = reviewDialog.newGroupName.trim()
+      }
+
+      await axios.post(`/master-catalog/change-requests/${reviewDialog.item.id}/approve`, body)
       showToast('Solicitud aprobada y propagación encolada.')
+      if (body.new_laboratory_name || body.new_group_name) {
+        await fetchCatalogLookups()
+      }
     } else {
       await axios.post(`/master-catalog/change-requests/${reviewDialog.item.id}/reject`, {
         review_notes: reviewDialog.reviewNotes,
@@ -244,7 +314,25 @@ const runBulkReject = async () => {
   }
 }
 
+const runRegenerate = async (ids = []) => {
+  if (regenerating.value) return
+  regenerating.value = true
+  try {
+    const { data } = await axios.post('/master-catalog/change-requests/regenerate', {
+      ids,
+      use_ai: true,
+    })
+    showToast(data?.message || 'Solicitudes regeneradas con las nuevas reglas.')
+    await fetchRequests()
+  } catch (error) {
+    showToast(error?.response?.data?.message || 'Error al regenerar solicitudes.', 'error')
+  } finally {
+    regenerating.value = false
+  }
+}
+
 onMounted(() => {
+  fetchCatalogLookups()
   fetchRequests()
 })
 </script>
@@ -261,14 +349,26 @@ onMounted(() => {
             Revisión y aprobación de cambios propuestos por los tenants sobre nombres y ficha maestra.
           </div>
         </div>
-        <v-btn
-          color="primary"
-          variant="outlined"
-          :loading="loading"
-          @click="fetchRequests"
-        >
-          Actualizar
-        </v-btn>
+        <div class="d-flex align-center ga-2 flex-wrap">
+          <v-btn
+            color="secondary"
+            variant="outlined"
+            prepend-icon="tabler-sparkles"
+            :loading="regenerating"
+            :disabled="regenerating || loading"
+            @click="runRegenerate(pendingSelectedIds)"
+          >
+            {{ pendingSelectedIds.length > 0 ? `Regenerar seleccionadas (${pendingSelectedIds.length})` : 'Regenerar pendientes' }}
+          </v-btn>
+          <v-btn
+            color="primary"
+            variant="outlined"
+            :loading="loading"
+            @click="fetchRequests"
+          >
+            Actualizar
+          </v-btn>
+        </div>
       </v-card-title>
 
       <v-card-text>
@@ -353,6 +453,16 @@ onMounted(() => {
             {{ pendingSelectedIds.length }} solicitud(es) pendiente(s) seleccionada(s)
           </span>
           <div class="d-flex gap-2">
+            <v-btn
+              color="secondary"
+              variant="outlined"
+              size="small"
+              :loading="regenerating"
+              :disabled="regenerating || bulkSubmitting"
+              @click="runRegenerate(pendingSelectedIds)"
+            >
+              Regenerar seleccionadas
+            </v-btn>
             <v-btn
               color="primary"
               size="small"
@@ -490,7 +600,7 @@ onMounted(() => {
 
     <v-dialog
       v-model="reviewDialog.show"
-      max-width="640"
+      max-width="700"
       persistent
     >
       <v-card>
@@ -498,20 +608,119 @@ onMounted(() => {
         <v-card-text>
           <template v-if="reviewDialog.mode === 'approve'">
             <p class="text-body-2 text-medium-emphasis mb-4">
-              Puedes ajustar los valores antes de aprobar. Al aprobar, se actualizará el diccionario global oficial,
-              se protegerá el nombre ante estandarización automática y se encolará la réplica hacia los tenants vinculados.
+              Puedes editar nombre oficial, principio activo, laboratorio y grupo de equivalencia antes de aprobar.
+              Al confirmar, se actualizará el catálogo maestro y se encolará la réplica hacia los tenants vinculados.
             </p>
+
+            <v-text-field
+              v-model="reviewDialog.editedChanges.name"
+              label="Nombre oficial"
+              :hint="`Anterior: ${reviewDialog.item?.previous_values?.name ?? reviewDialog.item?.current_product?.name ?? '—'}`"
+              persistent-hint
+              density="compact"
+              variant="outlined"
+              class="mb-3"
+            />
+
+            <v-text-field
+              v-model="reviewDialog.editedChanges.active_ingredient"
+              label="Principio activo (mayúsculas sin tildes)"
+              :hint="`Actual: ${reviewDialog.item?.current_product?.active_ingredient || 'Sin definir'}`"
+              persistent-hint
+              density="compact"
+              variant="outlined"
+              class="mb-3"
+            />
+
+            <div class="mb-3">
+              <div class="d-flex align-center justify-space-between mb-1">
+                <span class="text-caption text-medium-emphasis">
+                  Laboratorio actual: <strong>{{ reviewDialog.item?.current_product?.laboratory_name || 'Sin asignar' }}</strong>
+                </span>
+                <v-btn
+                  variant="text"
+                  size="x-small"
+                  color="primary"
+                  @click="reviewDialog.creatingLab = !reviewDialog.creatingLab"
+                >
+                  {{ reviewDialog.creatingLab ? 'Elegir existente' : '+ Crear laboratorio nuevo' }}
+                </v-btn>
+              </div>
+              <v-text-field
+                v-if="reviewDialog.creatingLab"
+                v-model="reviewDialog.newLaboratoryName"
+                label="Nombre del nuevo laboratorio"
+                placeholder="Ej: PHAMETIQUE"
+                density="compact"
+                variant="outlined"
+                hide-details
+              />
+              <v-autocomplete
+                v-else
+                v-model="reviewDialog.editedChanges.laboratory_id"
+                :items="laboratories"
+                item-title="name"
+                item-value="id"
+                label="Laboratorio"
+                clearable
+                density="compact"
+                variant="outlined"
+                hide-details
+              />
+            </div>
+
+            <div class="mb-3">
+              <div class="d-flex align-center justify-space-between mb-1">
+                <span class="text-caption text-medium-emphasis">
+                  Grupo actual: <strong>{{ reviewDialog.item?.current_product?.group_name || 'Sin grupo' }}</strong>
+                  <template v-if="reviewDialog.item?.suggested_group_name && !reviewDialog.editedChanges.group_id">
+                    · Sugerido: <strong class="text-primary">{{ reviewDialog.item.suggested_group_name }}</strong>
+                  </template>
+                </span>
+                <v-btn
+                  variant="text"
+                  size="x-small"
+                  color="primary"
+                  @click="reviewDialog.creatingGroup = !reviewDialog.creatingGroup"
+                >
+                  {{ reviewDialog.creatingGroup ? 'Elegir existente' : '+ Crear grupo nuevo' }}
+                </v-btn>
+              </div>
+              <v-text-field
+                v-if="reviewDialog.creatingGroup"
+                v-model="reviewDialog.newGroupName"
+                label="Nombre del nuevo grupo de equivalencia"
+                placeholder="Ej: TERBINAFINA 1% CREM"
+                density="compact"
+                variant="outlined"
+                hide-details
+              />
+              <v-autocomplete
+                v-else
+                v-model="reviewDialog.editedChanges.group_id"
+                :items="groups"
+                item-title="name"
+                item-value="id"
+                label="Grupo de equivalencia"
+                clearable
+                density="compact"
+                variant="outlined"
+                hide-details
+              />
+            </div>
+
             <div
-              v-for="(_, key) in reviewDialog.editedChanges"
+              v-for="key in extraEditedKeys"
               :key="key"
               class="mb-3"
             >
               <v-text-field
                 v-model="reviewDialog.editedChanges[key]"
                 :label="fieldLabels[key] || key"
-                :hint="`Anterior: ${reviewDialog.item?.previous_values?.[key] ?? '—'}`"
+                :hint="`Anterior: ${formatFieldValue(reviewDialog.item, key, reviewDialog.item?.previous_values?.[key])}`"
                 persistent-hint
                 density="compact"
+                variant="outlined"
               />
             </div>
           </template>
