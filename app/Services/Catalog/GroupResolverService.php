@@ -11,6 +11,22 @@ use Illuminate\Support\Str;
 class GroupResolverService
 {
     /**
+     * Palabras vacías y sales farmacéuticas ignoradas al comparar grupos por similitud de tokens.
+     *
+     * @var array<int, string>
+     */
+    private const IGNORED_MOLECULE_WORDS = [
+        'DE', 'DEL', 'LA', 'LAS', 'EL', 'LOS', 'CON', 'SIN', 'EN', 'POR', 'PARA', 'Y',
+        'MALEATO', 'POTASICO', 'SODICO', 'CLORHIDRATO', 'BROMHIDRATO', 'SULFATO',
+        'FUMARATO', 'TARTRATO', 'BESILATO', 'MESILATO', 'FOSFATO', 'SUCCINATO',
+        'ACETATO', 'MONOHIDRATO', 'DIHIDRATO', 'ANHIDRO', 'HEMIHIDRATO', 'TRIHIDRATO',
+        'CALCIO', 'MAGNESIO', 'SODIO', 'POTASIO', 'ZINC', 'BASE', 'ACIDO',
+        'TAB', 'COMP', 'CAP', 'AMP', 'JBE', 'SUSP', 'SOL', 'CREM', 'GEL', 'UNG',
+        'GOT', 'SUP', 'SOB', 'OVU', 'INJ', 'SPRAY', 'LOC', 'POLV', 'POM', 'EMUL',
+        'ELIX', 'GRAG', 'FCO', 'BLIS', 'UNI',
+    ];
+
+    /**
      * Índice normalizado de grupos: normalized_name => ['id' => int, 'name' => string].
      *
      * @var array<string, array{id: int, name: string}>
@@ -71,7 +87,10 @@ class GroupResolverService
             'Ó' => 'O', 'Ò' => 'O', 'Ö' => 'O', 'Ô' => 'O', 'Õ' => 'O',
             'Ú' => 'U', 'Ù' => 'U', 'Ü' => 'U', 'Û' => 'U',
         ]);
-        $clean = preg_replace('/[^A-ZÑ0-9\/%\.\s]/u', ' ', $clean) ?? $clean;
+        // Preservar '+' y convertir '/' entre moléculas (no entre dígitos/dosis como 250MG/5ML) a ' + '
+        $clean = preg_replace('/([A-ZÑ])\s*\/\s*([A-ZÑ])/u', '$1 + $2', $clean) ?? $clean;
+        $clean = preg_replace('/\s*\+\s*/u', ' + ', $clean) ?? $clean;
+        $clean = preg_replace('/[^A-ZÑ0-9+\/%\.\s]/u', ' ', $clean) ?? $clean;
         $clean = preg_replace('/(\d+(?:\.\d+)?)\s*(MG|MCG|UG|ML|CC|UI|MEQ|GR|G|%)\b/u', '$1$2', $clean) ?? $clean;
         $clean = preg_replace('/\s+/u', ' ', trim($clean)) ?? trim($clean);
 
@@ -104,6 +123,11 @@ class GroupResolverService
             }
             if (preg_match('/\b(TAB|COMP|CAP|AMP|JBE|SUSP|SOL|CREM|GEL|UNG|GOT|SUP|SOB|OVU|INJ|SPRAY|LOC|POLV|POM|EMUL|ELIX|GRAG)\b/u', $upperName, $m) === 1) {
                 $form = $m[1];
+            }
+            if ($form !== 'OVU' && preg_match('/\b(?:VAGINAL(?:ES)?|VAG)\b/u', $upperName) === 1) {
+                $form = trim(($form ?? '') . ' VAG');
+            } elseif (preg_match('/\b(?:TOPIC[OA]S?|TOP)\b/u', $upperName) === 1) {
+                $form = trim(($form ?? '') . ' TOP');
             }
         }
 
@@ -194,11 +218,179 @@ class GroupResolverService
             }
         }
 
+        // 4. Coincidencia difusa / por tokens dentro de los grupos existentes
+        // Tolera diferencias de orden, sales (ej. MALEATO DE), separadores (/ vs +) y errores tipográficos leves
+        $fuzzyMatch = $this->findBestFuzzyGroup($activeIngredient, $productName);
+        if ($fuzzyMatch !== null) {
+            return [
+                'group_id' => $fuzzyMatch['id'],
+                'group_name' => $fuzzyMatch['name'],
+                'suggested_name' => $fuzzyMatch['name'],
+                'match_type' => 'fuzzy_match',
+            ];
+        }
+
         return [
             'group_id' => null,
             'group_name' => null,
             'suggested_name' => $suggestedName,
             'match_type' => 'suggested_new',
         ];
+    }
+
+    /**
+     * Busca el grupo existente más parecido por tokens de moléculas y dosis.
+     *
+     * @return array{id: int, name: string, score: float}|null
+     */
+    private function findBestFuzzyGroup(string $activeIngredient, ?string $productName): ?array
+    {
+        if (empty($this->normalizedIndex)) {
+            return null;
+        }
+
+        $targetMolecules = $this->extractMoleculeTokens($activeIngredient);
+        if (empty($targetMolecules)) {
+            return null;
+        }
+
+        $dosageSource = $this->normalize($activeIngredient . ' ' . ($productName ?? ''));
+        $targetDosages = $this->extractDosageTokens($dosageSource);
+
+        $best = null;
+        $bestScore = 0.0;
+
+        foreach ($this->normalizedIndex as $normName => $group) {
+            $groupMolecules = $this->extractMoleculeTokens($normName);
+            if (empty($groupMolecules)) {
+                continue;
+            }
+
+            // Cada molécula del objetivo debe encontrar un equivalente en el grupo (o viceversa)
+            $matchedTarget = 0.0;
+            foreach ($targetMolecules as $tMol) {
+                $bestMolSim = 0.0;
+                foreach ($groupMolecules as $gMol) {
+                    $sim = $this->tokenSimilarity($tMol, $gMol);
+                    if ($sim > $bestMolSim) {
+                        $bestMolSim = $sim;
+                    }
+                }
+                if ($bestMolSim >= 0.78) {
+                    $matchedTarget += $bestMolSim;
+                }
+            }
+
+            $coverageTarget = $matchedTarget / count($targetMolecules);
+            if ($coverageTarget < 0.78) {
+                continue;
+            }
+
+            // Verificar también cobertura inversa para evitar que un grupo con moléculas extra gane erróneamente
+            $matchedGroup = 0.0;
+            foreach ($groupMolecules as $gMol) {
+                $bestMolSim = 0.0;
+                foreach ($targetMolecules as $tMol) {
+                    $sim = $this->tokenSimilarity($gMol, $tMol);
+                    if ($sim > $bestMolSim) {
+                        $bestMolSim = $sim;
+                    }
+                }
+                if ($bestMolSim >= 0.78) {
+                    $matchedGroup += $bestMolSim;
+                }
+            }
+            $coverageGroup = $matchedGroup / count($groupMolecules);
+            if ($coverageGroup < 0.75) {
+                continue;
+            }
+
+            $score = ($coverageTarget * 0.55) + ($coverageGroup * 0.25);
+
+            // Evaluar coincidencia de dosis (bonifica si coinciden, penaliza fuerte si hay dosis conflictivas)
+            $groupDosages = $this->extractDosageTokens($normName);
+            if (!empty($groupDosages) && !empty($targetDosages)) {
+                $commonDosages = array_intersect($groupDosages, $targetDosages);
+                if (count($commonDosages) === count($groupDosages)) {
+                    $score += 0.20;
+                } elseif (count($commonDosages) > 0) {
+                    $score += 0.08 * (count($commonDosages) / count($groupDosages));
+                } else {
+                    // Si ambos tienen dosis explícitas y ninguna coincide, descartar candidato
+                    continue;
+                }
+            } elseif (!empty($groupDosages) && empty($targetDosages)) {
+                // Grupo tiene dosis específica pero el producto no indica dosis
+                $score -= 0.10;
+            }
+
+            if ($score > $bestScore && $score >= 0.75) {
+                $bestScore = $score;
+                $best = [
+                    'id' => $group['id'],
+                    'name' => $group['name'],
+                    'score' => round($score, 4),
+                ];
+            }
+        }
+
+        return $best;
+    }
+
+    /**
+     * Extrae tokens alfabéticos de moléculas ignorando sales, conectores y formas farmacéuticas.
+     *
+     * @return array<int, string>
+     */
+    private function extractMoleculeTokens(string $text): array
+    {
+        $norm = $this->normalize($text);
+        $norm = preg_replace('/\b\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?\s*(?:MG|MCG|UG|ML|CC|UI|MEQ|G|%)(?:\/\d*(?:ML|CC|G|L))?\b/u', ' ', $norm) ?? $norm;
+        $norm = preg_replace('/[^A-ZÑ\s]/u', ' ', $norm) ?? $norm;
+        $parts = preg_split('/\s+/u', trim($norm), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        $ignored = array_flip(self::IGNORED_MOLECULE_WORDS);
+        $tokens = [];
+        foreach ($parts as $word) {
+            if (mb_strlen($word, 'UTF-8') < 4 || isset($ignored[$word])) {
+                continue;
+            }
+            $tokens[] = $word;
+        }
+
+        return array_values(array_unique($tokens));
+    }
+
+    /**
+     * Extrae concentraciones/dosis normalizadas (ej. ["650MG", "4MG"]).
+     *
+     * @return array<int, string>
+     */
+    private function extractDosageTokens(string $normalizedText): array
+    {
+        if (!preg_match_all('/\b(\d+(?:\.\d+)?)\s*(MG|MCG|UG|ML|CC|UI|MEQ|G|%)\b/u', $normalizedText, $matches, PREG_SET_ORDER)) {
+            return [];
+        }
+
+        $dosages = [];
+        foreach ($matches as $m) {
+            $dosages[] = $m[1] . $m[2];
+        }
+
+        return array_values(array_unique($dosages));
+    }
+
+    /**
+     * Calcula similitud entre dos tokens (exacta = 1.0, difusa usando similar_text).
+     */
+    private function tokenSimilarity(string $a, string $b): float
+    {
+        if ($a === $b) {
+            return 1.0;
+        }
+
+        $percent = 0.0;
+        similar_text($a, $b, $percent);
+        return $percent / 100.0;
     }
 }

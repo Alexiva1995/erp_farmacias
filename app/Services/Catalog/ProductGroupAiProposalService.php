@@ -534,7 +534,7 @@ Eres un experto farmacéutico encargado de agrupar productos por equivalencia te
 
 Para cada producto en el siguiente JSON, devuelve:
 - id: el mismo id del producto.
-- active_ingredient: principio activo principal en MAYÚSCULAS SIN TILDES (ej. ACETAMINOFEN, IBUPROFENO, LOSARTAN, AMOXICILINA/ACIDO CLAVULANICO). Usa null si no es un medicamento o no es identificable con certeza.
+- active_ingredient: principio activo principal en MAYÚSCULAS SIN TILDES (ej. ACETAMINOFEN, IBUPROFENO, LOSARTAN, AMOXICILINA + ACIDO CLAVULANICO). Usa " + " (nunca "/") para separar combinaciones. Usa null si no es un medicamento o no es identificable con certeza.
 - dosage: concentración/dosis sin espacios innecesarios (ej. 500MG, 100MG/5ML, 50MG). null si no aplica.
 - form: forma farmacéutica abreviada estándar (TAB, COMP, CAP, AMP, JBE, SUSP, SOL, CREM, GEL, UNG, GOT, SUP, SOB, OVU, INJ, SPRAY, LOC, POLV, POM, EMUL, ELIX, GRAG). null si no aplica.
 - suggested_group_name: nombre canónico del grupo de equivalencia en formato "[PRINCIPIO ACTIVO] [DOSIS] [FORMA]" en MAYÚSCULAS SIN TILDES (ej. "ACETAMINOFEN 500MG TAB"). Si no es un medicamento, usa una categoría funcional breve en mayúsculas (ej. "SHAMPOO ANTICASPA" o "VITAMINA C 1G TAB") o null si no hay certeza.

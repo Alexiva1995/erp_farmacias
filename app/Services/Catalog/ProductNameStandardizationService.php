@@ -163,16 +163,20 @@ class ProductNameStandardizationService
         $formReplacements = [
             '/\bCOMPRIMIDOS?\s+(?:RECUBIERTOS?|MASTICABLES?|EFERVESCENTES?|DISPERSABLES?|DE\s+LIBERACION\s+PROLONGADA)\b/u' => 'COMP',
             '/\bCOMPRIMIDOS?\b/u' => 'COMP',
-            '/\bTABLETAS?\s+(?:RECUBIERTAS?|MASTICABLES?|EFERVESCENTES?|DISPERSABLES?|VAGINALES?)\b/u' => 'TAB',
+            '/\bTABLETAS?\s+(?:RECUBIERTAS?|MASTICABLES?|EFERVESCENTES?|DISPERSABLES?)\b/u' => 'TAB',
             '/\bTABLETAS?\b/u' => 'TAB',
             '/\bCAPSULAS?\s+(?:BLANDAS?|DURAS?|DE\s+LIBERACION\s+PROLONGADA)\b/u' => 'CAP',
             '/\bCAPSULAS?\b/u' => 'CAP',
             '/\bAMPOLLAS?(?:\s+(?:BEBIBLES?|INYECTABLES?))?\b/u' => 'AMP',
             '/\bJARABES?\b/u' => 'JBE',
             '/\bSUSPENSION(?:ES)?(?:\s+(?:ORAL|OFTALMICA|INY(?:ECTABLE)?))?\b/u' => 'SUSP',
-            '/\bSOLUCION(?:ES)?(?:\s+(?:ORAL|OFTALMICA|TOPICA|NASAL|INYECTABLE))?\b/u' => 'SOL',
-            '/\bCREMAS?(?:\s+(?:TOPICA|VAGINAL|DERMICA))?\b/u' => 'CREM',
-            '/\bUNGUENTOS?(?:\s+(?:OFTALMICO|TOPICO))?\b/u' => 'UNG',
+            '/\bSOLUCION(?:ES)?(?:\s+(?:ORAL|OFTALMICA|NASAL|INYECTABLE))?\b/u' => 'SOL',
+            '/\bCREMAS?(?:\s+(?:DERMICA))?\b/u' => 'CREM',
+            '/\bVAGINAL(?:ES)?\.?(?=\s|$|[),.;:\-\/])/u' => 'VAG',
+            '/\bVAG\.(?=\s|$|[),.;:\-\/])/u' => 'VAG',
+            '/\bTOPIC[OA]S?\.?(?=\s|$|[),.;:\-\/])/u' => 'TOP',
+            '/\bTOP\.(?=\s|$|[),.;:\-\/])/u' => 'TOP',
+            '/\bUNGUENTOS?(?:\s+(?:OFTALMICO))?\b/u' => 'UNG',
             '/\bGOTAS?(?:\s+(?:OFTALMICAS?|OTICAS?|ORALES?|NASALES?))?\b/u' => 'GOT',
             '/\bSUPOSITORIOS?\b/u' => 'SUP',
             '/\bSOBRES?\b/u' => 'SOB',
@@ -1105,6 +1109,8 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Separador de cantidad siempre "X " con espacio: "X 10", "X 30", "X 60ML", "X 15G".
    - Expandir preposiciones abreviadas: "C/" -> "CON " (ej: C/BOLSA -> CON BOLSA, C/ORIFICIO -> CON ORIFICIO) y "S/" -> "SIN " (ej: S/AZUCAR -> SIN AZUCAR). No expandir C/U, S/N, S/A, S/L ni fracciones con números.
    - Estandarizar público/edad SIEMPRE a "ADU" (ADULTO, ADULTOS, AD., ADU., ADUL.) y "PED" (PEDIATRICO, PEDIATRICA, PED., INFANTIL, NIÑO, NIÑOS). Excepción: no alterar "VITAMINA AD".
+   - Cuando la presentación sea vaginal (VAGINAL, VAGINALES, VAG.), conservar SIEMPRE "VAG" junto a la forma (ej: "CAP VAG", "TAB VAG", "CREM VAG", "GEL VAG").
+   - Cuando la presentación sea tópica (TOPICO, TOPICA, TOPICOS, TOPICAS, TOP.), conservar SIEMPRE "TOP" junto a la forma (ej: "SOL TOP", "CREM TOP", "UNG TOP", "GEL TOP").
    - Usar únicamente formas del glosario cerrado en "form" y en "standardized_name": {$forms}.
    - Sin paréntesis innecesarios, sin guiones sueltos, sin fechas de vencimiento (FV/EXP).
 5. ANTI-ALUCINACION, LIMPIEZA DE CODIGOS Y VARIANTES (CRITICO):
@@ -1116,6 +1122,8 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
 EJEMPLOS EXACTOS (SEGUIR ESTE ESTANDAR):
 - Entrada: "CABESTRILLO C/BOLSA AD. FUCSIA FORMA ELASTICA COD.63120F"
   Salida: {"id":10,"is_generic":false,"brand_name":"CABESTRILLO CON BOLSA ADU FUCSIA FORMA ELASTICA","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"CABESTRILLO CON BOLSA ADU FUCSIA FORMA ELASTICA","extracted_laboratory":null,"confidence":"high"}
+- Entrada: "METREN 500MG CAP BLANDAS VAGINALES X 10"
+  Salida: {"id":11,"is_generic":false,"brand_name":"METREN","active_ingredient":"METRONIDAZOL","dosage":"500MG","form":"CAP","pack_qty":"10","standardized_name":"METREN 500MG CAP VAG X 10","extracted_laboratory":null,"confidence":"high"}
 - Entrada: "RODILLERA C/ORIFICIO NEOPRENO TALLA XL DISPRO"
   Salida: {"id":8,"is_generic":false,"brand_name":"RODILLERA CON ORIFICIO NEOPRENO TALLA XL","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"RODILLERA CON ORIFICIO NEOPRENO TALLA XL","extracted_laboratory":"DISPRO","confidence":"high"}
 - Entrada: "SOPORTE DE ROTULA TALLA L DISPROMED"
@@ -1129,7 +1137,7 @@ EJEMPLOS EXACTOS (SEGUIR ESTE ESTANDAR):
 - Entrada: "LOSARTAN POTÁSICO 50 MG TAB X30 GENVEN"
   Salida: {"id":4,"is_generic":true,"brand_name":null,"active_ingredient":"LOSARTAN POTASICO","dosage":"50MG","form":"TAB","pack_qty":"30","standardized_name":"LOSARTAN POTASICO 50MG TAB X 30","extracted_laboratory":"GENVEN","confidence":"high"}
 - Entrada: "AUGMENTIN AMOXICILINA/ACIDO CLAVULANICO 875/125MG TAB X 14 GSK"
-  Salida: {"id":5,"is_generic":false,"brand_name":"AUGMENTIN","active_ingredient":"AMOXICILINA / ACIDO CLAVULANICO","dosage":"875/125MG","form":"TAB","pack_qty":"14","standardized_name":"AUGMENTIN 875/125MG TAB X 14","extracted_laboratory":"GSK","confidence":"high"}
+  Salida: {"id":5,"is_generic":false,"brand_name":"AUGMENTIN","active_ingredient":"AMOXICILINA + ACIDO CLAVULANICO","dosage":"875/125MG","form":"TAB","pack_qty":"14","standardized_name":"AUGMENTIN 875/125MG TAB X 14","extracted_laboratory":"GSK","confidence":"high"}
 - Entrada: "AMOXICILINA 250MG/5ML SUSPENSION 60 ML CALOX"
   Salida: {"id":6,"is_generic":true,"brand_name":null,"active_ingredient":"AMOXICILINA","dosage":"250MG/5ML","form":"SUSP","pack_qty":"60ML","standardized_name":"AMOXICILINA 250MG/5ML SUSP X 60ML","extracted_laboratory":"CALOX","confidence":"high"}
 - Entrada: "BETAMETASONA 0,05% CREMA 15 GR"
@@ -1220,6 +1228,32 @@ PROMPT;
         // Quitar "X 1" al final si fue inventado por la IA y el original no lo contenía
         if (!$origHasExplicitOne) {
             $final = trim(preg_replace('/\s+X\s*1$/u', '', $final) ?? $final);
+        }
+
+        // Restaurar VAG si el nombre original indica vía vaginal (ej. VAGINAL, VAGINALES, VAG.) y la IA lo omitió
+        if (
+            $origUpper !== ''
+            && preg_match('/\b(?:VAGINAL(?:ES)?|VAG)\b/u', $origUpper) === 1
+            && preg_match('/\b(?:VAG|OVU)\b/u', $final) !== 1
+        ) {
+            if (preg_match('/\s+X\s+\d/u', $final) === 1) {
+                $final = preg_replace('/(\s+X\s+\d)/u', ' VAG$1', $final, 1) ?? ($final . ' VAG');
+            } else {
+                $final = trim($final . ' VAG');
+            }
+        }
+
+        // Restaurar TOP si el nombre original indica vía tópica (ej. TOPICO, TOPICA, TOP.) y la IA lo omitió
+        if (
+            $origUpper !== ''
+            && preg_match('/\b(?:TOPIC[OA]S?|TOP)\b/u', $origUpper) === 1
+            && preg_match('/\bTOP\b/u', $final) !== 1
+        ) {
+            if (preg_match('/\s+X\s+\d/u', $final) === 1) {
+                $final = preg_replace('/(\s+X\s+\d)/u', ' TOP$1', $final, 1) ?? ($final . ' TOP');
+            } else {
+                $final = trim($final . ' TOP');
+            }
         }
 
         // Restaurar TALLA del nombre original si la IA la omitió (ej. TALLA XL, TALLA L, TALLA M, TALLA UNICA)
@@ -1366,7 +1400,7 @@ PROMPT;
     }
 
     /**
-     * Limpiar principio activo en mayúsculas y sin tildes.
+     * Limpiar principio activo en mayúsculas, sin tildes y con '+' como separador de combinaciones.
      */
     private function cleanActiveIngredient(mixed $value): ?string
     {
@@ -1380,7 +1414,10 @@ PROMPT;
         }
 
         $clean = Str::upper(Str::ascii($clean));
-        return preg_replace('/\s+/u', ' ', $clean) ?? $clean;
+        // Unificar separador de combinaciones a " + " (sin alterar concentraciones numéricas)
+        $clean = preg_replace('/\s*\/\s*/u', ' + ', $clean) ?? $clean;
+        $clean = preg_replace('/\s*\+\s*/u', ' + ', $clean) ?? $clean;
+        return preg_replace('/\s+/u', ' ', trim($clean)) ?? trim($clean);
     }
 
     /**

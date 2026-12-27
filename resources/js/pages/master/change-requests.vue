@@ -179,23 +179,49 @@ const fetchRequests = async () => {
   }
 }
 
+const normalizeGroupCompare = value =>
+  String(value || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+
 const openApproveDialog = item => {
   const current = item.current_product || {}
   const proposed = item.proposed_changes || {}
+  const suggestedName = String(item.suggested_group_name || '').trim()
+
+  let resolvedGroupId = proposed.group_id ?? current.group_id ?? null
+  let shouldCreateGroup = false
+
+  // Si aún no hay grupo asignado pero existe coincidencia en grupos existentes o un nombre sugerido
+  if (!resolvedGroupId && item.suggested_group_id) {
+    resolvedGroupId = Number(item.suggested_group_id)
+  } else if (!resolvedGroupId && suggestedName) {
+    const normalizedSuggested = normalizeGroupCompare(suggestedName)
+    const matchedGroup = groups.value.find(
+      group => normalizeGroupCompare(group.name) === normalizedSuggested
+    )
+
+    if (matchedGroup) {
+      resolvedGroupId = matchedGroup.id
+    } else {
+      shouldCreateGroup = true
+    }
+  }
 
   reviewDialog.mode = 'approve'
   reviewDialog.item = item
   reviewDialog.reviewNotes = ''
   reviewDialog.creatingLab = false
   reviewDialog.newLaboratoryName = ''
-  reviewDialog.creatingGroup = false
-  reviewDialog.newGroupName = item.suggested_group_name || ''
+  reviewDialog.creatingGroup = shouldCreateGroup
+  reviewDialog.newGroupName = suggestedName
   reviewDialog.editedChanges = {
     ...proposed,
     name: proposed.name ?? current.name ?? '',
     active_ingredient: proposed.active_ingredient ?? current.active_ingredient ?? '',
     laboratory_id: proposed.laboratory_id ?? current.laboratory_id ?? null,
-    group_id: proposed.group_id ?? current.group_id ?? null,
+    group_id: resolvedGroupId,
   }
   reviewDialog.show = true
 }

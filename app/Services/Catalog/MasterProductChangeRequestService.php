@@ -277,14 +277,32 @@ class MasterProductChangeRequestService
             $proposed = is_array($item->proposed_changes) ? $item->proposed_changes : [];
             $effectiveName = (string) ($proposed['name'] ?? ($currentProductData['name'] ?? ''));
             $effectiveIngredient = (string) ($proposed['active_ingredient'] ?? ($currentProductData['active_ingredient'] ?? ''));
-            $suggestedGroupName = $effectiveIngredient !== ''
-                ? $groupResolver->buildSuggestedGroupName($effectiveIngredient, $effectiveName)
-                : null;
+            $suggestedGroupId = null;
+            $suggestedGroupName = null;
+            $suggestedGroupMatchType = 'none';
+
+            if ($effectiveIngredient !== '' && empty($proposed['group_id']) && empty($currentProductData['group_id'])) {
+                $groupResolution = $groupResolver->resolveGroup(
+                    $effectiveIngredient,
+                    $effectiveName,
+                    $conn,
+                    !empty($item->master_product_id) ? (int) $item->master_product_id : null
+                );
+                $suggestedGroupId = $groupResolution['group_id'];
+                $suggestedGroupName = $groupResolution['group_name'] ?? $groupResolution['suggested_name'];
+                $suggestedGroupMatchType = $groupResolution['match_type'];
+
+                if ($suggestedGroupId !== null && $groupResolution['group_name'] !== null) {
+                    $itemGroupLabels[(string) $suggestedGroupId] = $groupResolution['group_name'];
+                }
+            }
 
             $item->setAttribute('laboratory_labels', $itemLabels);
             $item->setAttribute('group_labels', $itemGroupLabels);
             $item->setAttribute('current_product', $currentProductData);
+            $item->setAttribute('suggested_group_id', $suggestedGroupId);
             $item->setAttribute('suggested_group_name', $suggestedGroupName);
+            $item->setAttribute('suggested_group_match_type', $suggestedGroupMatchType);
         }
 
         return $paginator;
