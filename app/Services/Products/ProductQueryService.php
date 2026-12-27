@@ -902,14 +902,21 @@ class ProductQueryService
             ->with([
                 'laboratory:id,name',
                 'group:id,name',
+            ]);
+
+        // Solo cargar lotes y stock agregado cuando la tabla product_lots existe (ausente en master_catalog)
+        if ($this->hasTableOnQuery($query, 'product_lots')) {
+            $query->with([
                 'lots' => function ($query) {
                     $query->select(['id', 'product_id', 'expiration_date', 'quantity'])
                           ->where('quantity', '>', 0);
                 },
             ]);
-
-        $this->joinLotAggregates($query)
-            ->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado');
+            $this->joinLotAggregates($query)
+                ->selectRaw('COALESCE(lot_sums.total_stock, 0) AS stock_calculado');
+        } else {
+            $query->selectRaw('0 AS stock_calculado');
+        }
 
         $filters = [
             'q' => $request->q,

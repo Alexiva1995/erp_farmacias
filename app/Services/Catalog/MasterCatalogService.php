@@ -901,6 +901,7 @@ class MasterCatalogService
             'laboratory_id',
             'category_id',
             'origin_id',
+            'group_id',
             'presentation',
             'unit_of_measure',
             'photo_url',
@@ -937,14 +938,17 @@ class MasterCatalogService
         $origRow = !empty($payload['origin_id'])
             ? DB::connection($masterConn)->table('origins')->select(['id', 'name'])->where('id', $payload['origin_id'])->first()
             : null;
+        $groupRow = !empty($payload['group_id'])
+            ? DB::connection($masterConn)->table('groups_products')->select(['id', 'name'])->where('id', $payload['group_id'])->first()
+            : null;
 
         $previousDefault = DB::getDefaultConnection();
 
         try {
-            \App\Models\Tenant::query()->orderBy('id')->chunk(max(1, $chunkSize), function ($tenants) use ($productId, $payload, $labRow, $catRow, $origRow) {
+            \App\Models\Tenant::query()->orderBy('id')->chunk(max(1, $chunkSize), function ($tenants) use ($productId, $payload, $labRow, $catRow, $origRow, $groupRow) {
                 foreach ($tenants as $tenant) {
                     try {
-                        $tenant->run(function () use ($productId, $payload, $labRow, $catRow, $origRow) {
+                        $tenant->run(function () use ($productId, $payload, $labRow, $catRow, $origRow, $groupRow) {
                             $tenantConn = DB::getDefaultConnection();
                             if (!Schema::connection($tenantConn)->hasTable('products')) {
                                 return;
@@ -973,6 +977,12 @@ class MasterCatalogService
                                 DB::connection($tenantConn)->table('origins')->updateOrInsert(
                                     ['id' => $origRow->id],
                                     ['name' => $origRow->name, 'updated_at' => now()]
+                                );
+                            }
+                            if ($groupRow && Schema::connection($tenantConn)->hasTable('groups_products')) {
+                                DB::connection($tenantConn)->table('groups_products')->updateOrInsert(
+                                    ['id' => $groupRow->id],
+                                    ['name' => $groupRow->name, 'updated_at' => now()]
                                 );
                             }
 

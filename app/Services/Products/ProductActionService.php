@@ -1017,15 +1017,54 @@ class ProductActionService
     {
         \DB::beginTransaction();
         try {
+            $previousGroupId = $product->group_id !== null ? (int) $product->group_id : null;
             $normalizedGroupId = ($groupId && $groupId > 0) ? $groupId : null;
             $product->update(['group_id' => $normalizedGroupId]);
             \DB::commit();
-            return true;
         } catch (\Exception $e) {
             \Log::error($e);
             \DB::rollback();
             return false;
         }
+
+        // Sincronizar cambio de grupo entre Master y Tenants
+        if ($previousGroupId !== $normalizedGroupId && $normalizedGroupId !== null) {
+            try {
+                $isMasterConnection = \DB::getDefaultConnection() === 'master_catalog'
+                    || !function_exists('tenancy')
+                    || !tenancy()->initialized
+                    || (bool) (tenancy()->tenant?->is_master ?? false);
+
+                if ($isMasterConnection) {
+                    app(\App\Services\Catalog\MasterCatalogService::class)->propagateProductToTenants(
+                        (int) $product->id,
+                        [
+                            'group_id' => $normalizedGroupId,
+                            'barcode' => $product->barcode,
+                        ]
+                    );
+                } else {
+                    $tenantId = tenancy()->tenant ? (string) tenancy()->tenant->getTenantKey() : null;
+                    $user = auth()->user();
+
+                    app(\App\Services\Catalog\MasterProductChangeRequestService::class)->submitChangeRequest(
+                        tenantId: $tenantId,
+                        masterProductId: (int) $product->id,
+                        tenantProductId: (int) $product->id,
+                        barcode: $product->barcode,
+                        previousValues: ['group_id' => $previousGroupId],
+                        proposedChanges: ['group_id' => $normalizedGroupId],
+                        reason: 'Asignación de grupo desde tenant',
+                        requestedByUserId: $user?->id ? (int) $user->id : null,
+                        requestedByName: $user?->name ? (string) $user->name : null
+                    );
+                }
+            } catch (\Throwable $e) {
+                \Log::warning('Error procesando sincronización/solicitud de grupo con Master Catalog: ' . $e->getMessage());
+            }
+        }
+
+        return true;
     }
 
     /**

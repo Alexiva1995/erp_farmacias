@@ -3,7 +3,19 @@ import ProductFilters from "@/components/ProductFilters.vue";
 import ProductsWithoutGroupTable from "@/components/ProductsWithoutGroupTable.vue";
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { useBrandingStore } from "@/stores/useBrandingStore";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+
+const route = useRoute();
+const brandingStore = useBrandingStore();
+
+const isMasterContext = computed(
+  () => Boolean(brandingStore.isLoaded && brandingStore.isMaster) || route.path.startsWith("/master")
+);
+const masterRequestConfig = computed(() =>
+  isMasterContext.value ? { headers: { "X-Master-Catalog-Context": "1" } } : {}
+);
 
 const products = ref([]);
 const totalProduct = ref(0);
@@ -36,7 +48,7 @@ const handleUpdateProduct = async ({ id, group_id }) => {
   }
 
   try {
-    await axios.patch(`/products/without-group/${id}`, { group_id });
+    await axios.patch(`/products/without-group/${id}`, { group_id }, masterRequestConfig.value);
     toast.success("Se asignó el grupo al producto");
     await fetchProducts();
   } catch (err) {
@@ -52,9 +64,9 @@ const fetchSelectOptions = async () => {
   isLoadingFilters.value = true;
   try {
     const [labResponse, originResponse, groupsResponse] = await Promise.all([
-      axios.get("/laboratories"),
-      axios.get("/origins"),
-      axios.get("/groups/consult-all"),
+      axios.get("/laboratories", masterRequestConfig.value),
+      axios.get("/origins", masterRequestConfig.value),
+      axios.get("/groups/consult-all", masterRequestConfig.value),
     ]);
     laboratories.value = labResponse.data;
     origins.value = originResponse.data;
@@ -87,7 +99,10 @@ const fetchProducts = async () => {
   };
 
   try {
-    const response = await axios.get("/products/without-group", { params });
+    const response = await axios.get("/products/without-group", {
+      params,
+      ...masterRequestConfig.value,
+    });
     products.value = response.data.data;
     totalProduct.value = response.data.total;
   } catch (error) {
@@ -124,7 +139,11 @@ watch([page, itemsPerPage, sortBy, orderBy], () => {
   fetchProducts();
 });
 
-onMounted(() => {
+onMounted(async () => {
+  // Asegurar bootstrap-config en carga directa para detectar contexto Master antes de consultar API
+  if (!brandingStore.isLoaded) {
+    await brandingStore.fetchSettings();
+  }
   fetchSelectOptions();
   fetchProducts();
 });

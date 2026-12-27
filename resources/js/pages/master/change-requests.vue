@@ -107,6 +107,10 @@ const formatFieldValue = (item, key, value) => {
     const label = item?.laboratory_labels?.[String(value)]
     return label ? `${label} (#${value})` : `#${value}`
   }
+  if (key === 'group_id') {
+    const label = item?.group_labels?.[String(value)]
+    return label ? `${label} (#${value})` : `#${value}`
+  }
   return value
 }
 

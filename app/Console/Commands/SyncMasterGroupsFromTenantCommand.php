@@ -17,14 +17,18 @@ class SyncMasterGroupsFromTenantCommand extends Command
 {
     protected $signature = 'groups:sync-master-from-tenant
                             {--source= : ID del tenant fuente (dejar vacío para usar la conexión activa)}
+                            {--all-tenants : Consolidar grupos y asignaciones faltantes desde todos los tenants hacia el Master}
+                            {--only-null : En modo --all-tenants o fuente única, solo asignar group_id cuando el Master lo tenga en NULL}
                             {--propagate : Propagar inmediatamente los grupos consolidados hacia los demás tenants}
                             {--dry-run : Simular la operación sin escribir en el Master}';
 
-    protected $description = 'Consolidar grupos (groups_products) y asignaciones products.group_id desde un tenant hacia el Catálogo Maestro.';
+    protected $description = 'Consolidar grupos (groups_products) y asignaciones products.group_id desde uno o todos los tenants hacia el Catálogo Maestro.';
 
     public function handle(): int
     {
         $sourceId = $this->option('source') ? (string) $this->option('source') : null;
+        $allTenants = (bool) $this->option('all-tenants');
+        $onlyNull = (bool) $this->option('only-null') || $allTenants;
         $propagate = (bool) $this->option('propagate');
         $dryRun = (bool) $this->option('dry-run');
         $masterConn = $this->resolveMasterConnection();
@@ -39,9 +43,40 @@ class SyncMasterGroupsFromTenantCommand extends Command
             $this->warn('MODO DRY-RUN: no se escribirán cambios en el Master.');
         }
 
-        $runner = fn (): array => $this->syncFromActiveConnection($masterConn, $dryRun);
+        $stats = [
+            'groups_evaluated' => 0,
+            'groups_synced' => 0,
+            'products_evaluated' => 0,
+            'products_updated' => 0,
+        ];
 
-        if ($sourceId !== null) {
+        $runner = fn (): array => $this->syncFromActiveConnection($masterConn, $dryRun, $onlyNull);
+
+        if ($allTenants) {
+            $centralConn = (string) config('tenancy.database.central_connection', 'mysql');
+            $hasMasterCol = Schema::connection($centralConn)->hasColumn('tenants', 'is_master');
+
+            $tenants = Tenant::query()
+                ->when($hasMasterCol, fn ($q) => $q->where(function ($sub) {
+                    $sub->where('is_master', false)->orWhereNull('is_master');
+                }))
+                ->orderBy('id')
+                ->get();
+
+            $this->info("Origen: {$tenants->count()} tenant(s) (solo rellenando products.group_id en NULL en Master)");
+
+            foreach ($tenants as $tenant) {
+                try {
+                    $tenantStats = $tenant->run($runner);
+                    $this->line(" • {$tenant->id}: {$tenantStats['groups_synced']} grupos, {$tenantStats['products_updated']} productos actualizados");
+                    foreach ($stats as $key => $val) {
+                        $stats[$key] += $tenantStats[$key] ?? 0;
+                    }
+                } catch (\Throwable $e) {
+                    $this->warn(" ! Error en tenant {$tenant->id}: {$e->getMessage()}");
+                }
+            }
+        } elseif ($sourceId !== null) {
             $tenant = Tenant::find($sourceId);
             if (!$tenant) {
                 $this->error("No se encontró el tenant fuente: {$sourceId}");
@@ -91,7 +126,7 @@ class SyncMasterGroupsFromTenantCommand extends Command
     /**
      * @return array<string, int>
      */
-    private function syncFromActiveConnection(string $masterConn, bool $dryRun): array
+    private function syncFromActiveConnection(string $masterConn, bool $dryRun, bool $onlyNull = false): array
     {
         $stats = [
             'groups_evaluated' => 0,
@@ -106,9 +141,19 @@ class SyncMasterGroupsFromTenantCommand extends Command
             return $stats;
         }
 
-        // 1. Sincronizar tabla groups_products respetando IDs
+        // Mapa de grupos existentes en Master por nombre normalizado (evita colisiones entre tenants)
+        $masterGroupsByName = [];
+        $masterGroupIds = [];
+        foreach (DB::connection($masterConn)->table('groups_products')->select(['id', 'name'])->get() as $mg) {
+            $norm = mb_strtolower(trim((string) $mg->name));
+            $masterGroupsByName[$norm] = (int) $mg->id;
+            $masterGroupIds[(int) $mg->id] = true;
+        }
+
+        // 1. Sincronizar tabla groups_products construyendo mapa tenant_group_id -> master_group_id
         $sourceGroups = DB::table('groups_products')->select(['id', 'name'])->orderBy('id')->get();
         $stats['groups_evaluated'] = $sourceGroups->count();
+        $groupIdMap = [];
 
         foreach ($sourceGroups as $g) {
             $id = (int) $g->id;
@@ -116,21 +161,50 @@ class SyncMasterGroupsFromTenantCommand extends Command
             if ($name === '') {
                 continue;
             }
+            $norm = mb_strtolower($name);
+
+            if (isset($masterGroupsByName[$norm])) {
+                $groupIdMap[$id] = $masterGroupsByName[$norm];
+                $stats['groups_synced']++;
+                continue;
+            }
+
             if (!$dryRun) {
-                DB::connection($masterConn)
-                    ->table('groups_products')
-                    ->updateOrInsert(
-                        ['id' => $id],
-                        ['name' => $name, 'updated_at' => $now, 'created_at' => $now]
-                    );
+                if (!isset($masterGroupIds[$id])) {
+                    DB::connection($masterConn)
+                        ->table('groups_products')
+                        ->insert([
+                            'id' => $id,
+                            'name' => $name,
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ]);
+                    $masterGroupId = $id;
+                } else {
+                    $masterGroupId = (int) DB::connection($masterConn)
+                        ->table('groups_products')
+                        ->insertGetId([
+                            'name' => $name,
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ]);
+                }
+                $masterGroupsByName[$norm] = $masterGroupId;
+                $masterGroupIds[$masterGroupId] = true;
+                $groupIdMap[$id] = $masterGroupId;
+            } else {
+                $groupIdMap[$id] = $id;
             }
             $stats['groups_synced']++;
         }
 
         // 2. Sincronizar asignación products.group_id hacia master_catalog.products
         if (Schema::hasColumn('products', 'group_id') && Schema::connection($masterConn)->hasColumn('products', 'group_id')) {
+            $hasBarcode = Schema::hasColumn('products', 'barcode') && Schema::connection($masterConn)->hasColumn('products', 'barcode');
+            $selectCols = $hasBarcode ? ['id', 'barcode', 'group_id'] : ['id', 'group_id'];
+
             $sourceProducts = DB::table('products')
-                ->select(['id', 'group_id'])
+                ->select($selectCols)
                 ->whereNotNull('group_id')
                 ->orderBy('id')
                 ->get();
@@ -139,18 +213,50 @@ class SyncMasterGroupsFromTenantCommand extends Command
 
             foreach ($sourceProducts->chunk(500) as $chunk) {
                 foreach ($chunk as $p) {
-                    if (!$dryRun) {
-                        $affected = DB::connection($masterConn)
-                            ->table('products')
-                            ->where('id', (int) $p->id)
-                            ->update([
-                                'group_id' => (int) $p->group_id,
+                    $srcGroupId = (int) $p->group_id;
+                    $targetGroupId = $groupIdMap[$srcGroupId] ?? null;
+                    if ($targetGroupId === null) {
+                        continue;
+                    }
+
+                    if ($dryRun) {
+                        $stats['products_updated']++;
+                        continue;
+                    }
+
+                    $query = DB::connection($masterConn)
+                        ->table('products')
+                        ->where('id', (int) $p->id);
+
+                    if ($onlyNull) {
+                        $query->whereNull('group_id');
+                    }
+
+                    $affected = $query->update([
+                        'group_id' => $targetGroupId,
+                        'updated_at' => $now,
+                    ]);
+
+                    // Si no coincidió por ID y hay barcode, intentar vincular por código de barras
+                    if ($affected === 0 && $hasBarcode) {
+                        $barcode = trim((string) ($p->barcode ?? ''));
+                        if ($barcode !== '') {
+                            $barcodeQuery = DB::connection($masterConn)
+                                ->table('products')
+                                ->where('barcode', $barcode);
+
+                            if ($onlyNull) {
+                                $barcodeQuery->whereNull('group_id');
+                            }
+
+                            $affected = $barcodeQuery->update([
+                                'group_id' => $targetGroupId,
                                 'updated_at' => $now,
                             ]);
-                        if ($affected > 0) {
-                            $stats['products_updated']++;
                         }
-                    } else {
+                    }
+
+                    if ($affected > 0) {
                         $stats['products_updated']++;
                     }
                 }

@@ -26,6 +26,7 @@ class MasterProductChangeRequestService
         'laboratory_id',
         'category_id',
         'origin_id',
+        'group_id',
         'presentation',
         'unit_of_measure',
         'photo_url',
@@ -174,12 +175,16 @@ class MasterProductChangeRequestService
 
         $paginator = $query->paginate(max(1, min($perPage, 100)));
 
-        // Precargar nombres de laboratorios referenciados en los cambios de la página actual (evita N+1)
+        // Precargar nombres de laboratorios y grupos referenciados en los cambios de la página actual (evita N+1)
         $labIds = [];
+        $groupIds = [];
         foreach ($paginator->items() as $item) {
             foreach ([$item->previous_values ?? [], $item->proposed_changes ?? []] as $bag) {
                 if (is_array($bag) && !empty($bag['laboratory_id']) && is_numeric($bag['laboratory_id'])) {
                     $labIds[(int) $bag['laboratory_id']] = true;
+                }
+                if (is_array($bag) && !empty($bag['group_id']) && is_numeric($bag['group_id'])) {
+                    $groupIds[(int) $bag['group_id']] = true;
                 }
             }
         }
@@ -194,8 +199,19 @@ class MasterProductChangeRequestService
                 ->toArray();
         }
 
+        $groupMap = [];
+        if (!empty($groupIds) && Schema::connection($conn)->hasTable('groups_products')) {
+            $groupMap = DB::connection($conn)
+                ->table('groups_products')
+                ->whereIn('id', array_keys($groupIds))
+                ->pluck('name', 'id')
+                ->map(static fn ($name): string => (string) $name)
+                ->toArray();
+        }
+
         foreach ($paginator->items() as $item) {
             $itemLabels = [];
+            $itemGroupLabels = [];
             foreach ([$item->previous_values ?? [], $item->proposed_changes ?? []] as $bag) {
                 if (is_array($bag) && !empty($bag['laboratory_id']) && is_numeric($bag['laboratory_id'])) {
                     $id = (int) $bag['laboratory_id'];
@@ -203,8 +219,15 @@ class MasterProductChangeRequestService
                         $itemLabels[(string) $id] = $labMap[$id];
                     }
                 }
+                if (is_array($bag) && !empty($bag['group_id']) && is_numeric($bag['group_id'])) {
+                    $id = (int) $bag['group_id'];
+                    if (isset($groupMap[$id])) {
+                        $itemGroupLabels[(string) $id] = $groupMap[$id];
+                    }
+                }
             }
             $item->setAttribute('laboratory_labels', $itemLabels);
+            $item->setAttribute('group_labels', $itemGroupLabels);
         }
 
         return $paginator;
