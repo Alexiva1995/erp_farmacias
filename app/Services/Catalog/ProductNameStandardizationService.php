@@ -449,7 +449,7 @@ class ProductNameStandardizationService
     }
 
     /**
-     * Obtener un lote de productos pendientes de procesar en staging (ordenado del más nuevo al más viejo).
+     * Obtener un lote de productos pendientes de procesar en staging (ordenado del primer ID creado al más nuevo).
      *
      * @param array<string, true> $excludedBarcodes Mapa de códigos de barras a omitir
      * @return Collection<int, object>
@@ -476,7 +476,7 @@ class ProductNameStandardizationService
                 ->whereNotNull('p.name')
                 ->whereRaw("TRIM(p.name) != ''")
                 ->where('p.name', '!=', '.')
-                ->orderByDesc('p.id')
+                ->orderBy('p.id')
                 ->limit($scanChunkSize);
 
             if ($hasLockColumn) {
@@ -484,7 +484,7 @@ class ProductNameStandardizationService
             }
 
             if ($lastId !== null) {
-                $query->where('p.id', '<', $lastId);
+                $query->where('p.id', '>', $lastId);
             }
 
             if ($hasLabs) {
@@ -726,7 +726,7 @@ class ProductNameStandardizationService
             ->table('product_name_standardizations')
             ->where('status', StandardizationStatusEnum::Approved->value)
             ->whereNull('applied_at')
-            ->orderByDesc('product_id')
+            ->orderBy('product_id')
             ->get();
 
         $applied = 0;
