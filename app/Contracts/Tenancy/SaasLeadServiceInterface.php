@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Contracts\Tenancy;
+
+use App\Models\SaasLead;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
+
+interface SaasLeadServiceInterface
+{
+    /**
+     * Listar potenciales clientes paginados junto con métricas.
+     *
+     * @param array<string, mixed> $filters
+     * @return array{paginator: LengthAwarePaginator, metrics: array<string, int>}
+     */
+    public function list(array $filters, int $perPage = 25, string $sortBy = 'created_at', string $sortDir = 'desc'): array;
+
+    /**
+     * Obtener registros para exportación a Excel o CSV.
+     *
+     * @param array<string, mixed> $filters
+     */
+    public function getExportRows(array $filters): Collection;
+
+    /**
+     * Crear un potencial cliente normalizando sus campos.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function create(array $data): SaasLead;
+
+    /**
+     * Actualizar un potencial cliente existente.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function update(int $id, array $data): SaasLead;
+
+    /**
+     * Actualización rápida de estado, canal o próximo seguimiento desde la tabla.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function quickUpdate(int $id, array $data): SaasLead;
+
+    /**
+     * Eliminar lógicamente un potencial cliente.
+     */
+    public function delete(int $id): bool;
+
+    /**
+     * Importar masivamente potenciales clientes desde un arreglo JSON.
+     *
+     * @param array<int, array<string, mixed>> $items
+     * @return array{created: int, updated: int, skipped: int, total: int, errors: array<int, string>}
+     */
+    public function importFromJson(
+        array $items,
+        string $defaultChannel = 'whatsapp',
+        string $defaultStatus = 'contacted',
+        bool $updateExisting = false
+    ): array;
+}

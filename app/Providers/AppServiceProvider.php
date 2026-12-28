@@ -175,6 +175,14 @@ class AppServiceProvider extends ServiceProvider
             \App\Contracts\Tenancy\SaasInvoiceServiceInterface::class,
             \App\Services\Tenancy\SaasInvoiceService::class
         );
+        $this->app->bind(
+            \App\Contracts\Repositories\SaasLeadRepositoryInterface::class,
+            \App\Repositories\Eloquent\SaasLeadRepository::class
+        );
+        $this->app->bind(
+            \App\Contracts\Tenancy\SaasLeadServiceInterface::class,
+            \App\Services\Tenancy\SaasLeadService::class
+        );
         $this->app->bind(PurchaseOrder::class, PurchaseOrderServices::class);
         $this->app->bind(
             \App\Contracts\Suppliers\PurchaseOrderByLaboratoryServiceInterface::class,
@@ -563,6 +571,7 @@ class AppServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasSubscription::class, \App\Policies\SaasSubscriptionPolicy::class);
         \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasInvoice::class, \App\Policies\SaasInvoicePolicy::class);
         \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasSetting::class, \App\Policies\SaasSettingPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasLead::class, \App\Policies\SaasLeadPolicy::class);
 
         // Forzar HTTPS en todas las URLs generadas por Laravel
         if ($this->app->environment('production') || str_starts_with(config('app.url'), 'https')) {

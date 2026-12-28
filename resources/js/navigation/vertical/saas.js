@@ -14,6 +14,10 @@ export default [
         to: 'saas-clients',
       },
       {
+        title: 'Potenciales Clientes',
+        to: 'saas-leads',
+      },
+      {
         title: 'Facturación y Cobros',
         to: 'saas-invoices',
       },

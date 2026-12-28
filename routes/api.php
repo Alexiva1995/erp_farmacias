@@ -270,6 +270,8 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
             Route::get('/search-products', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'searchProducts']);
             Route::get('/lookup-barcode', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'lookupBarcode']);
             Route::post('/preview', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'preview']);
+            Route::post('/preview-document', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'previewDocument']);
+            Route::get('/temp-document/{token}', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'tempDocument']);
             Route::post('/execute', [\App\Http\Controllers\Api\InvoicesJsonImportController::class, 'execute']);
         });
 
@@ -1710,6 +1712,27 @@ Route::prefix('central/saas/sellers')->middleware(['auth:sanctum', 'master_conte
     Route::delete('/{id}', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'destroy'])
         ->whereNumber('id')
         ->middleware('can:delete,App\Models\SaasSeller');
+});
+
+// Rutas de Potenciales Clientes (Leads) SaaS (protegidas con Sanctum + contexto Maestro + SaasLeadPolicy)
+Route::prefix('central/saas/leads')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'index'])
+        ->middleware('can:viewAny,App\Models\SaasLead');
+    Route::get('/export', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'export'])
+        ->middleware('can:export,App\Models\SaasLead');
+    Route::post('/import-json', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'importJson'])
+        ->middleware('can:import,App\Models\SaasLead');
+    Route::post('/', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'store'])
+        ->middleware('can:create,App\Models\SaasLead');
+    Route::put('/{id}', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'update'])
+        ->whereNumber('id')
+        ->middleware('can:update,App\Models\SaasLead');
+    Route::patch('/{id}/quick-update', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'quickUpdate'])
+        ->whereNumber('id')
+        ->middleware('can:update,App\Models\SaasLead');
+    Route::delete('/{id}', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'destroy'])
+        ->whereNumber('id')
+        ->middleware('can:delete,App\Models\SaasLead');
 });
 
 // Rutas de edición/consulta de Licencias SaaS por tenant (protegidas con Sanctum + contexto Maestro + SaasSubscriptionPolicy)
