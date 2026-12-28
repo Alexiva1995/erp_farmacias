@@ -6,6 +6,7 @@ import InvoiceFilters from "@/components/InvoiceFilters.vue";
 import InvoiceTable from "@/components/InvoiceTable.vue";
 import InvoiceDetailView from "@/pages/invoice/invoiceDetails.vue";
 import InvoiceForm from "@/pages/invoice/register.vue";
+import ImportInvoicesJsonDialog from "@/components/dialogs/ImportInvoicesJsonDialog.vue";
 
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
@@ -392,6 +393,7 @@ const handleSyncMafarta = async () => {
 };
 
 const isSyncingAll = ref(false);
+const isAiImportDialogVisible = ref(false);
 
 const handleSyncAll = async () => {
   const confirmResult = await Swal.fire({
@@ -431,6 +433,7 @@ const handleSyncAll = async () => {
         :loading="isLoadingFilters"
         :show-bulk-delete="true"
         :show-sync-all="true"
+        :show-ai-import="true"
         :is-syncing-all="isSyncingAll"
         :is-demo-tenant="isDemoTenant"
         :is-syncing-demo="isSyncingDemo"
@@ -438,6 +441,7 @@ const handleSyncAll = async () => {
         @create-invoice="handleCreateInvoice"
         @bulk-delete="handleOpenBulkDeleteModal"
         @sync-all="handleSyncAll"
+        @ai-import="isAiImportDialogVisible = true"
         @sync-demo-pending="handleSyncDemoPendingInvoices"
         class="mb-6"
       />
@@ -522,5 +526,11 @@ const handleSyncAll = async () => {
         </VCardActions>
       </VCard>
     </VDialog>
+
+    <ImportInvoicesJsonDialog
+      v-model="isAiImportDialogVisible"
+      initial-mode="document"
+      @imported="fetchInvoices"
+    />
   </div>
 </template>

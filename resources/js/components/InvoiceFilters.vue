@@ -16,6 +16,7 @@ const props = defineProps({
   isOrderingAll: { type: Boolean, default: false },
   showSyncAll: { type: Boolean, default: true },
   isSyncingAll: { type: Boolean, default: false },
+  showAiImport: { type: Boolean, default: false },
   // Props heredados para compatibilidad
   showSyncDronena: { type: Boolean, default: false },
   isSyncingDronena: { type: Boolean, default: false },
@@ -41,6 +42,7 @@ const emit = defineEmits([
   "bulk-delete",
   "bulk-order",
   "sync-all",
+  "ai-import",
   "sync-dronena",
   "sync-mafarta",
   "sync-cristmedicals",
@@ -95,6 +97,19 @@ const hasAdvancedFilters = computed(
       >
         <VIcon icon="tabler-database-import" />
         <VTooltip activator="parent" location="top">Actualizar Facturas Pendientes desde Farmacia BS (Demo)</VTooltip>
+      </VBtn>
+
+      <!-- Botón Cargar desde PDF / Foto con IA -->
+      <VBtn
+        v-if="props.showAiImport"
+        color="secondary"
+        variant="outlined"
+        class="text-none font-weight-medium"
+        prepend-icon="tabler-sparkles"
+        @click="emit('ai-import')"
+      >
+        Cargar desde PDF / Foto (IA)
+        <VTooltip activator="parent" location="top">Extraer encabezado y renglones automáticamente con IA</VTooltip>
       </VBtn>
 
       <!-- Botón Único Unificado para Todos los Bots / Scrapers -->

@@ -282,3 +282,10 @@ Schedule::command('master:sync-supplier-catalogs --days=30')
     ->withoutOverlapping()
     ->runInBackground();
 
+// Limpieza diaria de PDFs/imágenes temporales de facturas IA abandonados (>24h)
+$scheduleTenantAware('invoices:clean-temp-documents --hours=24', function ($event) {
+    $event->dailyAt('03:45')
+        ->withoutOverlapping()
+        ->runInBackground();
+});
+

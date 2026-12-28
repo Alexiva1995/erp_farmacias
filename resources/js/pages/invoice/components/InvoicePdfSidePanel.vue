@@ -5,11 +5,16 @@ const props = defineProps({
     type: String,
     required: true,
   },
+  mimeType: {
+    type: String,
+    default: '',
+  },
 })
 
 const emit = defineEmits(['openModal', 'close'])
 
 const isPdf = computed(() => {
+  if ((props.mimeType || '').toLowerCase().includes('pdf')) return true
   const url = (props.previewImageUrl || '').toLowerCase()
   return url.endsWith('.pdf') || url.includes('.pdf')
 })

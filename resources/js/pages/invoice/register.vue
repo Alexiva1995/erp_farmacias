@@ -6,6 +6,7 @@ import InvoiceBasicInfoForm from "./components/InvoiceBasicInfoForm.vue";
 import InvoiceFinancialForm from "./components/InvoiceFinancialForm.vue";
 import InvoiceSummaryCard from "./components/InvoiceSummaryCard.vue";
 import InvoicePhotoPreviewDialog from "@/components/InvoicePhotoPreviewDialog.vue";
+import ImportInvoicesJsonDialog from "@/components/dialogs/ImportInvoicesJsonDialog.vue";
 
 const props = defineProps({
   invoiceId: { type: [Number, String], default: null },
@@ -40,6 +41,16 @@ const formData = ref({
 const selectedFile = ref(null);
 const fileError = ref("");
 const isPhotoPreviewOpen = ref(false);
+const isAiDialogOpen = ref(false);
+
+const aiDialogFiles = computed(() => (
+  selectedFile.value instanceof File ? [selectedFile.value] : []
+));
+
+const handleAiImported = () => {
+  isAiDialogOpen.value = false;
+  emit("invoice-saved");
+};
 
 const previewImageUrl = computed(() => {
   if (selectedFile.value && selectedFile.value instanceof File) {
@@ -705,6 +716,18 @@ const handleSubmit = async () => {
         
         <template #append>
           <div class="d-flex align-center gap-2">
+            <!-- Botón Extraer datos y renglones con IA (cuando no hay bot/FTP/API) -->
+            <VBtn
+              v-if="!isEditMode && !botInfo && selectedFile"
+              color="primary"
+              variant="tonal"
+              size="small"
+              prepend-icon="tabler-sparkles"
+              @click="isAiDialogOpen = true"
+            >
+              Extraer datos y renglones con IA
+            </VBtn>
+
             <!-- Botón Redondo del Bot Scraper -->
             <VTooltip
               v-if="botInfo"
@@ -810,6 +833,15 @@ const handleSubmit = async () => {
     <InvoicePhotoPreviewDialog
       v-model="isPhotoPreviewOpen"
       :preview-image-url="previewImageUrl"
+    />
+
+    <!-- Flujo de extracción IA desde el archivo adjunto -->
+    <ImportInvoicesJsonDialog
+      v-model="isAiDialogOpen"
+      initial-mode="document"
+      :initial-files="aiDialogFiles"
+      :auto-analyze="true"
+      @imported="handleAiImported"
     />
   </div>
 </template>

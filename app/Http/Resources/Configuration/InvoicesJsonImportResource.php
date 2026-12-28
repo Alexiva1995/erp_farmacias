@@ -28,6 +28,9 @@ class InvoicesJsonImportResource extends JsonResource
             'stats' => $this->resource['stats'] ?? null,
             'created_invoices' => $this->resource['created_invoices'] ?? null,
             'warnings' => $this->resource['warnings'] ?? [],
+            'ai_warnings' => $this->resource['ai_warnings'] ?? [],
+            'model_used' => $this->resource['model_used'] ?? null,
+            'temp_documents' => $this->resource['temp_documents'] ?? null,
         ];
     }
 }

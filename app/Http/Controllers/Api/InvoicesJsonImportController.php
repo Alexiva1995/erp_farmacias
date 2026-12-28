@@ -7,12 +7,16 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Configuration\ExecuteInvoicesJsonRequest;
 use App\Http\Requests\Configuration\LookupBarcodeImportRequest;
+use App\Http\Requests\Configuration\PreviewInvoiceDocumentRequest;
 use App\Http\Requests\Configuration\PreviewInvoicesJsonRequest;
 use App\Http\Requests\Configuration\SearchProductsImportRequest;
 use App\Http\Resources\Configuration\InvoicesJsonImportResource;
+use App\Services\Invoices\InvoiceDocumentAiService;
 use App\Services\Invoices\InvoicesJsonImportService;
 use Illuminate\Http\JsonResponse;
 use InvalidArgumentException;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * Controlador para previsualizar, enlazar productos e importar facturas de compra en Bs desde JSON.
@@ -20,7 +24,8 @@ use InvalidArgumentException;
 class InvoicesJsonImportController extends Controller
 {
     public function __construct(
-        protected InvoicesJsonImportService $service
+        protected InvoicesJsonImportService $service,
+        protected InvoiceDocumentAiService $documentAiService
     ) {}
 
     /**
@@ -87,6 +92,55 @@ class InvoicesJsonImportController extends Controller
         } finally {
             @unlink($fullPath);
         }
+    }
+
+    /**
+     * Analiza PDFs o imágenes de facturas con IA y devuelve la vista previa equivalente al JSON.
+     */
+    public function previewDocument(PreviewInvoiceDocumentRequest $request): JsonResponse
+    {
+        $files = $request->file('files', []);
+
+        try {
+            $result = $this->service->previewFromDocuments($files, $this->documentAiService);
+
+            return (new InvoicesJsonImportResource([
+                'message' => 'Documento(s) de factura analizados correctamente con IA.',
+                'summary' => $result['summary'],
+                'invoices' => $result['invoices'],
+                'suppliers' => $result['suppliers'],
+                'warnings' => $result['warnings'],
+                'ai_warnings' => $result['ai_warnings'],
+                'model_used' => $result['model_used'],
+                'temp_documents' => $result['temp_documents'],
+            ]))->response();
+        } catch (InvalidArgumentException|RuntimeException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], 422);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'message' => 'Error al analizar el documento de factura: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Sirve un documento temporal (PDF o imagen) para previsualización antes de confirmar la importación.
+     */
+    public function tempDocument(string $token): BinaryFileResponse|JsonResponse
+    {
+        $doc = $this->service->getTemporaryDocumentAbsolutePath($token);
+        if ($doc === null) {
+            return response()->json([
+                'message' => 'Documento temporal no encontrado o expirado.',
+            ], 404);
+        }
+
+        return response()->file($doc['path'], [
+            'Content-Type' => $doc['mime_type'],
+            'Cache-Control' => 'private, max-age=300',
+        ]);
     }
 
     /**

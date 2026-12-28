@@ -4,22 +4,38 @@ declare(strict_types=1);
 
 namespace App\Services\Invoices;
 
+use App\Models\ExchangeRate;
 use App\Models\Invoice;
 use App\Models\InvoiceDetail;
 use App\Models\Product;
 use App\Models\Supplier;
 use App\Services\Catalog\MasterCatalogService;
 use Carbon\Carbon;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
- * Servicio para previsualizar, enlazar productos por inventario o escáner e importar facturas en Bs desde JSON.
+ * Servicio para previsualizar, enlazar productos por inventario o escáner e importar facturas desde JSON o documentos extraídos.
  */
 class InvoicesJsonImportService
 {
+    public const TEMP_DOCS_DIR = 'imports/invoice-docs-tmp';
+
+    /**
+     * @var array<int, string>
+     */
+    private const ALLOWED_CURRENCIES = ['Bs', 'USD', 'COP'];
+
+    /**
+     * @var array<int, string>
+     */
+    private const ALLOWED_DOC_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
+
     public function __construct(
         protected MasterCatalogService $masterCatalogService
     ) {}
@@ -157,6 +173,22 @@ class InvoicesJsonImportService
             throw new InvalidArgumentException('El archivo JSON no contiene facturas válidas en la clave "invoices".');
         }
 
+        return $this->previewFromInvoices($rawInvoices);
+    }
+
+    /**
+     * Analiza un arreglo de facturas estructuradas (proveniente de JSON o extracción IA)
+     * y realiza el matching inicial contra proveedores y productos del tenant.
+     *
+     * @param array<int, mixed> $rawInvoices
+     * @return array<string, mixed>
+     */
+    public function previewFromInvoices(array $rawInvoices): array
+    {
+        if (empty($rawInvoices)) {
+            throw new InvalidArgumentException('No se recibieron facturas válidas para previsualizar.');
+        }
+
         $suppliers = $this->listSuppliers();
         $existingInvoiceNumbers = Invoice::query()
             ->where('status', '!=', 'deleted')
@@ -196,6 +228,7 @@ class InvoicesJsonImportService
 
         $warnings = [];
         $preparedInvoices = [];
+        $ratesCache = [];
 
         foreach ($rawInvoices as $invIndex => $rawInvoice) {
             if (!is_array($rawInvoice)) {
@@ -210,14 +243,31 @@ class InvoicesJsonImportService
             $createdDate = $this->parseDateString((string) ($rawInvoice['created_invoice_date'] ?? date('Y-m-d')));
             $defaultPaymentDate = Carbon::parse($createdDate)->addMonthNoOverflow()->format('Y-m-d');
 
+            $currency = $this->normalizeCurrency((string) ($rawInvoice['currency'] ?? 'Bs'));
             $exchangeRate = (float) ($rawInvoice['exchange_rate'] ?? 0);
+            if ($currency === 'USD') {
+                $exchangeRate = 1.0;
+            } elseif ($exchangeRate <= 0) {
+                $systemRate = $this->resolveSystemExchangeRate($currency, $ratesCache);
+                if ($systemRate !== null && $systemRate > 0) {
+                    $exchangeRate = $systemRate;
+                    $warnings[] = "La factura #{$invoiceNumber} no indicó tasa de cambio; se usó la tasa del sistema ({$exchangeRate}) para {$currency}.";
+                } else {
+                    $warnings[] = "La factura #{$invoiceNumber} no indicó tasa de cambio y no hay tasa configurada en el sistema para {$currency}.";
+                }
+            }
+
             $exemptAmount = round((float) ($rawInvoice['exempt_amount'] ?? 0), 2);
             $taxableBase = round((float) ($rawInvoice['taxable_base'] ?? 0), 2);
             $taxAmount = round((float) ($rawInvoice['tax_amount'] ?? 0), 2);
             $totalAmount = round((float) ($rawInvoice['total_amount'] ?? ($exemptAmount + $taxableBase + $taxAmount)), 2);
-            $totalUsd = isset($rawInvoice['total_usd']) && (float) $rawInvoice['total_usd'] > 0
-                ? round((float) $rawInvoice['total_usd'], 2)
-                : ($exchangeRate > 0 ? round($totalAmount / $exchangeRate, 2) : 0.0);
+            if ($currency === 'USD') {
+                $totalUsd = $totalAmount;
+            } else {
+                $totalUsd = isset($rawInvoice['total_usd']) && (float) $rawInvoice['total_usd'] > 0
+                    ? round((float) $rawInvoice['total_usd'], 2)
+                    : ($exchangeRate > 0 ? round($totalAmount / $exchangeRate, 2) : 0.0);
+            }
 
             $matchedSupplier = $this->matchSupplier(
                 $suppliers,
@@ -270,7 +320,9 @@ class InvoicesJsonImportService
                     'expiration_date' => $this->normalizeExpirationDate((string) ($rawItem['expiration_date'] ?? '')),
                     'unit_cost_bs' => $unitCostBs,
                     'total_cost_bs' => $totalCostBs,
-                    'unit_cost_usd_ref' => $exchangeRate > 0 ? round($unitCostBs / $exchangeRate, 4) : 0.0,
+                    'unit_cost_usd_ref' => $currency === 'USD'
+                        ? round($unitCostBs, 4)
+                        : ($exchangeRate > 0 ? round($unitCostBs / $exchangeRate, 4) : 0.0),
                     'tax_enabled' => $taxEnabled,
                     'match_status' => $match['status'],
                     'match_score' => $match['score'],
@@ -297,13 +349,16 @@ class InvoicesJsonImportService
                 'received_date' => $createdDate,
                 'exp_date' => $this->parseDateString((string) ($rawInvoice['exp_date'] ?? $defaultPaymentDate)),
                 'payment_date' => $this->parseDateString((string) ($rawInvoice['payment_date'] ?? $defaultPaymentDate)),
-                'currency' => 'Bs',
+                'currency' => $currency,
                 'exchange_rate' => $exchangeRate,
                 'exempt_amount' => $exemptAmount,
                 'taxable_base' => $taxableBase,
                 'tax_amount' => $taxAmount,
                 'total_amount' => $totalAmount,
                 'total_usd' => $totalUsd,
+                'temp_file_token' => isset($rawInvoice['temp_file_token']) && is_string($rawInvoice['temp_file_token'])
+                    ? trim($rawInvoice['temp_file_token'])
+                    : null,
                 'is_duplicate' => $isDuplicate,
                 'items' => $preparedItems,
             ];
@@ -339,8 +394,10 @@ class InvoicesJsonImportService
         ];
         $warnings = [];
         $createdInvoices = [];
+        $tempTokensToDelete = [];
+        $ratesCache = [];
 
-        $run = function () use ($invoicesData, $dryRun, $skipDuplicates, &$stats, &$warnings, &$createdInvoices): void {
+        $run = function () use ($invoicesData, $dryRun, $skipDuplicates, &$stats, &$warnings, &$createdInvoices, &$tempTokensToDelete, &$ratesCache): void {
             $existingNumbers = Invoice::query()
                 ->where('status', '!=', 'deleted')
                 ->pluck('invoice_number')
@@ -376,11 +433,27 @@ class InvoicesJsonImportService
                     throw new InvalidArgumentException("La factura #{$invoiceNumber} ya existe en el sistema.");
                 }
 
-                $exchangeRate = (float) $invoiceRow['exchange_rate'];
+                $currency = $this->normalizeCurrency((string) ($invoiceRow['currency'] ?? 'Bs'));
+                $exchangeRate = (float) ($invoiceRow['exchange_rate'] ?? 0);
+                if ($currency === 'USD') {
+                    $exchangeRate = 1.0;
+                } elseif ($exchangeRate <= 0) {
+                    $systemRate = $this->resolveSystemExchangeRate($currency, $ratesCache);
+                    if ($systemRate === null || $systemRate <= 0) {
+                        throw new InvalidArgumentException("La factura #{$invoiceNumber} requiere una tasa de cambio válida para {$currency}.");
+                    }
+                    $exchangeRate = $systemRate;
+                    $warnings[] = "Factura #{$invoiceNumber}: se aplicó la tasa del sistema ({$exchangeRate}) para {$currency}.";
+                }
+
                 $totalAmount = round((float) $invoiceRow['total_amount'], 2);
-                $totalUsd = isset($invoiceRow['total_usd']) && (float) $invoiceRow['total_usd'] > 0
-                    ? round((float) $invoiceRow['total_usd'], 2)
-                    : round($totalAmount / $exchangeRate, 2);
+                if ($currency === 'USD') {
+                    $totalUsd = $totalAmount;
+                } else {
+                    $totalUsd = isset($invoiceRow['total_usd']) && (float) $invoiceRow['total_usd'] > 0
+                        ? round((float) $invoiceRow['total_usd'], 2)
+                        : round($totalAmount / $exchangeRate, 2);
+                }
 
                 $resolvedDetails = [];
                 foreach ($invoiceRow['items'] as $index => $itemRow) {
@@ -427,7 +500,10 @@ class InvoicesJsonImportService
                             $productId = (int) $existingProduct->id;
                             $stats['products_linked']++;
                         } else {
-                            $unitCostUsd = $exchangeRate > 0 ? round(((float) $itemRow['unit_cost_bs']) / $exchangeRate, 4) : 0.0;
+                            $itemCost = (float) ($itemRow['unit_cost_bs'] ?? 0);
+                            $unitCostUsd = $currency === 'USD'
+                                ? round($itemCost, 4)
+                                : ($exchangeRate > 0 ? round($itemCost / $exchangeRate, 4) : 0.0);
                             if ($dryRun) {
                                 $fakeId = -1 * (count($createdProductsByBarcode) + 1);
                                 $createdProductsByBarcode[$barcode] = $fakeId;
@@ -461,6 +537,18 @@ class InvoicesJsonImportService
                 }
 
                 if (!$dryRun) {
+                    $invoicePhotoPath = null;
+                    $tempToken = trim((string) ($invoiceRow['temp_file_token'] ?? ''));
+                    if ($tempToken !== '') {
+                        $promoted = $this->promoteTemporaryDocument($tempToken);
+                        if ($promoted !== null) {
+                            $invoicePhotoPath = $promoted;
+                            $tempTokensToDelete[] = $tempToken;
+                        } else {
+                            $warnings[] = "Factura #{$invoiceNumber}: no se encontró el documento temporal para adjuntar.";
+                        }
+                    }
+
                     $invoiceAttributes = [
                         'supplier_id' => (int) $invoiceRow['supplier_id'],
                         'invoice_number' => $invoiceNumber,
@@ -469,7 +557,7 @@ class InvoicesJsonImportService
                         'received_date' => (string) ($invoiceRow['received_date'] ?? $invoiceRow['created_invoice_date']),
                         'exp_date' => (string) $invoiceRow['exp_date'],
                         'payment_date' => (string) $invoiceRow['payment_date'],
-                        'currency' => 'Bs',
+                        'currency' => $currency,
                         'exchange_rate' => $exchangeRate,
                         'exempt_amount' => round((float) ($invoiceRow['exempt_amount'] ?? 0), 2),
                         'taxable_base' => round((float) ($invoiceRow['taxable_base'] ?? 0), 2),
@@ -481,6 +569,10 @@ class InvoicesJsonImportService
                         'registered_by' => $userId,
                         'uploaded_by' => $userId,
                     ];
+
+                    if ($invoicePhotoPath !== null) {
+                        $invoiceAttributes['invoice_photo'] = $invoicePhotoPath;
+                    }
 
                     if ($hasIsExpense) {
                         $invoiceAttributes['is_expense'] = false;
@@ -504,8 +596,10 @@ class InvoicesJsonImportService
                     $createdInvoices[] = [
                         'id' => $invoice->id,
                         'invoice_number' => $invoice->invoice_number,
+                        'currency' => $invoice->currency,
                         'total_amount' => (float) $invoice->total_amount,
                         'total_usd' => (float) $invoice->total_usd,
+                        'invoice_photo' => $invoice->invoice_photo,
                         'payment_date' => $invoice->payment_date?->format('Y-m-d'),
                     ];
                 } else {
@@ -513,8 +607,10 @@ class InvoicesJsonImportService
                     $createdInvoices[] = [
                         'id' => null,
                         'invoice_number' => $invoiceNumber,
+                        'currency' => $currency,
                         'total_amount' => $totalAmount,
                         'total_usd' => $totalUsd,
+                        'invoice_photo' => null,
                         'payment_date' => (string) $invoiceRow['payment_date'],
                     ];
                 }
@@ -527,6 +623,11 @@ class InvoicesJsonImportService
             $run();
         } else {
             DB::transaction($run);
+
+            // Eliminar documentos temporales solo después de confirmar la transacción
+            foreach (array_unique($tempTokensToDelete) as $token) {
+                $this->deleteTemporaryDocument($token);
+            }
         }
 
         return [
@@ -802,6 +903,254 @@ class InvoicesJsonImportService
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Almacena temporalmente documentos (PDF/imagen), los analiza con IA y devuelve la vista previa unificada.
+     *
+     * @param array<int, UploadedFile> $uploadedFiles
+     * @return array<string, mixed>
+     */
+    public function previewFromDocuments(array $uploadedFiles, InvoiceDocumentAiService $aiService): array
+    {
+        if (empty($uploadedFiles)) {
+            throw new InvalidArgumentException('No se recibieron documentos de factura para analizar.');
+        }
+
+        $storedTokens = [];
+        $tempDocuments = [];
+        $rawInvoices = [];
+        $aiWarnings = [];
+        $modelsUsed = [];
+
+        try {
+            foreach ($uploadedFiles as $file) {
+                $stored = $this->storeTemporaryDocument($file);
+                $storedTokens[] = $stored['token'];
+
+                $extracted = $aiService->extractFromFile(
+                    $stored['path'],
+                    $stored['mime_type'],
+                    $stored['token']
+                );
+
+                foreach ($extracted['invoices'] as $invoice) {
+                    $rawInvoices[] = $invoice;
+                }
+
+                foreach ($extracted['warnings'] as $warning) {
+                    $aiWarnings[] = $warning;
+                }
+
+                if (!empty($extracted['model_used'])) {
+                    $modelsUsed[] = $extracted['model_used'];
+                }
+
+                $tempDocuments[$stored['token']] = [
+                    'token' => $stored['token'],
+                    'original_name' => $stored['original_name'],
+                    'mime_type' => $stored['mime_type'],
+                    'preview_url' => $stored['preview_url'],
+                ];
+            }
+
+            $preview = $this->previewFromInvoices($rawInvoices);
+
+            // Adjuntar URL de vista previa a cada factura proveniente de un documento temporal
+            foreach ($preview['invoices'] as &$preparedInvoice) {
+                $token = (string) ($preparedInvoice['temp_file_token'] ?? '');
+                $preparedInvoice['preview_url'] = ($token !== '' && isset($tempDocuments[$token]))
+                    ? $tempDocuments[$token]['preview_url']
+                    : null;
+            }
+            unset($preparedInvoice);
+
+            $uniqueWarnings = array_values(array_unique(array_merge($aiWarnings, $preview['warnings'])));
+            $uniqueModels = array_values(array_unique($modelsUsed));
+
+            return [
+                'summary' => $preview['summary'],
+                'invoices' => $preview['invoices'],
+                'suppliers' => $preview['suppliers'],
+                'warnings' => $uniqueWarnings,
+                'ai_warnings' => array_values(array_unique($aiWarnings)),
+                'model_used' => !empty($uniqueModels) ? implode(', ', $uniqueModels) : null,
+                'temp_documents' => array_values($tempDocuments),
+            ];
+        } catch (\Throwable $e) {
+            foreach ($storedTokens as $token) {
+                $this->deleteTemporaryDocument($token);
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Guarda un PDF o imagen en almacenamiento temporal privado y retorna su token y metadatos.
+     *
+     * @return array{token: string, path: string, mime_type: string, original_name: string, preview_url: string}
+     */
+    public function storeTemporaryDocument(UploadedFile $file): array
+    {
+        $extension = strtolower((string) ($file->getClientOriginalExtension() ?: $file->guessExtension() ?: ''));
+        if ($extension === 'jpeg') {
+            $extension = 'jpg';
+        }
+        if (!in_array($extension, self::ALLOWED_DOC_EXTENSIONS, true)) {
+            throw new InvalidArgumentException("Formato de archivo no permitido: {$extension}");
+        }
+
+        $token = Str::uuid()->toString() . '.' . $extension;
+        $relativePath = self::TEMP_DOCS_DIR . '/' . $token;
+        Storage::disk('local')->putFileAs(self::TEMP_DOCS_DIR, $file, $token);
+
+        return [
+            'token' => $token,
+            'path' => Storage::disk('local')->path($relativePath),
+            'mime_type' => (string) ($file->getMimeType() ?: 'application/octet-stream'),
+            'original_name' => (string) $file->getClientOriginalName(),
+            'preview_url' => '/api/configuration/data-import/ensalud/invoices/temp-document/' . $token,
+        ];
+    }
+
+    /**
+     * Retorna la ruta absoluta y mime type de un documento temporal validado.
+     *
+     * @return array{path: string, mime_type: string}|null
+     */
+    public function getTemporaryDocumentAbsolutePath(string $token): ?array
+    {
+        $relativePath = $this->resolveTempDocumentRelativePath($token);
+        if ($relativePath === null) {
+            return null;
+        }
+
+        $absolutePath = Storage::disk('local')->path($relativePath);
+        if (!is_file($absolutePath)) {
+            return null;
+        }
+
+        $extension = strtolower((string) pathinfo($absolutePath, PATHINFO_EXTENSION));
+        $mimeType = match ($extension) {
+            'pdf' => 'application/pdf',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            default => 'image/jpeg',
+        };
+
+        return [
+            'path' => $absolutePath,
+            'mime_type' => $mimeType,
+        ];
+    }
+
+    /**
+     * Valida y retorna la ruta relativa en el disco local para un token de documento temporal.
+     */
+    public function resolveTempDocumentRelativePath(string $token): ?string
+    {
+        $cleanToken = basename(trim($token));
+        if ($cleanToken === '' || $cleanToken !== trim($token)) {
+            return null;
+        }
+
+        if (!preg_match('/^[a-zA-Z0-9._-]+$/', $cleanToken)) {
+            return null;
+        }
+
+        $extension = strtolower((string) pathinfo($cleanToken, PATHINFO_EXTENSION));
+        if (!in_array($extension, self::ALLOWED_DOC_EXTENSIONS, true)) {
+            return null;
+        }
+
+        $relativePath = self::TEMP_DOCS_DIR . '/' . $cleanToken;
+        if (!Storage::disk('local')->exists($relativePath)) {
+            return null;
+        }
+
+        return $relativePath;
+    }
+
+    /**
+     * Copia un documento temporal validado al almacenamiento definitivo de facturas.
+     */
+    private function promoteTemporaryDocument(string $token): ?string
+    {
+        $relativePath = $this->resolveTempDocumentRelativePath($token);
+        if ($relativePath === null) {
+            return null;
+        }
+
+        $extension = strtolower((string) pathinfo($relativePath, PATHINFO_EXTENSION));
+        $targetPath = 'invoice_photos/' . Str::uuid()->toString() . '.' . $extension;
+        $contents = Storage::disk('local')->get($relativePath);
+
+        if ($contents === null || $contents === '') {
+            return null;
+        }
+
+        Storage::disk('public')->put($targetPath, $contents);
+
+        return $targetPath;
+    }
+
+    /**
+     * Elimina un documento temporal del disco local.
+     */
+    private function deleteTemporaryDocument(string $token): void
+    {
+        $relativePath = $this->resolveTempDocumentRelativePath($token);
+        if ($relativePath !== null) {
+            Storage::disk('local')->delete($relativePath);
+        }
+    }
+
+    /**
+     * Normaliza el código de moneda a uno de los soportados por el ERP: Bs, USD, COP.
+     */
+    private function normalizeCurrency(string $rawCurrency): string
+    {
+        $normalized = mb_strtoupper(trim($rawCurrency));
+
+        if (in_array($normalized, ['USD', 'US$', '$', 'DOLAR', 'DOLARES', 'DÓLAR', 'DÓLARES'], true)) {
+            return 'USD';
+        }
+
+        if (in_array($normalized, ['COP', 'PESO', 'PESOS'], true)) {
+            return 'COP';
+        }
+
+        if (in_array($normalized, ['BS', 'BS.', 'VES', 'VED', 'VEF', 'BOLIVAR', 'BOLIVARES', 'BOLÍVAR', 'BOLÍVARES'], true)) {
+            return 'Bs';
+        }
+
+        return in_array($rawCurrency, self::ALLOWED_CURRENCIES, true) ? $rawCurrency : 'Bs';
+    }
+
+    /**
+     * Obtiene la tasa de cambio configurada en exchange_rates con caché en memoria por petición.
+     *
+     * @param array<string, float|null> $cache
+     */
+    private function resolveSystemExchangeRate(string $currency, array &$cache): ?float
+    {
+        if ($currency === 'USD') {
+            return 1.0;
+        }
+
+        $mappedCode = ['Bs' => 'BS'][$currency] ?? $currency;
+        if (array_key_exists($mappedCode, $cache)) {
+            return $cache[$mappedCode];
+        }
+
+        $rate = ExchangeRate::query()
+            ->where('currency_code', $mappedCode)
+            ->value('rate');
+
+        $cache[$mappedCode] = ($rate !== null && (float) $rate > 0) ? (float) $rate : null;
+
+        return $cache[$mappedCode];
     }
 
     /**

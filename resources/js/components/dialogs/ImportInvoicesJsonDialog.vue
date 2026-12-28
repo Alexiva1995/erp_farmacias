@@ -1,11 +1,26 @@
 <script setup>
-import { ref, reactive, computed, watch, nextTick } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onUnmounted } from 'vue'
 import axios from '@axios'
 import Swal from 'sweetalert2'
 import { toast } from '@/plugins/sweetalert'
+import InvoicePdfSidePanel from '@/pages/invoice/components/InvoicePdfSidePanel.vue'
+import InvoicePhotoPreviewDialog from '@/components/InvoicePhotoPreviewDialog.vue'
 
 const props = defineProps({
   modelValue: {
+    type: Boolean,
+    default: false,
+  },
+  initialMode: {
+    type: String,
+    default: 'json',
+    validator: value => ['json', 'document'].includes(value),
+  },
+  initialFiles: {
+    type: Array,
+    default: () => [],
+  },
+  autoAnalyze: {
     type: Boolean,
     default: false,
   },
@@ -13,11 +28,21 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'imported'])
 
+const inputMode = ref(props.initialMode || 'json')
 const jsonFile = ref(null)
+const docFiles = ref([])
 const isAnalyzing = ref(false)
 const isImporting = ref(false)
 const errorMessage = ref('')
 const warnings = ref([])
+const aiWarnings = ref([])
+const modelUsed = ref('')
+const tempDocuments = ref([])
+const activePreviewUrl = ref('')
+const activePreviewMime = ref('')
+const isLoadingPreview = ref(false)
+const isFullscreenPreviewOpen = ref(false)
+const previewBlobCache = new Map()
 
 const suppliers = ref([])
 const invoices = ref([])
@@ -45,6 +70,17 @@ const selectedFile = computed(() => {
   if (!jsonFile.value) return null
   return Array.isArray(jsonFile.value) ? (jsonFile.value[0] || null) : jsonFile.value
 })
+
+const selectedDocFiles = computed(() => {
+  if (!docFiles.value) return []
+  return Array.isArray(docFiles.value) ? docFiles.value.filter(Boolean) : [docFiles.value]
+})
+
+const currencySymbol = currency => {
+  if (currency === 'USD') return '$'
+  if (currency === 'COP') return 'COP'
+  return 'Bs'
+}
 
 const activeInvoices = computed(() => {
   if (options.skip_duplicates) {
@@ -118,6 +154,12 @@ const summaryCards = computed(() => [
 ])
 
 const canAnalyze = computed(() => Boolean(selectedFile.value) && !isAnalyzing.value && !isImporting.value)
+const canAnalyzeDocuments = computed(() => (
+  selectedDocFiles.value.length > 0
+  && selectedDocFiles.value.length <= 5
+  && !isAnalyzing.value
+  && !isImporting.value
+))
 const blockingReasons = computed(() => {
   const reasons = []
   if (invoices.value.length > 0 && activeInvoices.value.length === 0) {
@@ -146,7 +188,7 @@ const resultRows = computed(() => {
 
   const labels = {
     invoices_processed: 'Facturas procesadas',
-    invoices_created: 'Facturas creadas (Bs)',
+    invoices_created: 'Facturas creadas',
     skipped_duplicates: 'Omitidas por duplicado',
     products_linked: 'Renglones enlazados a inventario',
     products_created: 'Productos nuevos creados',
@@ -173,17 +215,58 @@ const setBarcodeInputRef = (rowKey, el) => {
   }
 }
 
+const revokePreviewBlobs = () => {
+  for (const entry of previewBlobCache.values()) {
+    URL.revokeObjectURL(entry.blobUrl)
+  }
+  previewBlobCache.clear()
+  activePreviewUrl.value = ''
+  activePreviewMime.value = ''
+}
+
 const resetState = () => {
   invoices.value = []
   suppliers.value = []
   warnings.value = []
+  aiWarnings.value = []
+  modelUsed.value = ''
+  tempDocuments.value = []
   importResult.value = null
   errorMessage.value = ''
   expandedPanels.value = [0]
+  revokePreviewBlobs()
 }
 
 const onFileChange = () => {
   resetState()
+}
+
+const openDocumentPreview = async invoice => {
+  const url = invoice?.preview_url
+  if (!url) return
+
+  if (previewBlobCache.has(url)) {
+    const cached = previewBlobCache.get(url)
+    activePreviewUrl.value = cached.blobUrl
+    activePreviewMime.value = cached.mimeType
+    return
+  }
+
+  isLoadingPreview.value = true
+  try {
+    // Remover prefijo /api si axios ya lo incluye en baseURL
+    const requestUrl = url.startsWith('/api/') ? url.slice(4) : url
+    const { data, headers } = await axios.get(requestUrl, { responseType: 'blob' })
+    const mimeType = headers?.['content-type'] || data?.type || (url.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg')
+    const blobUrl = URL.createObjectURL(data)
+    previewBlobCache.set(url, { blobUrl, mimeType })
+    activePreviewUrl.value = blobUrl
+    activePreviewMime.value = mimeType
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo cargar la vista previa del documento.')
+  } finally {
+    isLoadingPreview.value = false
+  }
 }
 
 const getRowProductOptions = item => {
@@ -360,6 +443,52 @@ const analyzeJson = async () => {
   }
 }
 
+const analyzeDocuments = async () => {
+  if (!canAnalyzeDocuments.value) return
+
+  isAnalyzing.value = true
+  errorMessage.value = ''
+  importResult.value = null
+  revokePreviewBlobs()
+
+  try {
+    const formData = new FormData()
+    for (const file of selectedDocFiles.value) {
+      formData.append('files[]', file)
+    }
+
+    const { data } = await axios.post(
+      '/configuration/data-import/ensalud/invoices/preview-document',
+      formData,
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 180000,
+      },
+    )
+
+    const payload = data?.data || data
+    invoices.value = payload?.invoices || []
+    suppliers.value = payload?.suppliers || []
+    warnings.value = (payload?.warnings || []).filter(w => !(payload?.ai_warnings || []).includes(w))
+    aiWarnings.value = payload?.ai_warnings || []
+    modelUsed.value = payload?.model_used || ''
+    tempDocuments.value = payload?.temp_documents || []
+    expandedPanels.value = invoices.value.length > 0 ? [0] : []
+
+    if (invoices.value[0]?.preview_url) {
+      openDocumentPreview(invoices.value[0])
+    }
+
+    toast.success('Documento(s) analizados con IA. Revisa los montos y enlaces antes de importar.')
+  } catch (error) {
+    resetState()
+    errorMessage.value = error?.response?.data?.message || 'No se pudo analizar el documento con IA.'
+    toast.error(errorMessage.value)
+  } finally {
+    isAnalyzing.value = false
+  }
+}
+
 const buildExecutePayload = () => ({
   dry_run: options.dry_run,
   skip_duplicates: options.skip_duplicates,
@@ -371,7 +500,9 @@ const buildExecutePayload = () => ({
     received_date: inv.received_date || inv.created_invoice_date,
     exp_date: inv.exp_date,
     payment_date: inv.payment_date,
-    exchange_rate: Number(inv.exchange_rate),
+    currency: inv.currency || 'Bs',
+    exchange_rate: Number(inv.exchange_rate || 0),
+    temp_file_token: inv.temp_file_token || null,
     exempt_amount: Number(inv.exempt_amount || 0),
     taxable_base: Number(inv.taxable_base || 0),
     tax_amount: Number(inv.tax_amount || 0),
@@ -398,8 +529,8 @@ const executeImport = async () => {
 
   if (!options.dry_run) {
     const confirmation = await Swal.fire({
-      title: 'Importar facturas en Bs',
-      text: `Se crearán ${activeInvoices.value.length} facturas en estado pendiente (moneda Bs, pago a 1 mes) y ${reviewCounters.value.createReady} productos nuevos.`,
+      title: 'Importar facturas',
+      text: `Se crearán ${activeInvoices.value.length} facturas en estado pendiente y ${reviewCounters.value.createReady} productos nuevos.`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonText: 'Sí, importar ahora',
@@ -428,8 +559,31 @@ const executeImport = async () => {
 }
 
 watch(dialogOpen, open => {
-  if (!open) return
+  if (!open) {
+    revokePreviewBlobs()
+    return
+  }
+
   errorMessage.value = ''
+  inputMode.value = props.initialMode || 'json'
+
+  if (inputMode.value === 'document' && Array.isArray(props.initialFiles) && props.initialFiles.length > 0) {
+    docFiles.value = [...props.initialFiles]
+    if (props.autoAnalyze) {
+      nextTick(() => {
+        analyzeDocuments()
+      })
+    }
+  }
+})
+
+watch(inputMode, () => {
+  resetState()
+})
+
+onUnmounted(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+  revokePreviewBlobs()
 })
 </script>
 
@@ -443,25 +597,82 @@ watch(dialogOpen, open => {
     <VCard>
       <VCardItem>
         <VCardTitle class="text-h5">
-          Subir facturas desde JSON (Bs)
+          Importar facturas de compra
         </VCardTitle>
         <VCardSubtitle>
-          Carga el JSON generado de tus fotos, enlaza con tu inventario o escanea el código de barras en vivo para crear los faltantes.
+          Sube la foto o PDF para extraer encabezado y renglones con IA, o carga un JSON; luego enlaza con tu inventario o escanea códigos.
         </VCardSubtitle>
         <template #append>
-          <VBtn
-            icon="tabler-x"
-            variant="text"
-            :disabled="isAnalyzing || isImporting"
-            @click="dialogOpen = false"
-          />
+          <div class="d-flex align-center gap-2">
+            <VChip
+              v-if="modelUsed"
+              size="x-small"
+              color="secondary"
+              variant="tonal"
+              prepend-icon="tabler-sparkles"
+            >
+              {{ modelUsed }}
+            </VChip>
+            <VBtn
+              icon="tabler-x"
+              variant="text"
+              :disabled="isAnalyzing || isImporting"
+              @click="dialogOpen = false"
+            />
+          </div>
         </template>
       </VCardItem>
 
       <VDivider />
 
       <VCardText>
-        <VRow class="align-center mb-2">
+        <VTabs
+          v-model="inputMode"
+          color="primary"
+          class="mb-4"
+        >
+          <VTab value="document" prepend-icon="tabler-sparkles">
+            Subir Foto / PDF (IA)
+          </VTab>
+          <VTab value="json" prepend-icon="tabler-file-code">
+            Subir JSON
+          </VTab>
+        </VTabs>
+
+        <VRow v-if="inputMode === 'document'" class="align-center mb-2">
+          <VCol cols="12" md="8">
+            <VFileInput
+              v-model="docFiles"
+              label="Foto o PDF de factura (hasta 5 archivos, máx. 10 MB c/u)"
+              accept=".pdf,application/pdf,image/jpeg,image/png,image/webp"
+              prepend-icon="tabler-file-type-pdf"
+              variant="outlined"
+              density="compact"
+              multiple
+              chips
+              show-size
+              clearable
+              hide-details
+              :disabled="isAnalyzing || isImporting"
+              @update:model-value="onFileChange"
+            />
+          </VCol>
+          <VCol cols="12" md="4">
+            <VBtn
+              color="primary"
+              variant="flat"
+              block
+              prepend-icon="tabler-sparkles"
+              :loading="isAnalyzing"
+              :disabled="!canAnalyzeDocuments"
+              @click="analyzeDocuments"
+            >
+              Analizar con IA
+            </VBtn>
+          </VCol>
+        </VRow>
+
+        <VRow v-else class="align-center mb-2">
           <VCol cols="12" md="8">
             <VFileInput
               v-model="jsonFile"
@@ -502,11 +713,17 @@ watch(dialogOpen, open => {
           {{ errorMessage }}
         </VAlert>
 
-        <VSkeletonLoader
-          v-if="isAnalyzing"
-          type="article, table-row@6"
-          class="mt-4"
-        />
+        <div v-if="isAnalyzing" class="mt-4">
+          <VProgressLinear
+            indeterminate
+            color="primary"
+            class="mb-2"
+          />
+          <div v-if="inputMode === 'document'" class="text-body-2 text-medium-emphasis mb-2">
+            Analizando factura con IA... Esto puede tardar entre 15 y 60 segundos según la cantidad de renglones y páginas.
+          </div>
+          <VSkeletonLoader type="article, table-row@6" />
+        </div>
 
         <template v-else-if="invoices.length">
           <VRow class="my-3">
@@ -527,8 +744,20 @@ watch(dialogOpen, open => {
           </VRow>
 
           <VAlert
-            v-if="warnings.length"
+            v-if="aiWarnings.length"
             type="warning"
+            variant="tonal"
+            class="mb-4"
+          >
+            <div class="font-weight-medium mb-1">Verificaciones de IA (revisar antes de confirmar):</div>
+            <ul class="pl-4 mb-0">
+              <li v-for="(warn, idx) in aiWarnings" :key="`ai-${idx}`">{{ warn }}</li>
+            </ul>
+          </VAlert>
+
+          <VAlert
+            v-if="warnings.length"
+            type="info"
             variant="tonal"
             class="mb-4"
           >
@@ -538,219 +767,245 @@ watch(dialogOpen, open => {
             </ul>
           </VAlert>
 
-          <VExpansionPanels
-            v-model="expandedPanels"
-            multiple
-            variant="accordion"
-            class="mb-4"
-          >
-            <VExpansionPanel
-              v-for="(invoice, invIdx) in invoices"
-              :key="invoice.invoice_key"
-              :value="invIdx"
-            >
-              <VExpansionPanelTitle>
-                <div class="d-flex flex-wrap align-center gap-3 w-100 pr-4">
-                  <span class="font-weight-bold">Factura #{{ invoice.invoice_number }}</span>
-                  <VChip size="small" color="secondary" variant="tonal">
-                    {{ invoice.created_invoice_date }}
-                  </VChip>
-                  <VChip size="small" color="info" variant="tonal">
-                    Pago: {{ invoice.payment_date }}
-                  </VChip>
-                  <VChip size="small" color="primary" variant="tonal">
-                    Bs {{ formatAmount(invoice.total_amount) }} (Ref: ${{ formatAmount(invoice.total_usd) }})
-                  </VChip>
-                  <VChip
-                    v-if="invoice.is_duplicate"
-                    size="small"
-                    color="error"
-                    variant="flat"
-                  >
-                    Ya existe en BD
-                  </VChip>
-                  <VChip
-                    v-else-if="!invoice.supplier_id"
-                    size="small"
-                    color="warning"
-                    variant="flat"
-                  >
-                    Falta proveedor
-                  </VChip>
-                </div>
-              </VExpansionPanelTitle>
+          <VRow>
+            <VCol cols="12" :lg="activePreviewUrl ? 8 : 12">
+              <VExpansionPanels
+                v-model="expandedPanels"
+                multiple
+                variant="accordion"
+                class="mb-4"
+              >
+                <VExpansionPanel
+                  v-for="(invoice, invIdx) in invoices"
+                  :key="invoice.invoice_key"
+                  :value="invIdx"
+                >
+                  <VExpansionPanelTitle>
+                    <div class="d-flex flex-wrap align-center gap-3 w-100 pr-4">
+                      <span class="font-weight-bold">Factura #{{ invoice.invoice_number }}</span>
+                      <VChip size="small" color="secondary" variant="tonal">
+                        {{ invoice.created_invoice_date }}
+                      </VChip>
+                      <VChip size="small" color="info" variant="tonal">
+                        Pago: {{ invoice.payment_date }}
+                      </VChip>
+                      <VChip size="small" color="primary" variant="tonal">
+                        {{ currencySymbol(invoice.currency) }} {{ formatAmount(invoice.total_amount) }}
+                        <template v-if="invoice.currency !== 'USD'"> (Ref: ${{ formatAmount(invoice.total_usd) }})</template>
+                      </VChip>
+                      <VBtn
+                        v-if="invoice.preview_url"
+                        size="x-small"
+                        variant="tonal"
+                        color="primary"
+                        prepend-icon="tabler-eye"
+                        :loading="isLoadingPreview"
+                        @click.stop="openDocumentPreview(invoice)"
+                      >
+                        Ver documento
+                      </VBtn>
+                      <VChip
+                        v-if="invoice.is_duplicate"
+                        size="small"
+                        color="error"
+                        variant="flat"
+                      >
+                        Ya existe en BD
+                      </VChip>
+                      <VChip
+                        v-else-if="!invoice.supplier_id"
+                        size="small"
+                        color="warning"
+                        variant="flat"
+                      >
+                        Falta proveedor
+                      </VChip>
+                    </div>
+                  </VExpansionPanelTitle>
 
-              <VExpansionPanelText>
-                <VRow class="mb-3 pt-2">
-                  <VCol cols="12" md="4">
-                    <VAutocomplete
-                      v-model="invoice.supplier_id"
-                      :items="suppliers"
-                      item-title="label"
-                      item-value="id"
-                      label="Proveedor"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                    />
-                  </VCol>
-                  <VCol cols="6" md="2">
-                    <VTextField
-                      v-model="invoice.control_number"
-                      label="Nº Control"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                    />
-                  </VCol>
-                  <VCol cols="6" md="2">
-                    <VTextField
-                      v-model="invoice.created_invoice_date"
-                      type="date"
-                      label="Fecha emisión"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                    />
-                  </VCol>
-                  <VCol cols="6" md="2">
-                    <VTextField
-                      v-model="invoice.payment_date"
-                      type="date"
-                      label="Fecha pago (+1 mes)"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                      @update:model-value="invoice.exp_date = invoice.payment_date"
-                    />
-                  </VCol>
-                  <VCol cols="6" md="2">
-                    <VTextField
-                      v-model.number="invoice.exchange_rate"
-                      type="number"
-                      step="0.0001"
-                      label="Tasa BCV (Bs/$)"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                    />
-                  </VCol>
-                </VRow>
-
-                <VTable density="compact">
-                  <thead>
-                    <tr>
-                      <th>Producto en factura</th>
-                      <th class="text-right">Cant</th>
-                      <th class="text-right">Costo Bs</th>
-                      <th>Estado</th>
-                      <th>Escanear código de barra</th>
-                      <th>Enlazar a inventario / Crear nuevo</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="item in invoice.items" :key="item.row_key">
-                      <td>
-                        <div class="font-weight-medium">{{ item.description }}</div>
-                        <div class="text-caption text-medium-emphasis">
-                          Cód: {{ item.supplier_code || 'N/A' }} | Lote: {{ item.lot_number || 'N/A' }} | Venc: {{ item.expiration_date || 'N/A' }}
-                        </div>
-                      </td>
-                      <td class="text-right">{{ item.quantity }}</td>
-                      <td class="text-right">
-                        <div>Bs {{ formatAmount(item.unit_cost_bs) }}</div>
-                        <div class="text-caption text-medium-emphasis">${{ formatAmount(item.unit_cost_usd_ref) }}</div>
-                      </td>
-                      <td>
-                        <VChip
-                          size="small"
-                          :color="getItemStatusChip(item).color"
-                          variant="tonal"
-                        >
-                          {{ getItemStatusChip(item).text }}
-                        </VChip>
-                      </td>
-                      <td>
-                        <VTextField
-                          :ref="el => setBarcodeInputRef(item.row_key, el)"
-                          v-model="scanInputs[item.row_key]"
-                          placeholder="Escanear + Enter"
+                  <VExpansionPanelText>
+                    <VRow class="mb-3 pt-2">
+                      <VCol cols="12" md="4">
+                        <VAutocomplete
+                          v-model="invoice.supplier_id"
+                          :items="suppliers"
+                          item-title="label"
+                          item-value="id"
+                          label="Proveedor"
                           variant="outlined"
                           density="compact"
                           hide-details
-                          :loading="scanningRowKey === item.row_key"
-                          @keydown.enter.prevent="scanBarcodeForRow(item)"
-                        >
-                          <template #append-inner>
-                            <VBtn
-                              icon="tabler-barcode"
-                              size="x-small"
-                              variant="text"
-                              @click="scanBarcodeForRow(item)"
-                            />
-                          </template>
-                        </VTextField>
-                      </td>
-                      <td>
-                        <div class="d-flex flex-column gap-2 py-1">
-                          <div class="d-flex align-center gap-2">
-                            <VBtnToggle
-                              v-model="item.mode"
-                              mandatory
-                              density="compact"
-                              color="primary"
-                              variant="outlined"
+                        />
+                      </VCol>
+                      <VCol cols="6" md="2">
+                        <VTextField
+                          v-model="invoice.control_number"
+                          label="Nº Control"
+                          variant="outlined"
+                          density="compact"
+                          hide-details
+                        />
+                      </VCol>
+                      <VCol cols="6" md="2">
+                        <VTextField
+                          v-model="invoice.created_invoice_date"
+                          type="date"
+                          label="Fecha emisión"
+                          variant="outlined"
+                          density="compact"
+                          hide-details
+                        />
+                      </VCol>
+                      <VCol cols="6" md="2">
+                        <VTextField
+                          v-model="invoice.payment_date"
+                          type="date"
+                          label="Fecha pago (+1 mes)"
+                          variant="outlined"
+                          density="compact"
+                          hide-details
+                          @update:model-value="invoice.exp_date = invoice.payment_date"
+                        />
+                      </VCol>
+                      <VCol cols="6" md="2">
+                        <VTextField
+                          v-model.number="invoice.exchange_rate"
+                          type="number"
+                          step="0.0001"
+                          :label="invoice.currency === 'USD' ? 'Tasa (USD=1)' : `Tasa (${currencySymbol(invoice.currency)}/$)`"
+                          :disabled="invoice.currency === 'USD'"
+                          variant="outlined"
+                          density="compact"
+                          hide-details
+                        />
+                      </VCol>
+                    </VRow>
+
+                    <VTable density="compact">
+                      <thead>
+                        <tr>
+                          <th>Producto en factura</th>
+                          <th class="text-right">Cant</th>
+                          <th class="text-right">Costo {{ currencySymbol(invoice.currency) }}</th>
+                          <th>Estado</th>
+                          <th>Escanear código de barra</th>
+                          <th>Enlazar a inventario / Crear nuevo</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="item in invoice.items" :key="item.row_key">
+                          <td>
+                            <div class="font-weight-medium">{{ item.description }}</div>
+                            <div class="text-caption text-medium-emphasis">
+                              Cód: {{ item.supplier_code || 'N/A' }} | Lote: {{ item.lot_number || 'N/A' }} | Venc: {{ item.expiration_date || 'N/A' }}
+                            </div>
+                          </td>
+                          <td class="text-right">{{ item.quantity }}</td>
+                          <td class="text-right">
+                            <div>{{ currencySymbol(invoice.currency) }} {{ formatAmount(item.unit_cost_bs) }}</div>
+                            <div v-if="invoice.currency !== 'USD'" class="text-caption text-medium-emphasis">${{ formatAmount(item.unit_cost_usd_ref) }}</div>
+                          </td>
+                          <td>
+                            <VChip
+                              size="small"
+                              :color="getItemStatusChip(item).color"
+                              variant="tonal"
                             >
-                              <VBtn value="link" size="x-small">Inventario</VBtn>
-                              <VBtn value="create" size="x-small">Crear nuevo</VBtn>
-                            </VBtnToggle>
-                          </div>
+                              {{ getItemStatusChip(item).text }}
+                            </VChip>
+                          </td>
+                          <td>
+                            <VTextField
+                              :ref="el => setBarcodeInputRef(item.row_key, el)"
+                              v-model="scanInputs[item.row_key]"
+                              placeholder="Escanear + Enter"
+                              variant="outlined"
+                              density="compact"
+                              hide-details
+                              :loading="scanningRowKey === item.row_key"
+                              @keydown.enter.prevent="scanBarcodeForRow(item)"
+                            >
+                              <template #append-inner>
+                                <VBtn
+                                  icon="tabler-barcode"
+                                  size="x-small"
+                                  variant="text"
+                                  @click="scanBarcodeForRow(item)"
+                                />
+                              </template>
+                            </VTextField>
+                          </td>
+                          <td>
+                            <div class="d-flex flex-column gap-2 py-1">
+                              <div class="d-flex align-center gap-2">
+                                <VBtnToggle
+                                  v-model="item.mode"
+                                  mandatory
+                                  density="compact"
+                                  color="primary"
+                                  variant="outlined"
+                                >
+                                  <VBtn value="link" size="x-small">Inventario</VBtn>
+                                  <VBtn value="create" size="x-small">Crear nuevo</VBtn>
+                                </VBtnToggle>
+                              </div>
 
-                          <VAutocomplete
-                            v-if="item.mode === 'link'"
-                            :model-value="item.product_id"
-                            :items="getRowProductOptions(item)"
-                            item-title="label"
-                            item-value="id"
-                            placeholder="Buscar en tu inventario..."
-                            variant="outlined"
-                            density="compact"
-                            clearable
-                            hide-details
-                            no-filter
-                            :loading="searchingRowKey === item.row_key"
-                            @update:search="val => onSearchProducts(item.row_key, val)"
-                            @update:model-value="val => onSelectProduct(item, val)"
-                          />
-
-                          <VRow v-else dense>
-                            <VCol cols="5">
-                              <VTextField
-                                v-model="item.new_barcode"
-                                label="Código de barras *"
+                              <VAutocomplete
+                                v-if="item.mode === 'link'"
+                                :model-value="item.product_id"
+                                :items="getRowProductOptions(item)"
+                                item-title="label"
+                                item-value="id"
+                                placeholder="Buscar en tu inventario..."
                                 variant="outlined"
                                 density="compact"
+                                clearable
                                 hide-details
+                                no-filter
+                                :loading="searchingRowKey === item.row_key"
+                                @update:search="val => onSearchProducts(item.row_key, val)"
+                                @update:model-value="val => onSelectProduct(item, val)"
                               />
-                            </VCol>
-                            <VCol cols="7">
-                              <VTextField
-                                v-model="item.new_name"
-                                label="Nombre del producto *"
-                                variant="outlined"
-                                density="compact"
-                                hide-details
-                              />
-                            </VCol>
-                          </VRow>
-                        </div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </VTable>
-              </VExpansionPanelText>
-            </VExpansionPanel>
-          </VExpansionPanels>
+
+                              <VRow v-else dense>
+                                <VCol cols="5">
+                                  <VTextField
+                                    v-model="item.new_barcode"
+                                    label="Código de barras *"
+                                    variant="outlined"
+                                    density="compact"
+                                    hide-details
+                                  />
+                                </VCol>
+                                <VCol cols="7">
+                                  <VTextField
+                                    v-model="item.new_name"
+                                    label="Nombre del producto *"
+                                    variant="outlined"
+                                    density="compact"
+                                    hide-details
+                                  />
+                                </VCol>
+                              </VRow>
+                            </div>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </VTable>
+                  </VExpansionPanelText>
+                </VExpansionPanel>
+              </VExpansionPanels>
+            </VCol>
+
+            <VCol v-if="activePreviewUrl" cols="12" lg="4">
+              <InvoicePdfSidePanel
+                :preview-image-url="activePreviewUrl"
+                :mime-type="activePreviewMime"
+                @open-modal="isFullscreenPreviewOpen = true"
+                @close="activePreviewUrl = ''; activePreviewMime = ''"
+              />
+            </VCol>
+          </VRow>
 
           <VCard variant="outlined" class="mb-4">
             <VCardText class="d-flex flex-wrap align-center justify-space-between gap-4">
@@ -776,7 +1031,7 @@ watch(dialogOpen, open => {
                 :disabled="!canExecute"
                 @click="executeImport"
               >
-                {{ options.dry_run ? 'Simular importación' : 'Importar facturas en Bs' }}
+                {{ options.dry_run ? 'Simular importación' : 'Importar facturas' }}
               </VBtn>
             </VCardText>
 
@@ -796,7 +1051,11 @@ watch(dialogOpen, open => {
           <VCardText class="text-center py-8 text-medium-emphasis">
             <VIcon icon="tabler-file-invoice" size="42" class="mb-2" />
             <div class="text-subtitle-1 font-weight-medium">Sin archivo de facturas cargado</div>
-            <div class="text-body-2">Selecciona el JSON de facturas para previsualizar, escanear códigos y enlazar productos.</div>
+            <div class="text-body-2">
+              {{ inputMode === 'document'
+                ? 'Sube una foto o PDF de la factura para extraer automáticamente sus datos y renglones con IA.'
+                : 'Selecciona el JSON de facturas para previsualizar, escanear códigos y enlazar productos.' }}
+            </div>
           </VCardText>
         </VCard>
 
@@ -825,5 +1084,10 @@ watch(dialogOpen, open => {
         </VCard>
       </VCardText>
     </VCard>
+
+    <InvoicePhotoPreviewDialog
+      v-model="isFullscreenPreviewOpen"
+      :preview-image-url="activePreviewUrl"
+    />
   </VDialog>
 </template>
