@@ -133,13 +133,42 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
         ];
     }
 
-    public function getCities(?int $sellerId = null): Collection
+    public function getCities(?int $sellerId = null, array $states = []): Collection
     {
         $query = SaasLead::query()
             ->whereNotNull('city_key')
             ->selectRaw('city_key, MIN(city) as city, COUNT(*) as aggregate')
             ->groupBy('city_key')
             ->orderBy('city');
+
+        if ($sellerId !== null) {
+            $query->where('seller_id', $sellerId);
+        }
+
+        $cleanStates = array_values(array_filter($states, static fn ($v) => $v !== '' && $v !== 'all'));
+        if ($cleanStates !== []) {
+            if (in_array('__none__', $cleanStates, true)) {
+                $cleanStates = array_values(array_diff($cleanStates, ['__none__']));
+                $query->where(static function (Builder $sub) use ($cleanStates): void {
+                    $sub->whereNull('state_name')->orWhere('state_name', '');
+                    if ($cleanStates !== []) {
+                        $sub->orWhereIn('state_name', $cleanStates);
+                    }
+                });
+            } else {
+                $query->whereIn('state_name', $cleanStates);
+            }
+        }
+
+        return $query->get();
+    }
+
+    public function getStates(?int $sellerId = null): Collection
+    {
+        $query = SaasLead::query()
+            ->selectRaw("COALESCE(NULLIF(TRIM(state_name), ''), '__none__') as state_key, COUNT(*) as aggregate")
+            ->groupBy('state_key')
+            ->orderBy('state_key');
 
         if ($sellerId !== null) {
             $query->where('seller_id', $sellerId);

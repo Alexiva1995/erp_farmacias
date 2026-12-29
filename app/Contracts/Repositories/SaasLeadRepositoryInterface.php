@@ -34,8 +34,15 @@ interface SaasLeadRepositoryInterface
 
     /**
      * Ciudades distintas (clave normalizada, nombre y conteo) para el filtro dinámico.
+     *
+     * @param array<int, string> $states
      */
-    public function getCities(?int $sellerId = null): Collection;
+    public function getCities(?int $sellerId = null, array $states = []): Collection;
+
+    /**
+     * Estados geográficos distintos con su conteo de leads.
+     */
+    public function getStates(?int $sellerId = null): Collection;
 
     /**
      * Buscar un potencial cliente por su identificador externo de importación.

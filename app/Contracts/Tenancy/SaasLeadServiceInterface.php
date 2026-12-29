@@ -54,9 +54,17 @@ interface SaasLeadServiceInterface
     /**
      * Ciudades distintas con conteo para el filtro del Centro de Leads.
      *
+     * @param array<int, string> $states
      * @return array<int, array{key: string, city: string, count: int}>
      */
-    public function cities(?int $sellerId = null): array;
+    public function cities(?int $sellerId = null, array $states = []): array;
+
+    /**
+     * Estados geográficos distintos con conteo de leads.
+     *
+     * @return array<int, array{key: string, state: string, count: int}>
+     */
+    public function states(?int $sellerId = null): array;
 
     /**
      * Registrar una nota de seguimiento en el historial del lead.

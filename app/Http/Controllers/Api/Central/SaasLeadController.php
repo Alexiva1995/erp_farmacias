@@ -54,7 +54,7 @@ class SaasLeadController extends Controller
     }
 
     /**
-     * Ciudades distintas (generadas desde los datos) para el filtro dinámico.
+     * Ciudades y estados distintos (generados desde los datos) para los filtros dinámicos.
      */
     public function cities(Request $request): JsonResponse
     {
@@ -62,8 +62,12 @@ class SaasLeadController extends Controller
         $sellerId = isset($filters['seller_id']) && $filters['seller_id'] !== 'all' && $filters['seller_id'] !== ''
             ? (int) $filters['seller_id']
             : null;
+        $states = (array) ($filters['states'] ?? []);
 
-        return response()->json(['data' => $this->leadService->cities($sellerId)]);
+        return response()->json([
+            'data' => $this->leadService->cities($sellerId, $states),
+            'states' => $this->leadService->states($sellerId),
+        ]);
     }
 
     /**

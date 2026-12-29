@@ -38,14 +38,27 @@ class SaasLeadService implements SaasLeadServiceInterface
         return $this->repository->getForExport($filters);
     }
 
-    public function cities(?int $sellerId = null): array
+    public function cities(?int $sellerId = null, array $states = []): array
     {
-        return $this->repository->getCities($sellerId)
+        return $this->repository->getCities($sellerId, $states)
             ->map(static fn ($row): array => [
                 'key' => (string) $row->city_key,
                 'city' => (string) $row->city,
                 'count' => (int) $row->aggregate,
             ])
+            ->values()
+            ->all();
+    }
+
+    public function states(?int $sellerId = null): array
+    {
+        return $this->repository->getStates($sellerId)
+            ->map(static fn ($row): array => [
+                'key' => (string) $row->state_key,
+                'state' => $row->state_key === '__none__' ? 'Sin estado' : (string) $row->state_key,
+                'count' => (int) $row->aggregate,
+            ])
+            ->sortBy(static fn (array $row): string => $row['key'] === '__none__' ? 'zzzz' : mb_strtolower($row['state']))
             ->values()
             ->all();
     }

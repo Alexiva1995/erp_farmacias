@@ -68,6 +68,7 @@ const sortBy = ref([...DEFAULT_SORT])
 const itemsPerPageOptions = [10, 25, 50, 100]
 
 const cities = ref([])
+const statesList = ref([])
 
 const metrics = reactive({
   total: 0,
@@ -92,10 +93,19 @@ const updatingRowId = ref(null)
 
 let searchDebounceTimer = null
 
-const stateFilterItems = computed(() => [
-  ...VENEZUELA_STATES.map(name => ({ title: name, value: name })),
-  { title: 'Sin estado', value: '__none__' },
-])
+const stateFilterItems = computed(() => {
+  if (statesList.value.length > 0) {
+    return statesList.value.map(row => ({
+      title: `${row.state} (${row.count})`,
+      value: row.key,
+    }))
+  }
+
+  return [
+    ...VENEZUELA_STATES.map(name => ({ title: name, value: name })),
+    { title: 'Sin estado', value: '__none__' },
+  ]
+})
 
 const cityItems = computed(() => [
   ...cities.value.map(row => ({ title: `${row.city} (${row.count})`, value: row.key })),
@@ -141,9 +151,16 @@ const buildParams = () => ({
 
 const fetchCities = async () => {
   try {
-    const response = await axios.get('/central/saas/leads/cities')
+    const response = await axios.get('/central/saas/leads/cities', {
+      params: {
+        states: stateFilter.value,
+      },
+    })
 
     cities.value = response.data?.data || []
+    if (Array.isArray(response.data?.states)) {
+      statesList.value = response.data.states
+    }
   } catch {
     cities.value = []
   }
@@ -188,6 +205,19 @@ watch(searchInput, value => {
     page.value = 1
     fetchLeads()
   }, 350)
+})
+
+watch(stateFilter, async () => {
+  await fetchCities()
+
+  // Descartar ciudades seleccionadas que no pertenezcan al estado elegido
+  if (cityFilter.value.length > 0) {
+    const allowed = new Set([...cities.value.map(row => row.key), '__none__'])
+    const filtered = cityFilter.value.filter(key => allowed.has(key))
+    if (filtered.length !== cityFilter.value.length) {
+      cityFilter.value = filtered
+    }
+  }
 })
 
 watch([stateFilter, cityFilter, statusFilter, priorityFilter], () => {
