@@ -52,6 +52,18 @@ interface SaasLeadServiceInterface
     public function delete(int $id): bool;
 
     /**
+     * Ciudades distintas con conteo para el filtro del Centro de Leads.
+     *
+     * @return array<int, array{key: string, city: string, count: int}>
+     */
+    public function cities(?int $sellerId = null): array;
+
+    /**
+     * Registrar una nota de seguimiento en el historial del lead.
+     */
+    public function addNote(int $id, string $body, string $authorName): SaasLead;
+
+    /**
      * Importar masivamente potenciales clientes desde un arreglo JSON.
      *
      * @param array<int, array<string, mixed>> $items
@@ -60,7 +72,7 @@ interface SaasLeadServiceInterface
     public function importFromJson(
         array $items,
         string $defaultChannel = 'whatsapp',
-        string $defaultStatus = 'contacted',
+        string $defaultStatus = 'sin_contactar',
         bool $updateExisting = false
     ): array;
 }

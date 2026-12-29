@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\SaasLeadChannelEnum;
+use App\Enums\SaasLeadPriorityEnum;
 use App\Enums\SaasLeadStatusEnum;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,29 +19,51 @@ class SaasLead extends Model
     protected $table = 'saas_leads';
 
     protected $fillable = [
+        'external_id',
         'pharmacy_name',
         'owner_name',
+        'legal_representative',
         'phone',
         'phone_normalized',
+        'phone_secondary',
+        'whatsapp',
+        'email',
+        'rif',
+        'business_type',
+        'category',
+        'chain',
+        'state_name',
+        'city',
+        'city_key',
+        'zone',
+        'region',
+        'address',
+        'google_maps_url',
         'channel',
         'status',
+        'priority',
         'next_follow_up_at',
+        'last_contact_at',
         'seller_id',
         'converted_tenant_id',
         'notes',
+        'extra',
+        'source',
         'current_system',
         'main_pain_point',
         'main_objection',
         'demo_scheduled_at',
-        'source',
     ];
 
     protected $casts = [
         'channel' => SaasLeadChannelEnum::class,
         'status' => SaasLeadStatusEnum::class,
+        'priority' => SaasLeadPriorityEnum::class,
         'next_follow_up_at' => 'date:Y-m-d',
+        'last_contact_at' => 'datetime',
         'demo_scheduled_at' => 'datetime',
         'seller_id' => 'integer',
+        'extra' => 'array',
     ];
 
     /**

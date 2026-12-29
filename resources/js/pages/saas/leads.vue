@@ -6,8 +6,7 @@ import { useBrandingStore } from '@/stores/useBrandingStore'
 import { useAuthStore } from '@/stores/auth'
 import SaasLeadFormDialog from '@/components/saas/SaasLeadFormDialog.vue'
 import SaasLeadImportDialog from '@/components/saas/SaasLeadImportDialog.vue'
-import SaasSalesScriptsDialog from '@/components/saas/SaasSalesScriptsDialog.vue'
-import SaasWhatsAppScriptMenu from '@/components/saas/SaasWhatsAppScriptMenu.vue'
+import SaasLeadDetailDrawer from '@/components/saas/SaasLeadDetailDrawer.vue'
 
 definePage({
   meta: {
@@ -28,31 +27,33 @@ const channelOptions = [
 ]
 
 const statusOptions = [
-  { title: 'Contactado', value: 'contacted' },
-  { title: 'Demo', value: 'demo' },
-  { title: 'Instalado', value: 'installed' },
-  { title: 'Pagando', value: 'paying' },
+  { title: 'Sin contactar', value: 'sin_contactar', color: 'default' },
+  { title: 'Contactado', value: 'contactado', color: 'secondary' },
+  { title: 'En seguimiento', value: 'en_seguimiento', color: 'warning' },
+  { title: 'Demo agendada', value: 'demo_agendada', color: 'info' },
+  { title: 'Cliente', value: 'cliente', color: 'success' },
+  { title: 'Descartado', value: 'descartado', color: 'error' },
 ]
 
-const channelFilterItems = computed(() => [{ title: 'Todos los canales', value: 'all' }, ...channelOptions])
-const statusFilterItems = computed(() => [{ title: 'Todos los estados', value: 'all' }, ...statusOptions])
-
-const followUpFilterItems = [
-  { title: 'Todos', value: 'all' },
-  { title: 'Pendientes / vencidos', value: 'due' },
-  { title: 'Programados', value: 'scheduled' },
-  { title: 'Sin fecha', value: 'missing' },
+const priorityOptions = [
+  { title: 'Alta', value: 'alta', color: 'error' },
+  { title: 'Media', value: 'media', color: 'warning' },
+  { title: 'Baja', value: 'baja', color: 'secondary' },
 ]
+
+const priorityFilterItems = [{ title: 'Todas las prioridades', value: 'all' }, ...priorityOptions]
 
 const headers = [
-  { title: 'Farmacia', key: 'pharmacy_name', sortable: true },
-  { title: 'Dueño', key: 'owner_name', sortable: true },
-  { title: 'Teléfono', key: 'phone', sortable: true },
-  { title: 'Canal', key: 'channel', sortable: true },
+  { title: 'Negocio', key: 'pharmacy_name', sortable: true },
+  { title: 'Contacto', key: 'owner_name', sortable: true },
+  { title: 'Ciudad', key: 'city', sortable: true },
+  { title: 'Prioridad', key: 'priority', sortable: true },
   { title: 'Estado', key: 'status', sortable: true },
-  { title: 'Próximo seguimiento', key: 'next_follow_up_at', sortable: true },
+  { title: 'Último contacto', key: 'last_contact_at', sortable: true },
   { title: 'Acciones', key: 'actions', sortable: false, align: 'end' },
 ]
+
+const DEFAULT_SORT = [{ key: 'city', order: 'asc' }]
 
 const isLoading = ref(false)
 const isExporting = ref(false)
@@ -61,52 +62,79 @@ const leads = ref([])
 const totalItems = ref(0)
 const page = ref(1)
 const perPage = ref(25)
-const sortBy = ref([{ key: 'created_at', order: 'desc' }])
+const sortBy = ref([...DEFAULT_SORT])
 const itemsPerPageOptions = [10, 25, 50, 100]
+
+const cities = ref([])
 
 const metrics = reactive({
   total: 0,
-  contacted: 0,
-  demo: 0,
-  installed: 0,
-  paying: 0,
-  follow_up_due: 0,
+  sin_contactar: 0,
+  contactado: 0,
+  en_seguimiento: 0,
 })
 
 const searchInput = ref('')
 const debouncedSearch = ref('')
-const channelFilter = ref('all')
-const statusFilter = ref('all')
-const followUpFilter = ref('all')
+const cityFilter = ref([])
+const statusFilter = ref([])
+const priorityFilter = ref('all')
 
 const isFormDialogOpen = ref(false)
 const isImportDialogOpen = ref(false)
-const isScriptsDialogOpen = ref(false)
-const salesScripts = ref([])
+const isDrawerOpen = ref(false)
 const editingLead = ref(null)
+const selectedLead = ref(null)
 const updatingRowId = ref(null)
 
 let searchDebounceTimer = null
 
+const cityItems = computed(() => [
+  ...cities.value.map(row => ({ title: `${row.city} (${row.count})`, value: row.key })),
+  { title: 'Sin ciudad', value: '__none__' },
+])
+const cityNames = computed(() => cities.value.map(row => row.city))
+
+const hasActiveFilters = computed(() =>
+  Boolean(debouncedSearch.value)
+  || cityFilter.value.length > 0
+  || statusFilter.value.length > 0
+  || priorityFilter.value !== 'all',
+)
+
 const kpiCards = computed(() => [
-  { label: 'Total prospectos', value: metrics.total, icon: 'tabler-users', color: 'primary' },
-  { label: 'Contactados', value: metrics.contacted, icon: 'tabler-message-circle', color: 'secondary' },
-  { label: 'En demo', value: metrics.demo, icon: 'tabler-presentation', color: 'info' },
-  { label: 'Instalados', value: metrics.installed, icon: 'tabler-building-store', color: 'warning' },
-  { label: 'Pagando', value: metrics.paying, icon: 'tabler-circle-check', color: 'success' },
-  { label: 'Seguimiento hoy / venc.', value: metrics.follow_up_due, icon: 'tabler-calendar-exclamation', color: 'error' },
+  { label: 'Total de leads', value: metrics.total, icon: 'tabler-users', color: 'primary', status: null },
+  { label: 'Sin contactar', value: metrics.sin_contactar, icon: 'tabler-phone-off', color: 'default', status: 'sin_contactar' },
+  { label: 'Contactados', value: metrics.contactado, icon: 'tabler-message-circle', color: 'secondary', status: 'contactado' },
+  { label: 'En seguimiento', value: metrics.en_seguimiento, icon: 'tabler-clock-check', color: 'warning', status: 'en_seguimiento' },
 ])
 
-const getWhatsAppUrl = phone => {
-  const digits = String(phone || '').replace(/\D+/g, '')
-  if (!digits) return null
+const formatLastContact = value => {
+  if (!value) return 'Nunca'
 
-  return `https://wa.me/${digits}`
+  return new Date(value).toLocaleDateString('es-VE', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+const buildParams = () => ({
+  search: debouncedSearch.value,
+  cities: cityFilter.value,
+  statuses: statusFilter.value,
+  priority: priorityFilter.value,
+})
+
+const fetchCities = async () => {
+  try {
+    const response = await axios.get('/central/saas/leads/cities')
+
+    cities.value = response.data?.data || []
+  } catch {
+    cities.value = []
+  }
 }
 
 const fetchLeads = async () => {
   isLoading.value = true
-  const currentSort = sortBy.value?.[0] || { key: 'created_at', order: 'desc' }
+  const currentSort = sortBy.value?.[0] || DEFAULT_SORT[0]
 
   try {
     const response = await axios.get('/central/saas/leads', {
@@ -115,10 +143,7 @@ const fetchLeads = async () => {
         per_page: perPage.value,
         sort_by: currentSort.key,
         sort_dir: currentSort.order,
-        search: debouncedSearch.value,
-        channel: channelFilter.value,
-        status: statusFilter.value,
-        follow_up: followUpFilter.value,
+        ...buildParams(),
       },
     })
 
@@ -126,14 +151,13 @@ const fetchLeads = async () => {
     totalItems.value = response.data?.meta?.total || 0
 
     const m = response.data?.metrics || {}
+
     metrics.total = Number(m.total || 0)
-    metrics.contacted = Number(m.contacted || 0)
-    metrics.demo = Number(m.demo || 0)
-    metrics.installed = Number(m.installed || 0)
-    metrics.paying = Number(m.paying || 0)
-    metrics.follow_up_due = Number(m.follow_up_due || 0)
+    metrics.sin_contactar = Number(m.sin_contactar || 0)
+    metrics.contactado = Number(m.contactado || 0)
+    metrics.en_seguimiento = Number(m.en_seguimiento || 0)
   } catch (error) {
-    toast.error(error?.response?.data?.message || 'Error al cargar potenciales clientes.')
+    toast.error(error?.response?.data?.message || 'Error al cargar el Centro de Leads.')
   } finally {
     isLoading.value = false
     hasLoadedOnce.value = true
@@ -143,21 +167,34 @@ const fetchLeads = async () => {
 watch(searchInput, value => {
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
   searchDebounceTimer = setTimeout(() => {
-    debouncedSearch.value = value
+    debouncedSearch.value = value || ''
     page.value = 1
     fetchLeads()
   }, 350)
 })
 
-watch([channelFilter, statusFilter, followUpFilter], () => {
+watch([cityFilter, statusFilter, priorityFilter], () => {
   page.value = 1
   fetchLeads()
 })
 
+const clearFilters = () => {
+  searchInput.value = ''
+  debouncedSearch.value = ''
+  cityFilter.value = []
+  statusFilter.value = []
+  priorityFilter.value = 'all'
+}
+
+// Un clic en un KPI filtra por ese estado (el total limpia el filtro de estado)
+const applyKpiFilter = status => {
+  statusFilter.value = status ? [status] : []
+}
+
 const handleTableOptions = options => {
   page.value = options.page
   perPage.value = options.itemsPerPage
-  sortBy.value = options.sortBy?.length ? options.sortBy : [{ key: 'created_at', order: 'desc' }]
+  sortBy.value = options.sortBy?.length ? options.sortBy : [...DEFAULT_SORT]
   if (hasLoadedOnce.value) {
     fetchLeads()
   }
@@ -173,22 +210,34 @@ const openEditDialog = item => {
   isFormDialogOpen.value = true
 }
 
+const openDrawer = item => {
+  selectedLead.value = item
+  isDrawerOpen.value = true
+}
+
+const handleRowClick = (_event, { item }) => {
+  openDrawer(item)
+}
+
+// Reemplaza el lead en la tabla y en el panel lateral, y refresca los contadores
+const syncUpdatedLead = updated => {
+  if (!updated) return
+  const idx = leads.value.findIndex(row => row.id === updated.id)
+  if (idx !== -1) leads.value[idx] = updated
+  if (selectedLead.value?.id === updated.id) selectedLead.value = updated
+  fetchLeads()
+}
+
 const handleQuickUpdate = async (item, field, value) => {
+  if (item[field] === value) return
   updatingRowId.value = item.id
   try {
     const response = await axios.patch(`/central/saas/leads/${item.id}/quick-update`, {
       [field]: value || null,
     })
 
-    const updated = response.data?.data
-    if (updated) {
-      const idx = leads.value.findIndex(row => row.id === item.id)
-      if (idx !== -1) {
-        leads.value[idx] = updated
-      }
-    }
     toast.success('Actualizado.')
-    fetchLeads()
+    syncUpdatedLead(response.data?.data)
   } catch (error) {
     toast.error(error?.response?.data?.message || 'No se pudo actualizar el registro.')
   } finally {
@@ -196,10 +245,25 @@ const handleQuickUpdate = async (item, field, value) => {
   }
 }
 
+const handleFormSaved = () => {
+  fetchLeads()
+  fetchCities()
+  if (selectedLead.value) {
+    // Mantiene el panel lateral sincronizado tras editar
+    const idx = leads.value.findIndex(row => row.id === selectedLead.value.id)
+    if (idx !== -1) selectedLead.value = leads.value[idx]
+  }
+}
+
+const handleEditFromDrawer = lead => {
+  isDrawerOpen.value = false
+  openEditDialog(lead)
+}
+
 const handleDelete = async item => {
   const label = item.pharmacy_name || item.owner_name || item.phone || `#${item.id}`
   const confirmed = await confirmDialog({
-    title: 'Eliminar potencial cliente',
+    title: 'Eliminar lead',
     text: `¿Seguro que deseas eliminar "${label}"?`,
     confirmButtonText: 'Eliminar',
   })
@@ -208,8 +272,9 @@ const handleDelete = async item => {
 
   try {
     await axios.delete(`/central/saas/leads/${item.id}`)
-    toast.success('Potencial cliente eliminado.')
+    toast.success('Lead eliminado.')
     fetchLeads()
+    fetchCities()
   } catch (error) {
     toast.error(error?.response?.data?.message || 'No se pudo eliminar el registro.')
   }
@@ -219,20 +284,15 @@ const handleExport = async format => {
   isExporting.value = true
   try {
     const response = await axios.get('/central/saas/leads/export', {
-      params: {
-        format,
-        search: debouncedSearch.value,
-        channel: channelFilter.value,
-        status: statusFilter.value,
-        follow_up: followUpFilter.value,
-      },
+      params: { format, ...buildParams() },
       responseType: 'blob',
     })
 
     const url = window.URL.createObjectURL(new Blob([response.data]))
     const link = document.createElement('a')
+
     link.href = url
-    link.setAttribute('download', `potenciales_clientes.${format}`)
+    link.setAttribute('download', `centro_de_leads.${format}`)
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -248,22 +308,12 @@ const handleExport = async format => {
 const handleImported = () => {
   page.value = 1
   fetchLeads()
-}
-
-const fetchSalesScripts = async () => {
-  try {
-    const response = await axios.get('/central/saas/sales-scripts', {
-      params: { only_active: 1 },
-    })
-    salesScripts.value = response.data?.data || []
-  } catch {
-    salesScripts.value = []
-  }
+  fetchCities()
 }
 
 onMounted(() => {
   fetchLeads()
-  fetchSalesScripts()
+  fetchCities()
 })
 
 onUnmounted(() => {
@@ -279,10 +329,10 @@ onUnmounted(() => {
         md="6"
       >
         <h1 class="text-h4 font-weight-medium">
-          Potenciales Clientes
+          Centro de Leads
         </h1>
         <p class="text-body-2 text-medium-emphasis mb-0">
-          Control comercial de farmacias prospecto, canales de captación y próximo seguimiento.
+          Seguimiento comercial de potenciales clientes: filtra por ciudad y estado, contacta y registra avances.
         </p>
       </VCol>
 
@@ -320,15 +370,6 @@ onUnmounted(() => {
         <VBtn
           v-if="isAdmin"
           variant="outlined"
-          prepend-icon="tabler-brand-whatsapp"
-          @click="isScriptsDialogOpen = true"
-        >
-          Guiones
-        </VBtn>
-
-        <VBtn
-          v-if="isAdmin"
-          variant="outlined"
           prepend-icon="tabler-file-import"
           @click="isImportDialogOpen = true"
         >
@@ -359,16 +400,27 @@ onUnmounted(() => {
         v-for="card in kpiCards"
         :key="card.label"
         cols="6"
-        sm="4"
-        lg="2"
+        md="3"
       >
-        <VCard variant="outlined">
+        <VCard
+          variant="outlined"
+          class="cursor-pointer"
+          @click="applyKpiFilter(card.status)"
+        >
           <VCardText class="d-flex align-center justify-space-between pa-3">
             <div>
               <div class="text-caption text-medium-emphasis">
                 {{ card.label }}
               </div>
-              <div class="text-h5 font-weight-semibold">
+              <VSkeletonLoader
+                v-if="isLoading && !hasLoadedOnce"
+                type="heading"
+                width="60"
+              />
+              <div
+                v-else
+                class="text-h5 font-weight-semibold"
+              >
                 {{ card.value }}
               </div>
             </div>
@@ -389,11 +441,11 @@ onUnmounted(() => {
         <VRow>
           <VCol
             cols="12"
-            md="4"
+            md="3"
           >
             <VTextField
               v-model="searchInput"
-              label="Buscar farmacia, dueño o teléfono"
+              label="Buscar negocio, contacto, teléfono, RIF o notas"
               prepend-inner-icon="tabler-search"
               variant="outlined"
               density="compact"
@@ -404,32 +456,58 @@ onUnmounted(() => {
 
           <VCol
             cols="12"
-            sm="4"
+            sm="6"
             md="3"
           >
-            <VSelect
-              v-model="channelFilter"
-              :items="channelFilterItems"
+            <VAutocomplete
+              v-model="cityFilter"
+              :items="cityItems"
               item-title="title"
               item-value="value"
-              label="Canal"
+              label="Ciudad"
+              placeholder="Todas"
               variant="outlined"
               density="compact"
+              multiple
+              chips
+              closable-chips
+              clearable
               hide-details
             />
           </VCol>
 
           <VCol
             cols="12"
-            sm="4"
+            sm="6"
             md="3"
           >
             <VSelect
               v-model="statusFilter"
-              :items="statusFilterItems"
+              :items="statusOptions"
               item-title="title"
               item-value="value"
               label="Estado"
+              placeholder="Todos"
+              variant="outlined"
+              density="compact"
+              multiple
+              chips
+              closable-chips
+              clearable
+              hide-details
+            />
+          </VCol>
+
+          <VCol
+            cols="8"
+            md="2"
+          >
+            <VSelect
+              v-model="priorityFilter"
+              :items="priorityFilterItems"
+              item-title="title"
+              item-value="value"
+              label="Prioridad"
               variant="outlined"
               density="compact"
               hide-details
@@ -437,20 +515,17 @@ onUnmounted(() => {
           </VCol>
 
           <VCol
-            cols="12"
-            sm="4"
-            md="2"
+            cols="4"
+            md="1"
+            class="d-flex align-center"
           >
-            <VSelect
-              v-model="followUpFilter"
-              :items="followUpFilterItems"
-              item-title="title"
-              item-value="value"
-              label="Seguimiento"
-              variant="outlined"
-              density="compact"
-              hide-details
-            />
+            <VBtn
+              variant="text"
+              :disabled="!hasActiveFilters"
+              @click="clearFilters"
+            >
+              Limpiar
+            </VBtn>
           </VCol>
         </VRow>
       </VCardText>
@@ -467,83 +542,133 @@ onUnmounted(() => {
         :items-per-page-options="itemsPerPageOptions"
         :loading="isLoading"
         density="comfortable"
+        hover
         @update:options="handleTableOptions"
+        @click:row="handleRowClick"
       >
         <template #item.pharmacy_name="{ item }">
-          <span
-            v-if="item.pharmacy_name"
-            class="font-weight-medium"
+          <div
+            class="py-1"
+            style="cursor: pointer;"
           >
-            {{ item.pharmacy_name }}
-          </span>
-          <span
-            v-else
-            class="text-caption text-medium-emphasis"
-          >
-            Sin asignar
-          </span>
-        </template>
-
-        <template #item.owner_name="{ item }">
-          {{ item.owner_name || '—' }}
-        </template>
-
-        <template #item.phone="{ item }">
-          <div class="d-flex align-center ga-1">
-            <span>{{ item.phone || '—' }}</span>
-            <SaasWhatsAppScriptMenu
-              :lead="item"
-              :scripts="salesScripts"
-            />
+            <div
+              v-if="item.pharmacy_name"
+              class="font-weight-medium"
+            >
+              {{ item.pharmacy_name }}
+            </div>
+            <div
+              v-else
+              class="text-caption text-medium-emphasis"
+            >
+              Sin nombre de negocio
+            </div>
+            <div
+              v-if="item.rif"
+              class="text-caption text-medium-emphasis"
+            >
+              {{ item.rif }}
+            </div>
           </div>
         </template>
 
-        <template #item.channel="{ item }">
-          <VChip
-            :color="item.channel_color"
-            size="small"
-            variant="tonal"
-          >
-            {{ item.channel_label }}
-          </VChip>
+        <template #item.owner_name="{ item }">
+          <div>
+            <div>{{ item.owner_name || '—' }}</div>
+            <div class="text-caption text-medium-emphasis">
+              {{ item.phone || 'Sin teléfono' }}
+            </div>
+          </div>
+        </template>
+
+        <template #item.city="{ item }">
+          <div>
+            <div>{{ item.city || '—' }}</div>
+            <div class="text-caption text-medium-emphasis">
+              {{ item.state_name || '' }}
+            </div>
+          </div>
+        </template>
+
+        <template #item.priority="{ item }">
+          <VMenu>
+            <template #activator="{ props: menuProps }">
+              <VChip
+                v-bind="menuProps"
+                :color="item.priority_color"
+                size="small"
+                variant="tonal"
+                :disabled="updatingRowId === item.id"
+                @click.stop
+              >
+                {{ item.priority_label }}
+              </VChip>
+            </template>
+            <VList density="compact">
+              <VListItem
+                v-for="opt in priorityOptions"
+                :key="opt.value"
+                :title="opt.title"
+                :active="opt.value === item.priority"
+                @click.stop="handleQuickUpdate(item, 'priority', opt.value)"
+              />
+            </VList>
+          </VMenu>
         </template>
 
         <template #item.status="{ item }">
-          <VSelect
-            :model-value="item.status"
-            :items="statusOptions"
-            item-title="title"
-            item-value="value"
-            variant="outlined"
-            density="compact"
-            hide-details
-            :loading="updatingRowId === item.id"
-            :disabled="updatingRowId === item.id"
-            @update:model-value="val => handleQuickUpdate(item, 'status', val)"
-          />
+          <VMenu>
+            <template #activator="{ props: menuProps }">
+              <VChip
+                v-bind="menuProps"
+                :color="item.status_color"
+                size="small"
+                variant="tonal"
+                append-icon="tabler-chevron-down"
+                :disabled="updatingRowId === item.id"
+                @click.stop
+              >
+                {{ item.status_label }}
+              </VChip>
+            </template>
+            <VList density="compact">
+              <VListItem
+                v-for="opt in statusOptions"
+                :key="opt.value"
+                :title="opt.title"
+                :active="opt.value === item.status"
+                @click.stop="handleQuickUpdate(item, 'status', opt.value)"
+              />
+            </VList>
+          </VMenu>
         </template>
 
-        <template #item.next_follow_up_at="{ item }">
-          <VTextField
-            :model-value="item.next_follow_up_at || ''"
-            type="date"
-            variant="outlined"
-            density="compact"
-            hide-details
-            :color="item.is_follow_up_due ? 'error' : undefined"
-            :disabled="updatingRowId === item.id"
-            @update:model-value="val => handleQuickUpdate(item, 'next_follow_up_at', val)"
-          />
+        <template #item.last_contact_at="{ item }">
+          <span :class="item.last_contact_at ? '' : 'text-medium-emphasis'">
+            {{ formatLastContact(item.last_contact_at) }}
+          </span>
         </template>
 
         <template #item.actions="{ item }">
           <div class="d-flex justify-end ga-1">
             <VBtn
+              v-if="item.whatsapp_url"
+              icon="tabler-brand-whatsapp"
+              size="small"
+              color="success"
+              variant="text"
+              :href="item.whatsapp_url"
+              target="_blank"
+              rel="noopener"
+              title="Abrir en WhatsApp"
+              @click.stop
+            />
+            <VBtn
               icon="tabler-edit"
               variant="text"
               size="small"
               title="Editar"
-              @click="openEditDialog(item)"
+              @click.stop="openEditDialog(item)"
             />
             <VBtn
               v-if="isAdmin"
@@ -552,7 +677,7 @@ onUnmounted(() => {
               size="small"
               color="error"
               title="Eliminar"
-              @click="handleDelete(item)"
+              @click.stop="handleDelete(item)"
             />
           </div>
         </template>
@@ -565,39 +690,59 @@ onUnmounted(() => {
               class="text-medium-emphasis mb-2"
             />
             <p class="text-body-1 font-weight-medium mb-1">
-              Aún no hay potenciales clientes registrados
+              {{ hasActiveFilters ? 'Ningún lead coincide con los filtros' : 'Aún no hay leads registrados' }}
             </p>
             <p class="text-body-2 text-medium-emphasis mb-4">
-              Crea el primero manualmente o importa tu lista JSON desde WhatsApp.
+              {{ hasActiveFilters ? 'Prueba ajustando o limpiando los filtros.' : 'Crea el primero manualmente o importa tu lista JSON.' }}
             </p>
             <div class="d-flex justify-center ga-2">
               <VBtn
-                v-if="isAdmin"
+                v-if="hasActiveFilters"
                 variant="outlined"
-                prepend-icon="tabler-file-import"
-                @click="isImportDialogOpen = true"
+                @click="clearFilters"
               >
-                Importar JSON
+                Limpiar filtros
               </VBtn>
-              <VBtn
-                color="primary"
-                prepend-icon="tabler-plus"
-                @click="openCreateDialog"
-              >
-                Nuevo lead
-              </VBtn>
+              <template v-else>
+                <VBtn
+                  v-if="isAdmin"
+                  variant="outlined"
+                  prepend-icon="tabler-file-import"
+                  @click="isImportDialogOpen = true"
+                >
+                  Importar JSON
+                </VBtn>
+                <VBtn
+                  color="primary"
+                  prepend-icon="tabler-plus"
+                  @click="openCreateDialog"
+                >
+                  Nuevo lead
+                </VBtn>
+              </template>
             </div>
           </div>
         </template>
       </VDataTableServer>
     </VCard>
 
+    <SaasLeadDetailDrawer
+      v-model="isDrawerOpen"
+      :lead="selectedLead"
+      :status-options="statusOptions"
+      :priority-options="priorityOptions"
+      @edit="handleEditFromDrawer"
+      @updated="syncUpdatedLead"
+    />
+
     <SaasLeadFormDialog
       v-model="isFormDialogOpen"
       :lead="editingLead"
       :channel-options="channelOptions"
       :status-options="statusOptions"
-      @saved="fetchLeads"
+      :priority-options="priorityOptions"
+      :city-options="cityNames"
+      @saved="handleFormSaved"
     />
 
     <SaasLeadImportDialog
@@ -605,11 +750,6 @@ onUnmounted(() => {
       :channel-options="channelOptions"
       :status-options="statusOptions"
       @imported="handleImported"
-    />
-
-    <SaasSalesScriptsDialog
-      v-model="isScriptsDialogOpen"
-      @updated="fetchSalesScripts"
     />
   </div>
 </template>

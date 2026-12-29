@@ -10,6 +10,7 @@ use App\Exports\SaasLeadsExport;
 use App\Models\SaasLead;
 use App\Models\SaasSeller;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Central\AddSaasLeadNoteRequest;
 use App\Http\Requests\Central\ImportSaasLeadsRequest;
 use App\Http\Requests\Central\QuickUpdateSaasLeadRequest;
 use App\Http\Requests\Central\StoreSaasLeadRequest;
@@ -29,9 +30,11 @@ class SaasLeadController extends Controller
     }
 
     /**
-     * Listado paginado de potenciales clientes con métricas para el tablero.
+     * Construye los filtros combinables del Centro de Leads desde la query string.
+     *
+     * @return array<string, mixed>
      */
-    public function index(Request $request): JsonResponse
+    protected function resolveFilters(Request $request): array
     {
         $user = $request->user();
         $isSeller = (int) ($user?->role_id ?? 0) === RoleEnum::ASESOR_COMERCIAL->value;
@@ -39,13 +42,51 @@ class SaasLeadController extends Controller
             ? SaasSeller::query()->where('user_id', $user->id)->value('id')
             : $request->query('seller_id', 'all');
 
-        $filters = [
+        return [
             'search' => $request->query('search', ''),
             'channel' => $request->query('channel', 'all'),
-            'status' => $request->query('status', 'all'),
-            'follow_up' => $request->query('follow_up', 'all'),
+            'cities' => (array) $request->query('cities', []),
+            'statuses' => (array) $request->query('statuses', []),
+            'priority' => $request->query('priority', 'all'),
             'seller_id' => $sellerId,
         ];
+    }
+
+    /**
+     * Ciudades distintas (generadas desde los datos) para el filtro dinámico.
+     */
+    public function cities(Request $request): JsonResponse
+    {
+        $filters = $this->resolveFilters($request);
+        $sellerId = isset($filters['seller_id']) && $filters['seller_id'] !== 'all' && $filters['seller_id'] !== ''
+            ? (int) $filters['seller_id']
+            : null;
+
+        return response()->json(['data' => $this->leadService->cities($sellerId)]);
+    }
+
+    /**
+     * Agregar una nota de seguimiento al historial del lead.
+     */
+    public function addNote(AddSaasLeadNoteRequest $request, int $id): JsonResponse
+    {
+        $leadModel = SaasLead::query()->findOrFail($id);
+        $this->authorize('update', $leadModel);
+
+        $lead = $this->leadService->addNote($id, (string) $request->validated('body'), (string) ($request->user()?->name ?? 'Usuario'));
+
+        return response()->json([
+            'message' => 'Nota registrada.',
+            'data' => new SaasLeadResource($lead),
+        ]);
+    }
+
+    /**
+     * Listado paginado de potenciales clientes con métricas para el tablero.
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $filters = $this->resolveFilters($request);
 
         $perPage = (int) $request->query('per_page', 25);
         $sortBy = (string) $request->query('sort_by', 'created_at');
@@ -147,7 +188,7 @@ class SaasLeadController extends Controller
         $summary = $this->leadService->importFromJson(
             $validated['leads'],
             (string) ($validated['default_channel'] ?? 'whatsapp'),
-            (string) ($validated['default_status'] ?? 'contacted'),
+            (string) ($validated['default_status'] ?? 'sin_contactar'),
             (bool) ($validated['update_existing'] ?? false)
         );
 
@@ -167,19 +208,7 @@ class SaasLeadController extends Controller
      */
     public function export(Request $request): BinaryFileResponse
     {
-        $user = $request->user();
-        $isSeller = (int) ($user?->role_id ?? 0) === RoleEnum::ASESOR_COMERCIAL->value;
-        $sellerId = $isSeller
-            ? SaasSeller::query()->where('user_id', $user->id)->value('id')
-            : $request->query('seller_id', 'all');
-
-        $filters = [
-            'search' => $request->query('search', ''),
-            'channel' => $request->query('channel', 'all'),
-            'status' => $request->query('status', 'all'),
-            'follow_up' => $request->query('follow_up', 'all'),
-            'seller_id' => $sellerId,
-        ];
+        $filters = $this->resolveFilters($request);
 
         $format = strtolower((string) $request->query('format', 'xlsx')) === 'csv' ? 'csv' : 'xlsx';
         $rows = $this->leadService->getExportRows($filters);

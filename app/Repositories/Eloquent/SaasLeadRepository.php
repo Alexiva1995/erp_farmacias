@@ -7,7 +7,6 @@ namespace App\Repositories\Eloquent;
 use App\Contracts\Repositories\SaasLeadRepositoryInterface;
 use App\Enums\SaasLeadStatusEnum;
 use App\Models\SaasLead;
-use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -26,6 +25,10 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
         'phone',
         'channel',
         'status',
+        'priority',
+        'city',
+        'state_name',
+        'last_contact_at',
         'next_follow_up_at',
         'created_at',
         'updated_at',
@@ -38,16 +41,35 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
      */
     private const SELECT_COLUMNS = [
         'id',
+        'external_id',
         'pharmacy_name',
         'owner_name',
+        'legal_representative',
         'phone',
         'phone_normalized',
+        'phone_secondary',
+        'whatsapp',
+        'email',
+        'rif',
+        'business_type',
+        'category',
+        'chain',
+        'state_name',
+        'city',
+        'city_key',
+        'zone',
+        'region',
+        'address',
+        'google_maps_url',
         'channel',
         'status',
+        'priority',
         'next_follow_up_at',
+        'last_contact_at',
         'seller_id',
         'converted_tenant_id',
         'notes',
+        'extra',
         'current_system',
         'main_pain_point',
         'main_objection',
@@ -62,10 +84,18 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
         $column = in_array($sortBy, self::ALLOWED_SORTS, true) ? $sortBy : 'created_at';
         $direction = strtolower($sortDir) === 'asc' ? 'asc' : 'desc';
 
-        return $this->buildFilteredQuery($filters)
-            ->orderBy($column, $direction)
-            ->orderBy('id', 'desc')
-            ->paginate($perPage);
+        $query = $this->buildFilteredQuery($filters);
+
+        // Prioridad: alta > media > baja (no alfabético)
+        if ($column === 'priority') {
+            $query->orderByRaw(
+                "FIELD(priority, 'alta', 'media', 'baja') " . ($direction === 'asc' ? 'asc' : 'desc')
+            );
+        } else {
+            $query->orderBy($column, $direction);
+        }
+
+        return $query->orderBy('id', 'desc')->paginate($perPage);
     }
 
     public function getForExport(array $filters): Collection
@@ -73,43 +103,48 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
         return $this->buildFilteredQuery($filters)
             ->orderBy('created_at', 'desc')
             ->orderBy('id', 'desc')
-            ->limit(5000)
+            ->limit(10000)
             ->get();
     }
 
-    public function getMetrics(?int $sellerId = null): array
+    public function getMetrics(array $filters = []): array
     {
-        $today = Carbon::today()->toDateString();
+        // Los contadores respetan todos los filtros salvo el de estado, para comparar el embudo completo
+        $baseFilters = $filters;
+        unset($baseFilters['statuses'], $baseFilters['status']);
 
-        $baseQuery = SaasLead::query();
-        if ($sellerId !== null) {
-            $baseQuery->where('seller_id', $sellerId);
-        }
-
-        $totals = (clone $baseQuery)
+        $totals = $this->buildFilteredQuery($baseFilters, false)
+            ->reorder()
             ->selectRaw('status, COUNT(*) as aggregate')
             ->groupBy('status')
             ->pluck('aggregate', 'status');
 
-        $followUpPending = (clone $baseQuery)
-            ->whereNotNull('next_follow_up_at')
-            ->whereDate('next_follow_up_at', '<=', $today)
-            ->where('status', '!=', SaasLeadStatusEnum::PAYING->value)
-            ->count();
-
-        $contacted = (int) ($totals[SaasLeadStatusEnum::CONTACTED->value] ?? 0);
-        $demo = (int) ($totals[SaasLeadStatusEnum::DEMO->value] ?? 0);
-        $installed = (int) ($totals[SaasLeadStatusEnum::INSTALLED->value] ?? 0);
-        $paying = (int) ($totals[SaasLeadStatusEnum::PAYING->value] ?? 0);
+        $count = static fn (SaasLeadStatusEnum $status): int => (int) ($totals[$status->value] ?? 0);
 
         return [
-            'total' => $contacted + $demo + $installed + $paying,
-            'contacted' => $contacted,
-            'demo' => $demo,
-            'installed' => $installed,
-            'paying' => $paying,
-            'follow_up_due' => $followUpPending,
+            'total' => (int) $totals->sum(),
+            'sin_contactar' => $count(SaasLeadStatusEnum::SIN_CONTACTAR),
+            'contactado' => $count(SaasLeadStatusEnum::CONTACTADO),
+            'en_seguimiento' => $count(SaasLeadStatusEnum::EN_SEGUIMIENTO),
+            'demo_agendada' => $count(SaasLeadStatusEnum::DEMO_AGENDADA),
+            'cliente' => $count(SaasLeadStatusEnum::CLIENTE),
+            'descartado' => $count(SaasLeadStatusEnum::DESCARTADO),
         ];
+    }
+
+    public function getCities(?int $sellerId = null): Collection
+    {
+        $query = SaasLead::query()
+            ->whereNotNull('city_key')
+            ->selectRaw('city_key, MIN(city) as city, COUNT(*) as aggregate')
+            ->groupBy('city_key')
+            ->orderBy('city');
+
+        if ($sellerId !== null) {
+            $query->where('seller_id', $sellerId);
+        }
+
+        return $query->get();
     }
 
     public function findById(int $id): ?SaasLead
@@ -125,6 +160,14 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
         return SaasLead::query()
             ->select(self::SELECT_COLUMNS)
             ->where('phone_normalized', $phoneNormalized)
+            ->first();
+    }
+
+    public function findByExternalId(string $externalId): ?SaasLead
+    {
+        return SaasLead::query()
+            ->select(self::SELECT_COLUMNS)
+            ->where('external_id', $externalId)
             ->first();
     }
 
@@ -152,11 +195,13 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
      *
      * @param array<string, mixed> $filters
      */
-    protected function buildFilteredQuery(array $filters): Builder
+    protected function buildFilteredQuery(array $filters, bool $withSelect = true): Builder
     {
-        $query = SaasLead::query()
-            ->select(self::SELECT_COLUMNS)
-            ->with(['seller:id,name,code']);
+        $query = SaasLead::query();
+
+        if ($withSelect) {
+            $query->select(self::SELECT_COLUMNS)->with(['seller:id,name,code']);
+        }
 
         $search = trim((string) ($filters['search'] ?? ''));
         if ($search !== '') {
@@ -166,6 +211,7 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
                 $sub->where('pharmacy_name', 'like', $like)
                     ->orWhere('owner_name', 'like', $like)
                     ->orWhere('phone', 'like', $like)
+                    ->orWhere('rif', 'like', $like)
                     ->orWhere('notes', 'like', $like);
 
                 if ($normalizedSearch !== '') {
@@ -179,20 +225,30 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
             $query->where('channel', $channel);
         }
 
-        $status = trim((string) ($filters['status'] ?? ''));
-        if ($status !== '' && $status !== 'all') {
-            $query->where('status', $status);
+        // Ciudades (claves normalizadas) y estados geográficos admiten selección múltiple
+        $cities = array_values(array_filter((array) ($filters['cities'] ?? []), static fn ($v) => $v !== '' && $v !== 'all'));
+        if ($cities !== []) {
+            if (in_array('__none__', $cities, true)) {
+                $cities = array_values(array_diff($cities, ['__none__']));
+                $query->where(static function (Builder $sub) use ($cities): void {
+                    $sub->whereNull('city_key');
+                    if ($cities !== []) {
+                        $sub->orWhereIn('city_key', $cities);
+                    }
+                });
+            } else {
+                $query->whereIn('city_key', $cities);
+            }
         }
 
-        $followUp = trim((string) ($filters['follow_up'] ?? ''));
-        if ($followUp === 'due') {
-            $query->whereNotNull('next_follow_up_at')
-                ->whereDate('next_follow_up_at', '<=', Carbon::today()->toDateString())
-                ->where('status', '!=', SaasLeadStatusEnum::PAYING->value);
-        } elseif ($followUp === 'scheduled') {
-            $query->whereNotNull('next_follow_up_at');
-        } elseif ($followUp === 'missing') {
-            $query->whereNull('next_follow_up_at');
+        $statuses = array_values(array_filter((array) ($filters['statuses'] ?? []), static fn ($v) => $v !== '' && $v !== 'all'));
+        if ($statuses !== []) {
+            $query->whereIn('status', $statuses);
+        }
+
+        $priority = trim((string) ($filters['priority'] ?? ''));
+        if ($priority !== '' && $priority !== 'all') {
+            $query->where('priority', $priority);
         }
 
         if (isset($filters['seller_id']) && $filters['seller_id'] !== '' && $filters['seller_id'] !== 'all') {

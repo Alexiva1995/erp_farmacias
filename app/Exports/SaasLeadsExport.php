@@ -32,12 +32,22 @@ class SaasLeadsExport implements FromCollection, WithHeadings, WithMapping, Shou
     public function headings(): array
     {
         return [
-            'Farmacia',
-            'Dueño',
+            'Negocio',
+            'Contacto',
             'Teléfono',
+            'WhatsApp',
+            'Email',
+            'RIF',
+            'Estado geográfico',
+            'Ciudad',
+            'Dirección',
+            'Google Maps',
             'Canal',
             'Estado',
+            'Prioridad',
+            'Último contacto',
             'Próximo seguimiento',
+            'Notas',
         ];
     }
 
@@ -59,9 +69,19 @@ class SaasLeadsExport implements FromCollection, WithHeadings, WithMapping, Shou
             $lead->pharmacy_name ?? '',
             $lead->owner_name ?? '',
             $lead->phone ?? '',
+            $lead->whatsapp ?? '',
+            $lead->email ?? '',
+            $lead->rif ?? '',
+            $lead->state_name ?? '',
+            $lead->city ?? '',
+            $lead->address ?? '',
+            $lead->google_maps_url ?? '',
             $channel,
             $status,
+            $lead->priority?->label() ?? '',
+            $lead->last_contact_at?->format('Y-m-d H:i') ?? '',
             $lead->next_follow_up_at?->format('Y-m-d') ?? '',
+            $lead->notes ?? '',
         ];
     }
 

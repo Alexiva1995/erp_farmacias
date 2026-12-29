@@ -26,16 +26,16 @@ const jsonText = ref('')
 const parseError = ref('')
 const parsedLeads = ref([])
 const defaultChannel = ref('whatsapp')
-const defaultStatus = ref('contacted')
+const defaultStatus = ref('sin_contactar')
 const updateExisting = ref(false)
 const isImporting = ref(false)
 const importResult = ref(null)
 
 const previewHeaders = [
-  { title: 'Farmacia', key: 'pharmacy_name' },
-  { title: 'Dueño', key: 'owner_name' },
+  { title: 'Negocio', key: 'pharmacy_name' },
+  { title: 'Contacto', key: 'owner_name' },
   { title: 'Teléfono', key: 'phone' },
-  { title: 'Canal', key: 'channel' },
+  { title: 'Ciudad', key: 'channel' },
   { title: 'Estado', key: 'status' },
 ]
 
@@ -53,7 +53,7 @@ const whatsappScript = `(() => {
       owner_name: rawName || null,
       phone: rawPhone || null,
       channel: 'whatsapp',
-      status: 'contacted',
+      status: 'sin_contactar',
       next_follow_up_at: null,
       notes: rawName ? 'Importado desde WhatsApp' : 'Importado desde WhatsApp (solo número)'
     });
@@ -75,7 +75,7 @@ const resetState = () => {
   parseError.value = ''
   parsedLeads.value = []
   defaultChannel.value = 'whatsapp'
-  defaultStatus.value = 'contacted'
+  defaultStatus.value = 'sin_contactar'
   updateExisting.value = false
   importResult.value = null
 }
@@ -146,22 +146,36 @@ const copyExtractorScript = async () => {
   }
 }
 
+// Tamaño de lote para no exceder tiempo de ejecución en archivos grandes
+const IMPORT_CHUNK_SIZE = 500
+
 const handleImport = async () => {
   if (!canImport.value) return
 
   isImporting.value = true
   importResult.value = null
 
-  try {
-    const response = await axios.post('/central/saas/leads/import-json', {
-      leads: parsedLeads.value,
-      default_channel: defaultChannel.value,
-      default_status: defaultStatus.value,
-      update_existing: updateExisting.value,
-    })
+  const summary = { created: 0, updated: 0, skipped: 0, total: 0, errors: [] }
 
-    importResult.value = response.data?.data || null
-    toast.success(response.data?.message || 'Importación completada.')
+  try {
+    for (let start = 0; start < parsedLeads.value.length; start += IMPORT_CHUNK_SIZE) {
+      const response = await axios.post('/central/saas/leads/import-json', {
+        leads: parsedLeads.value.slice(start, start + IMPORT_CHUNK_SIZE),
+        default_channel: defaultChannel.value,
+        default_status: defaultStatus.value,
+        update_existing: updateExisting.value,
+      })
+
+      const chunk = response.data?.data || {}
+      summary.created += Number(chunk.created || 0)
+      summary.updated += Number(chunk.updated || 0)
+      summary.skipped += Number(chunk.skipped || 0)
+      summary.total += Number(chunk.total || 0)
+      summary.errors.push(...(chunk.errors || []))
+      importResult.value = { ...summary }
+    }
+
+    toast.success(`Importación completada: ${summary.created} creados, ${summary.updated} actualizados, ${summary.skipped} omitidos.`)
     emit('imported', importResult.value)
   } catch (error) {
     const msg = error?.response?.data?.message || 'No se pudo completar la importación del JSON.'
@@ -333,16 +347,16 @@ const closeDialog = () => {
             hide-default-footer
           >
             <template #item.pharmacy_name="{ item }">
-              {{ item.pharmacy_name || item.farmacia || '—' }}
+              {{ item.pharmacy_name || item.negocio || item.farmacia || '—' }}
             </template>
             <template #item.owner_name="{ item }">
-              {{ item.owner_name || item.dueno || item.dueño || '—' }}
+              {{ item.owner_name || item.contacto_nombre || item.dueno || item.dueño || '—' }}
             </template>
             <template #item.phone="{ item }">
               {{ item.phone || item.telefono || item.teléfono || '—' }}
             </template>
             <template #item.channel="{ item }">
-              {{ item.channel || item.canal || defaultChannel }}
+              {{ item.city || item.ciudad || '—' }}
             </template>
             <template #item.status="{ item }">
               {{ item.status || item.estado || defaultStatus }}

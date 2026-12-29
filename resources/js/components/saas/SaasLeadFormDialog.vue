@@ -20,6 +20,18 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  priorityOptions: {
+    type: Array,
+    default: () => [
+      { title: 'Alta', value: 'alta' },
+      { title: 'Media', value: 'media' },
+      { title: 'Baja', value: 'baja' },
+    ],
+  },
+  cityOptions: {
+    type: Array,
+    default: () => [],
+  },
 })
 
 const emit = defineEmits(['update:modelValue', 'saved'])
@@ -27,12 +39,21 @@ const emit = defineEmits(['update:modelValue', 'saved'])
 const isSaving = ref(false)
 const errors = reactive({})
 
-const form = reactive({
+const emptyForm = () => ({
   pharmacy_name: '',
   owner_name: '',
   phone: '',
+  phone_secondary: '',
+  whatsapp: '',
+  email: '',
+  rif: '',
+  city: '',
+  state_name: '',
+  address: '',
+  google_maps_url: '',
   channel: 'whatsapp',
-  status: 'contacted',
+  status: 'sin_contactar',
+  priority: 'media',
   next_follow_up_at: '',
   demo_scheduled_at: '',
   notes: '',
@@ -41,8 +62,10 @@ const form = reactive({
   main_objection: '',
 })
 
+const form = reactive(emptyForm())
+
 const isEditMode = computed(() => Boolean(props.lead?.id))
-const dialogTitle = computed(() => (isEditMode.value ? 'Editar potencial cliente' : 'Nuevo potencial cliente'))
+const dialogTitle = computed(() => (isEditMode.value ? 'Editar lead' : 'Nuevo lead'))
 
 const clearErrors = () => {
   Object.keys(errors).forEach(key => {
@@ -52,31 +75,10 @@ const clearErrors = () => {
 
 const resetForm = () => {
   clearErrors()
-  if (props.lead) {
-    form.pharmacy_name = props.lead.pharmacy_name || ''
-    form.owner_name = props.lead.owner_name || ''
-    form.phone = props.lead.phone || ''
-    form.channel = props.lead.channel || 'whatsapp'
-    form.status = props.lead.status || 'contacted'
-    form.next_follow_up_at = props.lead.next_follow_up_at || ''
-    form.demo_scheduled_at = props.lead.demo_scheduled_at || ''
-    form.notes = props.lead.notes || ''
-    form.current_system = props.lead.current_system || ''
-    form.main_pain_point = props.lead.main_pain_point || ''
-    form.main_objection = props.lead.main_objection || ''
-  } else {
-    form.pharmacy_name = ''
-    form.owner_name = ''
-    form.phone = ''
-    form.channel = 'whatsapp'
-    form.status = 'contacted'
-    form.next_follow_up_at = ''
-    form.demo_scheduled_at = ''
-    form.notes = ''
-    form.current_system = ''
-    form.main_pain_point = ''
-    form.main_objection = ''
-  }
+  const base = emptyForm()
+  Object.keys(base).forEach(key => {
+    form[key] = props.lead ? (props.lead[key] ?? base[key]) : base[key]
+  })
 }
 
 watch(
@@ -97,19 +99,13 @@ const handleSubmit = async () => {
   clearErrors()
   isSaving.value = true
 
-  const payload = {
-    pharmacy_name: form.pharmacy_name || null,
-    owner_name: form.owner_name || null,
-    phone: form.phone || null,
-    channel: form.channel,
-    status: form.status,
-    next_follow_up_at: form.next_follow_up_at || null,
-    demo_scheduled_at: form.demo_scheduled_at || null,
-    notes: form.notes || null,
-    current_system: form.current_system || null,
-    main_pain_point: form.main_pain_point || null,
-    main_objection: form.main_objection || null,
-  }
+  const payload = {}
+  Object.keys(form).forEach(key => {
+    payload[key] = form[key] === '' ? null : form[key]
+  })
+  payload.channel = form.channel
+  payload.status = form.status
+  payload.priority = form.priority
 
   try {
     const response = isEditMode.value
@@ -128,7 +124,7 @@ const handleSubmit = async () => {
       })
       toast.error('Revisa los campos marcados.')
     } else {
-      toast.error(error?.response?.data?.message || 'No se pudo guardar el potencial cliente.')
+      toast.error(error?.response?.data?.message || 'No se pudo guardar el lead.')
     }
   } finally {
     isSaving.value = false
@@ -139,8 +135,9 @@ const handleSubmit = async () => {
 <template>
   <VDialog
     :model-value="modelValue"
-    max-width="640"
+    max-width="760"
     persistent
+    scrollable
     @update:model-value="emit('update:modelValue', $event)"
   >
     <VCard>
@@ -157,7 +154,10 @@ const handleSubmit = async () => {
 
       <VDivider />
 
-      <VForm @submit.prevent="handleSubmit">
+      <VForm
+        class="d-flex flex-column overflow-hidden"
+        @submit.prevent="handleSubmit"
+      >
         <VCardText class="pa-4">
           <VRow>
             <VCol
@@ -166,7 +166,7 @@ const handleSubmit = async () => {
             >
               <VTextField
                 v-model="form.pharmacy_name"
-                label="Farmacia"
+                label="Negocio"
                 placeholder="Ej. Farmacia Santa Teresa"
                 variant="outlined"
                 density="compact"
@@ -180,8 +180,7 @@ const handleSubmit = async () => {
             >
               <VTextField
                 v-model="form.owner_name"
-                label="Dueño / Contacto"
-                placeholder="Ej. Catherine Martinez"
+                label="Persona de contacto"
                 variant="outlined"
                 density="compact"
                 :error-messages="errors.owner_name"
@@ -190,12 +189,13 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              md="6"
+              sm="6"
+              md="4"
             >
               <VTextField
                 v-model="form.phone"
                 label="Teléfono"
-                placeholder="+58 414-0000000"
+                placeholder="0414-0000000"
                 variant="outlined"
                 density="compact"
                 prepend-inner-icon="tabler-phone"
@@ -205,21 +205,151 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              md="6"
+              sm="6"
+              md="4"
             >
               <VTextField
-                v-model="form.next_follow_up_at"
-                label="Próximo seguimiento"
-                type="date"
+                v-model="form.phone_secondary"
+                label="Teléfono secundario"
                 variant="outlined"
                 density="compact"
-                :error-messages="errors.next_follow_up_at"
+                :error-messages="errors.phone_secondary"
               />
             </VCol>
 
             <VCol
               cols="12"
+              sm="6"
+              md="4"
+            >
+              <VTextField
+                v-model="form.whatsapp"
+                label="WhatsApp (con 58)"
+                placeholder="584140000000"
+                variant="outlined"
+                density="compact"
+                prepend-inner-icon="tabler-brand-whatsapp"
+                :error-messages="errors.whatsapp"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
               md="6"
+            >
+              <VTextField
+                v-model="form.email"
+                label="Correo"
+                type="email"
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.email"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
+              md="6"
+            >
+              <VTextField
+                v-model="form.rif"
+                label="RIF"
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.rif"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
+            >
+              <VCombobox
+                v-model="form.city"
+                :items="cityOptions"
+                label="Ciudad"
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.city"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
+            >
+              <VTextField
+                v-model="form.state_name"
+                label="Estado (geográfico)"
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.state_name"
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <VTextField
+                v-model="form.address"
+                label="Dirección / zona"
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.address"
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <VTextField
+                v-model="form.google_maps_url"
+                label="Link de Google Maps"
+                placeholder="https://www.google.com/maps/place/..."
+                type="url"
+                variant="outlined"
+                density="compact"
+                prepend-inner-icon="tabler-map-pin"
+                :error-messages="errors.google_maps_url"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
+              md="3"
+            >
+              <VSelect
+                v-model="form.status"
+                :items="statusOptions"
+                item-title="title"
+                item-value="value"
+                label="Estado"
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.status"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
+              md="3"
+            >
+              <VSelect
+                v-model="form.priority"
+                :items="priorityOptions"
+                item-title="title"
+                item-value="value"
+                label="Prioridad"
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.priority"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
+              md="3"
             >
               <VSelect
                 v-model="form.channel"
@@ -235,17 +365,16 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              md="6"
+              sm="6"
+              md="3"
             >
-              <VSelect
-                v-model="form.status"
-                :items="statusOptions"
-                item-title="title"
-                item-value="value"
-                label="Estado"
+              <VTextField
+                v-model="form.next_follow_up_at"
+                label="Próximo seguimiento"
+                type="date"
                 variant="outlined"
                 density="compact"
-                :error-messages="errors.status"
+                :error-messages="errors.next_follow_up_at"
               />
             </VCol>
 

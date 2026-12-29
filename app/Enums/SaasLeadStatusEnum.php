@@ -6,10 +6,12 @@ namespace App\Enums;
 
 enum SaasLeadStatusEnum: string
 {
-    case CONTACTED = 'contacted';
-    case DEMO = 'demo';
-    case INSTALLED = 'installed';
-    case PAYING = 'paying';
+    case SIN_CONTACTAR = 'sin_contactar';
+    case CONTACTADO = 'contactado';
+    case EN_SEGUIMIENTO = 'en_seguimiento';
+    case DEMO_AGENDADA = 'demo_agendada';
+    case CLIENTE = 'cliente';
+    case DESCARTADO = 'descartado';
 
     /**
      * Obtener etiqueta legible en español para el estado comercial.
@@ -17,10 +19,12 @@ enum SaasLeadStatusEnum: string
     public function label(): string
     {
         return match ($this) {
-            self::CONTACTED => 'Contactado',
-            self::DEMO => 'Demo',
-            self::INSTALLED => 'Instalado',
-            self::PAYING => 'Pagando',
+            self::SIN_CONTACTAR => 'Sin contactar',
+            self::CONTACTADO => 'Contactado',
+            self::EN_SEGUIMIENTO => 'En seguimiento',
+            self::DEMO_AGENDADA => 'Demo agendada',
+            self::CLIENTE => 'Cliente',
+            self::DESCARTADO => 'Descartado',
         };
     }
 
@@ -30,10 +34,12 @@ enum SaasLeadStatusEnum: string
     public function color(): string
     {
         return match ($this) {
-            self::CONTACTED => 'secondary',
-            self::DEMO => 'info',
-            self::INSTALLED => 'warning',
-            self::PAYING => 'success',
+            self::SIN_CONTACTAR => 'default',
+            self::CONTACTADO => 'secondary',
+            self::EN_SEGUIMIENTO => 'warning',
+            self::DEMO_AGENDADA => 'info',
+            self::CLIENTE => 'success',
+            self::DESCARTADO => 'error',
         };
     }
 

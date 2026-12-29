@@ -25,11 +25,22 @@ interface SaasLeadRepositoryInterface
     public function getForExport(array $filters): Collection;
 
     /**
-     * Obtener métricas agregadas de potenciales clientes por estado y seguimiento.
+     * Obtener métricas agregadas por estado respetando los filtros activos (excepto el de estado).
      *
+     * @param array<string, mixed> $filters
      * @return array<string, int>
      */
-    public function getMetrics(?int $sellerId = null): array;
+    public function getMetrics(array $filters = []): array;
+
+    /**
+     * Ciudades distintas (clave normalizada, nombre y conteo) para el filtro dinámico.
+     */
+    public function getCities(?int $sellerId = null): Collection;
+
+    /**
+     * Buscar un potencial cliente por su identificador externo de importación.
+     */
+    public function findByExternalId(string $externalId): ?SaasLead;
 
     /**
      * Buscar un potencial cliente por ID con sus relaciones mínimas.

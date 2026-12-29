@@ -7,11 +7,13 @@ namespace App\Services\Tenancy;
 use App\Contracts\Repositories\SaasLeadRepositoryInterface;
 use App\Contracts\Tenancy\SaasLeadServiceInterface;
 use App\Enums\SaasLeadChannelEnum;
+use App\Enums\SaasLeadPriorityEnum;
 use App\Enums\SaasLeadStatusEnum;
 use App\Models\SaasLead;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class SaasLeadService implements SaasLeadServiceInterface
 {
@@ -23,13 +25,10 @@ class SaasLeadService implements SaasLeadServiceInterface
     public function list(array $filters, int $perPage = 25, string $sortBy = 'created_at', string $sortDir = 'desc'): array
     {
         $safePerPage = max(1, min(100, $perPage));
-        $sellerId = isset($filters['seller_id']) && $filters['seller_id'] !== '' && $filters['seller_id'] !== 'all'
-            ? (int) $filters['seller_id']
-            : null;
 
         return [
             'paginator' => $this->repository->paginate($filters, $safePerPage, $sortBy, $sortDir),
-            'metrics' => $this->repository->getMetrics($sellerId),
+            'metrics' => $this->repository->getMetrics($filters),
         ];
     }
 
@@ -38,10 +37,23 @@ class SaasLeadService implements SaasLeadServiceInterface
         return $this->repository->getForExport($filters);
     }
 
+    public function cities(?int $sellerId = null): array
+    {
+        return $this->repository->getCities($sellerId)
+            ->map(static fn ($row): array => [
+                'key' => (string) $row->city_key,
+                'city' => (string) $row->city,
+                'count' => (int) $row->aggregate,
+            ])
+            ->values()
+            ->all();
+    }
+
     public function create(array $data): SaasLead
     {
         $payload = $this->normalizePayload($data, 'manual');
 
+        // Registro nuevo: si no trae contacto previo, queda sin fecha de último contacto
         return $this->repository->create($payload);
     }
 
@@ -49,6 +61,7 @@ class SaasLeadService implements SaasLeadServiceInterface
     {
         $lead = $this->findOrFail($id);
         $payload = $this->normalizePayload($data, (string) ($lead->source ?? 'manual'), true);
+        $payload = $this->applyContactTimestamp($lead, $payload);
 
         return $this->repository->update($lead, $payload);
     }
@@ -60,6 +73,10 @@ class SaasLeadService implements SaasLeadServiceInterface
 
         if (array_key_exists('status', $data)) {
             $allowed['status'] = $this->normalizeStatus((string) $data['status']);
+        }
+
+        if (array_key_exists('priority', $data)) {
+            $allowed['priority'] = $this->normalizePriority((string) $data['priority']);
         }
 
         if (array_key_exists('channel', $data)) {
@@ -74,7 +91,25 @@ class SaasLeadService implements SaasLeadServiceInterface
             $allowed['pharmacy_name'] = $this->emptyToNull($data['pharmacy_name']);
         }
 
+        $allowed = $this->applyContactTimestamp($lead, $allowed);
+
         return $this->repository->update($lead, $allowed);
+    }
+
+    public function addNote(int $id, string $body, string $authorName): SaasLead
+    {
+        $lead = $this->findOrFail($id);
+        $text = trim(preg_replace('/\s+/u', ' ', $body) ?? $body);
+
+        $entry = sprintf('[%s] %s: %s', now()->format('Y-m-d H:i'), $authorName, $text);
+        $current = trim((string) $lead->notes);
+        $merged = $current === '' ? $entry : $current . "\n" . $entry;
+
+        // Registrar una nota implica actividad comercial sobre el lead
+        return $this->repository->update($lead, [
+            'notes' => $merged,
+            'last_contact_at' => now(),
+        ]);
     }
 
     public function delete(int $id): bool
@@ -87,7 +122,7 @@ class SaasLeadService implements SaasLeadServiceInterface
     public function importFromJson(
         array $items,
         string $defaultChannel = 'whatsapp',
-        string $defaultStatus = 'contacted',
+        string $defaultStatus = 'sin_contactar',
         bool $updateExisting = false
     ): array {
         $safeDefaultChannel = $this->normalizeChannel($defaultChannel);
@@ -117,37 +152,16 @@ class SaasLeadService implements SaasLeadServiceInterface
                     continue;
                 }
 
-                // Acepta claves en inglés (estándar API) o español (exportaciones/hojas manuales)
-                $pharmacyName = $this->emptyToNull($raw['pharmacy_name'] ?? $raw['farmacia'] ?? null);
-                $ownerName = $this->cleanDisplayName($raw['owner_name'] ?? $raw['dueno'] ?? $raw['dueño'] ?? null);
-                $phone = $this->emptyToNull($raw['phone'] ?? $raw['telefono'] ?? $raw['teléfono'] ?? null);
-                $phoneNormalized = $this->normalizePhone($phone);
-                $channel = $this->normalizeChannel((string) ($raw['channel'] ?? $raw['canal'] ?? $safeDefaultChannel), $safeDefaultChannel);
-                $status = $this->normalizeStatus((string) ($raw['status'] ?? $raw['estado'] ?? $safeDefaultStatus), $safeDefaultStatus);
-                $nextFollowUpAt = $this->emptyToNull($raw['next_follow_up_at'] ?? $raw['proximo_seguimiento'] ?? null);
-                $notes = $this->emptyToNull($raw['notes'] ?? $raw['notas'] ?? null);
-                $source = $this->emptyToNull($raw['source'] ?? null) ?? 'whatsapp_json';
+                $payload = $this->mapImportRow($raw, $safeDefaultChannel, $safeDefaultStatus);
 
-                // Si no viene ninguno de los tres identificadores principales, omitimos la fila
-                if ($pharmacyName === null && $ownerName === null && $phone === null) {
+                // Si no viene ninguno de los identificadores principales, omitimos la fila
+                if ($payload['pharmacy_name'] === null && $payload['owner_name'] === null && $payload['phone'] === null) {
                     $skipped++;
-                    $errors[] = 'Fila #' . ($index + 1) . ': sin farmacia, dueño ni teléfono.';
+                    $errors[] = 'Fila #' . ($index + 1) . ': sin negocio, contacto ni teléfono.';
                     continue;
                 }
 
-                $existing = $this->findExistingLead($phoneNormalized, $pharmacyName, $ownerName);
-
-                $payload = [
-                    'pharmacy_name' => $pharmacyName,
-                    'owner_name' => $ownerName,
-                    'phone' => $phone,
-                    'phone_normalized' => $phoneNormalized,
-                    'channel' => $channel,
-                    'status' => $status,
-                    'next_follow_up_at' => $nextFollowUpAt,
-                    'notes' => $notes,
-                    'source' => $source,
-                ];
+                $existing = $this->findExistingLead($payload);
 
                 if ($existing !== null) {
                     if (!$updateExisting) {
@@ -155,19 +169,15 @@ class SaasLeadService implements SaasLeadServiceInterface
                         continue;
                     }
 
-                    // Conserva valores previos si el JSON trae null en campos complementarios
-                    $mergePayload = [
-                        'pharmacy_name' => $pharmacyName ?? $existing->pharmacy_name,
-                        'owner_name' => $ownerName ?? $existing->owner_name,
-                        'phone' => $phone ?? $existing->phone,
-                        'phone_normalized' => $phoneNormalized ?? $existing->phone_normalized,
-                        'channel' => $channel,
-                        'status' => $status,
-                        'next_follow_up_at' => $nextFollowUpAt ?? $existing->next_follow_up_at?->format('Y-m-d'),
-                        'notes' => $notes ?? $existing->notes,
-                    ];
-
-                    $this->repository->update($existing, $mergePayload);
+                    // Conserva valores previos cuando el JSON trae null; nunca retrocede estado ni notas
+                    $merge = [];
+                    foreach ($payload as $field => $value) {
+                        if (in_array($field, ['status', 'priority', 'notes', 'source', 'channel'], true)) {
+                            continue;
+                        }
+                        $merge[$field] = $value ?? $existing->{$field};
+                    }
+                    $this->repository->update($existing, $merge);
                     $updated++;
                     continue;
                 }
@@ -187,24 +197,118 @@ class SaasLeadService implements SaasLeadServiceInterface
     }
 
     /**
-     * Buscar prospecto existente por teléfono normalizado o coincidencia exacta de nombre.
+     * Traduce una fila del JSON (claves en español o inglés) al payload de la tabla.
+     *
+     * @param array<string, mixed> $raw
+     * @return array<string, mixed>
      */
-    protected function findExistingLead(?string $phoneNormalized, ?string $pharmacyName, ?string $ownerName): ?SaasLead
+    protected function mapImportRow(array $raw, string $defaultChannel, string $defaultStatus): array
     {
-        if ($phoneNormalized !== null) {
-            return $this->repository->findByNormalizedPhone($phoneNormalized);
+        $pick = fn (array $keys) => $this->emptyToNull($this->firstKey($raw, $keys));
+
+        $phone = $pick(['phone', 'telefono', 'teléfono']);
+        $cityData = $this->normalizeCity($pick(['city', 'ciudad']));
+
+        $notes = $raw['notes'] ?? $raw['notas'] ?? null;
+        if (is_array($notes)) {
+            $lines = [];
+            foreach ($notes as $note) {
+                if (is_array($note)) {
+                    $text = trim((string) ($note['texto'] ?? $note['text'] ?? ''));
+                    $date = trim((string) ($note['fecha'] ?? $note['date'] ?? ''));
+                    if ($text !== '') {
+                        $lines[] = $date !== '' ? sprintf('[%s] %s', $date, $text) : $text;
+                    }
+                } elseif (trim((string) $note) !== '') {
+                    $lines[] = trim((string) $note);
+                }
+            }
+            $notes = $lines === [] ? null : implode("\n", $lines);
         }
 
-        if ($pharmacyName !== null) {
+        $extra = $raw['extra'] ?? null;
+
+        return [
+            'external_id' => $pick(['id', 'external_id']),
+            'pharmacy_name' => $pick(['pharmacy_name', 'negocio', 'farmacia']),
+            'owner_name' => $this->cleanDisplayName($this->firstKey($raw, ['owner_name', 'contacto_nombre', 'dueno', 'dueño'])),
+            'legal_representative' => $this->cleanDisplayName($this->firstKey($raw, ['legal_representative', 'representante_legal'])),
+            'phone' => $phone,
+            'phone_normalized' => $this->normalizePhone($phone),
+            'phone_secondary' => $pick(['phone_secondary', 'telefono_secundario']),
+            'whatsapp' => $pick(['whatsapp']),
+            'email' => $pick(['email', 'correo']),
+            'rif' => $pick(['rif']),
+            'business_type' => $pick(['business_type', 'rubro']),
+            'category' => $pick(['category', 'categoria']),
+            'chain' => $pick(['chain', 'cadena']),
+            'state_name' => $pick(['state_name', 'estado_geo']),
+            'city' => $cityData['city'],
+            'city_key' => $cityData['key'],
+            'zone' => $pick(['zone', 'zona']),
+            'region' => $pick(['region']),
+            'address' => $pick(['address', 'direccion', 'dirección']),
+            'google_maps_url' => $pick(['google_maps_url', 'maps_url', 'google_maps', 'link_mapa', 'link_direccion']),
+            'channel' => $this->normalizeChannel((string) ($this->firstKey($raw, ['channel', 'canal']) ?? $defaultChannel), $defaultChannel),
+            'status' => $this->normalizeStatus((string) ($this->firstKey($raw, ['status', 'estado']) ?? $defaultStatus), $defaultStatus),
+            'priority' => $this->normalizePriority((string) ($this->firstKey($raw, ['priority', 'prioridad']) ?? 'media')),
+            'next_follow_up_at' => $pick(['next_follow_up_at', 'proximo_seguimiento']),
+            'last_contact_at' => $pick(['last_contact_at', 'ultimo_contacto']),
+            'notes' => $this->emptyToNull($notes),
+            'extra' => is_array($extra) && $extra !== [] ? $extra : null,
+            'source' => $pick(['source']) ?? 'json_import',
+        ];
+    }
+
+    /**
+     * Primer valor presente entre varias claves posibles.
+     *
+     * @param array<string, mixed> $raw
+     * @param array<int, string> $keys
+     */
+    protected function firstKey(array $raw, array $keys): mixed
+    {
+        foreach ($keys as $key) {
+            if (array_key_exists($key, $raw) && $raw[$key] !== null && $raw[$key] !== '') {
+                return $raw[$key];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Buscar prospecto existente por id externo, teléfono normalizado o coincidencia exacta de nombre.
+     *
+     * @param array<string, mixed> $payload
+     */
+    protected function findExistingLead(array $payload): ?SaasLead
+    {
+        if ($payload['external_id'] !== null) {
+            $found = $this->repository->findByExternalId((string) $payload['external_id']);
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        $name = $payload['pharmacy_name'];
+        $rif = $payload['rif'];
+
+        // RIF + nombre identifica sucursales distintas de un mismo RIF
+        if ($rif !== null && $name !== null) {
             return SaasLead::query()
-                ->whereRaw('LOWER(pharmacy_name) = ?', [mb_strtolower($pharmacyName)])
+                ->where('rif', $rif)
+                ->whereRaw('LOWER(pharmacy_name) = ?', [mb_strtolower($name)])
                 ->first();
         }
 
-        if ($ownerName !== null) {
+        if ($payload['phone_normalized'] !== null) {
+            return $this->repository->findByNormalizedPhone($payload['phone_normalized']);
+        }
+
+        if ($name !== null) {
             return SaasLead::query()
-                ->whereRaw('LOWER(owner_name) = ?', [mb_strtolower($ownerName)])
-                ->whereNull('phone_normalized')
+                ->whereRaw('LOWER(pharmacy_name) = ?', [mb_strtolower($name)])
                 ->first();
         }
 
@@ -225,6 +329,26 @@ class SaasLeadService implements SaasLeadServiceInterface
     }
 
     /**
+     * Actualiza la fecha de último contacto cuando el estado sale de "sin contactar".
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    protected function applyContactTimestamp(SaasLead $lead, array $payload): array
+    {
+        if (!isset($payload['status']) || array_key_exists('last_contact_at', $payload)) {
+            return $payload;
+        }
+
+        $current = $lead->status instanceof SaasLeadStatusEnum ? $lead->status->value : (string) $lead->status;
+        if ($payload['status'] !== $current && $payload['status'] !== SaasLeadStatusEnum::SIN_CONTACTAR->value) {
+            $payload['last_contact_at'] = now();
+        }
+
+        return $payload;
+    }
+
+    /**
      * Normaliza datos de entrada para crear o actualizar un potencial cliente.
      *
      * @param array<string, mixed> $data
@@ -234,12 +358,23 @@ class SaasLeadService implements SaasLeadServiceInterface
     {
         $payload = [];
 
-        if (!$isUpdate || array_key_exists('pharmacy_name', $data)) {
-            $payload['pharmacy_name'] = $this->emptyToNull($data['pharmacy_name'] ?? null);
+        $textFields = [
+            'pharmacy_name', 'phone_secondary', 'whatsapp', 'email', 'rif', 'business_type',
+            'category', 'chain', 'state_name', 'zone', 'region', 'address', 'google_maps_url', 'notes',
+            'current_system', 'main_pain_point', 'main_objection', 'next_follow_up_at', 'demo_scheduled_at',
+        ];
+        foreach ($textFields as $field) {
+            if (!$isUpdate || array_key_exists($field, $data)) {
+                $payload[$field] = $this->emptyToNull($data[$field] ?? null);
+            }
         }
 
         if (!$isUpdate || array_key_exists('owner_name', $data)) {
             $payload['owner_name'] = $this->cleanDisplayName($data['owner_name'] ?? null);
+        }
+
+        if (!$isUpdate || array_key_exists('legal_representative', $data)) {
+            $payload['legal_representative'] = $this->cleanDisplayName($data['legal_representative'] ?? null);
         }
 
         if (!$isUpdate || array_key_exists('phone', $data)) {
@@ -248,40 +383,26 @@ class SaasLeadService implements SaasLeadServiceInterface
             $payload['phone_normalized'] = $this->normalizePhone($phone);
         }
 
+        if (!$isUpdate || array_key_exists('city', $data)) {
+            $cityData = $this->normalizeCity($this->emptyToNull($data['city'] ?? null));
+            $payload['city'] = $cityData['city'];
+            $payload['city_key'] = $cityData['key'];
+        }
+
         if (!$isUpdate || array_key_exists('channel', $data)) {
             $payload['channel'] = $this->normalizeChannel((string) ($data['channel'] ?? SaasLeadChannelEnum::WHATSAPP->value));
         }
 
         if (!$isUpdate || array_key_exists('status', $data)) {
-            $payload['status'] = $this->normalizeStatus((string) ($data['status'] ?? SaasLeadStatusEnum::CONTACTED->value));
+            $payload['status'] = $this->normalizeStatus((string) ($data['status'] ?? SaasLeadStatusEnum::SIN_CONTACTAR->value));
         }
 
-        if (!$isUpdate || array_key_exists('next_follow_up_at', $data)) {
-            $payload['next_follow_up_at'] = $this->emptyToNull($data['next_follow_up_at'] ?? null);
+        if (!$isUpdate || array_key_exists('priority', $data)) {
+            $payload['priority'] = $this->normalizePriority((string) ($data['priority'] ?? SaasLeadPriorityEnum::MEDIA->value));
         }
 
         if (!$isUpdate || array_key_exists('seller_id', $data)) {
             $payload['seller_id'] = isset($data['seller_id']) && $data['seller_id'] !== '' ? (int) $data['seller_id'] : null;
-        }
-
-        if (!$isUpdate || array_key_exists('notes', $data)) {
-            $payload['notes'] = $this->emptyToNull($data['notes'] ?? null);
-        }
-
-        if (!$isUpdate || array_key_exists('current_system', $data)) {
-            $payload['current_system'] = $this->emptyToNull($data['current_system'] ?? null);
-        }
-
-        if (!$isUpdate || array_key_exists('main_pain_point', $data)) {
-            $payload['main_pain_point'] = $this->emptyToNull($data['main_pain_point'] ?? null);
-        }
-
-        if (!$isUpdate || array_key_exists('main_objection', $data)) {
-            $payload['main_objection'] = $this->emptyToNull($data['main_objection'] ?? null);
-        }
-
-        if (!$isUpdate || array_key_exists('demo_scheduled_at', $data)) {
-            $payload['demo_scheduled_at'] = $this->emptyToNull($data['demo_scheduled_at'] ?? null);
         }
 
         if (!$isUpdate) {
@@ -289,6 +410,53 @@ class SaasLeadService implements SaasLeadServiceInterface
         }
 
         return $payload;
+    }
+
+    /**
+     * Normaliza una ciudad: nombre presentable y clave sin tildes/mayúsculas para filtros sin duplicados.
+     *
+     * @return array{city: ?string, key: ?string}
+     */
+    protected function normalizeCity(?string $city): array
+    {
+        if ($city === null) {
+            return ['city' => null, 'key' => null];
+        }
+
+        $clean = trim(preg_replace('/\s+/u', ' ', $city) ?? $city);
+        $key = Str::slug(Str::ascii($clean));
+        if ($key === '') {
+            return ['city' => null, 'key' => null];
+        }
+
+        // Reutiliza el nombre ya registrado para la misma clave (respeta tildes correctas)
+        $existing = SaasLead::query()->where('city_key', $key)->value('city');
+
+        return [
+            'city' => $existing ?? $this->presentableCity($clean),
+            'key' => $key,
+        ];
+    }
+
+    /**
+     * Formatea nombres en mayúsculas (o minúsculas) como título, respetando conectores.
+     */
+    protected function presentableCity(string $city): string
+    {
+        if ($city !== mb_strtoupper($city) && $city !== mb_strtolower($city)) {
+            return $city;
+        }
+
+        $small = ['de', 'del', 'la', 'las', 'los', 'el', 'y'];
+        $words = array_map(
+            static fn (string $w, int $i): string => ($i > 0 && in_array(mb_strtolower($w), $small, true))
+                ? mb_strtolower($w)
+                : mb_convert_case($w, MB_CASE_TITLE, 'UTF-8'),
+            explode(' ', $city),
+            array_keys(explode(' ', $city))
+        );
+
+        return implode(' ', $words);
     }
 
     /**
@@ -310,21 +478,35 @@ class SaasLeadService implements SaasLeadServiceInterface
     }
 
     /**
-     * Normaliza el estado aceptando valores en inglés o etiquetas en español.
+     * Normaliza el estado aceptando los valores nuevos, los heredados y etiquetas en español.
      */
-    protected function normalizeStatus(string $value, string $fallback = 'contacted'): string
+    protected function normalizeStatus(string $value, string $fallback = 'sin_contactar'): string
+    {
+        $normalized = str_replace([' ', '-'], '_', mb_strtolower(trim($value)));
+
+        return match ($normalized) {
+            'sin_contactar' => SaasLeadStatusEnum::SIN_CONTACTAR->value,
+            'contactado', 'contacted' => SaasLeadStatusEnum::CONTACTADO->value,
+            'en_seguimiento', 'seguimiento', 'installed', 'instalado' => SaasLeadStatusEnum::EN_SEGUIMIENTO->value,
+            'demo_agendada', 'demo', 'demostracion', 'demostración' => SaasLeadStatusEnum::DEMO_AGENDADA->value,
+            'cliente', 'paying', 'pagando', 'activo' => SaasLeadStatusEnum::CLIENTE->value,
+            'descartado' => SaasLeadStatusEnum::DESCARTADO->value,
+            default => in_array($fallback, SaasLeadStatusEnum::values(), true)
+                ? $fallback
+                : SaasLeadStatusEnum::SIN_CONTACTAR->value,
+        };
+    }
+
+    /**
+     * Normaliza la prioridad comercial (por defecto "media").
+     */
+    protected function normalizePriority(string $value): string
     {
         $normalized = mb_strtolower(trim($value));
 
-        return match ($normalized) {
-            'contacted', 'contactado' => SaasLeadStatusEnum::CONTACTED->value,
-            'demo', 'demostracion', 'demostración' => SaasLeadStatusEnum::DEMO->value,
-            'installed', 'instalado' => SaasLeadStatusEnum::INSTALLED->value,
-            'paying', 'pagando', 'activo', 'cliente' => SaasLeadStatusEnum::PAYING->value,
-            default => in_array($fallback, SaasLeadStatusEnum::values(), true)
-                ? $fallback
-                : SaasLeadStatusEnum::CONTACTED->value,
-        };
+        return in_array($normalized, SaasLeadPriorityEnum::values(), true)
+            ? $normalized
+            : SaasLeadPriorityEnum::MEDIA->value;
     }
 
     /**
