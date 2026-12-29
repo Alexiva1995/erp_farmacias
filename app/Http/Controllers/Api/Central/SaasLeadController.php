@@ -47,6 +47,7 @@ class SaasLeadController extends Controller
             'channel' => $request->query('channel', 'all'),
             'states' => (array) $request->query('states', []),
             'cities' => (array) $request->query('cities', []),
+            'chains' => (array) $request->query('chains', []),
             'statuses' => (array) $request->query('statuses', []),
             'priority' => $request->query('priority', 'all'),
             'seller_id' => $sellerId,
@@ -67,6 +68,7 @@ class SaasLeadController extends Controller
         return response()->json([
             'data' => $this->leadService->cities($sellerId, $states),
             'states' => $this->leadService->states($sellerId),
+            'chains' => $this->leadService->chains($sellerId),
         ]);
     }
 

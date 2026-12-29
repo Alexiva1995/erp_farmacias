@@ -47,6 +47,7 @@ const priorityFilterItems = [{ title: 'Todas las prioridades', value: 'all' }, .
 
 const headers = [
   { title: 'Negocio', key: 'pharmacy_name', sortable: true },
+  { title: 'Grupo', key: 'chain', sortable: true },
   { title: 'Contacto', key: 'owner_name', sortable: true },
   { title: 'Ciudad', key: 'city', sortable: true },
   { title: 'Prioridad', key: 'priority', sortable: true },
@@ -69,6 +70,7 @@ const itemsPerPageOptions = [10, 25, 50, 100]
 
 const cities = ref([])
 const statesList = ref([])
+const chainsList = ref([])
 
 const metrics = reactive({
   total: 0,
@@ -81,6 +83,7 @@ const searchInput = ref('')
 const debouncedSearch = ref('')
 const stateFilter = ref([])
 const cityFilter = ref([])
+const chainFilter = ref([])
 const statusFilter = ref([])
 const priorityFilter = ref('all')
 
@@ -113,10 +116,18 @@ const cityItems = computed(() => [
 ])
 const cityNames = computed(() => cities.value.map(row => row.city))
 
+const chainItems = computed(() =>
+  chainsList.value.map(row => ({
+    title: `${row.chain} (${row.count})`,
+    value: row.key,
+  })),
+)
+
 const hasActiveFilters = computed(() =>
   Boolean(debouncedSearch.value)
   || stateFilter.value.length > 0
   || cityFilter.value.length > 0
+  || chainFilter.value.length > 0
   || statusFilter.value.length > 0
   || priorityFilter.value !== 'all',
 )
@@ -124,6 +135,7 @@ const hasActiveFilters = computed(() =>
 const hasAdvancedFilters = computed(() =>
   stateFilter.value.length > 0
   || cityFilter.value.length > 0
+  || chainFilter.value.length > 0
   || statusFilter.value.length > 0
   || priorityFilter.value !== 'all',
 )
@@ -145,6 +157,7 @@ const buildParams = () => ({
   search: debouncedSearch.value,
   states: stateFilter.value,
   cities: cityFilter.value,
+  chains: chainFilter.value,
   statuses: statusFilter.value,
   priority: priorityFilter.value,
 })
@@ -160,6 +173,9 @@ const fetchCities = async () => {
     cities.value = response.data?.data || []
     if (Array.isArray(response.data?.states)) {
       statesList.value = response.data.states
+    }
+    if (Array.isArray(response.data?.chains)) {
+      chainsList.value = response.data.chains
     }
   } catch {
     cities.value = []
@@ -220,7 +236,7 @@ watch(stateFilter, async () => {
   }
 })
 
-watch([stateFilter, cityFilter, statusFilter, priorityFilter], () => {
+watch([stateFilter, cityFilter, chainFilter, statusFilter, priorityFilter], () => {
   page.value = 1
   fetchLeads()
 })
@@ -230,6 +246,7 @@ const clearFilters = () => {
   debouncedSearch.value = ''
   stateFilter.value = []
   cityFilter.value = []
+  chainFilter.value = []
   statusFilter.value = []
   priorityFilter.value = 'all'
 }
@@ -523,7 +540,32 @@ onUnmounted(() => {
         <VCol
           cols="12"
           sm="6"
-          md="3"
+          md="2"
+        >
+          <VAutocomplete
+            v-model="chainFilter"
+            :items="chainItems"
+            item-title="title"
+            item-value="value"
+            label="Grupo / Cadena"
+            placeholder="Todos"
+            name="lead_chain_filter"
+            autocomplete="new-password"
+            no-data-text="Sin grupos registrados"
+            variant="outlined"
+            density="compact"
+            multiple
+            chips
+            closable-chips
+            clearable
+            hide-details
+          />
+        </VCol>
+
+        <VCol
+          cols="12"
+          sm="6"
+          md="2"
         >
           <VSelect
             v-model="statusFilter"
@@ -545,7 +587,7 @@ onUnmounted(() => {
         <VCol
           cols="12"
           sm="6"
-          md="3"
+          md="2"
         >
           <VSelect
             v-model="priorityFilter"
@@ -601,6 +643,21 @@ onUnmounted(() => {
               {{ item.rif }}
             </div>
           </div>
+        </template>
+
+        <template #item.chain="{ item }">
+          <VChip
+            v-if="item.chain"
+            size="x-small"
+            variant="tonal"
+            color="info"
+          >
+            {{ item.chain }}
+          </VChip>
+          <span
+            v-else
+            class="text-medium-emphasis"
+          >—</span>
         </template>
 
         <template #item.owner_name="{ item }">

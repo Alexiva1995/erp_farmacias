@@ -67,6 +67,13 @@ interface SaasLeadServiceInterface
     public function states(?int $sellerId = null): array;
 
     /**
+     * Grupos / cadenas distintos con conteo de leads.
+     *
+     * @return array<int, array{key: string, chain: string, count: int}>
+     */
+    public function chains(?int $sellerId = null): array;
+
+    /**
      * Registrar una nota de seguimiento en el historial del lead.
      */
     public function addNote(int $id, string $body, string $authorName): SaasLead;

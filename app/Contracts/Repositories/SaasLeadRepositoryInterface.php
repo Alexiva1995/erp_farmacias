@@ -45,6 +45,11 @@ interface SaasLeadRepositoryInterface
     public function getStates(?int $sellerId = null): Collection;
 
     /**
+     * Grupos / cadenas distintos con su conteo de leads.
+     */
+    public function getChains(?int $sellerId = null): Collection;
+
+    /**
      * Buscar un potencial cliente por su identificador externo de importación.
      */
     public function findByExternalId(string $externalId): ?SaasLead;

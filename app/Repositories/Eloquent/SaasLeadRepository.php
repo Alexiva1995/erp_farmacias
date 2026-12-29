@@ -26,6 +26,7 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
         'channel',
         'status',
         'priority',
+        'chain',
         'city',
         'state_name',
         'last_contact_at',
@@ -177,6 +178,20 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
         return $query->get();
     }
 
+    public function getChains(?int $sellerId = null): Collection
+    {
+        $query = SaasLead::query()
+            ->selectRaw("COALESCE(NULLIF(TRIM(chain), ''), '__none__') as chain_key, COUNT(*) as aggregate")
+            ->groupBy('chain_key')
+            ->orderBy('chain_key');
+
+        if ($sellerId !== null) {
+            $query->where('seller_id', $sellerId);
+        }
+
+        return $query->get();
+    }
+
     public function findById(int $id): ?SaasLead
     {
         return SaasLead::query()
@@ -270,6 +285,22 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
                 });
             } else {
                 $query->whereIn('state_name', $states);
+            }
+        }
+
+        // Grupos / cadenas admiten selección múltiple
+        $chains = array_values(array_filter((array) ($filters['chains'] ?? []), static fn ($v) => $v !== '' && $v !== 'all'));
+        if ($chains !== []) {
+            if (in_array('__none__', $chains, true)) {
+                $chains = array_values(array_diff($chains, ['__none__']));
+                $query->where(static function (Builder $sub) use ($chains): void {
+                    $sub->whereNull('chain')->orWhere('chain', '');
+                    if ($chains !== []) {
+                        $sub->orWhereIn('chain', $chains);
+                    }
+                });
+            } else {
+                $query->whereIn('chain', $chains);
             }
         }
 

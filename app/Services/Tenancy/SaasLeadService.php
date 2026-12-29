@@ -63,6 +63,19 @@ class SaasLeadService implements SaasLeadServiceInterface
             ->all();
     }
 
+    public function chains(?int $sellerId = null): array
+    {
+        return $this->repository->getChains($sellerId)
+            ->map(static fn ($row): array => [
+                'key' => (string) $row->chain_key,
+                'chain' => $row->chain_key === '__none__' ? 'Sin grupo' : (string) $row->chain_key,
+                'count' => (int) $row->aggregate,
+            ])
+            ->sortBy(static fn (array $row): string => $row['key'] === '__none__' ? 'zzzz' : mb_strtolower($row['chain']))
+            ->values()
+            ->all();
+    }
+
     public function create(array $data): SaasLead
     {
         $payload = $this->normalizePayload($data, 'manual');
@@ -332,6 +345,9 @@ class SaasLeadService implements SaasLeadServiceInterface
             $notes = $lines === [] ? null : implode("\n", $lines);
         }
 
+        $chain = $pick(['chain', 'cadena', 'grupo', 'group']);
+        $rawPriority = $this->firstKey($raw, ['priority', 'prioridad']);
+
         return [
             'external_id' => $pick(['id', 'external_id']),
             'pharmacy_name' => $pick(['pharmacy_name', 'negocio', 'farmacia']),
@@ -345,7 +361,7 @@ class SaasLeadService implements SaasLeadServiceInterface
             'rif' => $pick(['rif']),
             'business_type' => $pick(['business_type', 'rubro']),
             'category' => $pick(['category', 'categoria']),
-            'chain' => $pick(['chain', 'cadena', 'grupo', 'group']),
+            'chain' => $chain,
             'state_name' => $pick(['state_name', 'estado_geo']) ?? VenezuelaCityStateMap::resolveState($cityData['key'] ?? $cityData['city']),
             'city' => $cityData['city'],
             'city_key' => $cityData['key'],
@@ -355,7 +371,7 @@ class SaasLeadService implements SaasLeadServiceInterface
             'google_maps_url' => $pick(['google_maps_url', 'maps_url', 'google_maps', 'link_mapa', 'link_direccion']),
             'channel' => $this->normalizeChannel((string) ($this->firstKey($raw, ['channel', 'canal']) ?? $defaultChannel), $defaultChannel),
             'status' => $this->normalizeStatus((string) ($this->firstKey($raw, ['status', 'estado']) ?? $defaultStatus), $defaultStatus),
-            'priority' => $this->normalizePriority((string) ($this->firstKey($raw, ['priority', 'prioridad']) ?? 'media')),
+            'priority' => $rawPriority !== null ? $this->normalizePriority((string) $rawPriority) : $this->resolveAutoPriority($cityData['key'], $chain),
             'next_follow_up_at' => $pick(['next_follow_up_at', 'proximo_seguimiento']),
             'last_contact_at' => $pick(['last_contact_at', 'ultimo_contacto']),
             'notes' => $this->emptyToNull($notes),
@@ -619,6 +635,25 @@ class SaasLeadService implements SaasLeadServiceInterface
         return in_array($normalized, SaasLeadPriorityEnum::values(), true)
             ? $normalized
             : SaasLeadPriorityEnum::MEDIA->value;
+    }
+
+    /**
+     * Calcula la prioridad automática según ciudad (San Cristóbal) y pertenencia a grupo/cadena.
+     */
+    protected function resolveAutoPriority(?string $cityKey, ?string $chain): string
+    {
+        $isSanCristobal = $cityKey === 'san-cristobal';
+        $hasGroup = $chain !== null && trim($chain) !== '';
+
+        if ($isSanCristobal && $hasGroup) {
+            return SaasLeadPriorityEnum::ALTA->value;
+        }
+
+        if ($isSanCristobal || $hasGroup) {
+            return SaasLeadPriorityEnum::MEDIA->value;
+        }
+
+        return SaasLeadPriorityEnum::BAJA->value;
     }
 
     /**
