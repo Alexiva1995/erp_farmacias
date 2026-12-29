@@ -581,6 +581,7 @@ class AppServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasSetting::class, \App\Policies\SaasSettingPolicy::class);
         \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasLead::class, \App\Policies\SaasLeadPolicy::class);
         \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasRoadmap::class, \App\Policies\SaasRoadmapPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasSalesScript::class, \App\Policies\SaasSalesScriptPolicy::class);
 
         // Forzar HTTPS en todas las URLs generadas por Laravel
         if ($this->app->environment('production') || str_starts_with(config('app.url'), 'https')) {

@@ -28,8 +28,12 @@ class UpdateSaasLeadRequest extends FormRequest
             'channel' => ['required', 'string', Rule::in(SaasLeadChannelEnum::values())],
             'status' => ['required', 'string', Rule::in(SaasLeadStatusEnum::values())],
             'next_follow_up_at' => ['nullable', 'date_format:Y-m-d'],
+            'demo_scheduled_at' => ['nullable', 'date'],
             'seller_id' => ['nullable', 'integer'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'current_system' => ['nullable', 'string', 'max:120'],
+            'main_pain_point' => ['nullable', 'string', 'max:180'],
+            'main_objection' => ['nullable', 'string', 'max:180'],
         ];
     }
 

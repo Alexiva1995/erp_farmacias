@@ -78,6 +78,7 @@ class SaasRoadmapController extends Controller
             'data' => new SaasRoadmapResource($detail['roadmap']),
             'summary' => $detail['summary'],
             'lead_metrics' => $detail['lead_metrics'],
+            'weekly_sync' => $detail['weekly_sync'] ?? null,
         ]);
     }
 

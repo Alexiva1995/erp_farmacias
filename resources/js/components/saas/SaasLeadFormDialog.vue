@@ -34,7 +34,11 @@ const form = reactive({
   channel: 'whatsapp',
   status: 'contacted',
   next_follow_up_at: '',
+  demo_scheduled_at: '',
   notes: '',
+  current_system: '',
+  main_pain_point: '',
+  main_objection: '',
 })
 
 const isEditMode = computed(() => Boolean(props.lead?.id))
@@ -55,7 +59,11 @@ const resetForm = () => {
     form.channel = props.lead.channel || 'whatsapp'
     form.status = props.lead.status || 'contacted'
     form.next_follow_up_at = props.lead.next_follow_up_at || ''
+    form.demo_scheduled_at = props.lead.demo_scheduled_at || ''
     form.notes = props.lead.notes || ''
+    form.current_system = props.lead.current_system || ''
+    form.main_pain_point = props.lead.main_pain_point || ''
+    form.main_objection = props.lead.main_objection || ''
   } else {
     form.pharmacy_name = ''
     form.owner_name = ''
@@ -63,7 +71,11 @@ const resetForm = () => {
     form.channel = 'whatsapp'
     form.status = 'contacted'
     form.next_follow_up_at = ''
+    form.demo_scheduled_at = ''
     form.notes = ''
+    form.current_system = ''
+    form.main_pain_point = ''
+    form.main_objection = ''
   }
 }
 
@@ -92,7 +104,11 @@ const handleSubmit = async () => {
     channel: form.channel,
     status: form.status,
     next_follow_up_at: form.next_follow_up_at || null,
+    demo_scheduled_at: form.demo_scheduled_at || null,
     notes: form.notes || null,
+    current_system: form.current_system || null,
+    main_pain_point: form.main_pain_point || null,
+    main_objection: form.main_objection || null,
   }
 
   try {
@@ -243,6 +259,69 @@ const handleSubmit = async () => {
                 rows="3"
                 auto-grow
                 :error-messages="errors.notes"
+              />
+            </VCol>
+
+            <VCol cols="12">
+              <VDivider class="mb-2" />
+              <div class="text-caption font-weight-semibold text-medium-emphasis mb-2">
+                Brief para Demo (traspaso de 3 líneas) y objeciones
+              </div>
+            </VCol>
+
+            <VCol
+              cols="12"
+              md="6"
+            >
+              <VTextField
+                v-model="form.current_system"
+                label="Sistema actual"
+                placeholder="Excel, cuaderno, otro ERP..."
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.current_system"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              md="6"
+            >
+              <VTextField
+                v-model="form.demo_scheduled_at"
+                label="Fecha y hora de Demo"
+                type="datetime-local"
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.demo_scheduled_at"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              md="6"
+            >
+              <VTextField
+                v-model="form.main_pain_point"
+                label="Dolor principal"
+                placeholder="Comprar caro, vencimientos, descuadre de caja..."
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.main_pain_point"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              md="6"
+            >
+              <VTextField
+                v-model="form.main_objection"
+                label="Objeción principal (para reunión de viernes)"
+                placeholder="Precio, falta de tiempo, migración..."
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.main_objection"
               />
             </VCol>
           </VRow>

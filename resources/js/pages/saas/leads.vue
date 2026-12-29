@@ -6,6 +6,8 @@ import { useBrandingStore } from '@/stores/useBrandingStore'
 import { useAuthStore } from '@/stores/auth'
 import SaasLeadFormDialog from '@/components/saas/SaasLeadFormDialog.vue'
 import SaasLeadImportDialog from '@/components/saas/SaasLeadImportDialog.vue'
+import SaasSalesScriptsDialog from '@/components/saas/SaasSalesScriptsDialog.vue'
+import SaasWhatsAppScriptMenu from '@/components/saas/SaasWhatsAppScriptMenu.vue'
 
 definePage({
   meta: {
@@ -79,6 +81,8 @@ const followUpFilter = ref('all')
 
 const isFormDialogOpen = ref(false)
 const isImportDialogOpen = ref(false)
+const isScriptsDialogOpen = ref(false)
+const salesScripts = ref([])
 const editingLead = ref(null)
 const updatingRowId = ref(null)
 
@@ -246,8 +250,20 @@ const handleImported = () => {
   fetchLeads()
 }
 
+const fetchSalesScripts = async () => {
+  try {
+    const response = await axios.get('/central/saas/sales-scripts', {
+      params: { only_active: 1 },
+    })
+    salesScripts.value = response.data?.data || []
+  } catch {
+    salesScripts.value = []
+  }
+}
+
 onMounted(() => {
   fetchLeads()
+  fetchSalesScripts()
 })
 
 onUnmounted(() => {
@@ -300,6 +316,15 @@ onUnmounted(() => {
             />
           </VList>
         </VMenu>
+
+        <VBtn
+          v-if="isAdmin"
+          variant="outlined"
+          prepend-icon="tabler-brand-whatsapp"
+          @click="isScriptsDialogOpen = true"
+        >
+          Guiones
+        </VBtn>
 
         <VBtn
           v-if="isAdmin"
@@ -466,16 +491,9 @@ onUnmounted(() => {
         <template #item.phone="{ item }">
           <div class="d-flex align-center ga-1">
             <span>{{ item.phone || '—' }}</span>
-            <VBtn
-              v-if="getWhatsAppUrl(item.phone)"
-              icon="tabler-brand-whatsapp"
-              size="x-small"
-              color="success"
-              variant="text"
-              :href="getWhatsAppUrl(item.phone)"
-              target="_blank"
-              rel="noopener"
-              title="Abrir en WhatsApp"
+            <SaasWhatsAppScriptMenu
+              :lead="item"
+              :scripts="salesScripts"
             />
           </div>
         </template>
@@ -587,6 +605,11 @@ onUnmounted(() => {
       :channel-options="channelOptions"
       :status-options="statusOptions"
       @imported="handleImported"
+    />
+
+    <SaasSalesScriptsDialog
+      v-model="isScriptsDialogOpen"
+      @updated="fetchSalesScripts"
     />
   </div>
 </template>

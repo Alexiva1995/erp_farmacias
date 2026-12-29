@@ -55,12 +55,14 @@ class SaasRoadmapService implements SaasRoadmapServiceInterface
             $sellerId
         );
 
+        $weeklySync = $this->buildWeeklySync($sellerId);
         $summary = $this->buildSummary($roadmap);
 
         return [
             'roadmap' => $roadmap,
             'summary' => $summary,
             'lead_metrics' => $leadMetrics,
+            'weekly_sync' => $weeklySync,
         ];
     }
 
@@ -376,6 +378,66 @@ class SaasRoadmapService implements SaasRoadmapServiceInterface
     public function getAssignableUsers(): Collection
     {
         return $this->repository->getAssignableUsers();
+    }
+
+    /**
+     * Construir resumen numérico para la reunión semanal de sincronización de viernes:
+     * visitas validadas en la semana, demos agendadas próximas y top de objeciones repetidas.
+     *
+     * @return array{validated_visits_week: int, upcoming_demos_week: int, top_objections: array<int, array{objection: string, count: int}>}
+     */
+    protected function buildWeeklySync(?int $sellerId): array
+    {
+        $weekStart = now()->startOfWeek()->toDateString();
+        $weekEnd = now()->endOfWeek()->toDateString();
+        $nextWeekEnd = now()->addDays(10)->endOfDay()->toDateTimeString();
+
+        $routeQuery = \App\Models\SaasSellerRouteLog::query()
+            ->where('status', 'validated')
+            ->whereBetween('route_date', [$weekStart, $weekEnd]);
+
+        if ($sellerId !== null) {
+            $routeQuery->where('seller_id', $sellerId);
+        }
+
+        $validatedVisitsWeek = (int) $routeQuery->sum('visits_count');
+
+        $demoQuery = \App\Models\SaasLead::query()
+            ->whereNotNull('demo_scheduled_at')
+            ->where('demo_scheduled_at', '>=', now()->startOfDay()->toDateTimeString())
+            ->where('demo_scheduled_at', '<=', $nextWeekEnd);
+
+        if ($sellerId !== null) {
+            $demoQuery->where('seller_id', $sellerId);
+        }
+
+        $upcomingDemosWeek = $demoQuery->count();
+
+        $objectionQuery = \App\Models\SaasLead::query()
+            ->selectRaw('main_objection, COUNT(*) as aggregate')
+            ->whereNotNull('main_objection')
+            ->where('main_objection', '!=', '')
+            ->groupBy('main_objection')
+            ->orderByDesc('aggregate')
+            ->limit(5);
+
+        if ($sellerId !== null) {
+            $objectionQuery->where('seller_id', $sellerId);
+        }
+
+        $topObjections = $objectionQuery->get()
+            ->map(static fn ($row) => [
+                'objection' => (string) $row->main_objection,
+                'count' => (int) $row->aggregate,
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'validated_visits_week' => $validatedVisitsWeek,
+            'upcoming_demos_week' => $upcomingDemosWeek,
+            'top_objections' => $topObjections,
+        ];
     }
 
     /**

@@ -28,6 +28,10 @@ class SaasLead extends Model
         'seller_id',
         'converted_tenant_id',
         'notes',
+        'current_system',
+        'main_pain_point',
+        'main_objection',
+        'demo_scheduled_at',
         'source',
     ];
 
@@ -35,6 +39,7 @@ class SaasLead extends Model
         'channel' => SaasLeadChannelEnum::class,
         'status' => SaasLeadStatusEnum::class,
         'next_follow_up_at' => 'date:Y-m-d',
+        'demo_scheduled_at' => 'datetime',
         'seller_id' => 'integer',
     ];
 

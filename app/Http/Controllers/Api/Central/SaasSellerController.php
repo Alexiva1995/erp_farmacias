@@ -16,6 +16,10 @@ use App\Http\Requests\Central\ResetSaasSellerPasswordRequest;
 use App\Http\Requests\Central\StoreSaasSellerPayoutRequest;
 use App\Http\Requests\Central\StoreSaasSellerRequest;
 use App\Http\Requests\Central\StoreSellerRouteLogRequest;
+use App\Http\Requests\Central\StoreSellerRouteVisitRequest;
+use App\Http\Requests\Central\ValidateSellerRouteLogRequest;
+use App\Models\SaasLead;
+use App\Models\SaasSellerRouteVisit;
 use App\Http\Requests\Central\UpdateSaasCompensationRulesRequest;
 use App\Http\Requests\Central\UpdateSaasSellerRequest;
 use App\Http\Resources\Central\SaasInvoiceResource;
@@ -231,6 +235,7 @@ class SaasSellerController extends Controller
 
         $query = SaasSellerRouteLog::query()
             ->select(['id', 'seller_id', 'route_date', 'visits_count', 'zone', 'notes', 'status', 'validated_by', 'validated_at', 'created_at'])
+            ->with(['visits:id,route_log_id,lead_id,pharmacy_name,visited_at,photo_path,notes,created_at', 'validator:id,name'])
             ->where('seller_id', $seller->id);
 
         if ($request->filled('period')) {
@@ -292,8 +297,192 @@ class SaasSellerController extends Controller
 
         return response()->json([
             'message' => 'Jornada de ruta registrada correctamente para validación.',
-            'data' => new SaasSellerRouteLogResource($log),
+            'data' => new SaasSellerRouteLogResource($log->load('visits')),
         ], $existing ? 200 : 201);
+    }
+
+    /**
+     * Registrar una visita individual con evidencia fotográfica (nombre, hora, foto) y lead opcional.
+     */
+    public function storeMeRouteVisit(StoreSellerRouteVisitRequest $request): JsonResponse
+    {
+        ['seller' => $seller, 'error' => $error] = $this->resolveAuthenticatedSeller($request);
+        if ($error) {
+            return $error;
+        }
+
+        $validated = $request->validated();
+        $routeDate = (string) $validated['route_date'];
+
+        $log = SaasSellerRouteLog::query()->firstOrCreate(
+            [
+                'seller_id' => $seller->id,
+                'route_date' => $routeDate,
+            ],
+            [
+                'visits_count' => 0,
+                'zone' => $validated['zone'] ?? null,
+                'status' => 'pending',
+            ]
+        );
+
+        if ((string) $log->status === 'validated') {
+            return response()->json([
+                'message' => 'Esta jornada ya fue validada y no acepta más visitas.',
+            ], 422);
+        }
+
+        if (!empty($validated['zone']) && empty($log->zone)) {
+            $log->zone = (string) $validated['zone'];
+            $log->save();
+        }
+
+        $photoPath = $request->file('photo')->store('saas/route-visits', 'public');
+        $leadId = null;
+
+        // Opcionalmente crea el prospecto en saas_leads para evitar doble captura
+        if (!empty($validated['create_lead'])) {
+            $phone = !empty($validated['phone']) ? trim((string) $validated['phone']) : null;
+            $phoneNormalized = $phone ? preg_replace('/\D+/', '', $phone) : null;
+
+            $lead = SaasLead::query()->create([
+                'pharmacy_name' => trim((string) $validated['pharmacy_name']),
+                'owner_name' => !empty($validated['owner_name']) ? trim((string) $validated['owner_name']) : null,
+                'phone' => $phone,
+                'phone_normalized' => $phoneNormalized !== '' ? $phoneNormalized : null,
+                'channel' => 'visit',
+                'status' => 'contacted',
+                'seller_id' => $seller->id,
+                'notes' => !empty($validated['notes']) ? trim((string) $validated['notes']) : 'Registrado desde visita de ruta.',
+                'source' => 'route_visit',
+            ]);
+            $leadId = $lead->id;
+        }
+
+        $visit = SaasSellerRouteVisit::query()->create([
+            'route_log_id' => $log->id,
+            'lead_id' => $leadId,
+            'pharmacy_name' => trim((string) $validated['pharmacy_name']),
+            'visited_at' => !empty($validated['visited_at']) ? trim((string) $validated['visited_at']) : now()->format('H:i'),
+            'photo_path' => $photoPath,
+            'notes' => !empty($validated['notes']) ? trim((string) $validated['notes']) : null,
+        ]);
+
+        // Recalcular automáticamente el conteo de visitas según evidencia real subida
+        $log->visits_count = max((int) $log->visits_count, $log->visits()->count());
+        $log->status = 'pending';
+        $log->save();
+
+        return response()->json([
+            'message' => 'Visita con evidencia registrada correctamente.',
+            'data' => new SaasSellerRouteLogResource($log->refresh()->load(['visits', 'validator:id,name'])),
+            'visit_id' => $visit->id,
+        ], 201);
+    }
+
+    /**
+     * Eliminar una visita de evidencia perteneciente al vendedor autenticado si la jornada sigue pendiente.
+     */
+    public function destroyMeRouteVisit(Request $request, int $visitId): JsonResponse
+    {
+        ['seller' => $seller, 'error' => $error] = $this->resolveAuthenticatedSeller($request);
+        if ($error) {
+            return $error;
+        }
+
+        $visit = SaasSellerRouteVisit::query()->with('routeLog')->findOrFail($visitId);
+        $log = $visit->routeLog;
+
+        if (!$log || (int) $log->seller_id !== (int) $seller->id) {
+            return response()->json(['message' => 'No autorizado para eliminar esta visita.'], 403);
+        }
+
+        if ((string) $log->status === 'validated') {
+            return response()->json(['message' => 'No puedes eliminar visitas de una jornada ya validada.'], 422);
+        }
+
+        if ($visit->photo_path) {
+            \Illuminate\Support\Facades\Storage::disk('public')->delete($visit->photo_path);
+        }
+
+        $visit->delete();
+        $log->visits_count = $log->visits()->count();
+        $log->save();
+
+        return response()->json([
+            'message' => 'Visita eliminada.',
+            'data' => new SaasSellerRouteLogResource($log->refresh()->load(['visits', 'validator:id,name'])),
+        ]);
+    }
+
+    /**
+     * Listado administrativo de jornadas de ruta con evidencias fotográficas para validación de viáticos.
+     */
+    public function adminRouteLogs(Request $request): JsonResponse
+    {
+        $query = SaasSellerRouteLog::query()
+            ->select(['id', 'seller_id', 'route_date', 'visits_count', 'zone', 'notes', 'status', 'validated_by', 'validated_at', 'created_at'])
+            ->with([
+                'seller:id,name,code',
+                'validator:id,name',
+                'visits:id,route_log_id,lead_id,pharmacy_name,visited_at,photo_path,notes,created_at',
+            ]);
+
+        if ($request->filled('seller_id') && $request->input('seller_id') !== 'all') {
+            $query->where('seller_id', (int) $request->input('seller_id'));
+        }
+
+        if ($request->filled('status') && $request->input('status') !== 'all') {
+            $query->where('status', (string) $request->input('status'));
+        }
+
+        if ($request->filled('period')) {
+            try {
+                $refDate = \Carbon\Carbon::createFromFormat('Y-m', (string) $request->input('period'));
+                $query->whereBetween('route_date', [
+                    $refDate->copy()->startOfMonth()->toDateString(),
+                    $refDate->copy()->endOfMonth()->toDateString(),
+                ]);
+            } catch (\Throwable) {
+                // Ignorar período inválido
+            }
+        }
+
+        $paginator = $query->orderBy('route_date', 'desc')->orderBy('id', 'desc')->paginate(30);
+
+        return SaasSellerRouteLogResource::collection($paginator)->response();
+    }
+
+    /**
+     * Aprobar o rechazar una jornada de ruta para liquidación de viático (solo admin).
+     */
+    public function validateRouteLog(ValidateSellerRouteLogRequest $request, int $id): JsonResponse
+    {
+        $log = SaasSellerRouteLog::query()->findOrFail($id);
+        $validated = $request->validated();
+        $status = (string) $validated['status'];
+
+        $log->status = $status;
+        if (array_key_exists('notes', $validated)) {
+            $log->notes = $validated['notes'];
+        }
+
+        if ($status === 'validated') {
+            $log->validated_by = (int) $request->user()->id;
+            $log->validated_at = now();
+        } else {
+            $log->validated_by = null;
+            $log->validated_at = null;
+        }
+
+        $log->save();
+
+        return response()->json([
+            'message' => $status === 'validated'
+                ? 'Jornada validada para viático.'
+                : ($status === 'rejected' ? 'Jornada rechazada.' : 'Jornada marcada como pendiente.'),
+            'data' => new SaasSellerRouteLogResource($log->refresh()->load(['seller:id,name,code', 'validator:id,name', 'visits'])),
+        ]);
     }
 
     /**

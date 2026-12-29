@@ -1663,6 +1663,16 @@ Route::prefix('central/saas/sellers')->middleware(['auth:sanctum', 'master_conte
         ->middleware('can:viewSelf,App\Models\SaasSeller');
     Route::post('/me/route-logs', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'storeMeRouteLog'])
         ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::post('/me/route-logs/visits', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'storeMeRouteVisit'])
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::delete('/me/route-logs/visits/{visitId}', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'destroyMeRouteVisit'])
+        ->whereNumber('visitId')
+        ->middleware('can:viewSelf,App\Models\SaasSeller');
+    Route::get('/route-logs', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'adminRouteLogs'])
+        ->middleware('can:manageCompensation,App\Models\SaasSeller');
+    Route::patch('/route-logs/{id}/validate', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'validateRouteLog'])
+        ->whereNumber('id')
+        ->middleware('can:manageCompensation,App\Models\SaasSeller');
     Route::post('/me/report-payment', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'meReportPayment'])
         ->middleware('can:viewSelf,App\Models\SaasSeller');
     Route::get('/available-users', [\App\Http\Controllers\Api\Central\SaasSellerController::class, 'availableUsers'])
@@ -1779,6 +1789,20 @@ Route::prefix('central/saas/roadmaps')->middleware(['auth:sanctum', 'master_cont
     Route::delete('/tasks/{taskId}', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'destroyTask'])
         ->whereNumber('taskId')
         ->middleware('can:manage,App\Models\SaasRoadmap');
+});
+
+// Rutas de Plantillas / Guiones de WhatsApp SaaS (protegidas con Sanctum + contexto Maestro + SaasSalesScriptPolicy)
+Route::prefix('central/saas/sales-scripts')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\Central\SaasSalesScriptController::class, 'index'])
+        ->middleware('can:viewAny,App\Models\SaasSalesScript');
+    Route::post('/', [\App\Http\Controllers\Api\Central\SaasSalesScriptController::class, 'store'])
+        ->middleware('can:manage,App\Models\SaasSalesScript');
+    Route::put('/{id}', [\App\Http\Controllers\Api\Central\SaasSalesScriptController::class, 'update'])
+        ->whereNumber('id')
+        ->middleware('can:manage,App\Models\SaasSalesScript');
+    Route::delete('/{id}', [\App\Http\Controllers\Api\Central\SaasSalesScriptController::class, 'destroy'])
+        ->whereNumber('id')
+        ->middleware('can:manage,App\Models\SaasSalesScript');
 });
 
 // Rutas de edición/consulta de Licencias SaaS por tenant (protegidas con Sanctum + contexto Maestro + SaasSubscriptionPolicy)

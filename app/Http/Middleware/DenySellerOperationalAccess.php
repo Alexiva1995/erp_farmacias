@@ -29,6 +29,8 @@ class DenySellerOperationalAccess
         'api/central/saas/roadmaps/*',
         'api/central/saas/leads',
         'api/central/saas/leads/*',
+        'api/central/saas/sales-scripts',
+        'api/central/saas/sales-scripts/*',
     ];
 
     /**

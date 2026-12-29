@@ -268,6 +268,22 @@ class SaasLeadService implements SaasLeadServiceInterface
             $payload['notes'] = $this->emptyToNull($data['notes'] ?? null);
         }
 
+        if (!$isUpdate || array_key_exists('current_system', $data)) {
+            $payload['current_system'] = $this->emptyToNull($data['current_system'] ?? null);
+        }
+
+        if (!$isUpdate || array_key_exists('main_pain_point', $data)) {
+            $payload['main_pain_point'] = $this->emptyToNull($data['main_pain_point'] ?? null);
+        }
+
+        if (!$isUpdate || array_key_exists('main_objection', $data)) {
+            $payload['main_objection'] = $this->emptyToNull($data['main_objection'] ?? null);
+        }
+
+        if (!$isUpdate || array_key_exists('demo_scheduled_at', $data)) {
+            $payload['demo_scheduled_at'] = $this->emptyToNull($data['demo_scheduled_at'] ?? null);
+        }
+
         if (!$isUpdate) {
             $payload['source'] = $this->emptyToNull($data['source'] ?? null) ?? $defaultSource;
         }

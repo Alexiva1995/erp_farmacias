@@ -1,6 +1,7 @@
 <script setup>
 import axios from '@/plugins/axios'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import SellerRouteVisitDialog from '@/components/saas/SellerRouteVisitDialog.vue'
 
 definePage({
   meta: {
@@ -83,6 +84,7 @@ const paymentForm = reactive({
 
 // Formulario para registrar jornada de ruta
 const routeDialog = ref(false)
+const visitDialog = ref(false)
 const routeSubmitting = ref(false)
 const routeErrors = ref({})
 const routeForm = reactive({
@@ -749,7 +751,14 @@ onMounted(() => {
 
           <!-- Pestaña: Jornadas de Ruta -->
           <VWindowItem value="route-logs">
-            <VCardText class="d-flex justify-end pb-0">
+            <VCardText class="d-flex justify-end flex-wrap ga-2 pb-0">
+              <VBtn
+                color="primary"
+                prepend-icon="tabler-camera-plus"
+                @click="visitDialog = true"
+              >
+                Subir Visita (Foto)
+              </VBtn>
               <VBtn
                 color="primary"
                 variant="outlined"
@@ -765,6 +774,18 @@ onMounted(() => {
               :loading="loadingRouteLogs"
               no-data-text="No hay jornadas de ruta registradas en este período."
             >
+              <template #item.visits_count="{ item }">
+                <span>{{ item.visits_count }}</span>
+                <VChip
+                  v-if="(item.visits || []).length > 0"
+                  size="x-small"
+                  color="info"
+                  variant="tonal"
+                  class="ms-2"
+                >
+                  {{ item.visits.length }} fotos
+                </VChip>
+              </template>
               <template #item.status="{ item }">
                 <VChip size="small" :color="resolveStatus(item.status).color">
                   {{ resolveStatus(item.status).text }}
@@ -803,6 +824,12 @@ onMounted(() => {
         </VWindow>
       </VCard>
     </template>
+
+    <!-- Diálogo Subir Visita con Evidencia Fotográfica -->
+    <SellerRouteVisitDialog
+      v-model="visitDialog"
+      @saved="fetchRouteLogs"
+    />
 
     <!-- Diálogo Reportar Pago -->
     <VDialog v-model="paymentDialog" max-width="580" persistent scrollable>

@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import axios from '@axios'
 import { useBrandingStore } from '@/stores/useBrandingStore'
 import SaasSellersPanel from '@/components/saas/SaasSellersPanel.vue'
+import SaasRouteValidationDialog from '@/components/saas/SaasRouteValidationDialog.vue'
 
 definePage({
   meta: {
@@ -15,6 +16,7 @@ const isMasterContext = computed(() => Boolean(brandingStore.isMaster))
 const isRestrictedTenant = computed(() => Boolean(brandingStore.settings.is_tenant) && !isMasterContext.value)
 
 const tenants = ref([])
+const isRouteValidationOpen = ref(false)
 
 // Carga mínima de empresas para reasignación de cartera en el panel comercial
 const fetchTenants = async () => {
@@ -61,6 +63,15 @@ onMounted(() => {
           Control SaaS
         </VChip>
       </div>
+
+      <VBtn
+        variant="outlined"
+        color="primary"
+        prepend-icon="tabler-map-pin-check"
+        @click="isRouteValidationOpen = true"
+      >
+        Validar Rutas y Viáticos
+      </VBtn>
     </div>
 
     <VCard class="rounded-lg border shadow-sm overflow-hidden">
@@ -70,5 +81,9 @@ onMounted(() => {
         @updated="fetchTenants"
       />
     </VCard>
+
+    <SaasRouteValidationDialog
+      v-model="isRouteValidationOpen"
+    />
   </div>
 </template>

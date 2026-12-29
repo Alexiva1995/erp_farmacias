@@ -72,6 +72,12 @@ const leadMetrics = reactive({
   follow_up_due: 0,
 })
 
+const weeklySync = reactive({
+  validated_visits_week: 0,
+  upcoming_demos_week: 0,
+  top_objections: [],
+})
+
 const isRoadmapDialogOpen = ref(false)
 const editingRoadmap = ref(null)
 const isAssignDialogOpen = ref(false)
@@ -264,6 +270,13 @@ const fetchRoadmapDetail = async id => {
       installed: Number(m.installed || 0),
       paying: Number(m.paying || 0),
       follow_up_due: Number(m.follow_up_due || 0),
+    })
+
+    const w = response.data?.weekly_sync || {}
+    Object.assign(weeklySync, {
+      validated_visits_week: Number(w.validated_visits_week || 0),
+      upcoming_demos_week: Number(w.upcoming_demos_week || 0),
+      top_objections: Array.isArray(w.top_objections) ? w.top_objections : [],
     })
   } catch (error) {
     toast.error(error?.response?.data?.message || 'No se pudo cargar el detalle de la hoja de ruta.')
@@ -694,6 +707,77 @@ onMounted(async () => {
                     {{ card.label }}
                   </div>
                 </div>
+              </div>
+            </VCol>
+          </VRow>
+        </VCardText>
+      </VCard>
+
+      <VCard
+        variant="outlined"
+        class="mb-4"
+      >
+        <VCardText class="pa-3">
+          <VRow class="align-center">
+            <VCol
+              cols="12"
+              md="3"
+            >
+              <div class="text-caption font-weight-medium text-medium-emphasis">
+                Sincronización semanal (Viernes)
+              </div>
+              <div class="text-caption text-medium-emphasis">
+                Resumen automático de la semana
+              </div>
+            </VCol>
+            <VCol
+              cols="6"
+              md="2"
+            >
+              <div class="text-subtitle-1 font-weight-semibold text-success">
+                {{ weeklySync.validated_visits_week }}
+              </div>
+              <div class="text-caption text-medium-emphasis">
+                Visitas validadas
+              </div>
+            </VCol>
+            <VCol
+              cols="6"
+              md="2"
+            >
+              <div class="text-subtitle-1 font-weight-semibold text-info">
+                {{ weeklySync.upcoming_demos_week }}
+              </div>
+              <div class="text-caption text-medium-emphasis">
+                Demos próximas
+              </div>
+            </VCol>
+            <VCol
+              cols="12"
+              md="5"
+            >
+              <div class="text-caption text-medium-emphasis mb-1">
+                Objeciones más repetidas:
+              </div>
+              <div
+                v-if="weeklySync.top_objections.length > 0"
+                class="d-flex flex-wrap ga-1"
+              >
+                <VChip
+                  v-for="obj in weeklySync.top_objections"
+                  :key="obj.objection"
+                  size="x-small"
+                  color="warning"
+                  variant="tonal"
+                >
+                  {{ obj.objection }} ({{ obj.count }})
+                </VChip>
+              </div>
+              <div
+                v-else
+                class="text-caption text-medium-emphasis"
+              >
+                Sin objeciones registradas aún
               </div>
             </VCol>
           </VRow>

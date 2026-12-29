@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Stancl\Tenancy\Database\Concerns\CentralConnection;
 
 class SaasSellerRouteLog extends Model
@@ -39,5 +40,23 @@ class SaasSellerRouteLog extends Model
     public function seller(): BelongsTo
     {
         return $this->belongsTo(SaasSeller::class, 'seller_id');
+    }
+
+    /**
+     * Visitas con evidencia (nombre, hora, foto) registradas en esta jornada.
+     */
+    public function visits(): HasMany
+    {
+        return $this->hasMany(SaasSellerRouteVisit::class, 'route_log_id')
+            ->orderBy('visited_at')
+            ->orderBy('id');
+    }
+
+    /**
+     * Usuario administrador que validó o rechazó la jornada.
+     */
+    public function validator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'validated_by');
     }
 }
