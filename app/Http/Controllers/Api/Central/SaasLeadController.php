@@ -45,6 +45,7 @@ class SaasLeadController extends Controller
         return [
             'search' => $request->query('search', ''),
             'channel' => $request->query('channel', 'all'),
+            'states' => (array) $request->query('states', []),
             'cities' => (array) $request->query('cities', []),
             'statuses' => (array) $request->query('statuses', []),
             'priority' => $request->query('priority', 'all'),

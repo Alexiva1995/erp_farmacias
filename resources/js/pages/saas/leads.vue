@@ -4,6 +4,8 @@ import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 import { useBrandingStore } from '@/stores/useBrandingStore'
 import { useAuthStore } from '@/stores/auth'
+import AppFilterBase from '@/components/AppFilterBase.vue'
+import { VENEZUELA_STATES } from '@/constants/venezuelaGeo'
 import SaasLeadFormDialog from '@/components/saas/SaasLeadFormDialog.vue'
 import SaasLeadImportDialog from '@/components/saas/SaasLeadImportDialog.vue'
 import SaasLeadDetailDrawer from '@/components/saas/SaasLeadDetailDrawer.vue'
@@ -76,6 +78,7 @@ const metrics = reactive({
 
 const searchInput = ref('')
 const debouncedSearch = ref('')
+const stateFilter = ref([])
 const cityFilter = ref([])
 const statusFilter = ref([])
 const priorityFilter = ref('all')
@@ -89,6 +92,11 @@ const updatingRowId = ref(null)
 
 let searchDebounceTimer = null
 
+const stateFilterItems = computed(() => [
+  ...VENEZUELA_STATES.map(name => ({ title: name, value: name })),
+  { title: 'Sin estado', value: '__none__' },
+])
+
 const cityItems = computed(() => [
   ...cities.value.map(row => ({ title: `${row.city} (${row.count})`, value: row.key })),
   { title: 'Sin ciudad', value: '__none__' },
@@ -97,6 +105,14 @@ const cityNames = computed(() => cities.value.map(row => row.city))
 
 const hasActiveFilters = computed(() =>
   Boolean(debouncedSearch.value)
+  || stateFilter.value.length > 0
+  || cityFilter.value.length > 0
+  || statusFilter.value.length > 0
+  || priorityFilter.value !== 'all',
+)
+
+const hasAdvancedFilters = computed(() =>
+  stateFilter.value.length > 0
   || cityFilter.value.length > 0
   || statusFilter.value.length > 0
   || priorityFilter.value !== 'all',
@@ -117,6 +133,7 @@ const formatLastContact = value => {
 
 const buildParams = () => ({
   search: debouncedSearch.value,
+  states: stateFilter.value,
   cities: cityFilter.value,
   statuses: statusFilter.value,
   priority: priorityFilter.value,
@@ -173,7 +190,7 @@ watch(searchInput, value => {
   }, 350)
 })
 
-watch([cityFilter, statusFilter, priorityFilter], () => {
+watch([stateFilter, cityFilter, statusFilter, priorityFilter], () => {
   page.value = 1
   fetchLeads()
 })
@@ -181,6 +198,7 @@ watch([cityFilter, statusFilter, priorityFilter], () => {
 const clearFilters = () => {
   searchInput.value = ''
   debouncedSearch.value = ''
+  stateFilter.value = []
   cityFilter.value = []
   statusFilter.value = []
   priorityFilter.value = 'all'
@@ -416,105 +434,149 @@ onUnmounted(() => {
       </VCol>
     </VRow>
 
-    <VCard>
-      <VCardText class="pa-4">
-        <VRow>
-          <VCol
-            cols="12"
-            md="3"
+    <AppFilterBase
+      :search="searchInput"
+      :has-advanced-filters="hasAdvancedFilters"
+      :show-add="true"
+      add-button-text="Nuevo lead"
+      search-placeholder="Negocio, contacto, teléfono, RIF o notas..."
+      :loading="isLoading"
+      @update:search="searchInput = $event"
+      @clear="clearFilters"
+      @add="openCreateDialog"
+    >
+      <template #actions-extra>
+        <VBtn
+          v-if="isAdmin"
+          icon
+          variant="tonal"
+          color="secondary"
+          size="38"
+          rounded="circle"
+          :loading="isSyncingStates"
+          :disabled="isSyncingStates"
+          @click="handleSyncStates"
+        >
+          <VIcon icon="tabler-map-pin-check" />
+          <VTooltip
+            activator="parent"
+            location="top"
           >
-            <VTextField
-              v-model="searchInput"
-              label="Buscar negocio, contacto, teléfono, RIF o notas"
-              prepend-inner-icon="tabler-search"
-              variant="outlined"
-              density="compact"
-              clearable
-              hide-details
-            />
-          </VCol>
+            Asignar estados por ciudad
+          </VTooltip>
+        </VBtn>
 
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
+        <VBtn
+          v-if="isAdmin"
+          icon
+          variant="tonal"
+          color="primary"
+          size="38"
+          rounded="circle"
+          @click="isImportDialogOpen = true"
+        >
+          <VIcon icon="tabler-file-import" />
+          <VTooltip
+            activator="parent"
+            location="top"
           >
-            <VAutocomplete
-              v-model="cityFilter"
-              :items="cityItems"
-              item-title="title"
-              item-value="value"
-              label="Ciudad"
-              placeholder="Todas"
-              name="lead_city_filter"
-              autocomplete="new-password"
-              no-data-text="Sin ciudades registradas"
-              variant="outlined"
-              density="compact"
-              multiple
-              chips
-              closable-chips
-              clearable
-              hide-details
-            />
-          </VCol>
+            Importar JSON
+          </VTooltip>
+        </VBtn>
+      </template>
 
-          <VCol
-            cols="12"
-            sm="6"
-            md="3"
-          >
-            <VSelect
-              v-model="statusFilter"
-              :items="statusOptions"
-              item-title="title"
-              item-value="value"
-              label="Estado"
-              placeholder="Todos"
-              variant="outlined"
-              density="compact"
-              multiple
-              chips
-              closable-chips
-              clearable
-              hide-details
-            />
-          </VCol>
+      <template #advanced-filters>
+        <VCol
+          cols="12"
+          sm="6"
+          md="3"
+        >
+          <VAutocomplete
+            v-model="stateFilter"
+            :items="stateFilterItems"
+            item-title="title"
+            item-value="value"
+            label="Estado / Provincia"
+            placeholder="Todos"
+            name="lead_state_filter"
+            autocomplete="new-password"
+            variant="outlined"
+            density="compact"
+            multiple
+            chips
+            closable-chips
+            clearable
+            hide-details
+          />
+        </VCol>
 
-          <VCol
-            cols="8"
-            md="2"
-          >
-            <VSelect
-              v-model="priorityFilter"
-              :items="priorityFilterItems"
-              item-title="title"
-              item-value="value"
-              label="Prioridad"
-              variant="outlined"
-              density="compact"
-              hide-details
-            />
-          </VCol>
+        <VCol
+          cols="12"
+          sm="6"
+          md="3"
+        >
+          <VAutocomplete
+            v-model="cityFilter"
+            :items="cityItems"
+            item-title="title"
+            item-value="value"
+            label="Ciudad"
+            placeholder="Todas"
+            name="lead_city_filter"
+            autocomplete="new-password"
+            no-data-text="Sin ciudades registradas"
+            variant="outlined"
+            density="compact"
+            multiple
+            chips
+            closable-chips
+            clearable
+            hide-details
+          />
+        </VCol>
 
-          <VCol
-            cols="4"
-            md="1"
-            class="d-flex align-center"
-          >
-            <VBtn
-              variant="text"
-              :disabled="!hasActiveFilters"
-              @click="clearFilters"
-            >
-              Limpiar
-            </VBtn>
-          </VCol>
-        </VRow>
-      </VCardText>
+        <VCol
+          cols="12"
+          sm="6"
+          md="3"
+        >
+          <VSelect
+            v-model="statusFilter"
+            :items="statusOptions"
+            item-title="title"
+            item-value="value"
+            label="Estado comercial"
+            placeholder="Todos"
+            variant="outlined"
+            density="compact"
+            multiple
+            chips
+            closable-chips
+            clearable
+            hide-details
+          />
+        </VCol>
 
-      <VDivider />
+        <VCol
+          cols="12"
+          sm="6"
+          md="3"
+        >
+          <VSelect
+            v-model="priorityFilter"
+            :items="priorityFilterItems"
+            item-title="title"
+            item-value="value"
+            label="Prioridad"
+            variant="outlined"
+            density="compact"
+            hide-details
+          />
+        </VCol>
+      </template>
+    </AppFilterBase>
 
+    <VCard class="rounded-lg border shadow-sm overflow-hidden">
       <VDataTableServer
         v-model:page="page"
         v-model:items-per-page="perPage"
@@ -526,6 +588,7 @@ onUnmounted(() => {
         :loading="isLoading"
         density="comfortable"
         hover
+        class="text-no-wrap"
         @update:options="handleTableOptions"
         @click:row="handleRowClick"
       >
@@ -634,6 +697,18 @@ onUnmounted(() => {
 
         <template #item.actions="{ item }">
           <div class="d-flex justify-end ga-1">
+            <VBtn
+              v-if="item.google_maps_url"
+              icon="tabler-map-pin"
+              size="small"
+              color="primary"
+              variant="text"
+              :href="item.google_maps_url"
+              target="_blank"
+              rel="noopener"
+              title="Abrir en Google Maps"
+              @click.stop
+            />
             <VBtn
               v-if="item.whatsapp_url"
               icon="tabler-brand-whatsapp"

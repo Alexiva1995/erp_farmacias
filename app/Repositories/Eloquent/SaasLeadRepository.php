@@ -226,6 +226,22 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
             $query->where('channel', $channel);
         }
 
+        // Estados geográficos / provincias admiten selección múltiple
+        $states = array_values(array_filter((array) ($filters['states'] ?? []), static fn ($v) => $v !== '' && $v !== 'all'));
+        if ($states !== []) {
+            if (in_array('__none__', $states, true)) {
+                $states = array_values(array_diff($states, ['__none__']));
+                $query->where(static function (Builder $sub) use ($states): void {
+                    $sub->whereNull('state_name')->orWhere('state_name', '');
+                    if ($states !== []) {
+                        $sub->orWhereIn('state_name', $states);
+                    }
+                });
+            } else {
+                $query->whereIn('state_name', $states);
+            }
+        }
+
         // Ciudades (claves normalizadas) y estados geográficos admiten selección múltiple
         $cities = array_values(array_filter((array) ($filters['cities'] ?? []), static fn ($v) => $v !== '' && $v !== 'all'));
         if ($cities !== []) {

@@ -36,7 +36,7 @@ const previewHeaders = [
   { title: 'Estado', key: 'status' },
 ]
 
-const previewRows = computed(() => parsedLeads.value.slice(0, 8))
+const previewRows = computed(() => parsedLeads.value.slice(0, 5))
 
 const canImport = computed(() => parsedLeads.value.length > 0 && !parseError.value && !isImporting.value)
 
@@ -155,28 +155,29 @@ const closeDialog = () => {
     :model-value="modelValue"
     max-width="740"
     persistent
+    scrollable
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="overflow-hidden">
-      <VCardTitle class="bg-primary text-white pa-4">
-        <div class="d-flex align-center">
+    <VCard class="detail-dialog-card overflow-hidden border-0 elevation-12">
+      <VCardTitle class="pa-0">
+        <div class="header-gradient pa-3 d-flex align-center">
           <VAvatar
             color="white"
-            variant="tonal"
-            size="36"
-            class="me-3"
+            variant="flat"
+            size="40"
+            class="me-3 elevation-2"
           >
             <VIcon
               icon="tabler-file-import"
-              color="white"
-              size="20"
+              color="primary"
+              size="22"
             />
           </VAvatar>
           <div>
-            <h2 class="text-subtitle-1 font-weight-bold text-white mb-0">
+            <h2 class="text-subtitle-2 font-weight-black text-white mb-0">
               Importar potenciales clientes (JSON)
             </h2>
-            <span class="text-caption text-white opacity-75">
+            <span class="text-super-xs text-white opacity-75 font-weight-bold text-uppercase">
               Los duplicados solo se actualizan si nunca han sido editados
             </span>
           </div>
@@ -194,7 +195,10 @@ const closeDialog = () => {
 
       <VDivider />
 
-      <VCardText class="pa-4">
+      <VCardText
+        class="pa-4 overflow-y-auto"
+        style="max-block-size: 68vh;"
+      >
         <VTabs
           v-model="activeTab"
           density="compact"
@@ -209,7 +213,10 @@ const closeDialog = () => {
         </VTabs>
 
         <VWindow v-model="activeTab">
-          <VWindowItem value="file">
+          <VWindowItem
+            value="file"
+            class="pt-2"
+          >
             <VFileInput
               v-model="selectedFile"
               label="Selecciona tu archivo .json"
@@ -223,7 +230,10 @@ const closeDialog = () => {
             />
           </VWindowItem>
 
-          <VWindowItem value="paste">
+          <VWindowItem
+            value="paste"
+            class="pt-2"
+          >
             <VTextarea
               v-model="jsonText"
               label="Pega aquí el arreglo JSON"
@@ -269,10 +279,10 @@ const closeDialog = () => {
               Vista previa ({{ parsedLeads.length }} registros detectados)
             </span>
             <span
-              v-if="parsedLeads.length > 8"
+              v-if="parsedLeads.length > 5"
               class="text-caption text-medium-emphasis"
             >
-              Mostrando los primeros 8
+              Mostrando los primeros 5
             </span>
           </div>
 
@@ -303,27 +313,39 @@ const closeDialog = () => {
 
       <VDivider />
 
-      <VCardActions class="pa-4">
+      <VCardActions class="pa-3 border-t">
         <VRow
           dense
           class="w-100 ma-0"
         >
-          <VCol cols="6">
+          <VCol
+            cols="6"
+            class="pa-1"
+          >
             <VBtn
               color="secondary"
               variant="outlined"
+              size="large"
+              height="46"
               block
+              class="font-weight-black rounded-lg text-button text-uppercase"
               :disabled="isImporting"
               @click="closeDialog"
             >
               Cerrar
             </VBtn>
           </VCol>
-          <VCol cols="6">
+          <VCol
+            cols="6"
+            class="pa-1"
+          >
             <VBtn
               color="primary"
               variant="flat"
+              size="large"
+              height="46"
               block
+              class="font-weight-black rounded-lg shadow-primary text-button text-uppercase"
               prepend-icon="tabler-database-import"
               :loading="isImporting"
               :disabled="!canImport"
@@ -337,3 +359,26 @@ const closeDialog = () => {
     </VCard>
   </VDialog>
 </template>
+
+<style scoped>
+.header-gradient {
+  background: var(--brand-gradient) !important;
+}
+
+.detail-dialog-card {
+  border-radius: 12px !important;
+}
+
+.shadow-primary {
+  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.39) !important;
+}
+
+.text-super-xs {
+  font-size: 0.65rem !important;
+  line-height: normal;
+}
+
+.border-t {
+  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+}
+</style>

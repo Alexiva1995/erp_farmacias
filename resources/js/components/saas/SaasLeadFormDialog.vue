@@ -149,26 +149,26 @@ const handleSubmit = async () => {
     scrollable
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="overflow-hidden">
-      <VCardTitle class="bg-primary text-white pa-4">
-        <div class="d-flex align-center">
+    <VCard class="detail-dialog-card overflow-hidden border-0 elevation-12">
+      <VCardTitle class="pa-0">
+        <div class="header-gradient pa-3 d-flex align-center">
           <VAvatar
             color="white"
-            variant="tonal"
-            size="36"
-            class="me-3"
+            variant="flat"
+            size="40"
+            class="me-3 elevation-2"
           >
             <VIcon
               :icon="isEditMode ? 'tabler-edit' : 'tabler-user-plus'"
-              color="white"
-              size="20"
+              color="primary"
+              size="22"
             />
           </VAvatar>
           <div>
-            <h2 class="text-subtitle-1 font-weight-bold text-white mb-0">
+            <h2 class="text-subtitle-2 font-weight-black text-white mb-0">
               {{ dialogTitle }}
             </h2>
-            <span class="text-caption text-white opacity-75">
+            <span class="text-super-xs text-white opacity-75 font-weight-bold text-uppercase">
               {{ dialogSubtitle }}
             </span>
           </div>
@@ -435,27 +435,39 @@ const handleSubmit = async () => {
 
         <VDivider />
 
-        <VCardActions class="pa-4">
+        <VCardActions class="pa-3 border-t">
           <VRow
             dense
             class="w-100 ma-0"
           >
-            <VCol cols="6">
+            <VCol
+              cols="6"
+              class="pa-1"
+            >
               <VBtn
                 color="secondary"
                 variant="outlined"
+                size="large"
+                height="46"
                 block
+                class="font-weight-black rounded-lg text-button text-uppercase"
                 :disabled="isSaving"
                 @click="closeDialog"
               >
                 Cancelar
               </VBtn>
             </VCol>
-            <VCol cols="6">
+            <VCol
+              cols="6"
+              class="pa-1"
+            >
               <VBtn
                 color="primary"
                 variant="flat"
+                size="large"
+                height="46"
                 block
+                class="font-weight-black rounded-lg shadow-primary text-button text-uppercase"
                 type="submit"
                 :loading="isSaving"
                 :disabled="isSaving"
@@ -469,3 +481,26 @@ const handleSubmit = async () => {
     </VCard>
   </VDialog>
 </template>
+
+<style scoped>
+.header-gradient {
+  background: var(--brand-gradient) !important;
+}
+
+.detail-dialog-card {
+  border-radius: 12px !important;
+}
+
+.shadow-primary {
+  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.39) !important;
+}
+
+.text-super-xs {
+  font-size: 0.65rem !important;
+  line-height: normal;
+}
+
+.border-t {
+  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+}
+</style>
