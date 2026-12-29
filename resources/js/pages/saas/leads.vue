@@ -340,47 +340,10 @@ onUnmounted(() => {
 <template>
   <div>
     <VRow class="mb-4 align-center">
-      <VCol
-        cols="12"
-        md="6"
-      >
+      <VCol cols="12">
         <h1 class="text-h4 font-weight-medium">
           Centro de Leads
         </h1>
-      </VCol>
-
-      <VCol
-        cols="12"
-        md="6"
-        class="d-flex justify-md-end flex-wrap ga-2"
-      >
-        <VBtn
-          v-if="isAdmin"
-          variant="outlined"
-          prepend-icon="tabler-map-pin-check"
-          :loading="isSyncingStates"
-          :disabled="isSyncingStates"
-          @click="handleSyncStates"
-        >
-          Asignar estados
-        </VBtn>
-
-        <VBtn
-          v-if="isAdmin"
-          variant="outlined"
-          prepend-icon="tabler-file-import"
-          @click="isImportDialogOpen = true"
-        >
-          Importar JSON
-        </VBtn>
-
-        <VBtn
-          color="primary"
-          prepend-icon="tabler-plus"
-          @click="openCreateDialog"
-        >
-          Nuevo lead
-        </VBtn>
       </VCol>
     </VRow>
 
@@ -450,7 +413,7 @@ onUnmounted(() => {
           v-if="isAdmin"
           icon
           variant="tonal"
-          color="secondary"
+          color="info"
           size="38"
           rounded="circle"
           :loading="isSyncingStates"
