@@ -16,6 +16,7 @@ use App\Http\Requests\Central\QuickUpdateSaasLeadRequest;
 use App\Http\Requests\Central\StoreSaasLeadRequest;
 use App\Http\Requests\Central\UpdateSaasLeadRequest;
 use App\Http\Resources\Central\SaasLeadResource;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Maatwebsite\Excel\Excel as ExcelFormat;
@@ -24,6 +25,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class SaasLeadController extends Controller
 {
+    use AuthorizesRequests;
+
     public function __construct(
         protected SaasLeadServiceInterface $leadService
     ) {
