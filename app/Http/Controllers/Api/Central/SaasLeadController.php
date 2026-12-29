@@ -39,7 +39,7 @@ class SaasLeadController extends Controller
         $user = $request->user();
         $isSeller = (int) ($user?->role_id ?? 0) === RoleEnum::ASESOR_COMERCIAL->value;
         $sellerId = $isSeller
-            ? SaasSeller::query()->where('user_id', $user->id)->value('id')
+            ? (SaasSeller::query()->where('user_id', $user->id)->value('id') ?? -1)
             : $request->query('seller_id', 'all');
 
         return [
@@ -165,7 +165,12 @@ class SaasLeadController extends Controller
         $leadModel = SaasLead::query()->findOrFail($id);
         $this->authorize('update', $leadModel);
 
-        $lead = $this->leadService->quickUpdate($id, $request->validated());
+        $data = $request->validated();
+        if ((int) ($request->user()?->role_id ?? 0) === RoleEnum::ASESOR_COMERCIAL->value) {
+            unset($data['seller_id']);
+        }
+
+        $lead = $this->leadService->quickUpdate($id, $data);
 
         return response()->json([
             'message' => 'Registro actualizado.',

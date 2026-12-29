@@ -33,6 +33,14 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  sellerOptions: {
+    type: Array,
+    default: () => [],
+  },
+  isAdmin: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits(['update:modelValue', 'saved'])
@@ -57,6 +65,7 @@ const emptyForm = () => ({
   status: 'sin_contactar',
   priority: 'media',
   next_follow_up_at: '',
+  seller_id: null,
   notes: '',
 })
 
@@ -433,7 +442,29 @@ const handleSubmit = async () => {
               />
             </VCol>
 
-            <VCol cols="12">
+            <VCol
+              v-if="isAdmin"
+              cols="12"
+              md="6"
+            >
+              <VAutocomplete
+                v-model="form.seller_id"
+                :items="sellerOptions"
+                item-title="title"
+                item-value="value"
+                label="Vendedor asignado"
+                placeholder="Sin asignar"
+                variant="outlined"
+                density="compact"
+                clearable
+                :error-messages="errors.seller_id"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              :md="isAdmin ? 6 : 12"
+            >
               <VTextarea
                 v-model="form.notes"
                 label="Notas"

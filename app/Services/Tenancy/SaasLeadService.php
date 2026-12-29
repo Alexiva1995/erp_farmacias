@@ -128,6 +128,10 @@ class SaasLeadService implements SaasLeadServiceInterface
             $allowed['pharmacy_name'] = $this->emptyToNull($data['pharmacy_name']);
         }
 
+        if (array_key_exists('seller_id', $data)) {
+            $allowed['seller_id'] = isset($data['seller_id']) && $data['seller_id'] !== '' ? (int) $data['seller_id'] : null;
+        }
+
         $allowed = $this->applyContactTimestamp($lead, $allowed);
         $allowed['manually_edited_at'] = now();
 

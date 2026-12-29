@@ -46,16 +46,24 @@ const priorityOptions = [
 
 const priorityFilterItems = [{ title: 'Todas las prioridades', value: 'all' }, ...priorityOptions]
 
-const headers = [
-  { title: 'Negocio', key: 'pharmacy_name', sortable: true },
-  { title: 'Grupo', key: 'chain', sortable: true },
-  { title: 'Contacto', key: 'owner_name', sortable: true },
-  { title: 'Ciudad', key: 'city', sortable: true },
-  { title: 'Prioridad', key: 'priority', sortable: true },
-  { title: 'Estado', key: 'status', sortable: true },
-  { title: 'Último contacto', key: 'last_contact_at', sortable: true },
-  { title: 'Acciones', key: 'actions', sortable: false, align: 'end' },
-]
+const headers = computed(() => {
+  const base = [
+    { title: 'Negocio', key: 'pharmacy_name', sortable: true },
+    { title: 'Grupo', key: 'chain', sortable: true },
+    { title: 'Contacto', key: 'owner_name', sortable: true },
+    { title: 'Ciudad', key: 'city', sortable: true },
+    { title: 'Prioridad', key: 'priority', sortable: true },
+    { title: 'Estado', key: 'status', sortable: true },
+  ]
+
+  if (isAdmin.value) {
+    base.push({ title: 'Vendedor', key: 'seller_id', sortable: false })
+  }
+
+  base.push({ title: 'Acciones', key: 'actions', sortable: false, align: 'end' })
+
+  return base
+})
 
 const DEFAULT_SORT = [{ key: 'city', order: 'asc' }]
 
@@ -72,6 +80,7 @@ const itemsPerPageOptions = [10, 25, 50, 100]
 const cities = ref([])
 const statesList = ref([])
 const chainsList = ref([])
+const sellers = ref([])
 
 const metrics = reactive({
   total: 0,
@@ -162,6 +171,26 @@ const buildParams = () => ({
   statuses: statusFilter.value,
   priority: priorityFilter.value,
 })
+
+const fetchSellers = async () => {
+  if (!isAdmin.value) return
+  try {
+    const response = await axios.get('/central/saas/sellers', {
+      params: { per_page: 200 },
+    })
+
+    sellers.value = response.data?.data || []
+  } catch {
+    sellers.value = []
+  }
+}
+
+const sellerOptions = computed(() =>
+  sellers.value.map(s => ({
+    title: s.name || s.code || `Vendedor #${s.id}`,
+    value: Number(s.id),
+  })),
+)
 
 const fetchCities = async () => {
   try {
@@ -378,6 +407,7 @@ const handleImported = () => {
 onMounted(() => {
   fetchLeads()
   fetchCities()
+  fetchSellers()
 })
 
 onUnmounted(() => {
@@ -623,19 +653,25 @@ onUnmounted(() => {
         <template #item.pharmacy_name="{ item }">
           <div
             class="py-1"
-            style="cursor: pointer;"
+            style="cursor: pointer; max-inline-size: 200px;"
           >
             <div
               v-if="item.pharmacy_name"
-              class="font-weight-medium"
+              class="font-weight-medium text-truncate"
             >
               {{ item.pharmacy_name }}
+              <VTooltip
+                activator="parent"
+                location="top"
+              >
+                {{ item.pharmacy_name }}
+              </VTooltip>
             </div>
             <div
               v-else
               class="text-caption text-medium-emphasis"
             >
-              Sin nombre de negocio
+              Sin nombre
             </div>
             <div
               v-if="item.rif"
@@ -647,18 +683,28 @@ onUnmounted(() => {
         </template>
 
         <template #item.chain="{ item }">
-          <VChip
-            v-if="item.chain"
-            size="x-small"
-            variant="tonal"
-            color="info"
-          >
-            {{ item.chain }}
-          </VChip>
-          <span
-            v-else
-            class="text-medium-emphasis"
-          >—</span>
+          <div style="max-inline-size: 130px;">
+            <VChip
+              v-if="item.chain"
+              size="x-small"
+              variant="tonal"
+              color="info"
+              class="text-truncate"
+              style="max-inline-size: 130px;"
+            >
+              {{ item.chain }}
+              <VTooltip
+                activator="parent"
+                location="top"
+              >
+                {{ item.chain }}
+              </VTooltip>
+            </VChip>
+            <span
+              v-else
+              class="text-medium-emphasis"
+            >—</span>
+          </div>
         </template>
 
         <template #item.owner_name="{ item }">
@@ -804,6 +850,40 @@ onUnmounted(() => {
           </span>
         </template>
 
+        <template #item.seller_id="{ item }">
+          <VMenu>
+            <template #activator="{ props: menuProps }">
+              <VChip
+                v-bind="menuProps"
+                :color="item.seller ? 'primary' : 'default'"
+                size="x-small"
+                variant="tonal"
+                append-icon="tabler-chevron-down"
+                class="text-truncate"
+                style="max-inline-size: 140px;"
+                :disabled="updatingRowId === item.id"
+                @click.stop
+              >
+                {{ item.seller?.name || 'Sin asignar' }}
+              </VChip>
+            </template>
+            <VList density="compact">
+              <VListItem
+                title="Sin asignar"
+                :active="!item.seller_id"
+                @click.stop="handleQuickUpdate(item, 'seller_id', null)"
+              />
+              <VListItem
+                v-for="opt in sellerOptions"
+                :key="opt.value"
+                :title="opt.title"
+                :active="opt.value === item.seller_id"
+                @click.stop="handleQuickUpdate(item, 'seller_id', opt.value)"
+              />
+            </VList>
+          </VMenu>
+        </template>
+
         <template #item.actions="{ item }">
           <div class="d-flex justify-end ga-1">
             <VBtn
@@ -898,6 +978,8 @@ onUnmounted(() => {
       :lead="selectedLead"
       :status-options="statusOptions"
       :priority-options="priorityOptions"
+      :seller-options="sellerOptions"
+      :is-admin="isAdmin"
       @edit="handleEditFromDrawer"
       @updated="syncUpdatedLead"
     />
@@ -909,6 +991,8 @@ onUnmounted(() => {
       :status-options="statusOptions"
       :priority-options="priorityOptions"
       :city-options="cityNames"
+      :seller-options="sellerOptions"
+      :is-admin="isAdmin"
       @saved="handleFormSaved"
     />
 

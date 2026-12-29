@@ -21,6 +21,14 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  sellerOptions: {
+    type: Array,
+    default: () => [],
+  },
+  isAdmin: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits(['update:modelValue', 'edit', 'updated'])
@@ -218,6 +226,26 @@ const addNote = async () => {
               :loading="isUpdating"
               :disabled="isUpdating"
               @update:model-value="val => quickUpdate('priority', val)"
+            />
+          </VCol>
+          <VCol
+            v-if="isAdmin"
+            cols="12"
+          >
+            <VAutocomplete
+              :model-value="lead.seller_id"
+              :items="sellerOptions"
+              item-title="title"
+              item-value="value"
+              label="Vendedor asignado"
+              placeholder="Sin asignar"
+              variant="outlined"
+              density="compact"
+              clearable
+              hide-details
+              :loading="isUpdating"
+              :disabled="isUpdating"
+              @update:model-value="val => quickUpdate('seller_id', val)"
             />
           </VCol>
         </VRow>

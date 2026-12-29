@@ -28,6 +28,7 @@ class QuickUpdateSaasLeadRequest extends FormRequest
             'status' => ['sometimes', 'string', Rule::in(SaasLeadStatusEnum::values())],
             'priority' => ['sometimes', 'string', Rule::in(SaasLeadPriorityEnum::values())],
             'next_follow_up_at' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'seller_id' => ['sometimes', 'nullable', 'integer'],
         ];
     }
 }
