@@ -369,14 +369,6 @@ onUnmounted(() => {
 
 <template>
   <div>
-    <VRow class="mb-4 align-center">
-      <VCol cols="12">
-        <h1 class="text-h4 font-weight-medium">
-          Centro de Leads
-        </h1>
-      </VCol>
-    </VRow>
-
     <VAlert
       v-if="!isMasterContext"
       type="warning"
