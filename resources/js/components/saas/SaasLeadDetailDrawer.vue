@@ -66,11 +66,17 @@ const detailRows = computed(() => {
     { icon: 'tabler-user-shield', label: 'Representante legal', value: l.legal_representative },
     { icon: 'tabler-phone', label: 'Teléfono', value: l.phone },
     { icon: 'tabler-phone-plus', label: 'Teléfono secundario', value: l.phone_secondary },
+    ...(Array.isArray(l.additional_phones) ? l.additional_phones : []).map((num, idx) => ({
+      icon: 'tabler-phone-call',
+      label: `Teléfono adicional #${idx + 1}`,
+      value: num,
+    })),
     { icon: 'tabler-mail', label: 'Correo', value: l.email },
     { icon: 'tabler-id', label: 'RIF', value: l.rif },
+    { icon: 'tabler-building-community', label: 'Grupo / Cadena', value: l.chain },
     { icon: 'tabler-map-pin', label: 'Ubicación', value: [l.city, l.state_name].filter(Boolean).join(', ') },
     { icon: 'tabler-map-2', label: 'Dirección', value: l.address },
-    { icon: 'tabler-building-store', label: 'Rubro / cadena', value: [l.business_type, l.chain].filter(Boolean).join(' · ') },
+    { icon: 'tabler-building-store', label: 'Rubro', value: l.business_type },
     { icon: 'tabler-calendar-event', label: 'Próximo seguimiento', value: l.next_follow_up_at },
   ].filter(row => row.value)
 })

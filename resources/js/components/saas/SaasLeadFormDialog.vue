@@ -48,6 +48,7 @@ const emptyForm = () => ({
   whatsapp: '',
   email: '',
   rif: '',
+  chain: '',
   city: '',
   state_name: '',
   address: '',
@@ -280,7 +281,7 @@ const handleSubmit = async () => {
             <VCol
               cols="12"
               sm="6"
-              md="2"
+              md="3"
             >
               <VTextField
                 v-model="form.rif"
@@ -294,7 +295,22 @@ const handleSubmit = async () => {
             <VCol
               cols="12"
               sm="6"
-              md="3"
+              md="5"
+            >
+              <VTextField
+                v-model="form.chain"
+                label="Grupo / Cadena"
+                placeholder="Ej. Grupo Farmas..."
+                variant="outlined"
+                density="compact"
+                :error-messages="errors.chain"
+              />
+            </VCol>
+
+            <VCol
+              cols="12"
+              sm="6"
+              md="6"
             >
               <VCombobox
                 v-model="form.city"
@@ -311,7 +327,7 @@ const handleSubmit = async () => {
             <VCol
               cols="12"
               sm="6"
-              md="3"
+              md="6"
             >
               <VAutocomplete
                 v-model="form.state_name"

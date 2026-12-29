@@ -47,6 +47,10 @@ class SaasLeadResource extends JsonResource
             'phone' => $this->phone,
             'phone_normalized' => $this->phone_normalized,
             'phone_secondary' => $this->phone_secondary,
+            'additional_phones' => array_values(array_filter(
+                (array) ($this->extra['telefonos_adicionales'] ?? []),
+                static fn ($p): bool => is_string($p) && trim($p) !== ''
+            )),
             'whatsapp' => $this->whatsapp,
             'whatsapp_url' => $this->resolveWhatsAppUrl(),
             'email' => $this->email,

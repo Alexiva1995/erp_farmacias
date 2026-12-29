@@ -230,6 +230,31 @@ class SaasLeadService implements SaasLeadServiceInterface
                         }
                         $merge[$field] = $value ?? $existing->{$field};
                     }
+
+                    // Fusionar todos los teléfonos disponibles sin perder ninguno
+                    $mergedPhones = $this->mergeLeadPhones(
+                        [
+                            $existing->phone,
+                            $existing->phone_secondary,
+                            ...(array) ($existing->extra['telefonos_adicionales'] ?? []),
+                        ],
+                        [
+                            $payload['phone'],
+                            $payload['phone_secondary'],
+                            ...(array) ($payload['extra']['telefonos_adicionales'] ?? []),
+                        ],
+                        $existing->extra,
+                        $payload['extra']
+                    );
+                    $merge['phone'] = $mergedPhones['phone'];
+                    $merge['phone_normalized'] = $this->normalizePhone($mergedPhones['phone']);
+                    $merge['phone_secondary'] = $mergedPhones['phone_secondary'];
+                    $merge['extra'] = $mergedPhones['extra'];
+
+                    if (empty($merge['whatsapp'])) {
+                        $merge['whatsapp'] = $this->resolveFirstWhatsApp($mergedPhones['all']);
+                    }
+
                     $this->repository->update($existing, $merge);
                     $updated++;
                     continue;
@@ -259,7 +284,35 @@ class SaasLeadService implements SaasLeadServiceInterface
     {
         $pick = fn (array $keys) => $this->emptyToNull($this->firstKey($raw, $keys));
 
-        $phone = $pick(['phone', 'telefono', 'teléfono']);
+        $extra = is_array($raw['extra'] ?? null) ? $raw['extra'] : [];
+
+        // Recolectar todos los teléfonos disponibles (principal, secundario, arreglos y adicionales)
+        $phoneCandidates = [
+            $this->firstKey($raw, ['phone', 'telefono', 'teléfono']),
+            $this->firstKey($raw, ['phone_secondary', 'telefono_secundario']),
+        ];
+        foreach (['phones', 'telefonos', 'teléfonos', 'telefonos_adicionales'] as $arrKey) {
+            $val = $raw[$arrKey] ?? null;
+            if (is_array($val)) {
+                array_push($phoneCandidates, ...$val);
+            } elseif (is_string($val) && trim($val) !== '') {
+                $phoneCandidates[] = $val;
+            }
+        }
+        if (is_array($extra['telefonos_adicionales'] ?? null)) {
+            array_push($phoneCandidates, ...$extra['telefonos_adicionales']);
+        }
+
+        $allPhones = $this->deduplicatePhones($phoneCandidates);
+        $phone = $allPhones[0] ?? null;
+        $phoneSecondary = $allPhones[1] ?? null;
+        if (count($allPhones) > 2) {
+            $extra['telefonos_adicionales'] = array_slice($allPhones, 2);
+        } else {
+            unset($extra['telefonos_adicionales']);
+        }
+
+        $whatsapp = $pick(['whatsapp']) ?? $this->resolveFirstWhatsApp($allPhones);
         $cityData = $this->normalizeCity($pick(['city', 'ciudad']));
 
         $notes = $raw['notes'] ?? $raw['notas'] ?? null;
@@ -279,8 +332,6 @@ class SaasLeadService implements SaasLeadServiceInterface
             $notes = $lines === [] ? null : implode("\n", $lines);
         }
 
-        $extra = $raw['extra'] ?? null;
-
         return [
             'external_id' => $pick(['id', 'external_id']),
             'pharmacy_name' => $pick(['pharmacy_name', 'negocio', 'farmacia']),
@@ -288,13 +339,13 @@ class SaasLeadService implements SaasLeadServiceInterface
             'legal_representative' => $this->cleanDisplayName($this->firstKey($raw, ['legal_representative', 'representante_legal'])),
             'phone' => $phone,
             'phone_normalized' => $this->normalizePhone($phone),
-            'phone_secondary' => $pick(['phone_secondary', 'telefono_secundario']),
-            'whatsapp' => $pick(['whatsapp']),
+            'phone_secondary' => $phoneSecondary,
+            'whatsapp' => $whatsapp,
             'email' => $pick(['email', 'correo']),
             'rif' => $pick(['rif']),
             'business_type' => $pick(['business_type', 'rubro']),
             'category' => $pick(['category', 'categoria']),
-            'chain' => $pick(['chain', 'cadena']),
+            'chain' => $pick(['chain', 'cadena', 'grupo', 'group']),
             'state_name' => $pick(['state_name', 'estado_geo']) ?? VenezuelaCityStateMap::resolveState($cityData['key'] ?? $cityData['city']),
             'city' => $cityData['city'],
             'city_key' => $cityData['key'],
@@ -308,7 +359,7 @@ class SaasLeadService implements SaasLeadServiceInterface
             'next_follow_up_at' => $pick(['next_follow_up_at', 'proximo_seguimiento']),
             'last_contact_at' => $pick(['last_contact_at', 'ultimo_contacto']),
             'notes' => $this->emptyToNull($notes),
-            'extra' => is_array($extra) && $extra !== [] ? $extra : null,
+            'extra' => $extra !== [] ? $extra : null,
             'source' => $pick(['source']) ?? 'json_import',
         ];
     }
@@ -599,6 +650,94 @@ class SaasLeadService implements SaasLeadServiceInterface
         $digits = preg_replace('/\D+/', '', $phone) ?? '';
 
         return $digits !== '' ? $digits : null;
+    }
+
+    /**
+     * Separa cadenas con múltiples teléfonos y los deduplica por dígitos.
+     *
+     * @param array<int, mixed> $candidates
+     * @return array<int, string>
+     */
+    protected function deduplicatePhones(array $candidates): array
+    {
+        $seen = [];
+        $result = [];
+
+        foreach ($candidates as $candidate) {
+            if ($candidate === null) {
+                continue;
+            }
+
+            $parts = preg_split('/[\/;,|]|\s+y\s+/iu', (string) $candidate) ?: [];
+            foreach ($parts as $part) {
+                $trimmed = trim($part);
+                $digits = preg_replace('/\D+/', '', $trimmed) ?? '';
+                if (strlen($digits) < 7) {
+                    continue;
+                }
+
+                // Normaliza formato venezolano (+58 / 10 dígitos) solo para la clave de comparación
+                if (str_starts_with($digits, '58') && strlen($digits) === 12) {
+                    $digits = '0' . substr($digits, 2);
+                } elseif (strlen($digits) === 10 && in_array($digits[0], ['2', '4'], true)) {
+                    $digits = '0' . $digits;
+                }
+
+                if (isset($seen[$digits])) {
+                    continue;
+                }
+
+                $seen[$digits] = true;
+                $result[] = $digits;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Fusiona teléfonos y metadatos extra entre un lead existente y uno importado sin perder números.
+     *
+     * @param array<int, mixed> $existingPhones
+     * @param array<int, mixed> $incomingPhones
+     * @param array<string, mixed>|null $existingExtra
+     * @param array<string, mixed>|null $incomingExtra
+     * @return array{phone: ?string, phone_secondary: ?string, all: array<int, string>, extra: ?array<string, mixed>}
+     */
+    protected function mergeLeadPhones(array $existingPhones, array $incomingPhones, ?array $existingExtra, ?array $incomingExtra): array
+    {
+        $all = $this->deduplicatePhones([...$existingPhones, ...$incomingPhones]);
+        $extra = array_merge(is_array($existingExtra) ? $existingExtra : [], is_array($incomingExtra) ? $incomingExtra : []);
+
+        if (count($all) > 2) {
+            $extra['telefonos_adicionales'] = array_slice($all, 2);
+        } else {
+            unset($extra['telefonos_adicionales']);
+        }
+
+        return [
+            'phone' => $all[0] ?? null,
+            'phone_secondary' => $all[1] ?? null,
+            'all' => $all,
+            'extra' => $extra !== [] ? $extra : null,
+        ];
+    }
+
+    /**
+     * Obtiene el primer móvil venezolano válido en formato internacional (58...) para WhatsApp.
+     *
+     * @param array<int, string> $phones
+     */
+    protected function resolveFirstWhatsApp(array $phones): ?string
+    {
+        foreach ($phones as $phone) {
+            $digits = preg_replace('/\D+/', '', $phone) ?? '';
+            if (preg_match('/^0(412|414|416|422|424|426)\d{7}$/', $digits) === 1) {
+                return '58' . substr($digits, 1);
+            }
+        }
+
+        return null;
     }
 
     /**

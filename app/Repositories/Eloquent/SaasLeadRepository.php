@@ -241,7 +241,9 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
                 $sub->where('pharmacy_name', 'like', $like)
                     ->orWhere('owner_name', 'like', $like)
                     ->orWhere('phone', 'like', $like)
+                    ->orWhere('phone_secondary', 'like', $like)
                     ->orWhere('rif', 'like', $like)
+                    ->orWhere('chain', 'like', $like)
                     ->orWhere('notes', 'like', $like);
 
                 if ($normalizedSearch !== '') {
