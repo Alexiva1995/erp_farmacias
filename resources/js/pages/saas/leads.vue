@@ -466,6 +466,9 @@ onUnmounted(() => {
               item-value="value"
               label="Ciudad"
               placeholder="Todas"
+              name="lead_city_filter"
+              autocomplete="new-password"
+              no-data-text="Sin ciudades registradas"
               variant="outlined"
               density="compact"
               multiple

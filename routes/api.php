@@ -1740,6 +1740,11 @@ Route::prefix('central/saas/leads')->middleware(['auth:sanctum', 'master_context
     Route::patch('/{id}/quick-update', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'quickUpdate'])
         ->whereNumber('id')
         ->middleware('can:update,App\Models\SaasLead');
+    Route::get('/cities', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'cities'])
+        ->middleware('can:viewAny,App\Models\SaasLead');
+    Route::post('/{id}/notes', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'addNote'])
+        ->whereNumber('id')
+        ->middleware('can:update,App\Models\SaasLead');
     Route::delete('/{id}', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'destroy'])
         ->whereNumber('id')
         ->middleware('can:delete,App\Models\SaasLead');
