@@ -56,7 +56,7 @@ const headers = [
 const DEFAULT_SORT = [{ key: 'city', order: 'asc' }]
 
 const isLoading = ref(false)
-const isExporting = ref(false)
+const isSyncingStates = ref(false)
 const hasLoadedOnce = ref(false)
 const leads = ref([])
 const totalItems = ref(0)
@@ -280,28 +280,26 @@ const handleDelete = async item => {
   }
 }
 
-const handleExport = async format => {
-  isExporting.value = true
+const handleSyncStates = async () => {
+  const confirmed = await confirmDialog({
+    title: 'Asignar estados por ciudad',
+    text: 'Se asignará automáticamente el estado de Venezuela a todos los leads sin estado cuya ciudad esté en el catálogo.',
+    confirmButtonText: 'Actualizar',
+  })
+
+  if (!confirmed) return
+
+  isSyncingStates.value = true
   try {
-    const response = await axios.get('/central/saas/leads/export', {
-      params: { format, ...buildParams() },
-      responseType: 'blob',
-    })
+    const response = await axios.post('/central/saas/leads/sync-states')
 
-    const url = window.URL.createObjectURL(new Blob([response.data]))
-    const link = document.createElement('a')
-
-    link.href = url
-    link.setAttribute('download', `centro_de_leads.${format}`)
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.URL.revokeObjectURL(url)
-    toast.success(`Archivo ${format.toUpperCase()} descargado.`)
-  } catch {
-    toast.error('No se pudo exportar la hoja.')
+    toast.success(response.data?.message || 'Estados actualizados correctamente.')
+    fetchLeads()
+    fetchCities()
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudieron actualizar los estados.')
   } finally {
-    isExporting.value = false
+    isSyncingStates.value = false
   }
 }
 
@@ -331,9 +329,6 @@ onUnmounted(() => {
         <h1 class="text-h4 font-weight-medium">
           Centro de Leads
         </h1>
-        <p class="text-body-2 text-medium-emphasis mb-0">
-          Seguimiento comercial de potenciales clientes: filtra por ciudad y estado, contacta y registra avances.
-        </p>
       </VCol>
 
       <VCol
@@ -341,31 +336,16 @@ onUnmounted(() => {
         md="6"
         class="d-flex justify-md-end flex-wrap ga-2"
       >
-        <VMenu v-if="isAdmin">
-          <template #activator="{ props: menuProps }">
-            <VBtn
-              v-bind="menuProps"
-              variant="outlined"
-              prepend-icon="tabler-file-export"
-              :loading="isExporting"
-              :disabled="isExporting"
-            >
-              Exportar
-            </VBtn>
-          </template>
-          <VList density="compact">
-            <VListItem
-              prepend-icon="tabler-file-spreadsheet"
-              title="Excel (.xlsx)"
-              @click="handleExport('xlsx')"
-            />
-            <VListItem
-              prepend-icon="tabler-file-type-csv"
-              title="CSV (Google Sheets)"
-              @click="handleExport('csv')"
-            />
-          </VList>
-        </VMenu>
+        <VBtn
+          v-if="isAdmin"
+          variant="outlined"
+          prepend-icon="tabler-map-pin-check"
+          :loading="isSyncingStates"
+          :disabled="isSyncingStates"
+          @click="handleSyncStates"
+        >
+          Asignar estados
+        </VBtn>
 
         <VBtn
           v-if="isAdmin"

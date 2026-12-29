@@ -10,6 +10,7 @@ use App\Enums\SaasLeadChannelEnum;
 use App\Enums\SaasLeadPriorityEnum;
 use App\Enums\SaasLeadStatusEnum;
 use App\Models\SaasLead;
+use App\Support\VenezuelaCityStateMap;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,7 @@ class SaasLeadService implements SaasLeadServiceInterface
         $lead = $this->findOrFail($id);
         $payload = $this->normalizePayload($data, (string) ($lead->source ?? 'manual'), true);
         $payload = $this->applyContactTimestamp($lead, $payload);
+        $payload['manually_edited_at'] = now();
 
         return $this->repository->update($lead, $payload);
     }
@@ -92,6 +94,7 @@ class SaasLeadService implements SaasLeadServiceInterface
         }
 
         $allowed = $this->applyContactTimestamp($lead, $allowed);
+        $allowed['manually_edited_at'] = now();
 
         return $this->repository->update($lead, $allowed);
     }
@@ -105,11 +108,47 @@ class SaasLeadService implements SaasLeadServiceInterface
         $current = trim((string) $lead->notes);
         $merged = $current === '' ? $entry : $current . "\n" . $entry;
 
-        // Registrar una nota implica actividad comercial sobre el lead
+        // Registrar una nota implica actividad comercial y edición manual sobre el lead
         return $this->repository->update($lead, [
             'notes' => $merged,
             'last_contact_at' => now(),
+            'manually_edited_at' => now(),
         ]);
+    }
+
+    public function syncStatesFromCities(): array
+    {
+        $updated = 0;
+        $skipped = 0;
+        $total = 0;
+
+        SaasLead::query()
+            ->select(['id', 'city', 'city_key', 'state_name'])
+            ->where(function ($q): void {
+                $q->whereNull('state_name')->orWhere('state_name', '');
+            })
+            ->where(function ($q): void {
+                $q->whereNotNull('city_key')->orWhereNotNull('city');
+            })
+            ->chunkById(500, function ($leads) use (&$updated, &$skipped, &$total): void {
+                foreach ($leads as $lead) {
+                    $total++;
+                    $state = VenezuelaCityStateMap::resolveState($lead->city_key ?: $lead->city);
+                    if ($state === null) {
+                        $skipped++;
+                        continue;
+                    }
+
+                    $lead->update(['state_name' => $state]);
+                    $updated++;
+                }
+            });
+
+        return [
+            'updated' => $updated,
+            'skipped' => $skipped,
+            'total' => $total,
+        ];
     }
 
     public function delete(int $id): bool
@@ -164,7 +203,8 @@ class SaasLeadService implements SaasLeadServiceInterface
                 $existing = $this->findExistingLead($payload);
 
                 if ($existing !== null) {
-                    if (!$updateExisting) {
+                    // Solo actualizar duplicados que nunca han sido editados manualmente ni contactados
+                    if ($existing->manually_edited_at !== null || $existing->last_contact_at !== null) {
                         $skipped++;
                         continue;
                     }
@@ -242,7 +282,7 @@ class SaasLeadService implements SaasLeadServiceInterface
             'business_type' => $pick(['business_type', 'rubro']),
             'category' => $pick(['category', 'categoria']),
             'chain' => $pick(['chain', 'cadena']),
-            'state_name' => $pick(['state_name', 'estado_geo']),
+            'state_name' => $pick(['state_name', 'estado_geo']) ?? VenezuelaCityStateMap::resolveState($cityData['key'] ?? $cityData['city']),
             'city' => $cityData['city'],
             'city_key' => $cityData['key'],
             'zone' => $pick(['zone', 'zona']),
@@ -387,6 +427,14 @@ class SaasLeadService implements SaasLeadServiceInterface
             $cityData = $this->normalizeCity($this->emptyToNull($data['city'] ?? null));
             $payload['city'] = $cityData['city'];
             $payload['city_key'] = $cityData['key'];
+
+            // Resolver automáticamente el estado de Venezuela si no fue indicado explícitamente
+            if (empty($payload['state_name']) && $cityData['key'] !== null) {
+                $resolvedState = VenezuelaCityStateMap::resolveState($cityData['key']);
+                if ($resolvedState !== null) {
+                    $payload['state_name'] = $resolvedState;
+                }
+            }
         }
 
         if (!$isUpdate || array_key_exists('channel', $data)) {

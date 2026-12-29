@@ -1732,6 +1732,8 @@ Route::prefix('central/saas/leads')->middleware(['auth:sanctum', 'master_context
         ->middleware('can:export,App\Models\SaasLead');
     Route::post('/import-json', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'importJson'])
         ->middleware('can:import,App\Models\SaasLead');
+    Route::post('/sync-states', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'syncStates'])
+        ->middleware('can:import,App\Models\SaasLead');
     Route::post('/', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'store'])
         ->middleware('can:create,App\Models\SaasLead');
     Route::put('/{id}', [\App\Http\Controllers\Api\Central\SaasLeadController::class, 'update'])

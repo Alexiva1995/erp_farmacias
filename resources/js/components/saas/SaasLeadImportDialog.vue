@@ -25,9 +25,6 @@ const selectedFile = ref(null)
 const jsonText = ref('')
 const parseError = ref('')
 const parsedLeads = ref([])
-const defaultChannel = ref('whatsapp')
-const defaultStatus = ref('sin_contactar')
-const updateExisting = ref(false)
 const isImporting = ref(false)
 const importResult = ref(null)
 
@@ -35,34 +32,9 @@ const previewHeaders = [
   { title: 'Negocio', key: 'pharmacy_name' },
   { title: 'Contacto', key: 'owner_name' },
   { title: 'Teléfono', key: 'phone' },
-  { title: 'Ciudad', key: 'channel' },
+  { title: 'Ciudad', key: 'city' },
   { title: 'Estado', key: 'status' },
 ]
-
-const whatsappScript = `(() => {
-  const seen = new Map();
-  document.querySelectorAll('[data-testid^="list-item-"]').forEach(el => {
-    const titleEl = el.querySelector('[data-testid="cell-frame-title"] span[title]');
-    const phoneEl = el.querySelector('[data-testid="cell-frame-secondary"] [role="gridcell"][aria-colindex="1"] span[dir="auto"]');
-    const rawName = (titleEl?.getAttribute('title') || titleEl?.textContent || '').replace(/^~\\s*/, '').trim();
-    const rawPhone = (phoneEl?.textContent || '').trim();
-    const key = rawPhone.replace(/\\D+/g, '') || rawName.toLowerCase();
-    if (!key || seen.has(key)) return;
-    seen.set(key, {
-      pharmacy_name: null,
-      owner_name: rawName || null,
-      phone: rawPhone || null,
-      channel: 'whatsapp',
-      status: 'sin_contactar',
-      next_follow_up_at: null,
-      notes: rawName ? 'Importado desde WhatsApp' : 'Importado desde WhatsApp (solo número)'
-    });
-  });
-  const data = JSON.stringify([...seen.values()], null, 2);
-  console.log(data);
-  if (typeof copy === 'function') copy(data);
-  console.log('Contactos detectados:', seen.size);
-})();`
 
 const previewRows = computed(() => parsedLeads.value.slice(0, 8))
 
@@ -74,9 +46,6 @@ const resetState = () => {
   jsonText.value = ''
   parseError.value = ''
   parsedLeads.value = []
-  defaultChannel.value = 'whatsapp'
-  defaultStatus.value = 'sin_contactar'
-  updateExisting.value = false
   importResult.value = null
 }
 
@@ -104,7 +73,7 @@ const parseRawJson = raw => {
       : (Array.isArray(parsed?.leads) ? parsed.leads : (Array.isArray(parsed?.data) ? parsed.data : null))
 
     if (!list) {
-      parseError.value = 'El JSON debe ser un arreglo de contactos (ej. [ { "owner_name": "...", "phone": "..." } ]).'
+      parseError.value = 'El JSON debe ser un arreglo de contactos (ej. [ { "pharmacy_name": "...", "phone": "..." } ]).'
       return
     }
 
@@ -137,15 +106,6 @@ const handleFileChange = async files => {
   }
 }
 
-const copyExtractorScript = async () => {
-  try {
-    await navigator.clipboard.writeText(whatsappScript)
-    toast.success('Script copiado. Pégalo en la consola de WhatsApp Web.')
-  } catch {
-    toast.error('No se pudo copiar el script automáticamente.')
-  }
-}
-
 // Tamaño de lote para no exceder tiempo de ejecución en archivos grandes
 const IMPORT_CHUNK_SIZE = 500
 
@@ -161,9 +121,9 @@ const handleImport = async () => {
     for (let start = 0; start < parsedLeads.value.length; start += IMPORT_CHUNK_SIZE) {
       const response = await axios.post('/central/saas/leads/import-json', {
         leads: parsedLeads.value.slice(start, start + IMPORT_CHUNK_SIZE),
-        default_channel: defaultChannel.value,
-        default_status: defaultStatus.value,
-        update_existing: updateExisting.value,
+        default_channel: 'whatsapp',
+        default_status: 'sin_contactar',
+        update_existing: true,
       })
 
       const chunk = response.data?.data || {}
@@ -193,26 +153,43 @@ const closeDialog = () => {
 <template>
   <VDialog
     :model-value="modelValue"
-    max-width="760"
+    max-width="740"
     persistent
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard>
-      <VCardTitle class="d-flex align-center justify-space-between pa-4">
-        <div class="d-flex align-center ga-2">
-          <VIcon
-            icon="tabler-file-import"
-            color="primary"
+    <VCard class="overflow-hidden">
+      <VCardTitle class="bg-primary text-white pa-4">
+        <div class="d-flex align-center">
+          <VAvatar
+            color="white"
+            variant="tonal"
+            size="36"
+            class="me-3"
+          >
+            <VIcon
+              icon="tabler-file-import"
+              color="white"
+              size="20"
+            />
+          </VAvatar>
+          <div>
+            <h2 class="text-subtitle-1 font-weight-bold text-white mb-0">
+              Importar potenciales clientes (JSON)
+            </h2>
+            <span class="text-caption text-white opacity-75">
+              Los duplicados solo se actualizan si nunca han sido editados
+            </span>
+          </div>
+          <VSpacer />
+          <VBtn
+            icon="tabler-x"
+            variant="tonal"
+            color="white"
+            size="x-small"
+            :disabled="isImporting"
+            @click="closeDialog"
           />
-          <span class="text-h6">Importar potenciales clientes (JSON)</span>
         </div>
-        <VBtn
-          icon="tabler-x"
-          variant="text"
-          size="small"
-          :disabled="isImporting"
-          @click="closeDialog"
-        />
       </VCardTitle>
 
       <VDivider />
@@ -221,7 +198,7 @@ const closeDialog = () => {
         <VTabs
           v-model="activeTab"
           density="compact"
-          class="mb-4"
+          class="mb-3"
         >
           <VTab value="file">
             Subir archivo .json
@@ -241,6 +218,7 @@ const closeDialog = () => {
               variant="outlined"
               density="compact"
               show-size
+              hide-details="auto"
               @update:model-value="handleFileChange"
             />
           </VWindowItem>
@@ -249,57 +227,15 @@ const closeDialog = () => {
             <VTextarea
               v-model="jsonText"
               label="Pega aquí el arreglo JSON"
-              placeholder='[{"pharmacy_name": "Farmacia Ejemplo", "owner_name": "Juan Pérez", "phone": "+58 414-0000000", "channel": "whatsapp", "status": "contacted"}]'
+              placeholder='[{"pharmacy_name": "Farmacia Ejemplo", "phone": "04140000000", "city": "San Cristóbal"}]'
               variant="outlined"
-              rows="6"
+              density="compact"
+              rows="5"
               auto-grow
+              hide-details="auto"
             />
           </VWindowItem>
         </VWindow>
-
-        <VRow class="mt-2">
-          <VCol
-            cols="12"
-            md="4"
-          >
-            <VSelect
-              v-model="defaultChannel"
-              :items="channelOptions"
-              item-title="title"
-              item-value="value"
-              label="Canal por defecto"
-              variant="outlined"
-              density="compact"
-            />
-          </VCol>
-          <VCol
-            cols="12"
-            md="4"
-          >
-            <VSelect
-              v-model="defaultStatus"
-              :items="statusOptions"
-              item-title="title"
-              item-value="value"
-              label="Estado por defecto"
-              variant="outlined"
-              density="compact"
-            />
-          </VCol>
-          <VCol
-            cols="12"
-            md="4"
-            class="d-flex align-center"
-          >
-            <VSwitch
-              v-model="updateExisting"
-              label="Actualizar duplicados"
-              density="compact"
-              hide-details
-              color="primary"
-            />
-          </VCol>
-        </VRow>
 
         <VAlert
           v-if="parseError"
@@ -355,51 +291,48 @@ const closeDialog = () => {
             <template #item.phone="{ item }">
               {{ item.phone || item.telefono || item.teléfono || '—' }}
             </template>
-            <template #item.channel="{ item }">
+            <template #item.city="{ item }">
               {{ item.city || item.ciudad || '—' }}
             </template>
             <template #item.status="{ item }">
-              {{ item.status || item.estado || defaultStatus }}
+              {{ item.status || item.estado || 'sin_contactar' }}
             </template>
           </VDataTable>
-        </div>
-
-        <VDivider class="my-4" />
-
-        <div class="d-flex align-center justify-space-between flex-wrap ga-2">
-          <span class="text-caption text-medium-emphasis">
-            ¿Quieres extraer contactos directo desde WhatsApp Web?
-          </span>
-          <VBtn
-            size="small"
-            variant="text"
-            prepend-icon="tabler-copy"
-            @click="copyExtractorScript"
-          >
-            Copiar script extractor
-          </VBtn>
         </div>
       </VCardText>
 
       <VDivider />
 
-      <VCardActions class="pa-4 justify-end ga-2">
-        <VBtn
-          variant="outlined"
-          :disabled="isImporting"
-          @click="closeDialog"
+      <VCardActions class="pa-4">
+        <VRow
+          dense
+          class="w-100 ma-0"
         >
-          Cerrar
-        </VBtn>
-        <VBtn
-          color="primary"
-          prepend-icon="tabler-database-import"
-          :loading="isImporting"
-          :disabled="!canImport"
-          @click="handleImport"
-        >
-          Importar {{ parsedLeads.length > 0 ? `(${parsedLeads.length})` : '' }}
-        </VBtn>
+          <VCol cols="6">
+            <VBtn
+              color="secondary"
+              variant="outlined"
+              block
+              :disabled="isImporting"
+              @click="closeDialog"
+            >
+              Cerrar
+            </VBtn>
+          </VCol>
+          <VCol cols="6">
+            <VBtn
+              color="primary"
+              variant="flat"
+              block
+              prepend-icon="tabler-database-import"
+              :loading="isImporting"
+              :disabled="!canImport"
+              @click="handleImport"
+            >
+              Importar {{ parsedLeads.length > 0 ? `(${parsedLeads.length})` : '' }}
+            </VBtn>
+          </VCol>
+        </VRow>
       </VCardActions>
     </VCard>
   </VDialog>

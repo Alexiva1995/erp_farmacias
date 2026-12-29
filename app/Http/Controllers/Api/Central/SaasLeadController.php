@@ -179,6 +179,24 @@ class SaasLeadController extends Controller
     }
 
     /**
+     * Asigna automáticamente el estado de Venezuela a leads existentes según su ciudad.
+     */
+    public function syncStates(): JsonResponse
+    {
+        $summary = $this->leadService->syncStatesFromCities();
+
+        return response()->json([
+            'message' => sprintf(
+                'Estados actualizados: %d asignados, %d sin coincidencia (de %d sin estado).',
+                $summary['updated'],
+                $summary['skipped'],
+                $summary['total']
+            ),
+            'data' => $summary,
+        ]);
+    }
+
+    /**
      * Importar masivamente contactos desde un JSON (por ejemplo, exportado de WhatsApp).
      */
     public function importJson(ImportSaasLeadsRequest $request): JsonResponse

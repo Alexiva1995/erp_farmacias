@@ -66,6 +66,7 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
         'priority',
         'next_follow_up_at',
         'last_contact_at',
+        'manually_edited_at',
         'seller_id',
         'converted_tenant_id',
         'notes',

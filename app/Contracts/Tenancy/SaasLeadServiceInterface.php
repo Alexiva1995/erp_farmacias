@@ -64,6 +64,13 @@ interface SaasLeadServiceInterface
     public function addNote(int $id, string $body, string $authorName): SaasLead;
 
     /**
+     * Asignar el estado geográfico de Venezuela a leads existentes según su ciudad.
+     *
+     * @return array{updated: int, skipped: int, total: int}
+     */
+    public function syncStatesFromCities(): array;
+
+    /**
      * Importar masivamente potenciales clientes desde un arreglo JSON.
      *
      * @param array<int, array<string, mixed>> $items
