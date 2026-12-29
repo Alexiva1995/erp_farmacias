@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import axios from '@axios'
 import { toast } from '@/plugins/sweetalert'
+import { getLeadPhoneEntries, getLeadPrimaryWhatsAppUrl } from '@/constants/leadWhatsappTemplates'
 
 const props = defineProps({
   modelValue: {
@@ -54,9 +55,10 @@ const timeline = computed(() => {
     .reverse()
 })
 
-const whatsappUrl = computed(() => props.lead?.whatsapp_url || null)
+const whatsappUrl = computed(() => getLeadPrimaryWhatsAppUrl(props.lead))
 const callUrl = computed(() => (props.lead?.phone ? `tel:${props.lead.phone}` : null))
 const googleMapsUrl = computed(() => props.lead?.google_maps_url || null)
+const phoneEntries = computed(() => getLeadPhoneEntries(props.lead))
 
 const detailRows = computed(() => {
   const l = props.lead || {}
@@ -64,13 +66,6 @@ const detailRows = computed(() => {
   return [
     { icon: 'tabler-user', label: 'Contacto', value: l.owner_name },
     { icon: 'tabler-user-shield', label: 'Representante legal', value: l.legal_representative },
-    { icon: 'tabler-phone', label: 'Teléfono', value: l.phone },
-    { icon: 'tabler-phone-plus', label: 'Teléfono secundario', value: l.phone_secondary },
-    ...(Array.isArray(l.additional_phones) ? l.additional_phones : []).map((num, idx) => ({
-      icon: 'tabler-phone-call',
-      label: `Teléfono adicional #${idx + 1}`,
-      value: num,
-    })),
     { icon: 'tabler-mail', label: 'Correo', value: l.email },
     { icon: 'tabler-id', label: 'RIF', value: l.rif },
     { icon: 'tabler-building-community', label: 'Grupo / Cadena', value: l.chain },
@@ -232,6 +227,38 @@ const addNote = async () => {
         density="compact"
         lines="two"
       >
+        <VListItem
+          v-for="entry in phoneEntries"
+          :key="entry.phone"
+          prepend-icon="tabler-phone"
+          :title="entry.phone"
+          :subtitle="entry.label"
+        >
+          <template #append>
+            <div class="d-flex ga-1">
+              <VBtn
+                icon="tabler-phone"
+                size="x-small"
+                variant="text"
+                color="secondary"
+                :href="entry.telUrl"
+                title="Llamar"
+              />
+              <VBtn
+                v-if="entry.waUrl"
+                icon="tabler-brand-whatsapp"
+                size="x-small"
+                variant="tonal"
+                color="success"
+                :href="entry.waUrl"
+                target="_blank"
+                rel="noopener"
+                title="Enviar Mensaje 1 por WhatsApp"
+              />
+            </div>
+          </template>
+        </VListItem>
+
         <VListItem
           v-for="row in detailRows"
           :key="row.label"

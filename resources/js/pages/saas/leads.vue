@@ -6,6 +6,7 @@ import { useBrandingStore } from '@/stores/useBrandingStore'
 import { useAuthStore } from '@/stores/auth'
 import AppFilterBase from '@/components/AppFilterBase.vue'
 import { VENEZUELA_STATES } from '@/constants/venezuelaGeo'
+import { getLeadPhoneEntries, getLeadPrimaryWhatsAppUrl } from '@/constants/leadWhatsappTemplates'
 import SaasLeadFormDialog from '@/components/saas/SaasLeadFormDialog.vue'
 import SaasLeadImportDialog from '@/components/saas/SaasLeadImportDialog.vue'
 import SaasLeadDetailDrawer from '@/components/saas/SaasLeadDetailDrawer.vue'
@@ -663,8 +664,74 @@ onUnmounted(() => {
         <template #item.owner_name="{ item }">
           <div>
             <div>{{ item.owner_name || '—' }}</div>
-            <div class="text-caption text-medium-emphasis">
-              {{ item.phone || 'Sin teléfono' }}
+            <div class="d-flex align-center ga-1 text-caption text-medium-emphasis">
+              <span>{{ item.phone || 'Sin teléfono' }}</span>
+              <VMenu
+                v-if="getLeadPhoneEntries(item).length > 1"
+                location="bottom start"
+                :close-on-content-click="false"
+              >
+                <template #activator="{ props: menuProps }">
+                  <VChip
+                    v-bind="menuProps"
+                    size="x-small"
+                    color="info"
+                    variant="tonal"
+                    prepend-icon="tabler-phone-plus"
+                    class="cursor-pointer"
+                    @click.stop
+                  >
+                    +{{ getLeadPhoneEntries(item).length - 1 }}
+                    <VTooltip
+                      activator="parent"
+                      location="top"
+                    >
+                      Ver todos los teléfonos ({{ getLeadPhoneEntries(item).length }})
+                    </VTooltip>
+                  </VChip>
+                </template>
+                <VCard
+                  min-width="260"
+                  elevation="6"
+                  @click.stop
+                >
+                  <VList density="compact">
+                    <VListSubheader>
+                      Teléfonos de {{ item.pharmacy_name || item.owner_name || 'contacto' }}
+                    </VListSubheader>
+                    <VListItem
+                      v-for="entry in getLeadPhoneEntries(item)"
+                      :key="entry.phone"
+                      :title="entry.phone"
+                      :subtitle="entry.label"
+                    >
+                      <template #append>
+                        <div class="d-flex ga-1">
+                          <VBtn
+                            icon="tabler-phone"
+                            size="x-small"
+                            variant="text"
+                            color="secondary"
+                            :href="entry.telUrl"
+                            title="Llamar"
+                          />
+                          <VBtn
+                            v-if="entry.waUrl"
+                            icon="tabler-brand-whatsapp"
+                            size="x-small"
+                            variant="tonal"
+                            color="success"
+                            :href="entry.waUrl"
+                            target="_blank"
+                            rel="noopener"
+                            title="Enviar Mensaje 1 por WhatsApp"
+                          />
+                        </div>
+                      </template>
+                    </VListItem>
+                  </VList>
+                </VCard>
+              </VMenu>
             </div>
           </div>
         </template>
@@ -752,15 +819,15 @@ onUnmounted(() => {
               @click.stop
             />
             <VBtn
-              v-if="item.whatsapp_url"
+              v-if="getLeadPrimaryWhatsAppUrl(item)"
               icon="tabler-brand-whatsapp"
               size="small"
               color="success"
               variant="text"
-              :href="item.whatsapp_url"
+              :href="getLeadPrimaryWhatsAppUrl(item)"
               target="_blank"
               rel="noopener"
-              title="Abrir en WhatsApp"
+              title="Enviar Mensaje 1 por WhatsApp"
               @click.stop
             />
             <VBtn
