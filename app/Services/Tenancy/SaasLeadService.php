@@ -71,7 +71,16 @@ class SaasLeadService implements SaasLeadServiceInterface
                 'chain' => $row->chain_key === '__none__' ? 'Sin grupo' : (string) $row->chain_key,
                 'count' => (int) $row->aggregate,
             ])
-            ->sortBy(static fn (array $row): string => $row['key'] === '__none__' ? 'zzzz' : mb_strtolower($row['chain']))
+            ->sort(static function (array $a, array $b): int {
+                if ($a['key'] === '__none__') {
+                    return 1;
+                }
+                if ($b['key'] === '__none__') {
+                    return -1;
+                }
+
+                return ($b['count'] <=> $a['count']) ?: strcasecmp($a['chain'], $b['chain']);
+            })
             ->values()
             ->all();
     }
