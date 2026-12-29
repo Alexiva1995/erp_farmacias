@@ -455,7 +455,7 @@ onUnmounted(() => {
           v-if="isAdmin"
           icon
           variant="tonal"
-          color="primary"
+          color="success"
           size="38"
           rounded="circle"
           @click="isImportDialogOpen = true"
