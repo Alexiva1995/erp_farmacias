@@ -18,6 +18,10 @@ export default [
         to: 'saas-leads',
       },
       {
+        title: 'Hoja de Ruta',
+        to: 'saas-roadmap',
+      },
+      {
         title: 'Facturación y Cobros',
         to: 'saas-invoices',
       },

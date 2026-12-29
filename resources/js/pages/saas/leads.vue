@@ -3,6 +3,7 @@ import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import axios from '@axios'
 import { toast, confirmDialog } from '@/plugins/sweetalert'
 import { useBrandingStore } from '@/stores/useBrandingStore'
+import { useAuthStore } from '@/stores/auth'
 import SaasLeadFormDialog from '@/components/saas/SaasLeadFormDialog.vue'
 import SaasLeadImportDialog from '@/components/saas/SaasLeadImportDialog.vue'
 
@@ -13,7 +14,9 @@ definePage({
 })
 
 const brandingStore = useBrandingStore()
+const authStore = useAuthStore()
 const isMasterContext = computed(() => Boolean(brandingStore.isMaster))
+const isAdmin = computed(() => Boolean(authStore.isAdmin))
 
 const channelOptions = [
   { title: 'Referido', value: 'referred' },
@@ -272,7 +275,7 @@ onUnmounted(() => {
         md="6"
         class="d-flex justify-md-end flex-wrap ga-2"
       >
-        <VMenu>
+        <VMenu v-if="isAdmin">
           <template #activator="{ props: menuProps }">
             <VBtn
               v-bind="menuProps"
@@ -299,6 +302,7 @@ onUnmounted(() => {
         </VMenu>
 
         <VBtn
+          v-if="isAdmin"
           variant="outlined"
           prepend-icon="tabler-file-import"
           @click="isImportDialogOpen = true"
@@ -524,6 +528,7 @@ onUnmounted(() => {
               @click="openEditDialog(item)"
             />
             <VBtn
+              v-if="isAdmin"
               icon="tabler-trash"
               variant="text"
               size="small"
@@ -549,6 +554,7 @@ onUnmounted(() => {
             </p>
             <div class="d-flex justify-center ga-2">
               <VBtn
+                v-if="isAdmin"
                 variant="outlined"
                 prepend-icon="tabler-file-import"
                 @click="isImportDialogOpen = true"

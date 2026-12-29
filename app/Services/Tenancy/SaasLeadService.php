@@ -23,10 +23,13 @@ class SaasLeadService implements SaasLeadServiceInterface
     public function list(array $filters, int $perPage = 25, string $sortBy = 'created_at', string $sortDir = 'desc'): array
     {
         $safePerPage = max(1, min(100, $perPage));
+        $sellerId = isset($filters['seller_id']) && $filters['seller_id'] !== '' && $filters['seller_id'] !== 'all'
+            ? (int) $filters['seller_id']
+            : null;
 
         return [
             'paginator' => $this->repository->paginate($filters, $safePerPage, $sortBy, $sortDir),
-            'metrics' => $this->repository->getMetrics(),
+            'metrics' => $this->repository->getMetrics($sellerId),
         ];
     }
 

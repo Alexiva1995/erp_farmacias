@@ -1735,6 +1735,52 @@ Route::prefix('central/saas/leads')->middleware(['auth:sanctum', 'master_context
         ->middleware('can:delete,App\Models\SaasLead');
 });
 
+// Rutas de Hoja de Ruta (Roadmap) SaaS por usuario (protegidas con Sanctum + contexto Maestro + SaasRoadmapPolicy)
+Route::prefix('central/saas/roadmaps')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'index'])
+        ->middleware('can:viewAny,App\Models\SaasRoadmap');
+    Route::get('/assignable-users', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'assignableUsers'])
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+    Route::get('/{id}', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'show'])
+        ->whereNumber('id')
+        ->middleware('can:viewAny,App\Models\SaasRoadmap');
+    Route::post('/', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'store'])
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+    Route::put('/{id}', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'update'])
+        ->whereNumber('id')
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+    Route::delete('/{id}', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'destroy'])
+        ->whereNumber('id')
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+    Route::put('/{id}/users', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'syncUsers'])
+        ->whereNumber('id')
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+    Route::post('/{id}/duplicate', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'duplicate'])
+        ->whereNumber('id')
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+    Route::post('/{roadmapId}/phases', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'storePhase'])
+        ->whereNumber('roadmapId')
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+    Route::put('/phases/{phaseId}', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'updatePhase'])
+        ->whereNumber('phaseId')
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+    Route::delete('/phases/{phaseId}', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'destroyPhase'])
+        ->whereNumber('phaseId')
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+    Route::post('/phases/{phaseId}/tasks', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'storeTask'])
+        ->whereNumber('phaseId')
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+    Route::put('/tasks/{taskId}', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'updateTask'])
+        ->whereNumber('taskId')
+        ->middleware('can:viewAny,App\Models\SaasRoadmap');
+    Route::patch('/tasks/{taskId}/move', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'moveTask'])
+        ->whereNumber('taskId')
+        ->middleware('can:viewAny,App\Models\SaasRoadmap');
+    Route::delete('/tasks/{taskId}', [\App\Http\Controllers\Api\Central\SaasRoadmapController::class, 'destroyTask'])
+        ->whereNumber('taskId')
+        ->middleware('can:manage,App\Models\SaasRoadmap');
+});
+
 // Rutas de edición/consulta de Licencias SaaS por tenant (protegidas con Sanctum + contexto Maestro + SaasSubscriptionPolicy)
 Route::prefix('central/saas/subscriptions')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
     Route::get('/{tenantId}', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'showSubscription'])

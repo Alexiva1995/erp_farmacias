@@ -233,9 +233,14 @@ router.beforeEach(async (to, from, next) => {
       }
     }
     
-    // Confinamiento estricto para Asesor Comercial SaaS: únicamente puede navegar a /saas/my-portfolio
+    // Confinamiento estricto para Asesor Comercial SaaS: cartera, hoja de ruta y potenciales clientes
     if (isAuthenticated && authStore.isAsesorComercial) {
-      if (to.path === '/saas/my-portfolio') {
+      const allowedSellerPaths = [
+        '/saas/my-portfolio',
+        '/saas/roadmap',
+        '/saas/leads',
+      ]
+      if (allowedSellerPaths.includes(to.path)) {
         return safeNext()
       }
 
@@ -325,7 +330,9 @@ router.beforeEach(async (to, from, next) => {
     const targetPath = to.path.toLowerCase()
     const isSaasMasterRoute =
       (targetPath === '/saas' || targetPath.startsWith('/saas/')) &&
-      targetPath !== '/saas/my-portfolio'
+      targetPath !== '/saas/my-portfolio' &&
+      targetPath !== '/saas/roadmap' &&
+      targetPath !== '/saas/leads'
     const isMasterRestrictedRoute =
       targetPath.startsWith('/master') ||
       targetPath === '/configuration/tenants' ||

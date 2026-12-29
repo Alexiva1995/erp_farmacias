@@ -73,16 +73,21 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
             ->get();
     }
 
-    public function getMetrics(): array
+    public function getMetrics(?int $sellerId = null): array
     {
         $today = Carbon::today()->toDateString();
 
-        $totals = SaasLead::query()
+        $baseQuery = SaasLead::query();
+        if ($sellerId !== null) {
+            $baseQuery->where('seller_id', $sellerId);
+        }
+
+        $totals = (clone $baseQuery)
             ->selectRaw('status, COUNT(*) as aggregate')
             ->groupBy('status')
             ->pluck('aggregate', 'status');
 
-        $followUpPending = SaasLead::query()
+        $followUpPending = (clone $baseQuery)
             ->whereNotNull('next_follow_up_at')
             ->whereDate('next_follow_up_at', '<=', $today)
             ->where('status', '!=', SaasLeadStatusEnum::PAYING->value)
@@ -184,6 +189,10 @@ class SaasLeadRepository implements SaasLeadRepositoryInterface
             $query->whereNotNull('next_follow_up_at');
         } elseif ($followUp === 'missing') {
             $query->whereNull('next_follow_up_at');
+        }
+
+        if (isset($filters['seller_id']) && $filters['seller_id'] !== '' && $filters['seller_id'] !== 'all') {
+            $query->where('seller_id', (int) $filters['seller_id']);
         }
 
         return $query;

@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\Central;
 
 use App\Contracts\Tenancy\SaasLeadServiceInterface;
+use App\Enums\RoleEnum;
 use App\Exports\SaasLeadsExport;
+use App\Models\SaasLead;
+use App\Models\SaasSeller;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Central\ImportSaasLeadsRequest;
 use App\Http\Requests\Central\QuickUpdateSaasLeadRequest;
@@ -30,11 +33,18 @@ class SaasLeadController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $user = $request->user();
+        $isSeller = (int) ($user?->role_id ?? 0) === RoleEnum::ASESOR_COMERCIAL->value;
+        $sellerId = $isSeller
+            ? SaasSeller::query()->where('user_id', $user->id)->value('id')
+            : $request->query('seller_id', 'all');
+
         $filters = [
             'search' => $request->query('search', ''),
             'channel' => $request->query('channel', 'all'),
             'status' => $request->query('status', 'all'),
             'follow_up' => $request->query('follow_up', 'all'),
+            'seller_id' => $sellerId,
         ];
 
         $perPage = (int) $request->query('per_page', 25);
@@ -61,7 +71,16 @@ class SaasLeadController extends Controller
      */
     public function store(StoreSaasLeadRequest $request): JsonResponse
     {
-        $lead = $this->leadService->create($request->validated());
+        $data = $request->validated();
+        $user = $request->user();
+
+        // Forzar el seller_id autenticado cuando un asesor comercial registra un prospecto
+        if ((int) ($user?->role_id ?? 0) === RoleEnum::ASESOR_COMERCIAL->value) {
+            $sellerId = SaasSeller::query()->where('user_id', $user->id)->value('id');
+            $data['seller_id'] = $sellerId ? (int) $sellerId : null;
+        }
+
+        $lead = $this->leadService->create($data);
 
         return response()->json([
             'message' => 'Potencial cliente registrado exitosamente.',
@@ -74,7 +93,15 @@ class SaasLeadController extends Controller
      */
     public function update(UpdateSaasLeadRequest $request, int $id): JsonResponse
     {
-        $lead = $this->leadService->update($id, $request->validated());
+        $leadModel = SaasLead::query()->findOrFail($id);
+        $this->authorize('update', $leadModel);
+
+        $data = $request->validated();
+        if ((int) ($request->user()?->role_id ?? 0) === RoleEnum::ASESOR_COMERCIAL->value) {
+            unset($data['seller_id']);
+        }
+
+        $lead = $this->leadService->update($id, $data);
 
         return response()->json([
             'message' => 'Potencial cliente actualizado exitosamente.',
@@ -87,6 +114,9 @@ class SaasLeadController extends Controller
      */
     public function quickUpdate(QuickUpdateSaasLeadRequest $request, int $id): JsonResponse
     {
+        $leadModel = SaasLead::query()->findOrFail($id);
+        $this->authorize('update', $leadModel);
+
         $lead = $this->leadService->quickUpdate($id, $request->validated());
 
         return response()->json([
@@ -137,11 +167,18 @@ class SaasLeadController extends Controller
      */
     public function export(Request $request): BinaryFileResponse
     {
+        $user = $request->user();
+        $isSeller = (int) ($user?->role_id ?? 0) === RoleEnum::ASESOR_COMERCIAL->value;
+        $sellerId = $isSeller
+            ? SaasSeller::query()->where('user_id', $user->id)->value('id')
+            : $request->query('seller_id', 'all');
+
         $filters = [
             'search' => $request->query('search', ''),
             'channel' => $request->query('channel', 'all'),
             'status' => $request->query('status', 'all'),
             'follow_up' => $request->query('follow_up', 'all'),
+            'seller_id' => $sellerId,
         ];
 
         $format = strtolower((string) $request->query('format', 'xlsx')) === 'csv' ? 'csv' : 'xlsx';

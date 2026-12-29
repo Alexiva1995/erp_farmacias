@@ -29,7 +29,7 @@ interface SaasLeadRepositoryInterface
      *
      * @return array<string, int>
      */
-    public function getMetrics(): array;
+    public function getMetrics(?int $sellerId = null): array;
 
     /**
      * Buscar un potencial cliente por ID con sus relaciones mínimas.

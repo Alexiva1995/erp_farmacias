@@ -25,6 +25,10 @@ class DenySellerOperationalAccess
         'api/central/saas/sellers/me',
         'api/central/saas/sellers/me/*',
         'api/central/saas/sellers/compensation-rules',
+        'api/central/saas/roadmaps',
+        'api/central/saas/roadmaps/*',
+        'api/central/saas/leads',
+        'api/central/saas/leads/*',
     ];
 
     /**

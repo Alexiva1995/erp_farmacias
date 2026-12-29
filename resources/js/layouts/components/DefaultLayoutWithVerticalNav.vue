@@ -34,6 +34,16 @@ const processedNavItems = computed(() => {
         to: '/saas/my-portfolio',
         icon: { icon: 'tabler-briefcase' },
       },
+      {
+        title: 'Hoja de Ruta',
+        to: '/saas/roadmap',
+        icon: { icon: 'tabler-route' },
+      },
+      {
+        title: 'Potenciales Clientes',
+        to: '/saas/leads',
+        icon: { icon: 'tabler-address-book' },
+      },
     ];
   }
 
