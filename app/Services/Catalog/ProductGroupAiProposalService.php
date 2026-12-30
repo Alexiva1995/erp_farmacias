@@ -150,7 +150,8 @@ class ProductGroupAiProposalService
                     ->whereRaw('UPPER(TRIM(name)) = ?', [$aiSuggestedGroup])
                     ->first();
 
-                if ($aiMatch) {
+                $productIsInjectable = $this->groupResolver->isInjectable((string) $product->name);
+                if ($aiMatch && $productIsInjectable === $this->groupResolver->groupHasInjectableMarker((string) $aiMatch->name)) {
                     $proposedGroupId = (int) $aiMatch->id;
                     $proposedGroupName = (string) $aiMatch->name;
                     $matchType = 'ai_existing';
@@ -543,7 +544,8 @@ Para cada producto en el siguiente JSON, devuelve:
 Reglas estrictas:
 1. NO inventes dosis que no estén en el nombre o presentación.
 2. NO incluyas marcas comerciales ni nombres de laboratorio dentro de active_ingredient ni de suggested_group_name.
-3. Responde únicamente con el arreglo JSON según el esquema indicado.
+3. Si el producto es una inyección/inyectable (AMP, AMPOLLA, SOL. INY., INYECTABLE, I.M., I.V., VIAL), la forma y el suggested_group_name DEBEN incluir obligatoriamente "AMP".
+4. Responde únicamente con el arreglo JSON según el esquema indicado.
 
 Productos a analizar:
 {$json}

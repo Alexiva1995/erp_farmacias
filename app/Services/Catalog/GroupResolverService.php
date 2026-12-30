@@ -98,6 +98,41 @@ class GroupResolverService
     }
 
     /**
+     * Determina si el nombre de un producto corresponde a una presentación inyectable / ampolla.
+     */
+    public function isInjectable(?string $text): bool
+    {
+        if ($text === null || trim($text) === '') {
+            return false;
+        }
+
+        $norm = $this->normalize($text);
+        if ($norm === '') {
+            return false;
+        }
+
+        return preg_match('/\b(AMP|AMPOLLAS?|INYECTABLES?|INY|INJ|SOL\.?\s*INY|USO\s+I\s*M|USO\s+I\s*V|VIAL(?:ES)?)\b/u', $norm) === 1
+            || preg_match('/\bI\s*\.?\s*M\b/u', $norm) === 1 && preg_match('/\bI\s*\.?\s*V\b/u', $norm) === 1;
+    }
+
+    /**
+     * Determina si el nombre de un grupo contiene marcador explícito de inyectable / ampolla.
+     */
+    public function groupHasInjectableMarker(?string $groupName): bool
+    {
+        if ($groupName === null || trim($groupName) === '') {
+            return false;
+        }
+
+        $norm = $this->normalize($groupName);
+        if ($norm === '') {
+            return false;
+        }
+
+        return preg_match('/\b(AMP|AMPOLLAS?|INY|INJ|INYECTABLES?|VIAL(?:ES)?)\b/u', $norm) === 1;
+    }
+
+    /**
      * Construye el nombre sugerido de grupo de equivalencia: [PRINCIPIO ACTIVO] [DOSIS] [FORMA].
      */
     public function buildSuggestedGroupName(
@@ -121,9 +156,14 @@ class GroupResolverService
             if (preg_match('/\b(\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?\s*(?:MG|MCG|UG|ML|CC|UI|MEQ|G|%)(?:\/\d*(?:ML|CC|G|L))?)\b/u', $upperName, $m) === 1) {
                 $dosage = preg_replace('/\s+/u', '', $m[1]) ?? $m[1];
             }
-            if (preg_match('/\b(TAB|COMP|CAP|AMP|JBE|SUSP|SOL|CREM|GEL|UNG|GOT|SUP|SOB|OVU|INJ|INY|SPRAY|LOC|POLV|POM|EMUL|ELIX|GRAG)\b/u', $upperName, $m) === 1) {
+
+            // Priorizar detección de inyectables (AMP) antes de formas genéricas como SOL
+            if ($this->isInjectable($upperName)) {
+                $form = 'AMP';
+            } elseif (preg_match('/\b(TAB|COMP|CAP|AMP|JBE|SUSP|SOL|CREM|GEL|UNG|GOT|SUP|SOB|OVU|INJ|INY|SPRAY|LOC|POLV|POM|EMUL|ELIX|GRAG)\b/u', $upperName, $m) === 1) {
                 $form = in_array($m[1], ['INJ', 'INY'], true) ? 'AMP' : $m[1];
             }
+
             if ($form !== 'OVU' && preg_match('/\b(?:VAGINAL(?:ES)?|VAG)\b/u', $upperName) === 1) {
                 $form = trim(($form ?? '') . ' VAG');
             } elseif (preg_match('/\b(?:TOPIC[OA]S?|TOP)\b/u', $upperName) === 1) {
@@ -165,6 +205,8 @@ class GroupResolverService
             ];
         }
 
+        $targetIsInjectable = $this->isInjectable($productName);
+
         // 1. Coincidencia exacta por equivalencia completa (principio activo + dosis + forma)
         if ($suggestedName !== null) {
             $key = $this->normalize($suggestedName);
@@ -178,9 +220,9 @@ class GroupResolverService
             }
         }
 
-        // 2. Coincidencia exacta por principio activo solo (si los grupos existentes son por molécula)
+        // 2. Coincidencia exacta por principio activo solo (no aplicar si es inyectable para evitar mezclar con tabletas)
         $baseKey = $this->normalize($activeIngredient);
-        if ($baseKey !== '' && isset($this->normalizedIndex[$baseKey])) {
+        if (!$targetIsInjectable && $baseKey !== '' && isset($this->normalizedIndex[$baseKey])) {
             return [
                 'group_id' => $this->normalizedIndex[$baseKey]['id'],
                 'group_name' => $this->normalizedIndex[$baseKey]['name'],
@@ -190,6 +232,7 @@ class GroupResolverService
         }
 
         // 3. Coincidencia por productos hermanos en Master con el mismo principio activo y group_id asignado
+        // Si el producto es inyectable, exigir que el grupo hermano contenga marcador AMP/INY/INJ/AMPOLLA
         if (
             mb_strlen($baseKey, 'UTF-8') >= 4
             && Schema::connection($connection)->hasTable('products')
@@ -204,6 +247,20 @@ class GroupResolverService
                 ->selectRaw('p.group_id, g.name as group_name, COUNT(*) as total')
                 ->groupBy('p.group_id', 'g.name')
                 ->orderByDesc('total');
+
+            if ($targetIsInjectable) {
+                $siblingQuery->where(function ($q): void {
+                    $q->whereRaw("UPPER(g.name) LIKE '%AMP%'")
+                        ->orWhereRaw("UPPER(g.name) LIKE '%INY%'")
+                        ->orWhereRaw("UPPER(g.name) LIKE '%INJ%'")
+                        ->orWhereRaw("UPPER(g.name) LIKE '%VIAL%'");
+                });
+            } else {
+                $siblingQuery->whereRaw("UPPER(g.name) NOT LIKE '%AMP%'")
+                    ->whereRaw("UPPER(g.name) NOT LIKE '%INY%'")
+                    ->whereRaw("UPPER(g.name) NOT LIKE '%INJ%'")
+                    ->whereRaw("UPPER(g.name) NOT LIKE '%VIAL%'");
+            }
 
             if ($excludeProductId !== null && $excludeProductId > 0) {
                 $siblingQuery->where('p.id', '!=', $excludeProductId);
@@ -258,11 +315,18 @@ class GroupResolverService
 
         $dosageSource = $this->normalize($activeIngredient . ' ' . ($productName ?? ''));
         $targetDosages = $this->extractDosageTokens($dosageSource);
+        $targetIsInjectable = $this->isInjectable($productName);
 
         $best = null;
         $bestScore = 0.0;
 
         foreach ($this->normalizedIndex as $normName => $group) {
+            // Separar estrictamente inyectables (AMP) de presentaciones no inyectables
+            $groupIsInjectable = $this->groupHasInjectableMarker($normName);
+            if ($targetIsInjectable !== $groupIsInjectable) {
+                continue;
+            }
+
             $groupMolecules = $this->extractMoleculeTokens($normName);
             if (empty($groupMolecules)) {
                 continue;
