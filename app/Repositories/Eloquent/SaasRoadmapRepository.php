@@ -35,8 +35,8 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
                 'updated_at',
             ])
             ->with([
-                'owner:id,name,email,role_id',
-                'assignedUsers:id,name,email,role_id',
+                'owner:id,username,email,role_id',
+                'assignedUsers:id,username,email,role_id',
                 'phases:id,roadmap_id,title,color,sort_order',
                 'phases.tasks:id,phase_id,status,scheduled_date',
             ])
@@ -79,8 +79,8 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
                 'updated_at',
             ])
             ->with([
-                'owner:id,name,email,role_id',
-                'assignedUsers:id,name,email,role_id',
+                'owner:id,username,email,role_id',
+                'assignedUsers:id,username,email,role_id',
                 'phases' => static function ($q): void {
                     $q->select([
                         'id',
@@ -110,7 +110,7 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
                         'updated_at',
                     ])->orderBy('sort_order')->orderBy('id');
                 },
-                'phases.tasks.completedByUser:id,name',
+                'phases.tasks.completedByUser:id,username',
             ])
             ->find($id);
     }
@@ -125,7 +125,7 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
     public function findTaskById(int $taskId): ?SaasRoadmapTask
     {
         return SaasRoadmapTask::query()
-            ->with(['phase:id,roadmap_id', 'phase.roadmap:id,owner_user_id,status', 'completedByUser:id,name'])
+            ->with(['phase:id,roadmap_id', 'phase.roadmap:id,owner_user_id,status', 'completedByUser:id,username'])
             ->find($taskId);
     }
 
@@ -167,14 +167,14 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
     {
         $task = SaasRoadmapTask::query()->create($data);
 
-        return $task->load(['completedByUser:id,name']);
+        return $task->load(['completedByUser:id,username']);
     }
 
     public function updateTask(SaasRoadmapTask $task, array $data): SaasRoadmapTask
     {
         $task->update($data);
 
-        return $task->refresh()->load(['completedByUser:id,name']);
+        return $task->refresh()->load(['completedByUser:id,username']);
     }
 
     public function deleteTask(SaasRoadmapTask $task): bool
@@ -207,19 +207,20 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
         $followUpDueQuery = SaasLead::query()
             ->whereNotNull('next_follow_up_at')
             ->whereDate('next_follow_up_at', '<=', $today)
-            ->where('status', '!=', SaasLeadStatusEnum::PAYING->value);
+            ->whereNotIn('status', [SaasLeadStatusEnum::CLIENTE->value, SaasLeadStatusEnum::DESCARTADO->value]);
 
         if ($sellerId !== null) {
             $followUpDueQuery->where('seller_id', $sellerId);
         }
 
-        $contacted = (int) ($totals[SaasLeadStatusEnum::CONTACTED->value] ?? 0);
-        $demo = (int) ($totals[SaasLeadStatusEnum::DEMO->value] ?? 0);
-        $installed = (int) ($totals[SaasLeadStatusEnum::INSTALLED->value] ?? 0);
-        $paying = (int) ($totals[SaasLeadStatusEnum::PAYING->value] ?? 0);
+        // Se conservan las claves históricas del tablero, mapeadas a los estados del Centro de Leads
+        $contacted = (int) ($totals[SaasLeadStatusEnum::CONTACTADO->value] ?? 0);
+        $demo = (int) ($totals[SaasLeadStatusEnum::DEMO_AGENDADA->value] ?? 0);
+        $installed = (int) ($totals[SaasLeadStatusEnum::EN_SEGUIMIENTO->value] ?? 0);
+        $paying = (int) ($totals[SaasLeadStatusEnum::CLIENTE->value] ?? 0);
 
         return [
-            'total' => $contacted + $demo + $installed + $paying,
+            'total' => (int) $totals->sum(),
             'contacted' => $contacted,
             'demo' => $demo,
             'installed' => $installed,
@@ -231,14 +232,14 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
     public function getAssignableUsers(): Collection
     {
         return User::query()
-            ->select(['id', 'name', 'email', 'role_id'])
+            ->select(['id', 'username', 'email', 'role_id'])
             ->whereIn('role_id', [
                 RoleEnum::ADMIN->value,
                 RoleEnum::ADMINISTRADOR->value,
                 RoleEnum::ASESOR_COMERCIAL->value,
             ])
             ->orderBy('role_id')
-            ->orderBy('name')
+            ->orderBy('username')
             ->limit(200)
             ->get();
     }

@@ -10,9 +10,11 @@ use App\Enums\SaasRoadmapTaskStatusEnum;
 use App\Models\SaasRoadmap;
 use App\Models\SaasRoadmapPhase;
 use App\Models\SaasRoadmapTask;
+use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class SaasRossangelaRoadmapSeeder extends Seeder
 {
@@ -28,23 +30,10 @@ class SaasRossangelaRoadmapSeeder extends Seeder
             return;
         }
 
-        // Buscar al usuario de Rossangela; si aún no existe, asignar temporalmente al primer asesor o admin
-        $rossangela = User::query()
-            ->where(static function ($q): void {
-                $q->whereRaw('LOWER(name) LIKE ?', ['%rossangela%'])
-                    ->orWhereRaw('LOWER(email) LIKE ?', ['%rossangela%']);
-            })
-            ->orderBy('id')
-            ->first();
+        // Resolver usuarios desde el Tenant Maestro (donde vive role_id y username)
+        [$rossangela, $adminUser, $fallbackSeller] = $this->resolveUsers();
 
-        $adminUser = User::query()
-            ->whereIn('role_id', [RoleEnum::ADMIN->value, RoleEnum::ADMINISTRADOR->value])
-            ->orderBy('id')
-            ->first();
-
-        $ownerUser = $rossangela
-            ?? User::query()->where('role_id', RoleEnum::ASESOR_COMERCIAL->value)->orderBy('id')->first()
-            ?? $adminUser;
+        $ownerUser = $rossangela ?? $fallbackSeller ?? $adminUser;
 
         $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
 
@@ -104,6 +93,65 @@ class SaasRossangelaRoadmapSeeder extends Seeder
         });
 
         $this->command?->info('Hoja de ruta de Rossangela (Enero 2027) creada correctamente.');
+    }
+
+    /**
+     * Buscar a Rossangela, al administrador y a un asesor de respaldo en la BD del Tenant Maestro.
+     *
+     * @return array{0: ?object, 1: ?object, 2: ?object}
+     */
+    protected function resolveUsers(): array
+    {
+        $resolver = static function (): array {
+            if (!Schema::hasTable('users')) {
+                return [null, null, null];
+            }
+
+            $nameColumn = Schema::hasColumn('users', 'username') ? 'username' : (Schema::hasColumn('users', 'name') ? 'name' : null);
+
+            $rossangela = User::query()
+                ->where(static function ($q) use ($nameColumn): void {
+                    if ($nameColumn !== null) {
+                        $q->whereRaw("LOWER({$nameColumn}) LIKE ?", ['%rossangela%']);
+                    }
+                    $q->orWhereRaw('LOWER(email) LIKE ?', ['%rossangela%']);
+                })
+                ->orderBy('id')
+                ->first();
+
+            $admin = null;
+            $seller = null;
+
+            if (Schema::hasColumn('users', 'role_id')) {
+                $admin = User::query()
+                    ->whereIn('role_id', [RoleEnum::ADMIN->value, RoleEnum::ADMINISTRADOR->value])
+                    ->orderBy('id')
+                    ->first();
+
+                $seller = User::query()
+                    ->where('role_id', RoleEnum::ASESOR_COMERCIAL->value)
+                    ->orderBy('id')
+                    ->first();
+            } else {
+                $admin = User::query()->orderBy('id')->first();
+            }
+
+            return [$rossangela, $admin, $seller];
+        };
+
+        if (function_exists('tenancy') && !tenancy()->initialized) {
+            $masterTenant = Tenant::query()->where('is_master', true)->first();
+            if ($masterTenant !== null) {
+                $result = [null, null, null];
+                $masterTenant->run(function () use (&$result, $resolver): void {
+                    $result = $resolver();
+                });
+
+                return $result;
+            }
+        }
+
+        return $resolver();
     }
 
     /**

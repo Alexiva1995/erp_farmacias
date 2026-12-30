@@ -10,9 +10,11 @@ use App\Enums\SaasRoadmapTaskStatusEnum;
 use App\Models\SaasRoadmap;
 use App\Models\SaasRoadmapPhase;
 use App\Models\SaasRoadmapTask;
+use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class SaasAdminRoadmapSeeder extends Seeder
 {
@@ -29,11 +31,8 @@ class SaasAdminRoadmapSeeder extends Seeder
             return;
         }
 
-        // Buscar el primer usuario administrador disponible para asignarle la hoja de ruta
-        $adminUser = User::query()
-            ->whereIn('role_id', [RoleEnum::ADMIN->value, RoleEnum::ADMINISTRADOR->value])
-            ->orderBy('id')
-            ->first();
+        // Buscar el primer usuario administrador en el Tenant Maestro (si existe) o de forma segura en la conexión actual
+        $adminUser = $this->resolveAdminUser();
 
         $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
 
@@ -93,6 +92,42 @@ class SaasAdminRoadmapSeeder extends Seeder
         });
 
         $this->command?->info('Hoja de ruta inicial del administrador creada correctamente.');
+    }
+
+    /**
+     * Resolver el usuario administrador desde la BD del Tenant Maestro sin asumir role_id en la BD central.
+     */
+    protected function resolveAdminUser(): ?object
+    {
+        $resolver = static function (): ?object {
+            if (!Schema::hasTable('users')) {
+                return null;
+            }
+
+            if (Schema::hasColumn('users', 'role_id')) {
+                return User::query()
+                    ->whereIn('role_id', [RoleEnum::ADMIN->value, RoleEnum::ADMINISTRADOR->value])
+                    ->orderBy('id')
+                    ->first();
+            }
+
+            return User::query()->orderBy('id')->first();
+        };
+
+        if (function_exists('tenancy') && !tenancy()->initialized) {
+            $masterTenant = Tenant::query()->where('is_master', true)->first();
+            if ($masterTenant !== null) {
+                $found = null;
+                $masterTenant->run(function () use (&$found, $resolver): void {
+                    $found = $resolver();
+                });
+                if ($found !== null) {
+                    return $found;
+                }
+            }
+        }
+
+        return $resolver();
     }
 
     /**
