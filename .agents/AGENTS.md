@@ -31,7 +31,7 @@
 - **Pull Requests:** Solo cuando el usuario lo solicite explícitamente.
 
 ## 5. CONTROL DE COMPILACIÓN, ASSETS Y PRUEBAS
-- Prohibido ejecutar `npm run build`, `npm run dev`, `npm install`, `pnpm build`, `pnpm dev`, `pnpm install` (y equivalentes con yarn/composer install de frontend) salvo solicitud explícita y directa del usuario en su mensaje.
+- **PROHIBICIÓN ABSOLUTA (SIN EXCEPCIONES):** NUNCA ejecutar `npm run build`, `npm run dev`, `npm install`, `pnpm build`, `pnpm dev`, `pnpm install` (ni equivalentes con yarn/vite build/composer install de frontend), aunque el mensaje mencione "compila sin errores" o similar.
 - Prohibido ejecutar pruebas automatizadas (`php artisan test`, `phpunit`, `pest`, `vitest`, `jest`, etc.) salvo solicitud explícita y directa del usuario en su mensaje.
 
 ## 6. REESCRITURA INTERNA DE PROMPTS Y EJECUCIÓN DIRECTA
@@ -126,3 +126,7 @@ Requisitos implícitos de toda entrega (`.vue`, controlador, servicio o recurso)
 - **Cuarentena de facturas / FTP / API:** usar `is_pending_approval` (protegido por `GlobalScope('not_pending')`), nunca `deleted_at`.
 - **Permisos y serialización:** `ProductResource` controla exposición de costos/precios en backend y `useProductPermissions()` en frontend.
 - **Multi-vertical en UI:** consumir banderas (`isPharmacy`, `isRestaurant`, `isMiniMarket`, `isSportsRental`, `isSaasAdmin`) y `labels` desde `useBrandingStore()`, y capacidades (`showStock`, `showExpirations`, `showLots`) desde `useProductFormatting()`.
+
+## 12. SISTEMA DE DISEÑO OBLIGATORIO (UI/UX 2027)
+- **Lectura previa obligatoria:** antes de crear o modificar cualquier vista, modal, drawer, tabla o dashboard en `resources/js/`, el agente DEBE leer y cumplir `.agents/DESIGN_SYSTEM.md` (Framework 5-5-5 y checklist pre-entrega de 10 puntos, con soporte para modo claro y oscuro usando `resources/js/plugins/vuetify/theme.js`).
+- **Documentación de vistas:** si un cambio modifica botones, acciones o flujos de usuario, mantener actualizado el archivo `.md` correspondiente en `resources/docs/views/`.

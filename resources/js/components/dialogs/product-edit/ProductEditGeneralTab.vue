@@ -238,11 +238,10 @@ watch(
 </script>
 
 <template>
-  <div :class="[xs || isRestaurant ? 'gap-3' : 'gap-6', section === 'units' ? 'h-100' : '', 'd-flex flex-column']">
-    <div v-if="section !== 'units'" class="d-flex flex-column gap-3">
-      <div v-if="!isRestaurant" class="d-flex align-center gap-2">
-        <div class="header-indicator primary shadow-sm" />
-        <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Información General del {{ labels.productSingular }}</span>
+  <div :class="[xs || isRestaurant ? 'gap-3' : 'gap-4', section === 'units' ? 'h-100' : '', 'd-flex flex-column']">
+    <div v-if="section !== 'units'" class="d-flex flex-column gap-2.5">
+      <div v-if="!isRestaurant" class="d-flex align-center">
+        <span class="text-subtitle-2 font-weight-semibold text-high-emphasis">Información general del {{ (labels.productSingular || 'producto').toLowerCase() }}</span>
       </div>
 
       <VCard

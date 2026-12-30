@@ -128,9 +128,10 @@ const hasAccentIcon = computed(() => Boolean(props.icon && props.accentColor))
           <VChip
             v-if="trendLabel"
             size="x-small"
-            variant="tonal"
-            :color="trendColor"
+            :variant="trendColor === 'neutral' ? 'flat' : 'tonal'"
+            :color="trendColor === 'neutral' ? undefined : trendColor"
             class="font-weight-semibold px-1.5 app-kpi-trend"
+            :class="{ 'app-kpi-trend--neutral': trendColor === 'neutral' }"
           >
             {{ trendLabel }}
           </VChip>
@@ -191,6 +192,11 @@ const hasAccentIcon = computed(() => Boolean(props.icon && props.accentColor))
 .app-kpi-trend {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.app-kpi-trend--neutral {
+  background-color: rgba(var(--v-theme-on-surface), 0.08);
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
 
 .app-kpi-icon {

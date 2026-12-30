@@ -19,8 +19,12 @@ const { xs, smAndDown } = useDisplay();
 const brandingStore = useBrandingStore();
 const { canEdit, canEditPrice } = useProductPermissions();
 
-// Ancho adaptativo del Side-Drawer de edición (75% desktop, 100% móvil)
-const editDrawerWidth = computed(() => (smAndDown.value ? "100vw" : "75vw"));
+// Ancho adaptativo: compacto en paso de escaneo (560px) y equilibrado en ficha (820px)
+const editDrawerWidth = computed(() => {
+  if (smAndDown.value) return "100vw";
+  if (showBarcodeGate.value) return "560px";
+  return "820px";
+});
 
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
@@ -126,6 +130,19 @@ const isMiniMarketLayout = computed(() => brandingStore.isMiniMarket && !props.i
 const isSportsRentalLayout = computed(() => brandingStore.isSportsRental && !props.isMaster);
 const isSaasAdminLayout = computed(() => brandingStore.isSaasAdmin && !props.isMaster);
 const isTwoTabLayout = computed(() => isPharmacyLayout.value || isRestaurantLayout.value || isMiniMarketLayout.value || isSportsRentalLayout.value || isSaasAdminLayout.value);
+const showVariationsTab = computed(
+  () => Boolean(brandingStore.settings?.enable_variations && !props.isMaster)
+);
+const showInventoryTab = computed(
+  () => !props.isMaster && !(isPharmacyLayout.value && isNewProduct.value) && (!isSaasAdminLayout.value || brandingStore.settings?.enable_lots || brandingStore.settings?.enable_stock_control)
+);
+const showRelationsTab = computed(
+  () => !isTwoTabLayout.value || Boolean(isSaasAdminLayout.value && brandingStore.settings?.enable_groups)
+);
+const visibleTabsCount = computed(
+  () => 1 + (showVariationsTab.value ? 1 : 0) + (showInventoryTab.value ? 1 : 0) + (showRelationsTab.value ? 1 : 0)
+);
+
 const isNewProduct = computed(() => !formData.value.id);
 
 const fieldToTabMap = computed(() => {
@@ -953,8 +970,9 @@ onBeforeUnmount(() => {
         />
 
         <template v-else>
-          <!-- Pestañas -->
+          <!-- Pestañas (ocultas cuando solo existe 1 pestaña visible) -->
           <VTabs
+          v-if="visibleTabsCount > 1"
           v-model="activeTab"
           grow
           color="primary"
@@ -972,7 +990,7 @@ onBeforeUnmount(() => {
               class="ms-2"
             />
           </VTab>
-          <VTab v-if="brandingStore.settings?.enable_variations && !props.isMaster" :value="3" class="text-button font-weight-black">
+          <VTab v-if="showVariationsTab" :value="3" class="text-button font-weight-black">
             <VIcon icon="tabler-palette" class="me-2" size="18" />
             Variaciones
             <VBadge
@@ -983,7 +1001,7 @@ onBeforeUnmount(() => {
               class="ms-2"
             />
           </VTab>
-          <VTab v-if="!props.isMaster && !(isPharmacyLayout && isNewProduct) && (!isSaasAdminLayout || brandingStore.settings?.enable_lots || brandingStore.settings?.enable_stock_control)" :value="1" class="text-button font-weight-black">
+          <VTab v-if="showInventoryTab" :value="1" class="text-button font-weight-black">
             <VIcon :icon="isTwoTabLayout ? 'tabler-shield-check' : 'tabler-database'" class="me-2" size="18" />
             {{ isPharmacyLayout ? 'Control, Reglas y Lotes' : ((isRestaurantLayout || isMiniMarketLayout) ? 'Control, Umbrales y Lotes' : (isSportsRentalLayout ? 'Control y Reglas' : 'Inventario')) }}
             <VBadge
@@ -994,7 +1012,7 @@ onBeforeUnmount(() => {
               class="ms-2"
             />
           </VTab>
-          <VTab v-if="!isTwoTabLayout || (isSaasAdminLayout && brandingStore.settings?.enable_groups)" :value="2" class="text-button font-weight-black">
+          <VTab v-if="showRelationsTab" :value="2" class="text-button font-weight-black">
             <VIcon icon="tabler-hierarchy-2" class="me-2" size="18" />
             Relaciones
             <VBadge
@@ -1009,11 +1027,11 @@ onBeforeUnmount(() => {
 
         <VWindow
           v-model="activeTab"
-          :class="[xs ? 'pa-2 flex-grow-1 overflow-y-auto' : 'pa-5 flex-grow-1 overflow-y-auto', 'product-edit-window']"
+          :class="[xs ? 'pa-3 flex-grow-1 overflow-y-auto' : 'pa-4 pa-sm-5 flex-grow-1 overflow-y-auto', 'product-edit-window']"
           style="min-block-size: 0 !important;"
         >
           <!-- Pestaña General (en Farmacia incluye Grupo y bloque compacto de Precios/Stock) -->
-          <VWindowItem :value="0" :class="isRestaurantLayout ? 'pa-0' : 'pa-2 pt-0'">
+          <VWindowItem :value="0" class="pa-0">
             <div :class="[isRestaurantLayout ? 'gap-3' : 'gap-4', 'd-flex flex-column']">
               <fieldset :disabled="!canEdit" class="border-0 pa-0 ma-0">
                 <ProductEditGeneralTab
@@ -1236,9 +1254,15 @@ onBeforeUnmount(() => {
   border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 
+.product-edit-window {
+  display: block;
+  flex-grow: 1;
+}
+
 .product-edit-window :deep(.v-window__container) {
   block-size: auto !important;
   min-block-size: auto !important;
+  display: block !important;
 }
 
 .product-edit-window :deep(.v-window-item) {
