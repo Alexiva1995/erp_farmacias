@@ -6,7 +6,9 @@ namespace App\Services\Catalog;
 
 use App\Enums\MasterChangeRequestStatusEnum;
 use App\Models\MasterProductChangeRequest;
+use App\Models\Tenant;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -106,70 +108,75 @@ class MasterProductChangeRequestService
             throw new RuntimeException("La tabla 'master_product_change_requests' no existe en '{$conn}'.");
         }
 
+        $table = 'master_product_change_requests';
         $query = MasterProductChangeRequest::on($conn)
             ->select([
-                'id',
-                'tenant_id',
-                'master_product_id',
-                'tenant_product_id',
-                'barcode',
-                'previous_values',
-                'proposed_changes',
-                'reason',
-                'status',
-                'requested_by_user_id',
-                'requested_by_name',
-                'reviewed_by_user_id',
-                'reviewed_by_name',
-                'review_notes',
-                'reviewed_at',
-                'created_at',
-                'updated_at',
+                "{$table}.id",
+                "{$table}.tenant_id",
+                "{$table}.master_product_id",
+                "{$table}.tenant_product_id",
+                "{$table}.barcode",
+                "{$table}.previous_values",
+                "{$table}.proposed_changes",
+                "{$table}.reason",
+                "{$table}.status",
+                "{$table}.requested_by_user_id",
+                "{$table}.requested_by_name",
+                "{$table}.reviewed_by_user_id",
+                "{$table}.reviewed_by_name",
+                "{$table}.review_notes",
+                "{$table}.reviewed_at",
+                "{$table}.created_at",
+                "{$table}.updated_at",
             ])
-            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
-            ->orderByDesc('id');
+            ->orderByRaw("CASE WHEN {$table}.status = 'pending' THEN 0 ELSE 1 END")
+            ->orderByDesc("{$table}.id");
 
         if (!empty($filters['status']) && $filters['status'] !== 'all') {
-            $query->where('status', (string) $filters['status']);
+            $query->where("{$table}.status", (string) $filters['status']);
         }
 
         if (!empty($filters['tenant_id'])) {
-            $query->where('tenant_id', (string) $filters['tenant_id']);
+            $query->where("{$table}.tenant_id", (string) $filters['tenant_id']);
+        }
+
+        if (!empty($filters['product_tenant_id'])) {
+            $this->applyTenantActiveProductsFilter($query, $conn, (string) $filters['product_tenant_id']);
         }
 
         if (!empty($filters['origin'])) {
             if ($filters['origin'] === 'normalizer') {
-                $query->where('tenant_id', ProductNameStandardizationService::NORMALIZER_TENANT_ID);
+                $query->where("{$table}.tenant_id", ProductNameStandardizationService::NORMALIZER_TENANT_ID);
             } elseif ($filters['origin'] === 'tenants') {
-                $query->where(function ($sub) {
-                    $sub->whereNull('tenant_id')
-                        ->orWhere('tenant_id', '!=', ProductNameStandardizationService::NORMALIZER_TENANT_ID);
+                $query->where(function ($sub) use ($table) {
+                    $sub->whereNull("{$table}.tenant_id")
+                        ->orWhere("{$table}.tenant_id", '!=', ProductNameStandardizationService::NORMALIZER_TENANT_ID);
                 });
             }
         }
 
         if (!empty($filters['quality'])) {
             if ($filters['quality'] === 'clean') {
-                $query->where('reason', 'like', '%Confianza: high%')
-                    ->where(function ($sub) {
-                        $sub->whereNull('reason')
-                            ->orWhere('reason', 'not like', '%Alertas:%');
+                $query->where("{$table}.reason", 'like', '%Confianza: high%')
+                    ->where(function ($sub) use ($table) {
+                        $sub->whereNull("{$table}.reason")
+                            ->orWhere("{$table}.reason", 'not like', '%Alertas:%');
                     });
             } elseif ($filters['quality'] === 'alerts') {
-                $query->where(function ($sub) {
-                    $sub->where('reason', 'like', '%Alertas:%')
-                        ->orWhere('reason', 'like', '%Confianza: medium%')
-                        ->orWhere('reason', 'like', '%Confianza: low%');
+                $query->where(function ($sub) use ($table) {
+                    $sub->where("{$table}.reason", 'like', '%Alertas:%')
+                        ->orWhere("{$table}.reason", 'like', '%Confianza: medium%')
+                        ->orWhere("{$table}.reason", 'like', '%Confianza: low%');
                 });
             }
         }
 
         if (!empty($filters['q'])) {
             $term = trim((string) $filters['q']);
-            $query->where(function ($sub) use ($term) {
-                $sub->where('barcode', 'like', "%{$term}%")
-                    ->orWhere('tenant_id', 'like', "%{$term}%")
-                    ->orWhere('reason', 'like', "%{$term}%");
+            $query->where(function ($sub) use ($term, $table) {
+                $sub->where("{$table}.barcode", 'like', "%{$term}%")
+                    ->orWhere("{$table}.tenant_id", 'like', "%{$term}%")
+                    ->orWhere("{$table}.reason", 'like', "%{$term}%");
             });
         }
 
@@ -519,6 +526,139 @@ class MasterProductChangeRequestService
             'failed' => $failed,
             'errors' => $errors,
         ];
+    }
+
+    /**
+     * Lista todos los tenants no maestros para el selector de filtro por productos activos.
+     *
+     * @return array<int, array{id: string, company_name: string, domain: string|null, is_demo: bool, label: string}>
+     */
+    public function listActiveTenants(): array
+    {
+        $centralConn = (string) config('tenancy.database.central_connection', 'mysql');
+        if (!Schema::connection($centralConn)->hasTable('tenants')) {
+            return [];
+        }
+
+        $tenants = Tenant::on($centralConn)
+            ->with('domains:id,tenant_id,domain')
+            ->select(['id', 'company_name', 'is_master', 'is_demo'])
+            ->where(function ($query): void {
+                $query->whereNull('is_master')->orWhere('is_master', false);
+            })
+            ->orderBy('company_name')
+            ->orderBy('id')
+            ->get();
+
+        return $tenants->map(static function (Tenant $tenant): array {
+            $companyName = trim((string) ($tenant->company_name ?? ''));
+            $domain = $tenant->domains->first()?->domain;
+            $isDemo = (bool) ($tenant->is_demo ?? false);
+            $displayName = $companyName !== '' ? $companyName : (string) $tenant->id;
+            $suffixParts = [];
+            if ($companyName !== '') {
+                $suffixParts[] = (string) $tenant->id;
+            }
+            if ($domain !== null && $domain !== '') {
+                $suffixParts[] = (string) $domain;
+            }
+            if ($isDemo) {
+                $suffixParts[] = 'demo';
+            }
+
+            $label = empty($suffixParts)
+                ? $displayName
+                : $displayName . ' (' . implode(' · ', $suffixParts) . ')';
+
+            return [
+                'id' => (string) $tenant->id,
+                'company_name' => $displayName,
+                'domain' => $domain !== null ? (string) $domain : null,
+                'is_demo' => $isDemo,
+                'label' => $label,
+            ];
+        })->values()->toArray();
+    }
+
+    /**
+     * Filtra solicitudes cuyo barcode exista como producto no borrado y fuera de cuarentena en el tenant indicado.
+     */
+    protected function applyTenantActiveProductsFilter(Builder $query, string $masterConn, string $tenantId): void
+    {
+        $cleanTenantId = trim($tenantId);
+        if ($cleanTenantId === '') {
+            return;
+        }
+
+        $centralConn = (string) config('tenancy.database.central_connection', 'mysql');
+        if (!Schema::connection($centralConn)->hasTable('tenants')) {
+            throw new RuntimeException("La tabla central 'tenants' no está disponible.");
+        }
+
+        $tenant = Tenant::on($centralConn)
+            ->select(['id', 'is_master', 'data'])
+            ->where('id', $cleanTenantId)
+            ->first();
+
+        if (!$tenant || $tenant->isMaster()) {
+            throw new InvalidArgumentException("El tenant '{$cleanTenantId}' no existe o no es válido para filtrar productos.");
+        }
+
+        $dbName = trim((string) ($tenant->tenancy_db_name ?? $tenant->getAttribute('tenancy_db_name') ?? ''));
+        if ($dbName === '' && method_exists($tenant, 'database')) {
+            $dbName = trim((string) $tenant->database()->getName());
+        }
+
+        if ($dbName === '' || preg_match('/^[a-zA-Z0-9_]+$/', $dbName) !== 1) {
+            throw new InvalidArgumentException("La base de datos del tenant '{$cleanTenantId}' no es válida.");
+        }
+
+        $baseConfig = config("database.connections.{$masterConn}");
+        if (!is_array($baseConfig)) {
+            throw new RuntimeException("La configuración de conexión '{$masterConn}' no está disponible.");
+        }
+
+        // Conexión temporal sobre el mismo servidor de master_catalog para inspeccionar esquema del tenant
+        $tempConn = 'master_tenant_filter_check';
+        config(["database.connections.{$tempConn}" => array_merge($baseConfig, ['database' => $dbName])]);
+        DB::purge($tempConn);
+
+        try {
+            if (!Schema::connection($tempConn)->hasTable('products')) {
+                throw new InvalidArgumentException("El tenant '{$cleanTenantId}' no tiene tabla de productos accesible.");
+            }
+
+            $hasDeletedAt = Schema::connection($tempConn)->hasColumn('products', 'deleted_at');
+            $hasPendingApproval = Schema::connection($tempConn)->hasColumn('products', 'is_pending_approval');
+        } catch (InvalidArgumentException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            Log::warning("applyTenantActiveProductsFilter: no se pudo acceder a la BD '{$dbName}' del tenant '{$cleanTenantId}': " . $e->getMessage());
+            throw new InvalidArgumentException("No se pudo acceder a la base de datos del tenant '{$cleanTenantId}'.");
+        } finally {
+            DB::purge($tempConn);
+        }
+
+        $conditions = [
+            'barcode IS NOT NULL',
+            "TRIM(barcode) != ''",
+        ];
+        if ($hasDeletedAt) {
+            $conditions[] = 'deleted_at IS NULL';
+        }
+        if ($hasPendingApproval) {
+            $conditions[] = 'is_pending_approval = 0';
+        }
+
+        $whereSql = implode(' AND ', $conditions);
+        $subquerySql = "(SELECT DISTINCT TRIM(barcode) AS barcode FROM `{$dbName}`.`products` WHERE {$whereSql}) AS tenant_active_products";
+
+        $query->join(
+            DB::raw($subquerySql),
+            'tenant_active_products.barcode',
+            '=',
+            'master_product_change_requests.barcode'
+        );
     }
 
     /**

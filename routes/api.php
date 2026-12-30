@@ -1006,6 +1006,8 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
             ->middleware('can:viewAny,App\Models\MasterProductChangeRequest');
         Route::get('/groups/all', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'groupsAll'])
             ->middleware('can:viewAny,App\Models\MasterProductChangeRequest');
+        Route::get('/tenants/all', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'tenantsAll'])
+            ->middleware('can:viewAny,App\Models\MasterProductChangeRequest');
         Route::post('/bulk-approve', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'bulkApprove'])
             ->middleware('can:approve,App\Models\MasterProductChangeRequest');
         Route::post('/bulk-reject', [\App\Http\Controllers\Api\MasterProductChangeRequestController::class, 'bulkReject'])

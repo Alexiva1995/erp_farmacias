@@ -7,11 +7,11 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Master\ApproveMasterChangeRequest;
 use App\Http\Requests\Master\BulkMasterChangeRequestActionRequest;
+use App\Http\Requests\Master\ListMasterChangeRequestsRequest;
 use App\Http\Requests\Master\RejectMasterChangeRequest;
 use App\Http\Resources\MasterProductChangeRequestResource;
 use App\Services\Catalog\MasterProductChangeRequestService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -24,12 +24,20 @@ class MasterProductChangeRequestController extends Controller
     /**
      * Lista solicitudes de cambio hacia el Catálogo Maestro.
      */
-    public function index(Request $request): JsonResponse
+    public function index(ListMasterChangeRequestsRequest $request): JsonResponse
     {
         try {
-            $perPage = (int) $request->query('per_page', 20);
+            $validated = $request->validated();
+            $perPage = (int) ($validated['per_page'] ?? 20);
             $paginator = $this->changeRequestService->listRequests(
-                $request->only(['status', 'tenant_id', 'origin', 'quality', 'q']),
+                [
+                    'status' => $validated['status'] ?? null,
+                    'tenant_id' => $validated['tenant_id'] ?? null,
+                    'product_tenant_id' => $validated['product_tenant_id'] ?? null,
+                    'origin' => $validated['origin'] ?? null,
+                    'quality' => $validated['quality'] ?? null,
+                    'q' => $validated['q'] ?? null,
+                ],
                 $perPage
             );
 
@@ -42,6 +50,8 @@ class MasterProductChangeRequestController extends Controller
                     'total' => $paginator->total(),
                 ],
             ]);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 503);
         }
@@ -181,6 +191,21 @@ class MasterProductChangeRequestController extends Controller
             return response()->json([
                 'success' => true,
                 'data' => $this->changeRequestService->listAllGroups(),
+            ]);
+        } catch (RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
+     * Lista todos los tenants no maestros disponibles para filtrar por productos activos.
+     */
+    public function tenantsAll(): JsonResponse
+    {
+        try {
+            return response()->json([
+                'success' => true,
+                'data' => $this->changeRequestService->listActiveTenants(),
             ]);
         } catch (RuntimeException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 503);

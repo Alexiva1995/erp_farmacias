@@ -10,11 +10,13 @@ const items = ref([])
 const selectedIds = ref([])
 const laboratories = ref([])
 const groups = ref([])
+const tenants = ref([])
 
 const filters = reactive({
   status: 'pending',
   origin: 'all',
   quality: 'all',
+  productTenantId: null,
   q: '',
   page: 1,
   perPage: 20,
@@ -130,11 +132,21 @@ const extraEditedKeys = computed(() =>
   Object.keys(reviewDialog.editedChanges || {}).filter(key => !coreFields.includes(key))
 )
 
+const selectedProductTenant = computed(() =>
+  tenants.value.find(t => t.id === filters.productTenantId) || null
+)
+
+const clearProductTenantFilter = () => {
+  filters.productTenantId = null
+  onSearch()
+}
+
 const fetchCatalogLookups = async () => {
   try {
-    const [labsRes, groupsRes] = await Promise.all([
+    const [labsRes, groupsRes, tenantsRes] = await Promise.all([
       axios.get('/master-catalog/laboratories/all'),
       axios.get('/master-catalog/change-requests/groups/all'),
+      axios.get('/master-catalog/change-requests/tenants/all'),
     ])
     const rawLabs = labsRes?.data?.data ?? labsRes?.data ?? []
     laboratories.value = Array.isArray(rawLabs)
@@ -144,6 +156,17 @@ const fetchCatalogLookups = async () => {
     const rawGroups = groupsRes?.data?.data ?? groupsRes?.data ?? []
     groups.value = Array.isArray(rawGroups)
       ? rawGroups.map(g => ({ id: Number(g.id), name: String(g.name) }))
+      : []
+
+    const rawTenants = tenantsRes?.data?.data ?? tenantsRes?.data ?? []
+    tenants.value = Array.isArray(rawTenants)
+      ? rawTenants.map(t => ({
+        id: String(t.id),
+        company_name: String(t.company_name || t.id),
+        domain: t.domain ? String(t.domain) : null,
+        is_demo: Boolean(t.is_demo),
+        label: String(t.label || t.company_name || t.id),
+      }))
       : []
   } catch {
     // Los selectores siguen funcionando con los datos ya cargados
@@ -159,6 +182,7 @@ const fetchRequests = async () => {
         status: filters.status,
         origin: filters.origin !== 'all' ? filters.origin : undefined,
         quality: filters.quality !== 'all' ? filters.quality : undefined,
+        product_tenant_id: filters.productTenantId || undefined,
         q: filters.q || undefined,
         page: filters.page,
         per_page: filters.perPage,
@@ -398,7 +422,10 @@ onMounted(() => {
       </v-card-title>
 
       <v-card-text>
-        <v-row class="mb-2">
+        <v-row
+          class="mb-2"
+          dense
+        >
           <v-col
             cols="12"
             sm="6"
@@ -444,7 +471,26 @@ onMounted(() => {
           <v-col
             cols="12"
             sm="6"
-            md="3"
+            md="4"
+          >
+            <v-autocomplete
+              v-model="filters.productTenantId"
+              :items="tenants"
+              item-title="label"
+              item-value="id"
+              label="Productos activos en tenant"
+              placeholder="Todos los tenants"
+              density="compact"
+              clearable
+              hide-details
+              no-data-text="No se encontraron tenants."
+              @update:model-value="onSearch"
+            />
+          </v-col>
+          <v-col
+            cols="12"
+            sm="9"
+            md="10"
           >
             <v-text-field
               v-model="filters.q"
@@ -458,11 +504,13 @@ onMounted(() => {
           </v-col>
           <v-col
             cols="12"
-            md="1"
+            sm="3"
+            md="2"
             class="d-flex align-center justify-end"
           >
             <v-btn
               color="primary"
+              block
               :loading="loading"
               @click="onSearch"
             >
@@ -470,6 +518,23 @@ onMounted(() => {
             </v-btn>
           </v-col>
         </v-row>
+
+        <div
+          v-if="selectedProductTenant"
+          class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3 px-3 py-2 rounded border bg-surface"
+        >
+          <span class="text-body-2 text-medium-emphasis">
+            Mostrando únicamente solicitudes cuyos productos existen, no están borrados y no están en cuarentena en
+            <strong class="text-high-emphasis">{{ selectedProductTenant.label }}</strong>.
+          </span>
+          <v-btn
+            variant="text"
+            size="small"
+            @click="clearProductTenantFilter"
+          >
+            Quitar filtro
+          </v-btn>
+        </div>
 
         <div
           v-if="pendingSelectedIds.length > 0"
