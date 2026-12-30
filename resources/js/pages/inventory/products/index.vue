@@ -482,7 +482,7 @@ const handleCreateOrderOffer = ({ product }) => {
   if (!product?.id) return;
   isStatsDialogVisible.value = false;
   router.push({
-    path: "/suppliers/product-comparator",
+    name: "suppliers-product-comparator-list",
     query: { q: String(product.id) },
   }).catch(() => {});
 };

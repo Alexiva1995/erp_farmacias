@@ -190,11 +190,11 @@ const competitorLabels12m = computed(() => {
 
 const competitorPeriodLabel = computed(() => {
   const list = competitorLabels12m.value;
-  if (list.length === 0) return "Últimos 12 meses · Unidades vendidas por mes";
+  if (list.length === 0) return "Últimos 12 meses";
   const count = list.length;
   const first = list[0];
   const last = list[count - 1];
-  return `Últimos ${count} ${count === 1 ? "mes" : "meses"} (${first} – ${last}) · Unidades vendidas por mes`;
+  return `Últimos ${count} ${count === 1 ? "mes" : "meses"} (${first} – ${last})`;
 });
 
 // Líneas rectas limpias sin leyenda duplicada ni toolbar (la tabla inferior funciona como leyenda visual)
@@ -1406,7 +1406,7 @@ const closeDialog = () => {
 
           <!-- PESTAÑA 2: COMPETENCIA (GRUPO) -->
           <VWindowItem v-if="showCompetitorsTab" value="competencia">
-            <div class="d-flex flex-column gap-3">
+            <div class="d-flex flex-column gap-2.5">
               <!-- Bloque 1: Franja compacta de 3 mini-KPIs del grupo -->
               <VRow dense>
                 <VCol cols="12" sm="4">
@@ -1435,20 +1435,20 @@ const closeDialog = () => {
 
               <!-- Bloque 2: Gráfico a 100% de ancho -->
               <VCard variant="flat" class="rounded-lg border bg-surface d-flex flex-column quiet-panel overflow-hidden">
-                <div class="px-4 py-2.5 border-b d-flex flex-column">
-                  <span class="comp-card-title text-high-emphasis">
+                <div class="px-4 py-2 border-b d-flex align-center justify-space-between gap-2">
+                  <span class="comp-card-title text-high-emphasis text-truncate">
                     Comparativo de ventas vs competidores del grupo
                   </span>
-                  <span class="comp-card-subtitle text-medium-emphasis">
+                  <span class="comp-card-subtitle text-medium-emphasis text-no-wrap flex-shrink-0">
                     {{ competitorPeriodLabel }}
                   </span>
                 </div>
-                <div class="px-3 py-2">
+                <div class="px-3 py-1">
                   <VueApexCharts
                     v-if="stats"
                     :key="`comp-${props.product?.id}`"
                     type="line"
-                    height="215"
+                    height="205"
                     :options="chartOptions"
                     :series="orderedChartSeries"
                   />
@@ -1457,13 +1457,13 @@ const closeDialog = () => {
 
               <!-- Bloque 3: Tabla Ranking del grupo (Top 3 + Ver todos) -->
               <VCard variant="flat" class="rounded-lg border bg-surface overflow-hidden d-flex flex-column quiet-panel">
-                <div class="px-4 py-2.5 border-b d-flex align-center justify-space-between flex-wrap gap-2">
-                  <div class="d-flex flex-column">
-                    <span class="comp-card-title text-high-emphasis">Ranking del grupo</span>
-                    <span class="comp-card-subtitle text-medium-emphasis">{{ competitorPeriodLabel }}</span>
-                  </div>
+                <div class="px-4 py-2 border-b d-flex align-center justify-space-between gap-2">
+                  <span class="comp-card-title text-high-emphasis">Ranking del grupo</span>
+                  <span class="comp-card-subtitle text-medium-emphasis text-no-wrap">
+                    {{ competitorRows.length }} {{ competitorRows.length === 1 ? 'producto' : 'productos' }}
+                  </span>
                 </div>
-                <VTable density="compact">
+                <VTable density="compact" class="ranking-compact-table">
                   <thead>
                     <tr>
                       <th class="text-caption font-weight-semibold">Producto</th>
@@ -1473,55 +1473,52 @@ const closeDialog = () => {
                   </thead>
                   <tbody>
                     <tr v-for="row in visibleCompetitorRows" :key="row.name" :class="{ 'bg-primary-lighten-5': row.isMain }">
-                      <td class="py-2">
-                        <div class="d-flex align-start gap-2">
+                      <td class="py-1.5">
+                        <div class="d-flex align-center min-width-0" style="gap: 8px;">
                           <span
-                            class="series-dot flex-shrink-0 mt-1.5"
+                            class="series-dot flex-shrink-0"
                             :style="{ backgroundColor: row.color }"
                           />
-                          <div class="min-width-0">
-                            <div class="d-flex align-center flex-wrap">
-                              <span v-if="row.id" class="barcode-mono text-medium-emphasis me-1.5" style="font-size: 11px;">
-                                #{{ row.id }}
-                              </span>
-                              <span
-                                class="text-body-2 text-high-emphasis"
-                                :class="row.isMain ? 'font-weight-semibold' : 'font-weight-medium'"
-                              >
-                                {{ row.displayName }}
-                              </span>
-                              <VChip
-                                v-if="row.isMain"
-                                size="x-small"
-                                color="primary"
-                                variant="tonal"
-                                class="font-weight-semibold"
-                                style="margin-inline-start: 6px;"
-                              >
-                                Actual
-                              </VChip>
-                            </div>
-                            <div v-if="row.laboratory" class="text-caption text-medium-emphasis mt-0.5">
-                              {{ row.laboratory }}
-                            </div>
-                          </div>
+                          <span v-if="row.id" class="barcode-mono text-medium-emphasis flex-shrink-0" style="font-size: 11px;">
+                            #{{ row.id }}
+                          </span>
+                          <span
+                            class="text-body-2 text-high-emphasis text-truncate"
+                            :class="row.isMain ? 'font-weight-semibold' : 'font-weight-medium'"
+                          >
+                            {{ row.displayName }}
+                          </span>
+                          <span v-if="row.laboratory" class="text-caption text-medium-emphasis text-truncate flex-shrink-0 d-none d-sm-inline">
+                            {{ row.laboratory }}
+                          </span>
+                          <VChip
+                            v-if="row.isMain"
+                            size="x-small"
+                            color="primary"
+                            variant="tonal"
+                            class="font-weight-semibold flex-shrink-0"
+                          >
+                            Actual
+                          </VChip>
                         </div>
                       </td>
-                      <td class="text-end py-2" style="min-inline-size: 132px;">
-                        <div class="font-weight-semibold text-high-emphasis tabular-cell text-no-wrap">
-                          {{ formatUnitsNumber(row.total) }} uds.
-                        </div>
-                        <div class="d-flex align-center justify-end gap-1.5 mt-1">
-                          <div class="comp-share-track">
+                      <td class="text-end py-1.5">
+                        <div class="d-inline-flex align-center justify-end gap-2">
+                          <span class="font-weight-semibold text-high-emphasis tabular-cell text-no-wrap">
+                            {{ formatUnitsNumber(row.total) }} uds.
+                          </span>
+                          <div class="comp-share-track flex-shrink-0">
                             <div
                               class="comp-share-fill"
                               :style="{ width: `${row.sharePct}%`, backgroundColor: row.color }"
                             />
                           </div>
-                          <span class="text-super-xs text-medium-emphasis tabular-cell">{{ row.sharePct }}%</span>
+                          <span class="text-caption text-medium-emphasis tabular-cell text-no-wrap" style="min-inline-size: 32px;">
+                            {{ row.sharePct }}%
+                          </span>
                         </div>
                       </td>
-                      <td class="text-end text-medium-emphasis tabular-cell text-no-wrap" style="font-size: 12.5px; font-weight: 400;">
+                      <td class="text-end py-1.5 text-medium-emphasis tabular-cell text-no-wrap" style="font-size: 12.5px; font-weight: 400;">
                         {{ formatUnitsNumber(row.avg) }} uds./mes
                       </td>
                     </tr>
@@ -1529,7 +1526,7 @@ const closeDialog = () => {
                 </VTable>
                 <div
                   v-if="competitorRows.length > 3"
-                  class="py-1.5 border-t d-flex justify-center"
+                  class="py-1 border-t d-flex justify-center"
                 >
                   <VBtn
                     variant="text"
@@ -2397,11 +2394,15 @@ const closeDialog = () => {
 }
 
 .comp-share-track {
-  inline-size: 56px;
+  inline-size: 48px;
   block-size: 4px;
   border-radius: 9999px;
   background-color: rgba(var(--v-theme-on-surface), 0.1);
   overflow: hidden;
+}
+
+.ranking-compact-table :deep(tbody tr) {
+  block-size: 40px;
 }
 
 .comp-share-fill {
