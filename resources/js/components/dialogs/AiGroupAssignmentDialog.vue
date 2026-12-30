@@ -34,7 +34,7 @@ const dialogOpen = computed({
 const drawerWidth = computed(() => {
   const viewportWidth = Number(display.width.value) || 1280;
   if (display.smAndDown.value) return Math.max(320, viewportWidth);
-  return Math.max(760, Math.round(viewportWidth * 0.85));
+  return Math.min(1480, Math.max(760, Math.round(viewportWidth * 0.94)));
 });
 
 const handleDrawerUpdate = (value) => {
@@ -178,7 +178,7 @@ const toggleCreateMode = (productId) => {
   >
     <div class="d-flex flex-column fill-height">
       <!-- Cabecera neutra fija (sticky top) -->
-      <div class="drawer-header bg-surface border-b px-4 px-sm-5 py-3 flex-shrink-0">
+      <div class="drawer-header bg-surface border-b px-4 px-sm-5 py-2.5 flex-shrink-0">
         <div class="d-flex align-center justify-space-between gap-3">
           <div class="d-flex align-center gap-3 min-width-0">
             <VAvatar
@@ -223,11 +223,11 @@ const toggleCreateMode = (productId) => {
       <VProgressLinear v-if="props.loading || props.submitting" indeterminate color="primary" class="flex-shrink-0" />
 
       <!-- Cuerpo desplazable -->
-      <div class="flex-grow-1 overflow-y-auto px-4 px-sm-5 py-4">
+      <div class="flex-grow-1 overflow-y-auto px-4 px-sm-5 py-3">
         <!-- Franja compacta de 4 contadores neutros -->
-        <VRow dense class="mb-3">
+        <VRow dense class="mb-2.5">
           <VCol cols="6" sm="3">
-            <div class="kpi-compact rounded-lg border bg-surface px-3 py-2 d-flex align-center justify-space-between gap-2">
+            <div class="kpi-compact rounded-lg border bg-surface px-3 py-1.5 d-flex align-center justify-space-between gap-2">
               <span class="text-caption text-medium-emphasis">Analizados</span>
               <span class="text-body-2 font-weight-semibold text-high-emphasis tabular-cell">
                 {{ props.meta?.analyzed ?? props.proposals.length }}
@@ -235,7 +235,7 @@ const toggleCreateMode = (productId) => {
             </div>
           </VCol>
           <VCol cols="6" sm="3">
-            <div class="kpi-compact rounded-lg border bg-surface px-3 py-2 d-flex align-center justify-space-between gap-2">
+            <div class="kpi-compact rounded-lg border bg-surface px-3 py-1.5 d-flex align-center justify-space-between gap-2">
               <span class="text-caption text-medium-emphasis">Grupos existentes</span>
               <VChip
                 size="x-small"
@@ -248,7 +248,7 @@ const toggleCreateMode = (productId) => {
             </div>
           </VCol>
           <VCol cols="6" sm="3">
-            <div class="kpi-compact rounded-lg border bg-surface px-3 py-2 d-flex align-center justify-space-between gap-2">
+            <div class="kpi-compact rounded-lg border bg-surface px-3 py-1.5 d-flex align-center justify-space-between gap-2">
               <span class="text-caption text-medium-emphasis">Sugeridos nuevos</span>
               <span class="text-body-2 font-weight-semibold text-high-emphasis tabular-cell">
                 {{ props.meta?.suggested_new ?? 0 }}
@@ -256,7 +256,7 @@ const toggleCreateMode = (productId) => {
             </div>
           </VCol>
           <VCol cols="6" sm="3">
-            <div class="kpi-compact rounded-lg border bg-surface px-3 py-2 d-flex align-center justify-space-between gap-2">
+            <div class="kpi-compact rounded-lg border bg-surface px-3 py-1.5 d-flex align-center justify-space-between gap-2">
               <span class="text-caption text-medium-emphasis">Solicitudes creadas</span>
               <span class="text-body-2 font-weight-semibold text-high-emphasis tabular-cell">
                 {{ props.meta?.change_requests_created ?? 0 }}
@@ -290,21 +290,21 @@ const toggleCreateMode = (productId) => {
           v-else-if="props.proposals.length > 0"
           class="border rounded-lg overflow-hidden bg-surface"
         >
-          <VTable density="comfortable" class="ai-proposals-table">
+          <VTable density="compact" class="ai-proposals-table">
             <thead>
               <tr>
-                <th class="col-check">
+                <th class="col-check px-2">
                   <VCheckboxBtn
                     :model-value="allSelected"
                     :disabled="props.submitting"
                     @update:model-value="toggleSelectAll"
                   />
                 </th>
-                <th class="col-product">Producto</th>
-                <th class="col-ingredient">Principio activo</th>
-                <th class="col-group">Grupo a asignar</th>
-                <th class="col-confidence">Confianza</th>
-                <th class="col-action text-end">Acción</th>
+                <th class="col-product px-2">Producto</th>
+                <th class="col-ingredient px-2">Principio activo</th>
+                <th class="col-group px-2">Grupo a asignar</th>
+                <th class="col-confidence px-2">Confianza</th>
+                <th class="col-action px-2 text-end">Acción</th>
               </tr>
             </thead>
             <tbody>
@@ -312,7 +312,7 @@ const toggleCreateMode = (productId) => {
                 v-for="item in props.proposals"
                 :key="item.product_id"
               >
-                <td class="col-check">
+                <td class="col-check px-2 py-2">
                   <VCheckboxBtn
                     :model-value="selectedProductIds.includes(item.product_id)"
                     :disabled="props.submitting"
@@ -320,22 +320,25 @@ const toggleCreateMode = (productId) => {
                   />
                 </td>
 
-                <!-- Producto: 2 líneas limpias -->
-                <td class="py-2.5 col-product">
+                <!-- Producto: 2 líneas compactas en línea -->
+                <td class="py-2 px-2 col-product">
                   <div class="d-flex flex-column min-width-0">
-                    <div class="d-flex align-baseline gap-1.5 min-width-0">
+                    <div class="d-flex align-center gap-1.5 min-width-0">
                       <span class="id-mono text-medium-emphasis flex-shrink-0">#{{ item.product_id }}</span>
-                      <span class="product-row-title text-high-emphasis" :title="item.product_name">
+                      <span class="product-row-title text-high-emphasis text-truncate">
                         {{ item.product_name }}
+                        <VTooltip activator="parent" location="top start" max-width="420">
+                          {{ item.product_name }}
+                        </VTooltip>
                       </span>
                     </div>
-                    <div class="d-flex align-center flex-wrap gap-1.5 mt-1">
-                      <span class="lab-badge text-truncate" style="max-inline-size: 190px;">
+                    <div class="d-flex align-center flex-nowrap gap-1.5 mt-0-5 min-width-0">
+                      <span class="lab-badge text-truncate" style="max-inline-size: 130px;">
                         {{ item.laboratory_name || "S/L" }}
                       </span>
                       <span
                         v-if="item.change_request_id"
-                        class="request-chip id-mono text-medium-emphasis"
+                        class="request-chip id-mono text-medium-emphasis flex-shrink-0"
                       >
                         Solicitud #{{ item.change_request_id }}
                       </span>
@@ -344,7 +347,7 @@ const toggleCreateMode = (productId) => {
                 </td>
 
                 <!-- Principio activo -->
-                <td class="py-2.5 col-ingredient">
+                <td class="py-2 px-2 col-ingredient">
                   <VTextField
                     v-if="draftRows[item.product_id]"
                     v-model="draftRows[item.product_id].active_ingredient"
@@ -357,32 +360,34 @@ const toggleCreateMode = (productId) => {
                 </td>
 
                 <!-- Grupo a asignar -->
-                <td class="py-2.5 col-group">
-                  <div v-if="draftRows[item.product_id]" class="d-flex flex-column gap-1">
+                <td class="py-2 px-2 col-group">
+                  <div v-if="draftRows[item.product_id]" class="d-flex flex-column">
                     <div class="d-flex align-center gap-1.5">
-                      <VTextField
-                        v-if="draftRows[item.product_id].creating_group"
-                        v-model="draftRows[item.product_id].new_group_name"
-                        density="compact"
-                        variant="outlined"
-                        hide-details
-                        placeholder="Nombre del nuevo grupo"
-                        :disabled="props.submitting"
-                      />
-                      <VAutocomplete
-                        v-else
-                        v-model="draftRows[item.product_id].group_id"
-                        :items="props.groups"
-                        item-title="name"
-                        item-value="id"
-                        density="compact"
-                        variant="outlined"
-                        hide-details
-                        clearable
-                        placeholder="Seleccionar grupo existente..."
-                        no-data-text="No se encontraron grupos coincidentes"
-                        :disabled="props.submitting"
-                      />
+                      <div class="flex-grow-1 min-width-0">
+                        <VTextField
+                          v-if="draftRows[item.product_id].creating_group"
+                          v-model="draftRows[item.product_id].new_group_name"
+                          density="compact"
+                          variant="outlined"
+                          hide-details
+                          placeholder="Nombre del nuevo grupo"
+                          :disabled="props.submitting"
+                        />
+                        <VAutocomplete
+                          v-else
+                          v-model="draftRows[item.product_id].group_id"
+                          :items="props.groups"
+                          item-title="name"
+                          item-value="id"
+                          density="compact"
+                          variant="outlined"
+                          hide-details
+                          clearable
+                          placeholder="Seleccionar grupo existente..."
+                          no-data-text="No se encontraron grupos coincidentes"
+                          :disabled="props.submitting"
+                        />
+                      </div>
                       <VBtn
                         icon
                         variant="outlined"
@@ -398,7 +403,7 @@ const toggleCreateMode = (productId) => {
                         </VTooltip>
                       </VBtn>
                     </div>
-                    <div class="match-note text-medium-emphasis">
+                    <div class="match-note text-medium-emphasis mt-0-5 text-truncate">
                       {{ getMatchLabel(item.match_type) }}
                       <span v-if="draftRows[item.product_id].creating_group"> · Se creará al aprobar</span>
                     </div>
@@ -406,7 +411,7 @@ const toggleCreateMode = (productId) => {
                 </td>
 
                 <!-- Confianza -->
-                <td class="py-2.5 col-confidence">
+                <td class="py-2 px-2 col-confidence">
                   <VChip
                     :color="getConfidenceMeta(item.confidence).color"
                     :variant="getConfidenceMeta(item.confidence).variant"
@@ -419,7 +424,7 @@ const toggleCreateMode = (productId) => {
                 </td>
 
                 <!-- Acción -->
-                <td class="py-2.5 col-action text-end">
+                <td class="py-2 px-2 col-action text-end">
                   <VBtn
                     size="small"
                     color="success"
@@ -550,14 +555,22 @@ const toggleCreateMode = (productId) => {
 }
 
 .match-note {
-  font-size: 0.72rem;
-  line-height: 1.3;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.mt-0-5 {
+  margin-top: 2px;
+}
+
+.mb-2\.5 {
+  margin-bottom: 10px;
 }
 
 .toggle-create-btn {
   border-color: rgba(var(--v-border-color), var(--v-border-opacity));
-  block-size: 36px;
-  inline-size: 36px;
+  block-size: 34px;
+  inline-size: 34px;
 }
 
 .footer-secondary-btn {
@@ -570,6 +583,12 @@ const toggleCreateMode = (productId) => {
 .gap-2 { gap: 8px; }
 .gap-3 { gap: 12px; }
 
+:deep(.ai-proposals-table table) {
+  inline-size: 100%;
+  table-layout: fixed;
+  min-inline-size: 980px;
+}
+
 :deep(.ai-proposals-table th) {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
   font-size: 0.75rem !important;
@@ -577,33 +596,32 @@ const toggleCreateMode = (productId) => {
   text-transform: none !important;
   letter-spacing: normal !important;
   white-space: nowrap;
+  height: 36px !important;
 }
 
 :deep(.ai-proposals-table .col-check) {
-  inline-size: 42px;
-  padding-inline-end: 4px !important;
+  inline-size: 40px;
 }
 
 :deep(.ai-proposals-table .col-product) {
-  min-inline-size: 260px;
-  max-inline-size: 340px;
+  inline-size: 27%;
 }
 
 :deep(.ai-proposals-table .col-ingredient) {
-  min-inline-size: 220px;
+  inline-size: 23%;
 }
 
 :deep(.ai-proposals-table .col-group) {
-  min-inline-size: 340px;
+  inline-size: auto;
 }
 
 :deep(.ai-proposals-table .col-confidence) {
-  inline-size: 1%;
+  inline-size: 84px;
   white-space: nowrap;
 }
 
 :deep(.ai-proposals-table .col-action) {
-  inline-size: 1%;
+  inline-size: 96px;
   white-space: nowrap;
 }
 </style>
