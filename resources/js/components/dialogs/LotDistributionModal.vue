@@ -75,14 +75,14 @@ const showVariantSelector = computed(() => {
 const mobileQuantityUnit = computed(() => {
   if (isRestaurant.value && effectiveProduct.value) {
     const presentation = Number(effectiveProduct.value.presentation) || 1;
-    const unit = effectiveProduct.value.unit_of_measure || "und";
+    const unit = effectiveProduct.value.unit_of_measure || "uds.";
     if (presentation > 1) {
-      const packName = effectiveProduct.value.pack_unit_name || "PAQ.";
+      const packName = effectiveProduct.value.pack_unit_name || "paq.";
       return `${packName} (${presentation} ${unit})`;
     }
-    return String(unit).toUpperCase();
+    return String(unit);
   }
-  return "UNID.";
+  return "uds.";
 });
 
 const isVisible = computed({
@@ -407,102 +407,99 @@ const handleScan = (code) => {
 </script>
 
 <template>
-  <VDialog
+  <VNavigationDrawer
     v-model="isVisible"
-    max-width="1200"
-    persistent
-    :fullscreen="$vuetify.display.xs"
-    transition="dialog-bottom-transition"
-    class="premium-dialog"
+    location="right"
+    temporary
+    :width="880"
+    class="lot-dist-drawer"
   >
-    <VCard class="detail-dialog-card rounded-xl overflow-hidden border-0 shadow-xl bg-surface">
-      <!-- Cabecera Premium -->
-      <VCardTitle class="pa-0">
-        <div class="header-gradient pa-4 d-flex align-center shadow-sm">
+    <div class="d-flex flex-column h-100 bg-surface">
+      <!-- Cabecera neutra fija -->
+      <div class="drawer-header d-flex align-center px-5 py-3 border-b bg-surface flex-shrink-0">
+        <div class="d-flex align-center gap-3 min-width-0">
           <VAvatar
-            color="white"
-            variant="flat"
-            size="40"
-            class="me-3 elevation-1 rounded-lg"
+            color="primary"
+            variant="tonal"
+            size="36"
+            rounded="lg"
+            class="flex-shrink-0"
           >
-            <VIcon icon="tabler-truck-delivery" size="24" class="modal-avatar-icon" />
+            <VIcon icon="tabler-adjustments-horizontal" size="19" />
           </VAvatar>
-          <div class="d-flex flex-column leading-none text-white">
-            <h2 class="text-h6 font-weight-black leading-tight mb-0 uppercase">
-              Ajustar Stock por Lotes
+          <div class="d-flex flex-column min-width-0">
+            <h2 class="drawer-title text-high-emphasis mb-0 text-truncate">
+              Ajustar stock por lotes
             </h2>
-            <span class="text-super-xs opacity-75 font-weight-bold uppercase letter-spacing-1">
-              Logística Interna • Distribución de Existencias
+            <span class="text-caption text-medium-emphasis text-truncate">
+              Distribución de existencias
             </span>
           </div>
-          <VSpacer />
-          <VBtn
-            icon="tabler-x"
-            variant="tonal"
-            color="white"
-            size="small"
-            class="rounded-lg"
-            @click="closeDialog"
-          />
         </div>
-      </VCardTitle>
+        <VSpacer />
+        <IconBtn
+          size="small"
+          class="text-medium-emphasis"
+          @click="closeDialog"
+        >
+          <VIcon icon="tabler-x" size="20" />
+        </IconBtn>
+      </div>
 
       <VProgressLinear
         v-if="isLoadingLots"
         indeterminate
         color="primary"
-        height="3"
+        height="2"
       />
 
-      <VCardText class="pa-4 pa-sm-6 bg-light overflow-y-auto" style="max-height: 75vh;">
-        <!-- Fila Única: Perfil del Producto + Resumen de Métricas -->
-        <VRow dense class="mb-4 align-stretch">
-          <!-- Card de Producto con Botón Agregar -->
+      <!-- Cuerpo con scroll independiente -->
+      <div class="flex-grow-1 overflow-y-auto pa-4 pa-sm-5 bg-background">
+        <!-- Fila superior: perfil del producto + KPIs neutros -->
+        <VRow dense class="mb-3 align-stretch">
           <VCol cols="12" md="6" class="d-flex">
-            <VCard variant="flat" class="pa-3 bg-white rounded-xl border shadow-sm w-100 d-flex align-center justify-space-between gap-3">
+            <VCard variant="outlined" class="pa-3 bg-surface rounded-lg w-100 d-flex align-center justify-space-between gap-3">
               <div class="min-width-0">
-                <div class="d-flex align-center gap-2 mb-1">
-                  <span v-if="props.productId" class="text-super-xs font-weight-black text-primary uppercase letter-spacing-1">
+                <div class="d-flex align-center gap-2 mb-1 flex-wrap">
+                  <span v-if="props.productId" class="id-mono text-medium-emphasis">
                     ID #{{ props.productId }}
                   </span>
-                  <span v-if="props.laboratory" class="text-super-xs text-disabled">|</span>
-                  <span v-if="props.laboratory" class="text-super-xs font-weight-bold text-disabled uppercase truncate" style="max-inline-size: 180px;">
+                  <span v-if="props.laboratory" class="lab-badge truncate" style="max-inline-size: 200px;">
                     {{ props.laboratory }}
                   </span>
                 </div>
-                <h3 class="text-subtitle-1 font-weight-black text-high-emphasis leading-tight uppercase truncate">
+                <h3 class="product-heading text-high-emphasis text-truncate mb-0" :title="props.productName">
                   {{ props.productName }}
                 </h3>
               </div>
               <VBtn
                 color="primary"
-                icon="tabler-plus"
-                variant="flat"
-                size="default"
-                class="rounded-lg shadow-primary flex-shrink-0"
+                variant="tonal"
+                size="small"
+                prepend-icon="tabler-plus"
+                class="flex-shrink-0 font-weight-semibold"
                 @click="handleAddNewLot"
               >
-                <VIcon icon="tabler-plus" size="20" />
-                <VTooltip activator="parent">Añadir Lote</VTooltip>
+                Lote
               </VBtn>
             </VCard>
           </VCol>
 
-          <!-- Stock Objetivo -->
+          <!-- Stock objetivo -->
           <VCol cols="4" md="2" class="d-flex">
-            <VCard variant="flat" class="pa-2 bg-white text-center rounded-xl border shadow-sm w-100 d-flex flex-column justify-center border-l-primary">
-              <span class="text-super-xs font-weight-black text-disabled d-block uppercase mb-1 letter-spacing-1">Objetivo</span>
-              <div class="text-h5 font-weight-black text-primary leading-none">
+            <VCard variant="outlined" class="kpi-mini pa-3 bg-surface rounded-lg w-100 d-flex flex-column justify-center">
+              <span class="text-caption text-medium-emphasis">Objetivo</span>
+              <div class="text-h6 font-weight-bold text-high-emphasis tabular-cell mt-0-5">
                 {{ formatQty(objective) }}
               </div>
             </VCard>
           </VCol>
-          
-          <!-- Total Asignado -->
+
+          <!-- Total asignado -->
           <VCol cols="4" md="2" class="d-flex">
-            <VCard variant="flat" class="pa-2 bg-white text-center rounded-xl border shadow-sm w-100 d-flex flex-column justify-center">
-              <span class="text-super-xs font-weight-black text-disabled d-block uppercase mb-1 letter-spacing-1">Asignado</span>
-              <div class="text-h5 font-weight-black text-info leading-none">
+            <VCard variant="outlined" class="kpi-mini pa-3 bg-surface rounded-lg w-100 d-flex flex-column justify-center">
+              <span class="text-caption text-medium-emphasis">Asignado</span>
+              <div class="text-h6 font-weight-bold text-high-emphasis tabular-cell mt-0-5">
                 {{ formatQty(totalDistributed) }}
               </div>
             </VCard>
@@ -510,10 +507,10 @@ const handleScan = (code) => {
 
           <!-- Diferencia -->
           <VCol cols="4" md="2" class="d-flex">
-            <VCard variant="flat" class="pa-2 bg-white text-center rounded-xl border shadow-sm w-100 d-flex flex-column justify-center">
-              <span class="text-super-xs font-weight-black text-disabled d-block uppercase mb-1 letter-spacing-1">Diferencia</span>
-              <div 
-                class="text-h5 font-weight-black leading-none"
+            <VCard variant="outlined" class="kpi-mini pa-3 bg-surface rounded-lg w-100 d-flex flex-column justify-center">
+              <span class="text-caption text-medium-emphasis">Diferencia</span>
+              <div
+                class="text-h6 font-weight-bold tabular-cell mt-0-5"
                 :class="Math.abs(discrepancy) < 0.0001 ? 'text-success' : (isPhysicalAdjustment ? 'text-warning' : 'text-error')"
               >
                 {{ discrepancy > 0 ? '+' : '' }}{{ formatQty(discrepancy) }}
@@ -522,24 +519,30 @@ const handleScan = (code) => {
           </VCol>
         </VRow>
 
-        <!-- Desglose Físico vs ATP vs Bloqueado + Modo Ajuste Físico -->
-        <VCard variant="flat" class="pa-3 mb-4 bg-white rounded-xl border shadow-sm">
+        <!-- Barra de resumen discreta + modo ajuste físico -->
+        <VCard variant="outlined" class="pa-3 mb-3 bg-surface rounded-lg">
           <VRow dense class="align-center">
-            <VCol cols="12" md="6" class="d-flex flex-wrap align-center gap-2">
-              <VChip color="primary" variant="tonal" size="small" class="font-weight-bold">
-                Físico Total: {{ formatQty(totalPhysicalStock) }}
+            <VCol cols="12" md="7" class="d-flex flex-wrap align-center gap-2">
+              <VChip size="small" variant="flat" class="neutral-summary-chip font-weight-semibold tabular-cell">
+                Físico total: {{ formatQty(totalPhysicalStock) }}
               </VChip>
-              <VChip color="success" variant="tonal" size="small" class="font-weight-bold">
+              <VChip color="success" variant="tonal" size="small" class="font-weight-semibold tabular-cell">
                 Disponible (ATP): {{ formatQty(availableAtpStock) }}
               </VChip>
-              <VChip :color="blockedStock > 0 ? 'warning' : 'secondary'" variant="tonal" size="small" class="font-weight-bold">
+              <VChip
+                :color="blockedStock > 0 ? 'warning' : undefined"
+                :variant="blockedStock > 0 ? 'tonal' : 'flat'"
+                size="small"
+                class="font-weight-semibold tabular-cell"
+                :class="{ 'neutral-summary-chip': blockedStock <= 0 }"
+              >
                 Bloqueado: {{ formatQty(blockedStock) }}
               </VChip>
             </VCol>
-            <VCol v-if="props.mode === 'adjustment'" cols="12" md="6" class="d-flex justify-md-end">
+            <VCol v-if="props.mode === 'adjustment'" cols="12" md="5" class="d-flex justify-md-end">
               <VSwitch
                 v-model="isPhysicalAdjustment"
-                label="Modo Ajuste Físico (Merma / Conteo)"
+                label="Modo ajuste físico (merma o conteo)"
                 color="warning"
                 density="compact"
                 hide-details
@@ -559,15 +562,15 @@ const handleScan = (code) => {
           </VRow>
         </VCard>
 
-        <!-- Tabla Escritorio Premium -->
+        <!-- Tabla escritorio -->
         <div class="d-none d-md-block">
-          <VCard variant="flat" class="bg-white rounded-xl border shadow-sm overflow-hidden">
+          <VCard variant="outlined" class="bg-surface rounded-lg overflow-hidden">
             <VDataTable
               :headers="[
-                { title: 'Información del Lote', key: 'info', sortable: false },
-                { title: 'Sist.', key: 'original_stock', sortable: false, align: 'center', width: '100px' },
-                { title: 'Cantidad', key: 'quantity', sortable: false, align: 'center', width: '150px' },
-                { title: '', key: 'actions', sortable: false, align: 'center', width: '70px' },
+                { title: 'Información del lote', key: 'info', sortable: false },
+                { title: 'Sist.', key: 'original_stock', sortable: false, align: 'end', width: '84px' },
+                { title: 'Cantidad', key: 'quantity', sortable: false, align: 'end', width: '132px' },
+                { title: '', key: 'actions', sortable: false, align: 'center', width: '56px' },
               ]"
               :items="distributedLots"
               :loading="isLoadingLots"
@@ -575,17 +578,18 @@ const handleScan = (code) => {
               density="comfortable"
               class="table-standard"
               hide-default-footer
+              :items-per-page="-1"
             >
               <template #item.info="{ item }">
                 <VRow dense class="py-2">
                   <VCol :cols="hideLocationField ? 6 : 4">
-                    <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Lote</span>
+                    <span class="field-caption text-medium-emphasis mb-1 d-block">Lote</span>
                     <AppTextField
                       v-model="(item.raw || item).lot_number"
-                      placeholder="Nº..."
+                      placeholder="N.º de lote"
                       variant="outlined"
-                      density="comfortable"
-                      class="rounded-lg font-weight-black"
+                      density="compact"
+                      class="tabular-input"
                       hide-details="auto"
                       :error-messages="lotErrors[(item.raw || item).isNew ? (item.raw || item).temp_id : (item.raw || item).id]?.lot_number"
                     >
@@ -594,46 +598,45 @@ const handleScan = (code) => {
                           icon="tabler-barcode"
                           variant="text"
                           size="x-small"
-                          color="primary"
+                          class="text-medium-emphasis"
                           @click.stop="openScanner(item.raw || item)"
                         >
-                          <VIcon icon="tabler-barcode" size="18" />
+                          <VIcon icon="tabler-barcode" size="16" />
                           <VTooltip activator="parent" location="top">Escanear código de lote</VTooltip>
                         </VBtn>
                       </template>
                     </AppTextField>
                   </VCol>
                   <VCol :cols="hideLocationField ? 6 : 4">
-                    <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Vencimiento</span>
+                    <span class="field-caption text-medium-emphasis mb-1 d-block">Vencimiento</span>
                     <AppTextField
                       v-model="(item.raw || item).expiration_date"
                       type="date"
                       placeholder="Sin vencimiento"
                       variant="outlined"
-                      density="comfortable"
+                      density="compact"
                       clearable
-                      class="rounded-lg font-weight-black"
+                      class="tabular-input"
                       hide-details="auto"
                       :error-messages="lotErrors[(item.raw || item).isNew ? (item.raw || item).temp_id : (item.raw || item).id]?.expiration_date"
                     />
                   </VCol>
                   <VCol v-if="!hideLocationField" cols="4">
-                    <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Ubicación</span>
+                    <span class="field-caption text-medium-emphasis mb-1 d-block">Ubicación</span>
                     <VAutocomplete
                       v-model="(item.raw || item).location"
                       :items="props.locations"
                       item-title="name"
                       item-value="name"
-                      placeholder="SEL..."
+                      placeholder="Seleccionar..."
                       variant="outlined"
-                      density="comfortable"
-                      class="rounded-lg font-weight-black"
+                      density="compact"
                       hide-details="auto"
                       :error-messages="lotErrors[(item.raw || item).isNew ? (item.raw || item).temp_id : (item.raw || item).id]?.location"
                     />
                   </VCol>
                   <VCol v-if="showVariantSelector" cols="12" sm="6">
-                    <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Variante</span>
+                    <span class="field-caption text-medium-emphasis mb-1 d-block">Variante</span>
                     <VSelect
                       v-model="(item.raw || item).product_variant_id"
                       :items="availableVariants"
@@ -643,12 +646,11 @@ const handleScan = (code) => {
                       variant="outlined"
                       density="compact"
                       clearable
-                      class="rounded-lg font-weight-bold"
                       hide-details
                     />
                   </VCol>
                   <VCol cols="12" :sm="(item.raw || item).status && (item.raw || item).status !== 'available' ? 5 : (showVariantSelector ? 6 : 12)">
-                    <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Estado</span>
+                    <span class="field-caption text-medium-emphasis mb-1 d-block">Estado</span>
                     <VSelect
                       v-model="(item.raw || item).status"
                       :items="LOT_STATUS_OPTIONS"
@@ -656,18 +658,16 @@ const handleScan = (code) => {
                       item-value="value"
                       variant="outlined"
                       density="compact"
-                      class="rounded-lg font-weight-bold"
                       hide-details
                     />
                   </VCol>
                   <VCol v-if="(item.raw || item).status && (item.raw || item).status !== 'available'" cols="12" sm="7">
-                    <span class="text-super-xs font-weight-black text-warning uppercase mb-1 d-block">Motivo (no vendible)</span>
+                    <span class="field-caption text-warning mb-1 d-block">Motivo (no vendible)</span>
                     <AppTextField
                       v-model="(item.raw || item).status_reason"
                       placeholder="Motivo de cuarentena, retiro o vencimiento..."
                       variant="outlined"
                       density="compact"
-                      class="rounded-lg"
                       hide-details
                     />
                   </VCol>
@@ -675,54 +675,52 @@ const handleScan = (code) => {
               </template>
 
               <template #item.original_stock="{ item }">
-                <VChip v-if="!(item.raw || item).isNew" color="primary" variant="tonal" size="small" class="font-weight-black rounded-lg">
+                <span v-if="!(item.raw || item).isNew" class="id-mono text-medium-emphasis">
                   {{ formatQty(originalLots.find(l => l.id === (item.raw || item).id)?.quantity || 0) }}
-                </VChip>
-                <VChip v-else color="success" variant="flat" size="x-small" class="font-weight-black uppercase shadow-sm rounded-lg">
-                  NUEVO
+                </span>
+                <VChip v-else color="success" variant="tonal" size="x-small" class="font-weight-semibold">
+                  Nuevo
                 </VChip>
               </template>
 
               <template #item.quantity="{ item }">
-                <div class="pa-1 bg-light rounded-lg border-dashed-2">
-                  <AppTextField
-                    v-model.number="(item.raw || item).quantity"
-                    type="number"
-                    min="0"
-                    variant="plain"
-                    density="compact"
-                    class="text-center font-weight-950 table-input-huge"
-                    hide-details
-                  />
-                </div>
+                <AppTextField
+                  v-model.number="(item.raw || item).quantity"
+                  type="number"
+                  min="0"
+                  variant="outlined"
+                  density="compact"
+                  class="tabular-input lot-qty-input"
+                  hide-details
+                />
               </template>
 
               <template #item.actions="{ item }">
-                <VBtn 
-                  v-if="(item.raw || item).isNew" 
-                  icon="tabler-trash"
-                  color="error" 
-                  variant="tonal" 
-                  size="small" 
-                  class="rounded-lg"
+                <IconBtn
+                  v-if="(item.raw || item).isNew"
+                  color="error"
+                  size="small"
                   @click="handleRemoveNewLot((item.raw || item).temp_id)"
-                />
-                <VBtn 
-                  v-else 
-                  icon="tabler-trash-x"
-                  color="warning" 
-                  variant="tonal" 
-                  size="small" 
-                  class="rounded-lg"
+                >
+                  <VIcon icon="tabler-trash" size="18" />
+                  <VTooltip activator="parent" location="top">Quitar lote</VTooltip>
+                </IconBtn>
+                <IconBtn
+                  v-else
+                  color="warning"
+                  size="small"
                   :disabled="(item.raw || item).quantity === 0"
                   @click="handleClearLotQuantity(item.raw || item)"
-                />
+                >
+                  <VIcon icon="tabler-trash-x" size="18" />
+                  <VTooltip activator="parent" location="top">Dejar en cero</VTooltip>
+                </IconBtn>
               </template>
 
               <template #no-data>
                 <div class="text-center py-8">
-                  <VIcon icon="tabler-package-off" size="40" color="disabled" class="mb-2 opacity-50" />
-                  <div class="text-xs font-weight-black text-disabled uppercase letter-spacing-1">
+                  <VIcon icon="tabler-package-off" size="36" class="mb-2 text-medium-emphasis opacity-50" />
+                  <div class="text-caption text-medium-emphasis">
                     No hay lotes registrados
                   </div>
                 </div>
@@ -731,43 +729,48 @@ const handleScan = (code) => {
           </VCard>
         </div>
 
-        <!-- Vista Móvil Premium -->
+        <!-- Vista móvil -->
         <div class="d-block d-md-none">
           <div class="d-flex flex-column gap-3">
             <VCard
               v-for="item in distributedLots"
               :key="item.isNew ? item.temp_id : item.id"
-              variant="flat"
-              class="pa-4 bg-white rounded-xl border shadow-sm"
+              variant="outlined"
+              class="pa-4 bg-surface rounded-lg"
             >
-              <div class="d-flex justify-space-between align-center mb-4">
+              <div class="d-flex justify-space-between align-center mb-3">
                 <div class="d-flex align-center gap-2">
-                  <VAvatar :color="item.isNew ? 'success' : 'primary'" variant="flat" size="24" class="shadow-sm">
-                    <VIcon :icon="item.isNew ? 'tabler-plus' : 'tabler-package'" size="14" color="white" />
-                  </VAvatar>
-                  <span class="text-xs font-weight-black uppercase letter-spacing-1" :class="item.isNew ? 'text-success' : 'text-primary'">
-                    {{ item.isNew ? 'Nuevo Ingreso' : `Sistema: ${formatQty(originalLots.find(l => l.id === item.id)?.quantity || 0)}` }}
+                  <VChip
+                    v-if="item.isNew"
+                    color="success"
+                    variant="tonal"
+                    size="x-small"
+                    class="font-weight-semibold"
+                  >
+                    Nuevo ingreso
+                  </VChip>
+                  <span v-else class="text-caption text-medium-emphasis tabular-cell">
+                    Sistema: {{ formatQty(originalLots.find(l => l.id === item.id)?.quantity || 0) }}
                   </span>
                 </div>
-                <VBtn 
-                  :color="item.isNew ? 'error' : 'warning'" 
-                  size="small" 
-                  variant="tonal"
-                  class="rounded-lg"
-                  icon="tabler-trash"
+                <IconBtn
+                  :color="item.isNew ? 'error' : 'warning'"
+                  size="small"
                   @click="item.isNew ? handleRemoveNewLot(item.temp_id) : handleClearLotQuantity(item)"
-                />
+                >
+                  <VIcon :icon="item.isNew ? 'tabler-trash' : 'tabler-trash-x'" size="18" />
+                </IconBtn>
               </div>
 
               <VRow dense>
                 <VCol cols="12">
-                  <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Número de Lote</span>
+                  <span class="field-caption text-medium-emphasis mb-1 d-block">Número de lote</span>
                   <AppTextField
                     v-model="item.lot_number"
-                    placeholder="LOTE..."
+                    placeholder="N.º de lote"
                     variant="outlined"
-                    density="comfortable"
-                    class="rounded-lg font-weight-black"
+                    density="compact"
+                    class="tabular-input"
                     :error-messages="lotErrors[item.isNew ? item.temp_id : item.id]?.lot_number"
                   >
                     <template #append-inner>
@@ -775,44 +778,43 @@ const handleScan = (code) => {
                         icon="tabler-barcode"
                         variant="text"
                         size="x-small"
-                        color="primary"
+                        class="text-medium-emphasis"
                         @click.stop="openScanner(item)"
                       >
-                        <VIcon icon="tabler-barcode" size="18" />
+                        <VIcon icon="tabler-barcode" size="16" />
                         <VTooltip activator="parent" location="top">Escanear código de lote</VTooltip>
                       </VBtn>
                     </template>
                   </AppTextField>
                 </VCol>
                 <VCol :cols="hideLocationField ? 12 : 6">
-                  <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Vencimiento</span>
+                  <span class="field-caption text-medium-emphasis mb-1 d-block">Vencimiento</span>
                   <AppTextField
                     v-model="item.expiration_date"
                     type="date"
                     placeholder="Sin vencimiento"
                     variant="outlined"
-                    density="comfortable"
+                    density="compact"
                     clearable
-                    class="rounded-lg font-weight-black"
+                    class="tabular-input"
                     :error-messages="lotErrors[item.isNew ? item.temp_id : item.id]?.expiration_date"
                   />
                 </VCol>
                 <VCol v-if="!hideLocationField" cols="6">
-                  <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Ubicación</span>
+                  <span class="field-caption text-medium-emphasis mb-1 d-block">Ubicación</span>
                   <VAutocomplete
                     v-model="item.location"
                     :items="props.locations"
                     item-title="name"
                     item-value="name"
-                    placeholder="SEL..."
+                    placeholder="Seleccionar..."
                     variant="outlined"
-                    density="comfortable"
-                    class="rounded-lg font-weight-black"
+                    density="compact"
                     :error-messages="lotErrors[item.isNew ? item.temp_id : item.id]?.location"
                   />
                 </VCol>
                 <VCol v-if="showVariantSelector" cols="12">
-                  <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Variante</span>
+                  <span class="field-caption text-medium-emphasis mb-1 d-block">Variante</span>
                   <VSelect
                     v-model="item.product_variant_id"
                     :items="availableVariants"
@@ -822,12 +824,11 @@ const handleScan = (code) => {
                     variant="outlined"
                     density="compact"
                     clearable
-                    class="rounded-lg font-weight-bold"
                     hide-details
                   />
                 </VCol>
                 <VCol cols="12" sm="6">
-                  <span class="text-super-xs font-weight-black text-disabled uppercase mb-1 d-block">Estado</span>
+                  <span class="field-caption text-medium-emphasis mb-1 d-block">Estado</span>
                   <VSelect
                     v-model="item.status"
                     :items="LOT_STATUS_OPTIONS"
@@ -835,182 +836,164 @@ const handleScan = (code) => {
                     item-value="value"
                     variant="outlined"
                     density="compact"
-                    class="rounded-lg font-weight-bold"
                     hide-details
                   />
                 </VCol>
                 <VCol v-if="item.status && item.status !== 'available'" cols="12" sm="6">
-                  <span class="text-super-xs font-weight-black text-warning uppercase mb-1 d-block">Motivo (no vendible)</span>
+                  <span class="field-caption text-warning mb-1 d-block">Motivo (no vendible)</span>
                   <AppTextField
                     v-model="item.status_reason"
                     placeholder="Motivo..."
                     variant="outlined"
                     density="compact"
-                    class="rounded-lg"
                     hide-details
                   />
                 </VCol>
                 <VCol cols="12">
-                  <div class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center justify-space-between mt-2">
-                    <span class="text-super-xs font-weight-black text-high-emphasis uppercase letter-spacing-1">Cantidad Física</span>
-                    <div class="d-flex align-center gap-2">
-                      <AppTextField
-                        v-model.number="item.quantity"
-                        type="number"
-                        variant="plain"
-                        hide-details
-                        class="mobile-lot-input font-weight-black"
-                      />
-                      <span class="text-xs font-weight-black text-primary">{{ mobileQuantityUnit }}</span>
-                    </div>
-                  </div>
+                  <span class="field-caption text-medium-emphasis mb-1 d-block">Cantidad física ({{ mobileQuantityUnit }})</span>
+                  <AppTextField
+                    v-model.number="item.quantity"
+                    type="number"
+                    min="0"
+                    variant="outlined"
+                    density="compact"
+                    hide-details
+                    class="tabular-input lot-qty-input"
+                  />
                 </VCol>
               </VRow>
             </VCard>
           </div>
-          <div v-if="distributedLots.length === 0" class="text-center py-12 pa-6 bg-white rounded-xl border mt-4">
-            <VIcon icon="tabler-package-off" size="48" color="disabled" class="mb-2 opacity-25" />
-            <div class="text-xs font-weight-black text-disabled uppercase letter-spacing-1">No hay lotes registrados</div>
+          <div v-if="distributedLots.length === 0" class="text-center py-8 pa-4 bg-surface rounded-lg border mt-3">
+            <VIcon icon="tabler-package-off" size="36" class="mb-2 text-medium-emphasis opacity-50" />
+            <div class="text-caption text-medium-emphasis">No hay lotes registrados</div>
           </div>
         </div>
-      </VCardText>
+      </div>
 
-      <VDivider />
-
-      <VCardActions class="pa-4 pa-sm-6 bg-white border-t">
-        <VRow dense class="w-100 ma-0">
-          <VCol cols="12" sm="6" class="pa-1">
-            <VBtn
-              color="secondary"
-              variant="tonal"
-              height="50"
-              block
-              class="font-weight-black rounded-lg text-button uppercase"
-              @click="closeDialog"
-            >
-              Regresar
-            </VBtn>
-          </VCol>
-          <VCol cols="12" sm="6" class="pa-1">
-            <VBtn
-              color="primary"
-              variant="flat"
-              height="50"
-              block
-              class="font-weight-black rounded-lg shadow-primary text-button uppercase"
-              :disabled="!canSave"
-              @click="handleSave"
-            >
-              <VIcon icon="tabler-check" class="me-2" size="18" />
-              Finalizar Distribución
-            </VBtn>
-          </VCol>
-        </VRow>
-      </VCardActions>
-    </VCard>
+      <!-- Footer fijo alineado a la derecha -->
+      <div class="drawer-footer d-flex flex-column flex-sm-row align-stretch align-sm-center justify-end gap-2 px-5 py-3 border-t bg-surface flex-shrink-0">
+        <VBtn
+          variant="text"
+          color="default"
+          class="text-medium-emphasis"
+          @click="closeDialog"
+        >
+          Regresar
+        </VBtn>
+        <VBtn
+          color="primary"
+          variant="flat"
+          class="font-weight-semibold px-5"
+          :disabled="!canSave"
+          @click="handleSave"
+        >
+          Finalizar distribución
+        </VBtn>
+      </div>
+    </div>
 
     <BarcodeScannerDialog
       v-model="isScannerVisible"
       @scan="handleScan"
     />
-  </VDialog>
+  </VNavigationDrawer>
 </template>
 
 <style scoped>
-.header-gradient {
-  background: var(--brand-gradient) !important;
+.lot-dist-drawer {
+  max-width: 100vw !important;
 }
 
-.modal-avatar-icon {
-  color: rgb(var(--v-theme-primary)) !important;
+.drawer-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.25;
 }
 
-.detail-dialog-card {
+.product-heading {
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.kpi-mini {
   border-radius: 12px !important;
 }
 
-.header-indicator {
-  inline-size: 4px;
-  block-size: 16px;
-  border-radius: 10px;
+.mt-0-5 {
+  margin-top: 2px !important;
 }
 
-.header-indicator.primary {
-  background-color: rgb(var(--v-theme-primary));
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.header-indicator.secondary {
-  background-color: rgb(var(--v-theme-secondary));
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.shadow-primary {
-  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.39) !important;
+.tabular-input :deep(input) {
+  font-variant-numeric: tabular-nums;
 }
 
-.text-super-xs {
-  font-size: 0.65rem !important;
-  line-height: normal;
+.lot-qty-input :deep(input) {
+  font-weight: 600;
+  text-align: end;
 }
 
-.letter-spacing-1 {
-  letter-spacing: 1px !important;
+.lab-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgb(var(--v-theme-primary));
+  background-color: rgba(var(--v-theme-primary), 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.35;
 }
 
-.leading-none {
-  line-height: 1 !important;
+:global(.v-theme--dark) .lab-badge {
+  background-color: rgba(var(--v-theme-primary), 0.16);
 }
 
-.leading-tight {
-  line-height: 1.25 !important;
+.neutral-summary-chip {
+  background-color: rgba(var(--v-theme-on-surface), 0.06);
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.field-caption {
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.border-b {
+  border-block-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 
 .border-t {
-  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 
-.border-dashed-2 {
-  border: 1px dashed rgba(var(--v-border-color), 0.3) !important;
+.table-standard :deep(.v-data-table-header),
+.table-standard :deep(thead) {
+  background-color: rgba(var(--v-theme-on-surface), 0.03);
 }
 
-.table-standard :deep(.v-data-table-header) {
-  background-color: #f1f5f9;
-}
-
-.table-standard :deep(.v-data-table-header th) {
-  color: #64748b !important;
-  font-size: 0.65rem !important;
-  font-weight: 800 !important;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  border-bottom: 2px solid #e2e8f0 !important;
+.table-standard :deep(th) {
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
+  font-size: 0.75rem !important;
+  font-weight: 600 !important;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 
 .table-standard :deep(td) {
   padding-block: 8px !important;
-  border-bottom: 1px solid rgba(var(--v-border-color), 0.05) !important;
-}
-
-.table-input-huge :deep(input) {
-  font-size: 1.25rem !important;
-  font-weight: 900 !important;
-  text-align: center !important;
-  color: rgb(var(--v-theme-primary)) !important;
-}
-
-.mobile-lot-input :deep(input) {
-  font-size: 1.5rem !important;
-  font-weight: 950 !important;
-  text-align: end !important;
-  color: rgb(var(--v-theme-primary)) !important;
-}
-
-.text-button {
-  font-size: 0.875rem !important;
-  letter-spacing: 1px !important;
-}
-
-.uppercase {
-  text-transform: uppercase;
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.12) !important;
 }
 
 .truncate {
@@ -1019,34 +1002,17 @@ const handleScan = (code) => {
   white-space: nowrap;
 }
 
-.truncate-1-line {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  line-clamp: 1;
+.gap-2 {
+  gap: 8px !important;
 }
 
-.text-button {
-  font-size: 0.875rem !important;
-  letter-spacing: 1px !important;
+.gap-3 {
+  gap: 12px !important;
 }
 
-.uppercase {
-  text-transform: uppercase;
-}
-
-.truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.header-icon-box {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  block-size: 60px;
-  inline-size: 60px;
+@media (max-width: 600px) {
+  .lot-dist-drawer {
+    width: 100% !important;
+  }
 }
 </style>

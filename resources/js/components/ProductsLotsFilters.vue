@@ -167,16 +167,15 @@ const handleSortClick = (sortFilter) => {
   emit("sort", sortFilter);
 };
 
-// Alterna entre vista agrupada por producto y vista plana FEFO
-const toggleViewMode = () => {
-  const next = props.viewMode === "grouped" ? "fefo" : "grouped";
-  emit("update:viewMode", next);
-};
-
-// Alterna entre densidad compacta y cómoda de la tabla
+// Alterna densidad compacta y cómoda de la tabla
 const toggleDensity = () => {
   const next = props.tableDensity === "compact" ? "comfortable" : "compact";
   emit("update:tableDensity", next);
+};
+
+const setViewMode = (mode) => {
+  if (props.viewMode === mode) return;
+  emit("update:viewMode", mode);
 };
 
 watch(() => currentUser.value?.id, () => { loadSavedSort(); }, { immediate: true });
@@ -205,11 +204,14 @@ const hasAdvancedFilters = computed(() => {
     :export-loading="props.exportLoading"
     :show-add="(canCreate || canEdit) && props.showAdd"
     :add-loading="props.addLotLoading"
-    add-button-text="Añadir Lote"
+    add-button-text="Nuevo lote"
     :sort-options="sortOptions"
     :selected-sort="activeSort"
-    search-placeholder="Lote, Producto, Proveedor..."
-    class="py-1"
+    search-placeholder="Lote, producto, proveedor..."
+    :search-md-cols="3"
+    :search-lg-cols="3"
+    quiet-toolbar
+    class="mb-3"
     @update:search="emit('update:searchQuery', $event)"
     @clear="emit('clear')"
     @sort="handleSortClick"
@@ -217,7 +219,7 @@ const hasAdvancedFilters = computed(() => {
     @add="emit('add-lot')"
   >
     <template #search-extra>
-      <!-- Búsqueda Estricta -->
+      <!-- Búsqueda estricta -->
       <VCheckbox
         :model-value="props.isStrictSearch"
         label="Estricta"
@@ -229,55 +231,68 @@ const hasAdvancedFilters = computed(() => {
     </template>
 
     <template #prepend-actions>
-      <!-- Toggle de Vista: Agrupada por Producto ↔ Plana FEFO -->
-      <VBtn
-        icon
-        variant="tonal"
-        :color="props.viewMode === 'fefo' ? 'primary' : 'grey-700'"
-        size="38"
-        rounded="circle"
-        @click="toggleViewMode"
-      >
-        <VIcon :icon="props.viewMode === 'grouped' ? 'tabler-packages' : 'tabler-calendar-time'" />
-        <VTooltip activator="parent" location="top">
-          {{ props.viewMode === 'grouped' ? 'Vista: Agrupada por Producto (clic para FEFO)' : 'Vista: Plana FEFO (clic para Agrupada)' }}
-        </VTooltip>
-      </VBtn>
+      <!-- Selector segmentado visible para alternar entre las 2 vistas -->
+      <div class="view-mode-segmented d-inline-flex align-center rounded-lg pa-0-5" role="group" aria-label="Vista de lotes">
+        <button
+          type="button"
+          class="view-mode-btn d-inline-flex align-center gap-1"
+          :class="{ 'view-mode-btn--active': props.viewMode === 'grouped' }"
+          @click="setViewMode('grouped')"
+        >
+          <VIcon icon="tabler-packages" size="15" />
+          <span>Por producto</span>
+        </button>
+        <button
+          type="button"
+          class="view-mode-btn d-inline-flex align-center gap-1"
+          :class="{ 'view-mode-btn--active': props.viewMode === 'fefo' }"
+          @click="setViewMode('fefo')"
+        >
+          <VIcon icon="tabler-calendar-time" size="15" />
+          <span>Por lote</span>
+        </button>
+      </div>
 
-      <!-- Toggle Densidad Tabla -->
-      <VBtn
-        icon
-        variant="tonal"
-        color="grey-700"
-        size="38"
-        rounded="circle"
-        class="d-none d-md-inline-flex"
-        @click="toggleDensity"
-      >
-        <VIcon :icon="props.tableDensity === 'compact' ? 'tabler-layout-rows' : 'tabler-spacing-vertical'" />
-        <VTooltip activator="parent" location="top">
-          Densidad: {{ props.tableDensity === 'compact' ? 'Compacta' : 'Cómoda' }}
-        </VTooltip>
-      </VBtn>
-
-      <!-- Limpiar Cantidades Cero (Solo canDelete / Admin) -->
-      <VBtn
-        v-if="(canDelete || props.isAdmin) && props.showCleanZero"
-        icon
-        color="error"
-        variant="tonal"
-        size="38"
-        rounded="circle"
-        @click="emit('clean-zero-quantity')"
-      >
-        <VIcon icon="tabler-trash-x" />
-        <VTooltip activator="parent" location="top">Limpiar Lotes en Cero</VTooltip>
-      </VBtn>
+      <!-- Menú contextual para acciones secundarias -->
+      <VMenu location="bottom end">
+        <template #activator="{ props: menuProps }">
+          <VBtn
+            v-bind="menuProps"
+            icon
+            variant="outlined"
+            color="default"
+            size="small"
+            height="36"
+            width="36"
+            class="quiet-icon-btn"
+          >
+            <VIcon icon="tabler-dots-vertical" size="18" />
+            <VTooltip activator="parent" location="top">Más acciones</VTooltip>
+          </VBtn>
+        </template>
+        <VList density="compact" min-width="210">
+          <VListItem
+            :prepend-icon="props.tableDensity === 'compact' ? 'tabler-spacing-vertical' : 'tabler-layout-rows'"
+            :title="props.tableDensity === 'compact' ? 'Cambiar a vista cómoda' : 'Cambiar a vista compacta'"
+            class="d-none d-md-flex"
+            @click="toggleDensity"
+          />
+          <template v-if="(canDelete || props.isAdmin) && props.showCleanZero">
+            <VDivider class="my-1 d-none d-md-block" />
+            <VListItem
+              prepend-icon="tabler-trash-x"
+              title="Limpiar lotes en cero"
+              base-color="error"
+              @click="emit('clean-zero-quantity')"
+            />
+          </template>
+        </VList>
+      </VMenu>
     </template>
 
     <template #advanced-filters>
       <VCol cols="12" class="pb-1">
-        <span class="text-caption font-weight-black text-primary uppercase">1. Clasificación</span>
+        <span class="text-body-2 font-weight-semibold text-high-emphasis">Clasificación</span>
       </VCol>
 
       <!-- Laboratorio / Marca -->
@@ -313,15 +328,15 @@ const hasAdvancedFilters = computed(() => {
         />
       </VCol>
 
-      <VCol cols="12" class="pt-2 pb-1">
-        <span class="text-caption font-weight-black text-primary uppercase">2. Reglas y Estado</span>
+      <VCol cols="12" class="pt-3 pb-1">
+        <span class="text-body-2 font-weight-semibold text-high-emphasis">Reglas y estado</span>
       </VCol>
 
       <!-- Estado Stock -->
       <VCol cols="12" sm="6" md="2">
         <VSelect
           :model-value="props.stockStatusFilter"
-          placeholder="Estado Stock"
+          placeholder="Estado de stock"
           :items="stockOptions"
           clearable
           density="compact"
@@ -335,7 +350,7 @@ const hasAdvancedFilters = computed(() => {
       <VCol cols="12" sm="6" md="2">
         <VSelect
           :model-value="props.statusFilter"
-          placeholder="Estado del Lote"
+          placeholder="Estado del lote"
           :items="statusOptions"
           clearable
           density="compact"
@@ -365,7 +380,7 @@ const hasAdvancedFilters = computed(() => {
       <VCol v-if="showColdChainFilter" cols="12" sm="6" md="2" class="d-flex align-center">
         <VCheckbox
           :model-value="props.requiresColdChain"
-          label="Cadena de Frío"
+          label="Cadena de frío"
           color="primary"
           density="compact"
           hide-details
@@ -399,15 +414,15 @@ const hasAdvancedFilters = computed(() => {
       </VCol>
 
       <template v-if="showExpirations">
-        <VCol cols="12" class="pt-2 pb-1">
-          <span class="text-caption font-weight-black text-primary uppercase">3. Fechas de Vencimiento</span>
+        <VCol cols="12" class="pt-3 pb-1">
+          <span class="text-body-2 font-weight-semibold text-high-emphasis">Fechas de vencimiento</span>
         </VCol>
 
         <!-- Fecha Inicial -->
         <VCol cols="12" sm="6" md="2">
           <AppDateTimePicker
             :model-value="props.startDate"
-            placeholder="Fecha Inicial"
+            placeholder="Fecha inicial"
             clearable
             density="compact"
             hide-details
@@ -421,7 +436,7 @@ const hasAdvancedFilters = computed(() => {
         <VCol cols="12" sm="6" md="2">
           <AppDateTimePicker
             :model-value="props.endDate"
-            placeholder="Fecha Final"
+            placeholder="Fecha final"
             clearable
             density="compact"
             hide-details
@@ -434,3 +449,47 @@ const hasAdvancedFilters = computed(() => {
     </template>
   </AppFilterBase>
 </template>
+
+<style scoped>
+.view-mode-segmented {
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background-color: rgba(var(--v-theme-on-surface), 0.04);
+  padding: 2px;
+  gap: 2px;
+  height: 36px;
+}
+
+.view-mode-btn {
+  border: 0;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 0 10px;
+  height: 30px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.view-mode-btn:hover {
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+}
+
+.view-mode-btn--active {
+  background-color: rgb(var(--v-theme-surface));
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.quiet-icon-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+}
+
+.gap-1 {
+  gap: 4px !important;
+}
+</style>

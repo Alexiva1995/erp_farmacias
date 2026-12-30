@@ -60,22 +60,37 @@ const WARNING_EXPIRATION_DAYS = 90;
 
 const headers = computed(() => {
   const baseHeaders = [
-    { title: "ID", key: "product_id", sortable: false },
-    { title: "PRODUCTO", key: "product.name", sortable: true, width: "34%" },
-    { title: "LOTE", key: "lot_number", sortable: true },
+    {
+      title: "ID",
+      key: "product_id",
+      sortable: false,
+      width: "68px",
+      cellClass: "tabular-cell text-medium-emphasis",
+    },
+    {
+      title: "Producto",
+      key: "product.name",
+      sortable: true,
+      width: "35%",
+    },
+    {
+      title: "Lote",
+      key: "lot_number",
+      sortable: true,
+    },
   ];
 
   if (shouldShowLocation.value) {
-    baseHeaders.push({ title: "UBICACIÓN", key: "location", sortable: true });
+    baseHeaders.push({ title: "Ubicación", key: "location", sortable: true });
   }
 
   if (showExpirations.value) {
-    baseHeaders.push({ title: "EXP. (FEFO)", key: "expiration_date", sortable: true });
+    baseHeaders.push({ title: "Exp. (FEFO)", key: "expiration_date", sortable: true, align: "end" });
   }
 
-  baseHeaders.push({ title: "ESTADO", key: "status", sortable: true });
-  baseHeaders.push({ title: "STOCK LOTE", key: "quantity", sortable: true, align: "end" });
-  baseHeaders.push({ title: "Acciones", key: "actions", sortable: false, align: "center" });
+  baseHeaders.push({ title: "Estado", key: "status", sortable: true });
+  baseHeaders.push({ title: "Stock", key: "quantity", sortable: true, align: "end" });
+  baseHeaders.push({ title: "Acciones", key: "actions", sortable: false, align: "end", width: "92px" });
 
   return baseHeaders;
 });
@@ -83,21 +98,21 @@ const headers = computed(() => {
 const getExpirationInfo = (expirationDate) => {
   const parsed = parseLocalDate(expirationDate);
   if (!parsed) {
-    return { text: "Sin venc.", color: "secondary", status: "no_expiration" };
+    return { text: "Sin venc.", color: "default", status: "no_expiration" };
   }
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
   if (parsed < today) {
-    return { text: `EXPIRADO (${formatDateSimple(expirationDate)})`, color: "error", status: "expired" };
+    return { text: formatDateSimple(expirationDate), color: "error", status: "expired" };
   }
 
   const diffDays = Math.ceil((parsed - today) / (1000 * 60 * 60 * 24));
 
   return {
     text: formatDateSimple(expirationDate),
-    color: diffDays <= WARNING_EXPIRATION_DAYS ? "warning" : "success",
+    color: diffDays <= WARNING_EXPIRATION_DAYS ? "warning" : "default",
     status: diffDays <= WARNING_EXPIRATION_DAYS ? "warning" : "valid",
   };
 };
@@ -136,7 +151,7 @@ const LOT_STATUS_META = {
   expired: { label: "Vencido", color: "error", icon: "tabler-calendar-off" },
 };
 
-const PAST_DUE_META = { label: "Vencido (Fecha superada)", color: "error", icon: "tabler-calendar-off" };
+const PAST_DUE_META = { label: "Vencido", color: "error", icon: "tabler-calendar-off" };
 
 // Lote marcado como disponible pero con fecha de vencimiento ya superada
 const isPastDueAvailable = (item) => {
@@ -223,7 +238,7 @@ const isColdChainProduct = (item) =>
           <a
             :href="'/inventory/traceability?q=' + item.product_id"
             target="_blank"
-            class="text-decoration-none font-weight-black text-primary"
+            class="text-decoration-none id-mono text-medium-emphasis id-link"
           >
             {{ item.product_id }}
           </a>
@@ -232,14 +247,13 @@ const isColdChainProduct = (item) =>
         <template #item.product.name="{ item }">
           <div
             class="d-flex align-center gap-x-2"
-            :class="props.density === 'compact' ? 'py-0' : 'py-2'"
+            :class="props.density === 'compact' ? 'py-1' : 'py-2'"
           >
             <VAvatar
               v-if="showProductPhotos"
               :size="props.density === 'compact' ? 28 : 40"
               rounded="sm"
-              color="white"
-              class="flex-shrink-0 border bg-white"
+              class="flex-shrink-0 border bg-surface"
               :class="{ 'cursor-pointer': Boolean(item.product?.photo_url) }"
               @click.stop="openPhotoPreview(item.product)"
             >
@@ -254,7 +268,7 @@ const isColdChainProduct = (item) =>
                     <VIcon
                       icon="tabler-photo-off"
                       size="18"
-                      color="grey"
+                      class="text-medium-emphasis"
                     />
                   </div>
                 </template>
@@ -263,20 +277,20 @@ const isColdChainProduct = (item) =>
                 v-else
                 icon="tabler-photo-off"
                 size="18"
-                color="grey"
+                class="text-medium-emphasis"
               />
             </VAvatar>
             <div class="d-flex flex-column min-width-0">
               <div class="d-flex align-center gap-1 min-width-0">
                 <span
-                  class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
+                  class="product-row-title text-high-emphasis text-truncate"
                   :class="{ 'text-warning': isPsychotropicProduct(item) }"
-                  style="max-inline-size: 300px;"
+                  style="max-inline-size: 270px;"
                   :title="item.product?.name"
                 >
-                  {{ item.product?.name?.toUpperCase() || "—" }}
-                  <span v-if="isPharmacy && item.product?.iva" class="text-xs text-disabled"> (G)</span>
-                  <span v-if="isPharmacy && item.product?.is_colombian_origin" class="text-xs text-disabled"> (COL)</span>
+                  {{ item.product?.name || "—" }}
+                  <span v-if="isPharmacy && item.product?.iva" class="text-xs text-medium-emphasis font-weight-regular"> (G)</span>
+                  <span v-if="isPharmacy && item.product?.is_colombian_origin" class="text-xs text-medium-emphasis font-weight-regular"> (COL)</span>
                 </span>
                 <VChip
                   v-if="isPsychotropicProduct(item)"
@@ -284,39 +298,36 @@ const isColdChainProduct = (item) =>
                   size="x-small"
                   label
                   variant="tonal"
-                  class="font-weight-bold flex-shrink-0"
+                  class="font-weight-semibold flex-shrink-0"
                 >
                   PSI
                 </VChip>
                 <VChip
                   v-if="isColdChainProduct(item)"
-                  color="info"
                   size="x-small"
                   label
-                  variant="tonal"
-                  class="font-weight-bold flex-shrink-0"
+                  variant="flat"
+                  class="cold-pill font-weight-semibold flex-shrink-0"
                 >
-                  <VIcon icon="tabler-snowflake" size="12" class="me-1" />
+                  <VIcon icon="tabler-snowflake" size="11" class="me-1" />
                   Frío
                   <VTooltip activator="parent" location="top">Requiere cadena de frío</VTooltip>
                 </VChip>
                 <VChip
                   v-if="item.variant && getVariantLabel(item.variant)"
-                  color="info"
                   size="x-small"
                   label
-                  variant="tonal"
-                  class="font-weight-bold flex-shrink-0"
+                  variant="flat"
+                  class="cold-pill font-weight-semibold flex-shrink-0"
                 >
                   {{ getVariantLabel(item.variant) }}
                 </VChip>
               </div>
-              <div class="d-flex align-center gap-1 text-super-xs">
-                <span class="text-disabled truncate" style="max-inline-size: 180px;">
-                  {{ item.product?.active_ingredient || item.product?.presentation || (isRestaurant && item.product?.unit_of_measure ? item.product.unit_of_measure : "Sin Especificación") }}
+              <div class="d-flex align-center gap-1 flex-wrap product-meta-line mt-0-5">
+                <span class="text-xs text-medium-emphasis truncate" style="max-inline-size: 165px;">
+                  {{ item.product?.active_ingredient || item.product?.presentation || (isRestaurant && item.product?.unit_of_measure ? item.product.unit_of_measure : "Sin especificación") }}
                 </span>
-                <span class="text-disabled mx-1">|</span>
-                <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 140px;">
+                <span class="lab-badge truncate" style="max-inline-size: 145px;">
                   {{ item.product?.laboratory?.name || labels.noLabFallback }}
                 </span>
               </div>
@@ -325,31 +336,45 @@ const isColdChainProduct = (item) =>
         </template>
 
         <template #item.lot_number="{ item }">
-          <span class="text-xs font-weight-bold text-high-emphasis">
+          <span class="id-mono text-medium-emphasis">
             {{ item.lot_number || "—" }}
           </span>
         </template>
 
         <template #item.location="{ item }">
-          <span v-if="item.location" class="text-xs text-primary font-weight-medium d-inline-flex align-center gap-1">
-            <VIcon icon="tabler-map-pin" size="13" />
+          <span v-if="item.location" class="location-pill d-inline-flex align-center gap-1">
+            <VIcon icon="tabler-map-pin" size="11" class="location-pill__icon" />
             {{ item.location }}
           </span>
-          <span v-else class="text-xs text-disabled">Sin ubicación</span>
+          <span v-else class="text-xs text-medium-emphasis">Sin ubicación</span>
         </template>
 
         <template #item.expiration_date="{ item }">
+          <span v-if="getExpirationInfo(item.expiration_date).status === 'none'" class="text-xs text-medium-emphasis tabular-cell">—</span>
+          <span v-else-if="getExpirationInfo(item.expiration_date).status === 'no_expiration'" class="text-xs text-medium-emphasis tabular-cell">Sin venc.</span>
           <VChip
-            v-if="getExpirationInfo(item.expiration_date).status !== 'none'"
-            :color="getExpirationInfo(item.expiration_date).color"
+            v-else-if="getExpirationInfo(item.expiration_date).status === 'expired'"
+            color="error"
             size="x-small"
             label
             variant="tonal"
-            class="font-weight-bold"
+            class="font-weight-semibold tabular-cell"
           >
             {{ getExpirationInfo(item.expiration_date).text }}
           </VChip>
-          <span v-else class="text-xs text-disabled">N/A</span>
+          <VChip
+            v-else-if="getExpirationInfo(item.expiration_date).status === 'warning'"
+            color="warning"
+            size="x-small"
+            label
+            variant="tonal"
+            class="font-weight-semibold tabular-cell"
+          >
+            {{ getExpirationInfo(item.expiration_date).text }}
+          </VChip>
+          <span v-else class="text-xs text-medium-emphasis tabular-cell">
+            {{ getExpirationInfo(item.expiration_date).text }}
+          </span>
         </template>
 
         <template #item.status="{ item }">
@@ -358,19 +383,22 @@ const isColdChainProduct = (item) =>
               :color="getLotStatusMeta(item.status, item).color"
               size="x-small"
               label
-              :variant="isPastDueAvailable(item) ? 'flat' : 'tonal'"
-              class="font-weight-bold"
+              variant="tonal"
+              class="font-weight-semibold"
             >
               <VIcon :icon="getLotStatusMeta(item.status, item).icon" size="12" class="me-1" />
               {{ getLotStatusMeta(item.status, item).label }}
+              <VTooltip v-if="isPastDueAvailable(item)" activator="parent" location="top">
+                Fecha de vencimiento superada (marcado como disponible)
+              </VTooltip>
             </VChip>
             <VTooltip v-if="item.status_reason" location="top">
               <template #activator="{ props: tipProps }">
                 <VIcon
                   v-bind="tipProps"
                   icon="tabler-info-circle"
-                  size="15"
-                  :color="getLotStatusMeta(item.status).color"
+                  size="14"
+                  class="text-medium-emphasis"
                 />
               </template>
               <span>{{ item.status_reason }}</span>
@@ -379,19 +407,19 @@ const isColdChainProduct = (item) =>
         </template>
 
         <template #item.quantity="{ item }">
-          <div class="d-flex flex-column align-end">
+          <div class="d-flex flex-column align-end tabular-cell">
             <VChip
               :color="getQuantityColor(item.quantity)"
               label
               size="x-small"
               variant="tonal"
-              class="font-weight-black"
+              class="font-weight-semibold tabular-cell"
             >
               {{ formatLotQuantity(item) }}
             </VChip>
             <span
               v-if="isRestaurant && item.product && formatSecondaryStock(item.product, item.quantity)"
-              class="text-super-xs text-disabled mt-1"
+              class="text-super-xs text-medium-emphasis mt-1 tabular-cell"
             >
               {{ formatSecondaryStock(item.product, item.quantity) }}
             </span>
@@ -399,45 +427,55 @@ const isColdChainProduct = (item) =>
         </template>
 
         <template #item.actions="{ item }">
-          <div class="d-flex justify-center gap-1">
+          <div class="d-flex justify-end align-center gap-1">
             <IconBtn
-              color="info"
+              v-if="canEdit"
               size="small"
+              class="text-medium-emphasis"
+              @click.stop="emit('adjust-lot', item)"
+            >
+              <VIcon icon="tabler-adjustments-horizontal" size="18" />
+              <VTooltip activator="parent" location="top">Ajustar lotes</VTooltip>
+            </IconBtn>
+            <IconBtn
+              v-else
+              size="small"
+              class="text-medium-emphasis"
               @click.stop="emit('view-history', item)"
             >
               <VIcon icon="tabler-history" size="18" />
               <VTooltip activator="parent" location="top">Historial sanitario</VTooltip>
             </IconBtn>
-            <template v-if="canEdit">
-              <VMenu v-if="isPastDueAvailable(item)" location="bottom end">
-                <template #activator="{ props: menuProps }">
-                  <IconBtn v-bind="menuProps" color="error" size="small" @click.stop>
-                    <VIcon icon="tabler-alert-octagon" size="18" />
-                    <VTooltip activator="parent" location="top">Resolver lote vencido</VTooltip>
-                  </IconBtn>
-                </template>
-                <VList density="compact">
+
+            <VMenu location="bottom end">
+              <template #activator="{ props: menuProps }">
+                <IconBtn v-bind="menuProps" size="small" class="text-medium-emphasis" @click.stop>
+                  <VIcon icon="tabler-dots-vertical" size="17" />
+                </IconBtn>
+              </template>
+              <VList density="compact" min-width="200">
+                <VListItem
+                  prepend-icon="tabler-history"
+                  title="Historial sanitario"
+                  @click="emit('view-history', item)"
+                />
+                <template v-if="canEdit && isPastDueAvailable(item)">
+                  <VDivider class="my-1" />
                   <VListItem
                     prepend-icon="tabler-calendar-off"
-                    title="Marcar como Vencido"
+                    title="Marcar como vencido"
+                    base-color="error"
                     @click="handleQuickStatus(item, 'expired')"
                   />
                   <VListItem
                     prepend-icon="tabler-alert-triangle"
-                    title="Pasar a Cuarentena"
+                    title="Pasar a cuarentena"
+                    base-color="warning"
                     @click="handleQuickStatus(item, 'quarantine')"
                   />
-                </VList>
-              </VMenu>
-              <IconBtn
-                color="primary"
-                size="small"
-                @click.stop="emit('adjust-lot', item)"
-              >
-                <VIcon icon="tabler-package" size="18" />
-                <VTooltip activator="parent" location="top">Ajustar Lotes</VTooltip>
-              </IconBtn>
-            </template>
+                </template>
+              </VList>
+            </VMenu>
           </div>
         </template>
       </VDataTableServer>
@@ -674,13 +712,88 @@ const isColdChainProduct = (item) =>
 </template>
 
 <style scoped>
+.mt-0-5 {
+  margin-top: 2px !important;
+}
+
 .text-super-xs {
   font-size: 0.65rem !important;
-  line-height: 1;
+  line-height: 1.2;
 }
 
 .text-xs {
   font-size: 0.75rem !important;
+}
+
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.id-link:hover {
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+.product-row-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.product-meta-line {
+  line-height: 1.35;
+}
+
+.lab-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgb(var(--v-theme-primary));
+  background-color: rgba(var(--v-theme-primary), 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.35;
+}
+
+.location-pill {
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  color: rgb(30, 58, 138);
+  background-color: rgba(30, 58, 138, 0.08);
+  border: 1px solid rgba(30, 58, 138, 0.14);
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.location-pill__icon {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.cold-pill {
+  background-color: rgba(var(--v-theme-on-surface), 0.06);
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+:global(.v-theme--dark) .lab-badge {
+  background-color: rgba(var(--v-theme-primary), 0.16);
+}
+
+:global(.v-theme--dark) .location-pill {
+  color: rgb(191, 219, 254);
+  background-color: rgba(147, 197, 253, 0.14);
+  border-color: rgba(147, 197, 253, 0.22);
 }
 
 .gap-1 { gap: 4px !important; }

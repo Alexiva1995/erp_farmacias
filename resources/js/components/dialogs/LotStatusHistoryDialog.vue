@@ -25,10 +25,10 @@ const STATUS_META = {
 
 const getStatusMeta = (status) => {
   if (!status) {
-    return { label: "Inicial", color: "secondary", icon: "tabler-circle-plus" };
+    return { label: "Inicial", color: "default", icon: "tabler-circle-plus", neutral: true };
   }
 
-  return STATUS_META[status] || { label: status, color: "secondary", icon: "tabler-info-circle" };
+  return STATUS_META[status] || { label: status, color: "default", icon: "tabler-info-circle", neutral: true };
 };
 
 const displayLot = computed(() => lotSummary.value || props.lot || {});
@@ -89,14 +89,14 @@ const closeDialog = () => {
     max-width="760"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="rounded-lg">
-      <VCardTitle class="d-flex align-center justify-space-between pt-4 px-5 pb-3 border-b">
+    <VCard class="rounded-lg bg-surface">
+      <VCardTitle class="d-flex align-center justify-space-between px-5 py-3 border-b">
         <div class="d-flex align-center gap-3 min-width-0">
-          <VAvatar color="info" variant="tonal" size="38" rounded>
-            <VIcon icon="tabler-history" size="22" />
+          <VAvatar color="primary" variant="tonal" size="36" rounded="lg">
+            <VIcon icon="tabler-history" size="19" />
           </VAvatar>
           <div class="min-width-0">
-            <div class="text-h6 font-weight-bold text-truncate">
+            <div class="text-subtitle-1 font-weight-semibold text-high-emphasis text-truncate">
               Historial sanitario de lote
             </div>
             <div class="text-caption text-medium-emphasis text-truncate">
@@ -104,8 +104,8 @@ const closeDialog = () => {
             </div>
           </div>
         </div>
-        <IconBtn size="small" @click="closeDialog">
-          <VIcon icon="tabler-x" />
+        <IconBtn size="small" class="text-medium-emphasis" @click="closeDialog">
+          <VIcon icon="tabler-x" size="20" />
         </IconBtn>
       </VCardTitle>
 
@@ -113,38 +113,38 @@ const closeDialog = () => {
         <!-- Cabecera resumen del lote -->
         <VRow dense class="mb-4">
           <VCol cols="12" sm="4">
-            <div class="text-caption text-disabled">N° de Lote</div>
-            <div class="text-body-2 font-weight-bold text-high-emphasis">
+            <div class="text-caption text-medium-emphasis">N.º de lote</div>
+            <div class="text-body-2 font-weight-semibold text-high-emphasis id-mono">
               {{ displayLot.lot_number || "—" }}
             </div>
           </VCol>
           <VCol cols="6" sm="4">
-            <div class="text-caption text-disabled mb-1">Estado actual</div>
+            <div class="text-caption text-medium-emphasis mb-1">Estado actual</div>
             <VChip
-              :color="getStatusMeta(displayLot.status || 'available').color"
+              :color="getStatusMeta(displayLot.status || 'available').neutral ? undefined : getStatusMeta(displayLot.status || 'available').color"
               size="small"
               label
-              variant="tonal"
-              class="font-weight-bold"
+              :variant="getStatusMeta(displayLot.status || 'available').neutral ? 'flat' : 'tonal'"
+              class="font-weight-semibold"
+              :class="{ 'neutral-status-chip': getStatusMeta(displayLot.status || 'available').neutral }"
             >
               <VIcon :icon="getStatusMeta(displayLot.status || 'available').icon" size="14" class="me-1" />
               {{ getStatusMeta(displayLot.status || 'available').label }}
             </VChip>
           </VCol>
           <VCol cols="6" sm="4">
-            <div class="text-caption text-disabled mb-1">Factura origen</div>
+            <div class="text-caption text-medium-emphasis mb-1">Factura origen</div>
             <VChip
               v-if="invoiceBadgeText"
-              color="primary"
               size="small"
               label
-              variant="tonal"
-              class="font-weight-bold"
+              variant="flat"
+              class="neutral-status-chip font-weight-semibold id-mono"
             >
-              <VIcon icon="tabler-file-invoice" size="14" class="me-1" />
+              <VIcon icon="tabler-file-invoice" size="13" class="me-1" />
               {{ invoiceBadgeText }}
             </VChip>
-            <span v-else class="text-caption text-disabled">Sin factura vinculada</span>
+            <span v-else class="text-caption text-medium-emphasis">Sin factura vinculada</span>
           </VCol>
         </VRow>
 
@@ -170,45 +170,47 @@ const closeDialog = () => {
           <VTable density="compact" class="text-no-wrap">
             <thead>
               <tr>
-                <th class="text-uppercase text-caption font-weight-bold">Fecha</th>
-                <th class="text-uppercase text-caption font-weight-bold">Transición</th>
-                <th class="text-uppercase text-caption font-weight-bold text-end">Stock</th>
-                <th class="text-uppercase text-caption font-weight-bold">Usuario</th>
-                <th class="text-uppercase text-caption font-weight-bold">Motivo</th>
+                <th class="text-caption font-weight-semibold text-medium-emphasis">Fecha</th>
+                <th class="text-caption font-weight-semibold text-medium-emphasis">Transición</th>
+                <th class="text-caption font-weight-semibold text-medium-emphasis text-end">Stock</th>
+                <th class="text-caption font-weight-semibold text-medium-emphasis">Usuario</th>
+                <th class="text-caption font-weight-semibold text-medium-emphasis">Motivo</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="entry in logs" :key="entry.id">
-                <td class="text-caption text-medium-emphasis">
+                <td class="text-caption text-medium-emphasis tabular-cell">
                   {{ entry.created_at || "—" }}
                 </td>
                 <td>
                   <div class="d-flex align-center gap-1 py-1">
                     <VChip
-                      :color="getStatusMeta(entry.old_status).color"
+                      :color="getStatusMeta(entry.old_status).neutral ? undefined : getStatusMeta(entry.old_status).color"
                       size="x-small"
                       label
-                      variant="tonal"
-                      class="font-weight-bold"
+                      :variant="getStatusMeta(entry.old_status).neutral ? 'flat' : 'tonal'"
+                      class="font-weight-semibold"
+                      :class="{ 'neutral-status-chip': getStatusMeta(entry.old_status).neutral }"
                     >
                       {{ getStatusMeta(entry.old_status).label }}
                     </VChip>
-                    <VIcon icon="tabler-arrow-right" size="14" class="text-disabled" />
+                    <VIcon icon="tabler-arrow-right" size="14" class="text-medium-emphasis" />
                     <VChip
-                      :color="getStatusMeta(entry.new_status).color"
+                      :color="getStatusMeta(entry.new_status).neutral ? undefined : getStatusMeta(entry.new_status).color"
                       size="x-small"
                       label
-                      variant="tonal"
-                      class="font-weight-bold"
+                      :variant="getStatusMeta(entry.new_status).neutral ? 'flat' : 'tonal'"
+                      class="font-weight-semibold"
+                      :class="{ 'neutral-status-chip': getStatusMeta(entry.new_status).neutral }"
                     >
                       {{ getStatusMeta(entry.new_status).label }}
                     </VChip>
                   </div>
                 </td>
-                <td class="text-caption font-weight-bold text-end">
+                <td class="text-caption font-weight-semibold text-end tabular-cell">
                   {{ formatQuantity(entry.quantity_snapshot) }}
                 </td>
-                <td class="text-caption">
+                <td class="text-caption text-high-emphasis">
                   {{ entry.user_name || "Sistema" }}
                 </td>
                 <td class="text-caption text-medium-emphasis" style="white-space: normal; min-inline-size: 160px;">
@@ -220,10 +222,11 @@ const closeDialog = () => {
         </div>
       </VCardText>
 
-      <VCardActions class="px-5 pb-4 pt-0 justify-end">
+      <VCardActions class="px-5 py-3 border-t justify-end">
         <VBtn
           variant="outlined"
-          color="secondary"
+          color="default"
+          class="text-medium-emphasis"
           @click="closeDialog"
         >
           Cerrar
@@ -232,3 +235,38 @@ const closeDialog = () => {
     </VCard>
   </VDialog>
 </template>
+
+<style scoped>
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.neutral-status-chip {
+  background-color: rgba(var(--v-theme-on-surface), 0.06);
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.border-b {
+  border-block-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+}
+
+.border-t {
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+}
+
+.gap-1 {
+  gap: 4px !important;
+}
+
+.gap-3 {
+  gap: 12px !important;
+}
+</style>

@@ -55,37 +55,40 @@ const openPhotoPreview = (item) => {
 
 const headers = computed(() => {
   const baseHeaders = [
-    { 
-      title: "ID", 
-      key: "id", 
+    {
+      title: "ID",
+      key: "id",
       sortable: true,
-      cellClass: "font-weight-black text-primary",
+      width: "76px",
+      cellClass: "tabular-cell text-medium-emphasis",
     },
-    { 
-      title: "PRODUCTO", 
-      key: "name", 
+    {
+      title: "Producto",
+      key: "name",
       sortable: true,
-      width: "45%",
+      width: "48%",
     },
-    { 
-      title: "EXP.", 
-      key: "next_expiration", 
+    {
+      title: "Exp.",
+      key: "next_expiration",
       sortable: true,
+      align: "end",
     },
-    { 
-      title: "STOCK", 
-      key: "stock_calculado", 
-      sortable: true, 
-      align: "end" 
+    {
+      title: "Stock",
+      key: "stock_calculado",
+      sortable: true,
+      align: "end",
     },
   ];
 
   if (canEdit.value) {
-    baseHeaders.push({ 
-      title: "Acciones", 
-      key: "actions", 
-      sortable: false, 
-      align: "center" 
+    baseHeaders.push({
+      title: "Acciones",
+      key: "actions",
+      sortable: false,
+      align: "end",
+      width: "92px",
     });
   }
 
@@ -277,29 +280,28 @@ const getMergedLots = (lots) => {
           </AppEmptyState>
         </template>
 
-        <!-- ID sin símbolo # -->
+        <!-- ID monospace neutro -->
         <template #item.id="{ item }">
           <a
             :href="'/inventory/traceability?q=' + item.id"
             target="_blank"
-            class="text-decoration-none font-weight-black text-primary"
+            class="text-decoration-none id-mono text-medium-emphasis id-link"
           >
             {{ item.id }}
           </a>
         </template>
 
-        <!-- Producto con imagen, activo y laboratorio idéntico a ProductTable -->
+        <!-- Producto con paridad visual respecto a ProductTable -->
         <template #item.name="{ item }">
           <div
             class="d-flex align-center gap-x-2"
-            :class="props.density === 'compact' ? 'py-0' : 'py-2'"
+            :class="props.density === 'compact' ? 'py-1' : 'py-2'"
           >
             <VAvatar
               v-if="showProductPhotos"
               :size="props.density === 'compact' ? 28 : 40"
               rounded="sm"
-              color="white"
-              class="flex-shrink-0 border bg-white"
+              class="flex-shrink-0 border bg-surface"
               :class="{ 'cursor-pointer': Boolean(item.photo_url) }"
               @click.stop="openPhotoPreview(item)"
             >
@@ -314,7 +316,7 @@ const getMergedLots = (lots) => {
                     <VIcon
                       icon="tabler-photo-off"
                       size="18"
-                      color="grey"
+                      class="text-medium-emphasis"
                     />
                   </div>
                 </template>
@@ -323,20 +325,20 @@ const getMergedLots = (lots) => {
                 v-else
                 icon="tabler-photo-off"
                 size="18"
-                color="grey"
+                class="text-medium-emphasis"
               />
             </VAvatar>
             <div class="d-flex flex-column min-width-0">
               <div class="d-flex align-center gap-1 flex-wrap">
                 <span
-                  class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
+                  class="product-row-title text-high-emphasis text-truncate"
                   :class="{ 'text-warning': isPsychotropicProduct(item) }"
-                  style="max-inline-size: 320px;"
+                  style="max-inline-size: 360px;"
                   :title="item.name"
                 >
-                  {{ item.name?.toUpperCase() || "—" }}
-                  <span v-if="isPharmacy && (item.iva == 1 || item.iva === true)" class="text-xs text-disabled"> (G)</span>
-                  <span v-if="isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-disabled"> (COL)</span>
+                  {{ item.name || "—" }}
+                  <span v-if="isPharmacy && (item.iva == 1 || item.iva === true)" class="text-xs text-medium-emphasis font-weight-regular"> (G)</span>
+                  <span v-if="isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-medium-emphasis font-weight-regular"> (COL)</span>
                 </span>
                 <VChip
                   v-if="isPsychotropicProduct(item)"
@@ -344,29 +346,27 @@ const getMergedLots = (lots) => {
                   size="x-small"
                   label
                   variant="tonal"
-                  class="font-weight-bold flex-shrink-0"
+                  class="font-weight-semibold flex-shrink-0"
                 >
                   PSI
                 </VChip>
                 <VChip
                   v-if="isColdChainProduct(item)"
-                  color="info"
                   size="x-small"
                   label
-                  variant="tonal"
-                  class="font-weight-bold flex-shrink-0"
+                  variant="flat"
+                  class="cold-pill font-weight-semibold flex-shrink-0"
                 >
-                  <VIcon icon="tabler-snowflake" size="12" class="me-1" />
+                  <VIcon icon="tabler-snowflake" size="11" class="me-1" />
                   Frío
                   <VTooltip activator="parent" location="top">Requiere cadena de frío</VTooltip>
                 </VChip>
               </div>
-              <div class="d-flex align-center gap-1 text-super-xs">
-                <span class="text-disabled truncate" style="max-inline-size: 200px;">
-                  {{ item.active_ingredient || item.presentation || (isRestaurant && item.unit_of_measure ? item.unit_of_measure : 'Sin Especificación') }}
+              <div class="d-flex align-center gap-1 flex-wrap product-meta-line mt-0-5">
+                <span class="text-xs text-medium-emphasis truncate" style="max-inline-size: 220px;">
+                  {{ item.active_ingredient || item.presentation || (isRestaurant && item.unit_of_measure ? item.unit_of_measure : 'Sin especificación') }}
                 </span>
-                <span class="text-disabled mx-1">|</span>
-                <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 150px;">
+                <span class="lab-badge truncate" style="max-inline-size: 180px;">
                   {{ item.laboratory?.name || labels.noLabFallback }}
                 </span>
               </div>
@@ -374,24 +374,38 @@ const getMergedLots = (lots) => {
           </div>
         </template>
 
-        <!-- EXP. con semáforo -->
+        <!-- EXP. con disciplina semántica (fechas normales en texto neutro tabular) -->
         <template #item.next_expiration="{ item }">
+          <span v-if="getExpirationInfo(item).status === 'none'" class="text-xs text-medium-emphasis tabular-cell">—</span>
+          <span v-else-if="getExpirationInfo(item).status === 'no_expiration'" class="text-xs text-medium-emphasis tabular-cell">Sin venc.</span>
           <VChip
-            v-if="getExpirationInfo(item).status !== 'none'"
-            :color="getExpirationInfo(item).color"
+            v-else-if="getExpirationInfo(item).status === 'expired'"
+            color="error"
             size="x-small"
             label
             variant="tonal"
-            class="font-weight-bold"
+            class="font-weight-semibold tabular-cell"
+          >
+            Vencido
+          </VChip>
+          <VChip
+            v-else-if="getExpirationInfo(item).status === 'warning'"
+            color="warning"
+            size="x-small"
+            label
+            variant="tonal"
+            class="font-weight-semibold tabular-cell"
           >
             {{ getExpirationInfo(item).text }}
           </VChip>
-          <span v-else class="text-xs text-disabled">N/A</span>
+          <span v-else class="text-xs text-medium-emphasis tabular-cell">
+            {{ getExpirationInfo(item).text }}
+          </span>
         </template>
 
-        <!-- STOCK con chip y desglose flotante al pasar el cursor -->
+        <!-- STOCK con chip tonal suave y desglose flotante -->
         <template #item.stock_calculado="{ item }">
-          <div class="text-end">
+          <div class="text-end tabular-cell">
             <VMenu
               v-if="item.lots && item.lots.length > 0 && showLots"
               open-on-hover
@@ -399,54 +413,56 @@ const getMergedLots = (lots) => {
               offset="8px"
             >
               <template #activator="{ props: menuProps }">
-                  <VChip
-                    v-bind="menuProps"
-                    :color="getStockColor(item)"
-                    label
-                    size="x-small"
-                    variant="tonal"
-                    class="font-weight-black cursor-pointer hover-chip"
-                  >
-                    {{ formatStock(item) }}
-                    <VIcon
-                      v-if="getBlockedLotsCount(item) > 0"
-                      icon="tabler-alert-triangle"
-                      size="12"
-                      color="warning"
-                      class="ms-1"
-                    />
-                    <VIcon v-else icon="tabler-info-circle" size="12" class="ms-1" />
-                  </VChip>
+                <VChip
+                  v-bind="menuProps"
+                  :color="getStockColor(item)"
+                  label
+                  size="x-small"
+                  variant="tonal"
+                  class="font-weight-semibold cursor-pointer hover-chip tabular-cell"
+                >
+                  {{ formatStock(item) }}
+                  <VIcon
+                    v-if="getBlockedLotsCount(item) > 0"
+                    icon="tabler-alert-triangle"
+                    size="12"
+                    color="warning"
+                    class="ms-1"
+                  />
+                  <VIcon v-else icon="tabler-info-circle" size="12" class="ms-1 opacity-75" />
+                </VChip>
               </template>
-              <VCard min-width="280" class="rounded-xl border shadow-lg pa-3">
-                <div class="text-xs font-weight-black text-primary uppercase letter-spacing-1 mb-2 d-flex align-center gap-1">
-                  <VIcon icon="tabler-clipboard-list" size="14" />
-                  Desglose de Lotes
+              <VCard min-width="290" class="rounded-lg border bg-surface pa-3">
+                <div class="text-caption font-weight-semibold text-high-emphasis mb-2 d-flex align-center gap-1">
+                  <VIcon icon="tabler-clipboard-list" size="14" class="text-medium-emphasis" />
+                  Desglose de lotes
                 </div>
                 <VDivider class="mb-2" />
-                <div style="max-height: 180px; overflow-y: auto;">
-                  <div 
-                    v-for="lot in getMergedLots(item.lots)" 
+                <div style="max-height: 190px; overflow-y: auto;">
+                  <div
+                    v-for="lot in getMergedLots(item.lots)"
                     :key="`${lot.lot_number}_${lot.expiration_date}_${lot.location || ''}_${lot.status || 'available'}`"
-                    class="d-flex align-center justify-space-between py-1 border-bottom-light"
+                    class="d-flex align-center justify-space-between py-1-5 gap-3 border-bottom-light"
                   >
-                    <div class="d-flex flex-column text-left">
+                    <div class="d-flex flex-column text-left min-width-0">
                       <div class="d-flex align-center gap-1">
-                        <span class="text-xs font-weight-bold text-high-emphasis">Lote: {{ lot.lot_number }}</span>
+                        <span class="text-xs font-weight-semibold text-high-emphasis id-mono">{{ lot.lot_number || '—' }}</span>
                         <VChip
                           v-if="lot.status && lot.status !== 'available'"
                           :color="getLotStatusMeta(lot.status).color"
                           size="x-small"
                           label
                           variant="tonal"
-                          class="font-weight-bold"
+                          class="font-weight-semibold"
                         >
                           {{ getLotStatusMeta(lot.status).label }}
                         </VChip>
                       </div>
-                      <span class="text-super-xs text-disabled">Exp: {{ lot.expiration_date ? formatDateSimple(lot.expiration_date) : "Sin venc." }}</span>
-                      <span v-if="lot.location" class="text-super-xs text-primary font-weight-medium d-flex align-center gap-1 mt-1">
-                        <VIcon icon="tabler-map-pin" size="11" />
+                      <span class="text-super-xs text-medium-emphasis tabular-cell mt-0-5">
+                        Exp: {{ lot.expiration_date ? formatDateSimple(lot.expiration_date) : "Sin venc." }}
+                      </span>
+                      <span v-if="lot.location" class="location-pill d-inline-flex align-center gap-1 mt-1 align-self-start">
+                        <VIcon icon="tabler-map-pin" size="10" class="location-pill__icon" />
                         {{ lot.location }}
                       </span>
                       <span v-if="lot.status_reason" class="text-super-xs text-warning mt-1">
@@ -456,9 +472,10 @@ const getMergedLots = (lots) => {
                     <VChip
                       size="x-small"
                       label
-                      :color="lot.status && lot.status !== 'available' ? getLotStatusMeta(lot.status).color : 'secondary'"
-                      variant="flat"
-                      class="font-weight-black"
+                      :color="lot.status && lot.status !== 'available' ? getLotStatusMeta(lot.status).color : undefined"
+                      :variant="lot.status && lot.status !== 'available' ? 'tonal' : 'flat'"
+                      class="font-weight-semibold tabular-cell flex-shrink-0"
+                      :class="{ 'neutral-qty-chip': !lot.status || lot.status === 'available' }"
                     >
                       {{ formatLotDetailQuantity(item, lot.quantity) }}
                     </VChip>
@@ -472,29 +489,44 @@ const getMergedLots = (lots) => {
               label
               size="x-small"
               variant="tonal"
-              class="font-weight-black"
+              class="font-weight-semibold tabular-cell"
             >
               {{ formatStock(item) }}
             </VChip>
-            <div v-if="formatSecondaryStock(item)" class="text-super-xs text-disabled mt-1">
+            <div v-if="formatSecondaryStock(item)" class="text-super-xs text-medium-emphasis mt-1 tabular-cell">
               {{ formatSecondaryStock(item) }}
             </div>
           </div>
         </template>
 
-        <!-- Acciones con IconBtn limpio sin fondo -->
+        <!-- Acciones con ícono neutro + menú contextual -->
         <template #item.actions="{ item }">
-          <div v-if="canEdit" class="d-flex justify-center gap-1">
+          <div v-if="canEdit" class="d-flex justify-end align-center gap-1">
             <IconBtn
-              color="primary"
               size="small"
+              class="text-medium-emphasis"
               @click.stop="emit('adjust-lots', item)"
             >
-              <VIcon icon="tabler-package" size="18" />
+              <VIcon icon="tabler-adjustments-horizontal" size="18" />
               <VTooltip activator="parent" location="top">
-                {{ Number(item.stock_calculado || 0) === 0 ? "Crear Lote" : "Ajustar Lotes" }}
+                {{ Number(item.stock_calculado || 0) === 0 ? "Crear lote" : "Ajustar lotes" }}
               </VTooltip>
             </IconBtn>
+            <VMenu location="bottom end">
+              <template #activator="{ props: menuProps }">
+                <IconBtn v-bind="menuProps" size="small" class="text-medium-emphasis" @click.stop>
+                  <VIcon icon="tabler-dots-vertical" size="17" />
+                </IconBtn>
+              </template>
+              <VList density="compact" min-width="170">
+                <VListItem
+                  prepend-icon="tabler-route"
+                  title="Ver trazabilidad"
+                  :href="'/inventory/traceability?q=' + item.id"
+                  target="_blank"
+                />
+              </VList>
+            </VMenu>
           </div>
         </template>
       </VDataTableServer>
@@ -544,13 +576,12 @@ const getMergedLots = (lots) => {
               <a
                 :href="'/inventory/traceability?q=' + item.id"
                 target="_blank"
-                class="text-xs font-weight-black text-primary text-decoration-none"
+                class="id-mono text-medium-emphasis text-decoration-none"
                 @click.stop
               >
-                #{{ item.id }}
+                {{ item.id }}
               </a>
-              <span class="text-disabled">|</span>
-              <span class="text-xs font-weight-black text-primary uppercase truncate" style="max-inline-size: 150px;">
+              <span class="lab-badge truncate" style="max-inline-size: 160px;">
                 {{ item.laboratory?.name || labels.noLabFallback }}
               </span>
             </div>
@@ -765,17 +796,101 @@ const getMergedLots = (lots) => {
   border-bottom: none;
 }
 
+.mt-0-5 {
+  margin-top: 2px !important;
+}
+
+.py-1-5 {
+  padding-block: 6px !important;
+}
+
 .text-super-xs {
   font-size: 0.65rem !important;
-  line-height: 1;
+  line-height: 1.2;
 }
 
 .text-xs {
   font-size: 0.75rem !important;
 }
 
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.id-link:hover {
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+.product-row-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.product-meta-line {
+  line-height: 1.35;
+}
+
+.lab-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgb(var(--v-theme-primary));
+  background-color: rgba(var(--v-theme-primary), 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.35;
+}
+
+.location-pill {
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  color: rgb(30, 58, 138);
+  background-color: rgba(30, 58, 138, 0.08);
+  border: 1px solid rgba(30, 58, 138, 0.14);
+  padding: 0 5px;
+  border-radius: 4px;
+  line-height: 1.4;
+}
+
+.location-pill__icon {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.cold-pill {
+  background-color: rgba(var(--v-theme-on-surface), 0.06);
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.neutral-qty-chip {
+  background-color: rgba(var(--v-theme-on-surface), 0.08);
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+}
+
+:global(.v-theme--dark) .lab-badge {
+  background-color: rgba(var(--v-theme-primary), 0.16);
+}
+
+:global(.v-theme--dark) .location-pill {
+  color: rgb(191, 219, 254);
+  background-color: rgba(147, 197, 253, 0.14);
+  border-color: rgba(147, 197, 253, 0.22);
+}
+
 .gap-1 { gap: 4px !important; }
 .gap-2 { gap: 8px !important; }
+.gap-3 { gap: 12px !important; }
 
 :deep(.v-data-table th) {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;

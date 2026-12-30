@@ -69,20 +69,18 @@ Densidad (`compact` / `comfortable`) guardada en `localStorage` (`product_lots_t
 
 ## 4. Botones, Acciones y Modales (exhaustivo)
 ### Botones de cabecera (`ProductsLotsFilters.vue`)
-- **Toggle de Vista (`Agrupada` ↔ `FEFO`):** reinicia página a 1 y cambia orden por defecto (`name asc` vs `expiration_date asc`).
-- **Toggle Densidad:** `compact` ↔ `comfortable`.
-- **Limpiar Lotes en Cero** (`canDelete || isAdmin`): abre diálogo de confirmación inline → `DELETE /product-lots/clean-zero-quantity`. Elimina **únicamente** lotes con cantidad `0` sin historial auditable en Kardex ni ventas. **Irreversible**.
-- **Exportar** (`canExport`): `GET /product-lots/export` en Excel (`xlsx`/`csv`) o PDF respetando filtros activos.
-- **Añadir Lote** (`canCreate || canEdit`): carga proveedores (`GET /product-lots/available-suppliers`) y abre `ProductLotDialog.vue`.
+- **Selector segmentado de vista (`Por producto` | `Por lote`):** reinicia página a 1 y cambia orden por defecto (`name asc` vs `expiration_date asc`).
+- **Ordenar / Filtros / Exportar / Limpiar:** botones discretos con barra Quiet UI.
+- **Menú `⋮` (`Más acciones`):** alterna densidad (`compact` ↔ `comfortable`) y, si `canDelete || isAdmin`, permite ejecutar **Limpiar lotes en cero** (`DELETE /product-lots/clean-zero-quantity`). Elimina **únicamente** lotes con cantidad `0` sin historial auditable en Kardex ni ventas. **Irreversible**.
+- **Nuevo lote** (`canCreate || canEdit`): botón primario sólido que carga proveedores (`GET /product-lots/available-suppliers`) y abre el side-drawer `ProductLotDialog.vue`.
 
 ### Acciones por fila
-- **En Vista Agrupada:** `Ajustar Lotes` / `Crear Lote` (`tabler-package`, `canEdit`):
+- **En Vista Agrupada (`Por producto`):** `Ajustar lotes` / `Crear lote` (`tabler-adjustments-horizontal`, `canEdit`) + menú contextual `⋮` con acceso a trazabilidad.
   - Si `stock_calculado <= 0` y `blocked_stock <= 0`, abre `ProductLotDialog.vue` con el producto preseleccionado.
   - En caso contrario, abre `LotDistributionModal.vue`.
-- **En Vista FEFO:**
-  - `Historial sanitario` (`tabler-history`): abre `LotStatusHistoryDialog.vue`.
-  - `Resolver lote vencido` (`tabler-alert-octagon`, solo si `canEdit` y lote `available` con fecha superada): menú con `Marcar como Vencido` (`expired`) o `Pasar a Cuarentena` (`quarantine`) → `PUT /product-lots/{id}` con `status_reason` automático.
-  - `Ajustar Lotes` (`tabler-package`, `canEdit`): consulta `GET /lots/product/{product_id}` y abre `LotDistributionModal.vue`.
+- **En Vista FEFO (`Por lote`):**
+  - `Ajustar lotes` (`tabler-adjustments-horizontal`, `canEdit`): consulta `GET /lots/product/{product_id}` y abre el side-drawer `LotDistributionModal.vue`.
+  - Menú contextual `⋮`: `Historial sanitario` (`LotStatusHistoryDialog.vue`) y, si `canEdit` y el lote está `available` con fecha superada, acciones rápidas `Marcar como vencido` (`expired`) o `Pasar a cuarentena` (`quarantine`) → `PUT /product-lots/{id}`.
 
 ### Modal: `ProductLotDialog.vue` (Crear Lote)
 - **Campos:**

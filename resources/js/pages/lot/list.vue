@@ -9,6 +9,7 @@ import ProductLotsFlatTable from "@/components/ProductLotsFlatTable.vue";
 import ProductLotCreateDialog from "@/components/dialogs/ProductLotDialog.vue";
 import LotDistributionModal from "@/components/dialogs/LotDistributionModal.vue";
 import LotStatusHistoryDialog from "@/components/dialogs/LotStatusHistoryDialog.vue";
+import AppKpiCard from "@/components/AppKpiCard.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useBrandingStore } from "@/stores/useBrandingStore";
 import { useProductFormatting } from "@/composables/useProductFormatting";
@@ -441,11 +442,11 @@ const kpiCards = computed(() => {
   const cards = [
     {
       key: "active",
-      title: "Lotes Activos",
+      title: "Lotes activos",
       subtitle: "Disponibles y vigentes",
       icon: "tabler-packages",
-      color: "success",
-      value: data.active_lots,
+      accentColor: "",
+      value: data.active_lots ?? "—",
       isActive: statusFilter.value === "active",
       apply: () => {
         statusFilter.value = "active";
@@ -454,11 +455,11 @@ const kpiCards = computed(() => {
     },
     {
       key: "expiring",
-      title: "Por Vencer",
+      title: "Por vencer",
       subtitle: `≤ 30 días: ${data.expiring_30 ?? "—"}`,
       icon: "tabler-calendar-time",
-      color: "warning",
-      value: data.expiring_soon,
+      accentColor: Number(data.expiring_soon ?? 0) > 0 ? "warning" : "",
+      value: data.expiring_soon ?? "—",
       isActive: startDate.value === expiringRange().start && endDate.value === expiringRange().end,
       apply: () => {
         const range = expiringRange();
@@ -470,11 +471,11 @@ const kpiCards = computed(() => {
     },
     {
       key: "expired",
-      title: "Vencidos con Stock",
+      title: "Vencidos con stock",
       subtitle: "Requieren acción",
       icon: "tabler-calendar-off",
-      color: "error",
-      value: data.expired_with_stock,
+      accentColor: Number(data.expired_with_stock ?? 0) > 0 ? "error" : "",
+      value: data.expired_with_stock ?? "—",
       isActive: statusFilter.value === "expired_date",
       apply: () => {
         viewMode.value = "fefo";
@@ -485,10 +486,10 @@ const kpiCards = computed(() => {
     {
       key: "blocked",
       title: "Bloqueados",
-      subtitle: "Cuarentena / Retirados",
+      subtitle: "Cuarentena o retirados",
       icon: "tabler-alert-triangle",
-      color: "warning",
-      value: data.blocked_lots,
+      accentColor: Number(data.blocked_lots ?? 0) > 0 ? "warning" : "",
+      value: data.blocked_lots ?? "—",
       isActive: statusFilter.value === "blocked",
       apply: () => {
         viewMode.value = "fefo";
@@ -501,11 +502,11 @@ const kpiCards = computed(() => {
   if (shouldShowLocation.value) {
     cards.push({
       key: "without_location",
-      title: "Sin Ubicación",
+      title: "Sin ubicación",
       subtitle: "Lotes con stock",
       icon: "tabler-map-pin-off",
-      color: "info",
-      value: data.without_location,
+      accentColor: "",
+      value: data.without_location ?? "—",
       isActive: selectedLocation.value === "without_location",
       apply: () => {
         viewMode.value = "fefo";
@@ -743,46 +744,27 @@ const handleExport = async (format = "xlsx") => {
 
 <template>
   <div>
-    <!-- Cintillo de KPIs clicables -->
-    <VRow class="mb-2">
+    <!-- Cintillo de KPIs clicables unificado con Productos -->
+    <VRow dense class="mb-3">
       <VCol
         v-for="card in kpiCards"
         :key="card.key"
-        cols="12"
-        sm="6"
+        cols="6"
+        sm="4"
         md
       >
-        <VSkeletonLoader
-          v-if="kpisLoading && !kpis"
-          type="list-item-two-line"
-          class="border rounded-lg"
-        />
-        <VCard
-          v-else
-          class="kpi-card rounded-lg cursor-pointer"
-          :variant="card.isActive ? 'tonal' : 'outlined'"
-          :color="card.isActive ? card.color : undefined"
+        <AppKpiCard
+          :label="card.title"
+          :value="card.value"
+          :subtitle="card.subtitle"
+          :icon="card.icon"
+          :accent-color="card.accentColor"
+          :loading="kpisLoading && !kpis"
+          :active="card.isActive"
+          clickable
+          compact
           @click="handleKpiClick(card)"
-        >
-          <VCardText class="d-flex align-center gap-3 pa-3">
-            <VAvatar
-              :color="card.color"
-              variant="tonal"
-              rounded
-              size="40"
-            >
-              <VIcon
-                :icon="card.icon"
-                size="22"
-              />
-            </VAvatar>
-            <div class="d-flex flex-column min-width-0">
-              <span class="text-h6 font-weight-black">{{ card.value ?? "—" }}</span>
-              <span class="text-caption font-weight-bold text-truncate">{{ card.title }}</span>
-              <span class="text-super-xs text-disabled text-truncate">{{ card.subtitle }}</span>
-            </div>
-          </VCardText>
-        </VCard>
+        />
       </VCol>
     </VRow>
 
@@ -864,20 +846,25 @@ const handleExport = async (format = "xlsx") => {
       max-width="460"
       persistent
     >
-      <VCard class="rounded-lg">
-        <VCardTitle class="d-flex align-center gap-2 pt-5 px-5">
-          <VAvatar color="error" variant="tonal" size="36" rounded>
-            <VIcon icon="tabler-trash-x" size="20" />
-          </VAvatar>
-          <span class="text-h6 font-weight-bold">Limpiar lotes en cero</span>
+      <VCard class="rounded-lg bg-surface">
+        <VCardTitle class="d-flex align-center justify-space-between px-5 py-3 border-b">
+          <div class="d-flex align-center gap-2">
+            <VAvatar color="error" variant="tonal" size="34" rounded="lg">
+              <VIcon icon="tabler-trash-x" size="18" />
+            </VAvatar>
+            <span class="text-subtitle-1 font-weight-semibold text-high-emphasis">Limpiar lotes en cero</span>
+          </div>
+          <IconBtn size="small" :disabled="cleanZeroLoading" @click="isCleanZeroDialogVisible = false">
+            <VIcon icon="tabler-x" size="18" />
+          </IconBtn>
         </VCardTitle>
-        <VCardText class="px-5 pt-2 pb-4 text-body-2 text-medium-emphasis">
+        <VCardText class="px-5 py-4 text-body-2 text-medium-emphasis">
           Se eliminarán únicamente los lotes con cantidad <strong>0</strong> que no tengan historial auditable en Kardex ni ventas asociadas. Esta acción no se puede deshacer.
         </VCardText>
-        <VCardActions class="px-5 pb-5 pt-0 justify-end gap-2">
+        <VCardActions class="px-5 py-3 border-t justify-end gap-2">
           <VBtn
-            variant="outlined"
-            color="secondary"
+            variant="text"
+            color="default"
             :disabled="cleanZeroLoading"
             @click="isCleanZeroDialogVisible = false"
           >
@@ -890,7 +877,7 @@ const handleExport = async (format = "xlsx") => {
             :disabled="cleanZeroLoading"
             @click="confirmCleanZeroQuantity"
           >
-            Eliminar
+            Eliminar lotes en cero
           </VBtn>
         </VCardActions>
       </VCard>
@@ -928,17 +915,8 @@ const handleExport = async (format = "xlsx") => {
 </template>
 
 <style scoped>
-.kpi-card {
-  transition: box-shadow 0.15s ease;
-}
-
-.kpi-card:hover {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-}
-
-.text-super-xs {
-  font-size: 0.65rem !important;
-  line-height: 1.2;
+.gap-2 {
+  gap: 8px !important;
 }
 
 .gap-3 {
