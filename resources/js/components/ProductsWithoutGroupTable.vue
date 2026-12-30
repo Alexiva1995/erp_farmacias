@@ -1,11 +1,11 @@
 <script setup>
-import AppMobilePagination from "@/components/AppMobilePagination.vue";
 import AppEmptyState from "@/components/AppEmptyState.vue";
-import { ref, computed } from "vue";
+import AppMobilePagination from "@/components/AppMobilePagination.vue";
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import { formatDateSimple } from "@/utils/formatters";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import { computed, ref } from "vue";
 
 const props = defineProps({
   products: { type: Array, required: true },
@@ -27,35 +27,45 @@ const currentEditingProduct = ref(null);
 const isSavingProductGroup = ref(false);
 
 const headers = computed(() => [
-  { 
-    title: "ID", 
-    key: "id", 
+  {
+    title: "ID",
+    key: "id",
     sortable: true,
-    cellClass: "font-weight-black text-primary",
-  },
-  { 
-    title: "PRODUCTO", 
-    key: "name", 
-    sortable: true,
-    width: "45%",
-  },
-  { 
-    title: "GRUPO", 
-    key: "group", 
-    sortable: true,
-    width: "30%",
+    width: "1%",
+    cellProps: { class: "col-compact-fit tabular-cell d-none d-sm-table-cell" },
+    headerProps: { class: "col-compact-fit d-none d-sm-table-cell" },
   },
   {
-    title: "STOCK",
+    title: "Producto",
+    key: "name",
+    sortable: true,
+    cellProps: { class: "col-product-fluid" },
+    headerProps: { class: "col-product-fluid" },
+  },
+  {
+    title: "Grupo",
+    key: "group",
+    sortable: true,
+    cellProps: { class: "col-group-fluid" },
+    headerProps: { class: "col-group-fluid" },
+  },
+  {
+    title: "Stock",
     key: "stock_calculado",
     sortable: true,
     align: "end",
+    width: "1%",
+    cellProps: { class: "col-compact-fit tabular-cell" },
+    headerProps: { class: "col-compact-fit" },
   },
-  { 
-    title: "Accion", 
-    key: "actions", 
-    sortable: false, 
-    align: "center" 
+  {
+    title: "Acciones",
+    key: "actions",
+    sortable: false,
+    align: "end",
+    width: "1%",
+    cellProps: { class: "col-compact-fit" },
+    headerProps: { class: "col-compact-fit" },
   },
 ]);
 
@@ -113,17 +123,17 @@ const handleGroupSearch = (search) => {
 
 const handleCreateGroupOnEnter = async () => {
   if (!searchInput.value || !searchInput.value.trim()) return;
-  
+
   const groupName = searchInput.value.trim();
   const exists = props.groups.some(
     (group) => group.name.toLowerCase() === groupName.toLowerCase()
   );
-  
+
   if (exists) {
     toast.error("Ya existe un grupo con ese nombre");
     return;
   }
-  
+
   try {
     const newGroup = await createGroup(groupName);
     editingValue.value = newGroup.id;
@@ -133,24 +143,6 @@ const handleCreateGroupOnEnter = async () => {
   } catch (err) {
     console.error(err);
   }
-};
-
-const nextExpirationDate = (product) => {
-  if (!product.lots || !Array.isArray(product.lots) || product.lots.length === 0) return "N/A";
-  
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  
-  const validLots = product.lots.filter((lot) => {
-    if (!lot.expiration_date) return false;
-    const expirationDate = new Date(lot.expiration_date);
-    return !isNaN(expirationDate.getTime()) && expirationDate >= today;
-  });
-  
-  if (validLots.length === 0) return product.ultima_fecha_vencimiento ? formatDateSimple(product.ultima_fecha_vencimiento) : "N/A";
-  
-  validLots.sort((a, b) => new Date(a.expiration_date) - new Date(b.expiration_date));
-  return formatDateSimple(validLots[0].expiration_date);
 };
 
 const formatStock = (item) => {
@@ -164,9 +156,9 @@ const getMergedLots = (lots) => {
   const map = new Map();
   for (const lot of lots) {
     if (!lot) continue;
-    const lotNum = String(lot.lot_number || '').trim();
-    const expDate = String(lot.expiration_date || '').split('T')[0].trim();
-    const loc = String(lot.location || '').trim();
+    const lotNum = String(lot.lot_number || "").trim();
+    const expDate = String(lot.expiration_date || "").split("T")[0].trim();
+    const loc = String(lot.location || "").trim();
     const key = `${lotNum}|${expDate}|${loc}`;
 
     if (map.has(key)) {
@@ -190,8 +182,8 @@ const getMergedLots = (lots) => {
 </script>
 
 <template>
-  <VCard class="rounded-lg border shadow-sm overflow-hidden bg-surface">
-    <!-- Desktop Table -->
+  <VCard class="rounded-lg border overflow-hidden bg-surface" elevation="0">
+    <!-- Tabla de escritorio -->
     <div class="d-none d-sm-block">
       <VDataTableServer
         :headers="headers"
@@ -200,60 +192,62 @@ const getMergedLots = (lots) => {
         :items-per-page="props.itemsPerPage"
         :page="props.page"
         :loading="props.loading"
-        class="text-no-wrap"
+        class="products-without-group-table"
         density="compact"
         item-value="id"
         @update:options="(opts) => emit('update:options', opts)"
       >
         <template #no-data>
           <AppEmptyState
-            title="¡Todo Organizado!"
+            title="Todo organizado"
             message="No se encontraron productos pendientes de asignación de grupo."
             icon="tabler-packages"
           />
         </template>
 
-        <!-- ID sin símbolo # -->
+        <!-- ID en monospace gris neutro -->
         <template #item.id="{ item }">
           <a
             :href="'/inventory/traceability?q=' + item.id"
             target="_blank"
-            class="text-decoration-none font-weight-black text-primary"
+            class="id-mono id-link text-decoration-none text-medium-emphasis"
           >
             {{ item.id }}
           </a>
         </template>
 
-        <!-- Producto con activo y laboratorio idéntico a ProductTable -->
+        <!-- Producto: máx. 2 líneas con paridad visual respecto a ProductTable -->
         <template #item.name="{ item }">
-          <div class="d-flex align-center gap-x-3 py-2">
-            <div class="d-flex flex-column min-width-0">
+          <div class="d-flex flex-column min-width-0 py-1">
+            <span
+              class="product-row-title text-high-emphasis text-truncate"
+              :class="{
+                'text-warning': item.psychotropic == 1 || item.psychotropic === true,
+              }"
+              :title="item.name"
+            >
+              {{ item.name || "—" }}
+              <span v-if="item.iva == 1 || item.iva === true" class="text-caption text-medium-emphasis font-weight-regular"> (G)</span>
+              <span v-if="item.is_colombian_origin == 1 || item.is_colombian_origin === true" class="text-caption text-medium-emphasis font-weight-regular"> (COL)</span>
+            </span>
+            <div class="d-flex align-center flex-wrap gap-1.5 product-meta-line min-width-0 mt-0-5">
               <span
-                class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate"
-                :class="{ 
-                  'text-warning': item.psychotropic == 1 || item.psychotropic === true
-                }"
-                style="max-inline-size: 320px;"
-                :title="item.name"
+                class="text-caption text-medium-emphasis text-truncate"
+                style="max-inline-size: 200px;"
               >
-                {{ item.name?.toUpperCase() || "—" }}
-                <span v-if="item.iva == 1 || item.iva === true" class="text-xs text-disabled"> (G)</span>
-                <span v-if="item.is_colombian_origin == 1 || item.is_colombian_origin === true" class="text-xs text-disabled"> (COL)</span>
+                {{ item.active_ingredient || item.presentation || "Sin especificación" }}
               </span>
-              <div class="d-flex align-center gap-1 text-super-xs">
-                <span class="text-disabled truncate" style="max-inline-size: 200px;">
-                  {{ item.active_ingredient || item.presentation || 'Sin Especificación' }}
-                </span>
-                <span class="text-disabled mx-1">|</span>
-                <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 150px;">
-                  {{ item.laboratory?.name || 'S/L' }}
-                </span>
-              </div>
+              <span
+                class="lab-badge text-truncate"
+                style="max-inline-size: 160px;"
+              >
+                {{ item.laboratory?.name || "S/L" }}
+              </span>
             </div>
           </div>
         </template>
 
-        <!-- Columna GRUPO con edición inline interactiva -->
+        <!-- Columna Grupo con edición inline interactiva -->
         <template #item.group="{ item }">
           <template v-if="editingProductId === item.id">
             <div class="d-flex align-center gap-1">
@@ -265,8 +259,8 @@ const getMergedLots = (lots) => {
                 variant="outlined"
                 density="compact"
                 hide-details
-                style="max-inline-size: 260px; min-inline-size: 180px;"
-                placeholder="Buscar o crear..."
+                class="group-inline-select"
+                placeholder="Buscar o crear grupo..."
                 clearable
                 autofocus
                 :loading="isSavingProductGroup"
@@ -284,48 +278,57 @@ const getMergedLots = (lots) => {
                     : 'No hay grupos disponibles.'
                 "
               />
-              <IconBtn
+              <VBtn
+                icon
+                variant="tonal"
                 color="success"
-                size="small"
+                size="x-small"
                 :loading="isSavingProductGroup"
                 @click="saveInlineEdit(item)"
               >
-                <VIcon icon="tabler-check" size="18" />
+                <VIcon icon="tabler-check" size="16" />
                 <VTooltip activator="parent">Guardar</VTooltip>
-              </IconBtn>
-              <IconBtn
-                color="secondary"
-                size="small"
+              </VBtn>
+              <VBtn
+                icon
+                variant="text"
+                color="default"
+                size="x-small"
+                class="text-medium-emphasis"
                 :disabled="isSavingProductGroup"
                 @click="cancelEdit"
               >
-                <VIcon icon="tabler-x" size="18" />
+                <VIcon icon="tabler-x" size="16" />
                 <VTooltip activator="parent">Cancelar</VTooltip>
-              </IconBtn>
+              </VBtn>
             </div>
           </template>
           <template v-else>
             <VChip
               v-if="item.group?.name"
               size="small"
-              color="primary"
               variant="tonal"
-              class="font-weight-bold cursor-pointer"
+              color="primary"
+              class="font-weight-medium cursor-pointer"
               @click="startEdit(item)"
             >
               {{ item.group.name }}
             </VChip>
-            <span 
-              v-else 
-              class="text-xs text-disabled font-weight-medium cursor-pointer text-decoration-underline"
+            <VBtn
+              v-else
+              size="x-small"
+              variant="outlined"
+              color="default"
+              prepend-icon="tabler-plus"
+              class="text-none font-weight-medium assign-group-btn"
               @click="startEdit(item)"
             >
-              Sin Grupo (Asignar)
-            </span>
+              Asignar grupo
+            </VBtn>
           </template>
         </template>
 
-        <!-- STOCK con chip tonal y menú flotante -->
+        <!-- Stock con chip tonal semántico y tabular-nums -->
         <template #item.stock_calculado="{ item }">
           <div class="text-end">
             <VMenu
@@ -341,30 +344,35 @@ const getMergedLots = (lots) => {
                   label
                   size="x-small"
                   variant="tonal"
-                  class="font-weight-black cursor-pointer hover-chip"
+                  class="font-weight-semibold tabular-cell cursor-pointer hover-chip"
                 >
                   {{ formatStock(item) }}
                   <VIcon icon="tabler-info-circle" size="12" class="ms-1" />
                 </VChip>
               </template>
-              <VCard min-width="280" class="rounded-xl border shadow-lg pa-3">
-                <div class="text-xs font-weight-black text-primary uppercase letter-spacing-1 mb-2 d-flex align-center gap-1">
-                  <VIcon icon="tabler-clipboard-list" size="14" />
-                  Desglose de Lotes
+              <VCard min-width="280" class="rounded-lg border pa-3 bg-surface" elevation="2">
+                <div class="text-caption font-weight-semibold text-high-emphasis mb-2 d-flex align-center gap-1">
+                  <VIcon icon="tabler-clipboard-list" size="14" class="text-medium-emphasis" />
+                  Desglose de lotes
                 </div>
                 <VDivider class="mb-2" />
                 <div style="max-height: 180px; overflow-y: auto;">
-                  <div 
-                    v-for="lot in getMergedLots(item.lots)" 
+                  <div
+                    v-for="lot in getMergedLots(item.lots)"
                     :key="`${lot.lot_number}_${lot.expiration_date}`"
-                    class="d-flex align-center justify-space-between py-1 border-bottom-light"
+                    class="d-flex align-center justify-space-between py-1 border-bottom-light gap-3"
                   >
                     <div class="d-flex flex-column text-left">
-                      <span class="text-xs font-weight-bold text-high-emphasis">Lote: {{ lot.lot_number }}</span>
-                      <span class="text-super-xs text-disabled">Exp: {{ formatDateSimple(lot.expiration_date) }}</span>
+                      <span class="text-caption font-weight-semibold text-high-emphasis">Lote: {{ lot.lot_number }}</span>
+                      <span class="text-super-xs text-medium-emphasis tabular-cell">Exp: {{ formatDateSimple(lot.expiration_date) }}</span>
                     </div>
-                    <VChip size="x-small" label color="secondary" variant="flat" class="font-weight-black">
-                      {{ lot.quantity }}
+                    <VChip
+                      size="x-small"
+                      label
+                      variant="outlined"
+                      class="font-weight-semibold tabular-cell text-high-emphasis"
+                    >
+                      {{ lot.quantity }} uds.
                     </VChip>
                   </div>
                 </div>
@@ -376,38 +384,40 @@ const getMergedLots = (lots) => {
               label
               size="x-small"
               variant="tonal"
-              class="font-weight-black"
+              class="font-weight-semibold tabular-cell"
             >
               {{ formatStock(item) }}
             </VChip>
           </div>
         </template>
 
-        <!-- Columna Accion con IconBtn limpio -->
+        <!-- Columna Acciones con botón neutro -->
         <template #item.actions="{ item }">
-          <div class="d-flex align-center justify-center gap-1">
-            <template v-if="editingProductId !== item.id">
-              <IconBtn
-                color="primary"
-                size="small"
-                @click="startEdit(item)"
-              >
-                <VIcon icon="tabler-edit" size="18" />
-                <VTooltip activator="parent" location="top">Asignar Grupo</VTooltip>
-              </IconBtn>
-            </template>
+          <div class="d-flex align-center justify-end gap-1">
+            <VBtn
+              v-if="editingProductId !== item.id"
+              icon
+              variant="text"
+              color="default"
+              size="small"
+              class="text-medium-emphasis action-icon-btn"
+              @click="startEdit(item)"
+            >
+              <VIcon icon="tabler-edit" size="18" />
+              <VTooltip activator="parent" location="top">Asignar grupo</VTooltip>
+            </VBtn>
           </div>
         </template>
       </VDataTableServer>
     </div>
 
-    <!-- Mobile Cards -->
+    <!-- Tarjetas móviles -->
     <div class="d-block d-sm-none pa-2">
       <VProgressLinear v-if="props.loading" indeterminate color="primary" class="mb-2" />
-      
-      <div v-if="props.products.length === 0 && !props.loading" class="text-center py-8 text-disabled">
+
+      <div v-if="props.products.length === 0 && !props.loading" class="text-center py-8 text-medium-emphasis">
         <AppEmptyState
-          title="¡Todo Organizado!"
+          title="Todo organizado"
           message="No se encontraron productos pendientes de asignación de grupo."
           icon="tabler-packages"
         />
@@ -417,14 +427,14 @@ const getMergedLots = (lots) => {
         <VCard
           v-for="item in props.products"
           :key="item.id"
-          class="product-mobile-card border rounded-lg bg-surface pa-3 shadow-none position-relative"
+          class="border rounded-lg bg-surface pa-3"
+          elevation="0"
         >
-          <div class="d-flex align-center justify-space-between mb-2">
-            <div class="d-flex align-center gap-1 min-width-0">
-              <span class="text-xs font-weight-black text-primary">#{{ item.id }}</span>
-              <span class="text-disabled">|</span>
-              <span class="text-xs font-weight-black text-primary uppercase truncate" style="max-inline-size: 150px;">
-                {{ item.laboratory?.name || 'S/L' }}
+          <div class="d-flex align-center justify-space-between mb-1.5 gap-2">
+            <div class="d-flex align-center gap-1.5 min-width-0">
+              <span class="id-mono text-medium-emphasis">#{{ item.id }}</span>
+              <span class="lab-badge text-truncate" style="max-inline-size: 160px;">
+                {{ item.laboratory?.name || "S/L" }}
               </span>
             </div>
             <VChip
@@ -432,15 +442,18 @@ const getMergedLots = (lots) => {
               label
               size="x-small"
               variant="tonal"
-              class="font-weight-black"
+              class="font-weight-semibold tabular-cell flex-shrink-0"
             >
-              {{ formatStock(item) }} UNDS
+              {{ formatStock(item) }} uds.
             </VChip>
           </div>
 
-          <h4 class="text-xs font-weight-black text-high-emphasis uppercase leading-tight mb-1 text-truncate">
-            {{ item.name }}
-          </h4>
+          <div class="product-row-title text-high-emphasis text-truncate">
+            {{ item.name || "—" }}
+          </div>
+          <div class="text-caption text-medium-emphasis text-truncate mt-0-5">
+            {{ item.active_ingredient || item.presentation || "Sin especificación" }}
+          </div>
 
           <div v-if="editingProductId === item.id" class="mt-3 pt-2 border-t">
             <VAutocomplete
@@ -448,37 +461,57 @@ const getMergedLots = (lots) => {
               :items="props.groups"
               item-title="name"
               item-value="id"
-              label="Asignar Grupo"
+              label="Asignar grupo"
               variant="outlined"
               density="compact"
               hide-details
               class="mb-2"
-              placeholder="Buscar o crear..."
+              placeholder="Buscar o crear grupo..."
               :loading="isSavingProductGroup"
               :disabled="isSavingProductGroup"
               @update:search="handleGroupSearch"
               @keydown.enter.prevent="handleCreateGroupOnEnter"
             />
-            <div class="d-flex gap-2 justify-center">
-              <VBtn size="small" variant="outlined" color="secondary" class="flex-grow-1 font-weight-bold" :disabled="isSavingProductGroup" @click="cancelEdit">Cancelar</VBtn>
-              <VBtn size="small" color="primary" class="flex-grow-1 font-weight-bold" :loading="isSavingProductGroup" @click="saveInlineEdit(item)">Guardar</VBtn>
+            <div class="d-flex gap-2 justify-end">
+              <VBtn
+                size="small"
+                variant="outlined"
+                color="default"
+                class="text-none"
+                :disabled="isSavingProductGroup"
+                @click="cancelEdit"
+              >
+                Cancelar
+              </VBtn>
+              <VBtn
+                size="small"
+                variant="flat"
+                color="primary"
+                class="text-none font-weight-medium"
+                :loading="isSavingProductGroup"
+                @click="saveInlineEdit(item)"
+              >
+                Guardar
+              </VBtn>
             </div>
           </div>
 
-          <div v-else class="d-flex align-center justify-end text-super-xs text-medium-emphasis mt-2 pt-2 border-t">
-            <IconBtn
-              color="primary"
-              size="small"
+          <div v-else class="d-flex align-center justify-end mt-2 pt-2 border-t">
+            <VBtn
+              size="x-small"
+              variant="outlined"
+              color="default"
+              prepend-icon="tabler-plus"
+              class="text-none font-weight-medium assign-group-btn"
               @click="startEdit(item)"
             >
-              <VIcon icon="tabler-edit" size="18" />
-              <VTooltip activator="parent">Asignar Grupo</VTooltip>
-            </IconBtn>
+              Asignar grupo
+            </VBtn>
           </div>
         </VCard>
       </div>
 
-      <!-- Paginación Móvil -->
+      <!-- Paginación móvil -->
       <div class="mt-4">
         <AppMobilePagination
           :page="props.page"
@@ -495,38 +528,130 @@ const getMergedLots = (lots) => {
 <style scoped>
 .hover-chip:hover {
   filter: brightness(0.95);
-  box-shadow: 0 2px 4px rgba(0,0,0,0.08);
 }
 
 .border-bottom-light {
-  border-bottom: 1px solid rgba(var(--v-border-color), 0.08);
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 .border-bottom-light:last-child {
   border-bottom: none;
 }
 
+.mt-0-5 {
+  margin-top: 2px;
+}
+
 .text-super-xs {
-  font-size: 0.65rem !important;
-  line-height: 1;
+  font-size: 0.68rem;
+  line-height: 1.2;
 }
 
-.text-xs {
-  font-size: 0.75rem !important;
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.gap-1 { gap: 4px !important; }
-.gap-2 { gap: 8px !important; }
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
-:deep(.v-data-table th) {
+.id-link:hover {
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+.product-row-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.product-meta-line {
+  line-height: 1.35;
+}
+
+.lab-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgb(var(--v-theme-primary));
+  background-color: rgba(var(--v-theme-primary), 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.35;
+}
+
+:global(.v-theme--dark) .lab-badge {
+  background-color: rgba(var(--v-theme-primary), 0.16);
+}
+
+.assign-group-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+}
+
+.assign-group-btn:hover {
+  background-color: rgba(var(--v-theme-on-surface), 0.05);
+}
+
+.group-inline-select {
+  min-inline-size: 180px;
+  max-inline-size: 280px;
+}
+
+.action-icon-btn:hover {
+  background-color: rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.gap-1 { gap: 4px; }
+.gap-1\.5 { gap: 6px; }
+.gap-2 { gap: 8px; }
+
+:deep(.products-without-group-table) {
+  inline-size: 100%;
+}
+
+:deep(.products-without-group-table .v-table__wrapper) {
+  inline-size: 100%;
+  overflow-x: auto;
+}
+
+:deep(.products-without-group-table table) {
+  inline-size: 100% !important;
+  min-inline-size: 0 !important;
+}
+
+:deep(.products-without-group-table .col-compact-fit) {
+  inline-size: 1%;
+  white-space: nowrap !important;
+}
+
+:deep(.products-without-group-table .col-product-fluid) {
+  inline-size: 56%;
+  min-inline-size: 240px;
+  max-inline-size: 0;
+  overflow: hidden;
+}
+
+:deep(.products-without-group-table .col-group-fluid) {
+  inline-size: 40%;
+  min-inline-size: 200px;
+}
+
+:deep(.products-without-group-table th) {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
   font-size: 0.75rem !important;
-  font-weight: 700 !important;
-  text-transform: uppercase;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  padding-inline: 10px !important;
+  white-space: nowrap;
 }
 
-.truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+:deep(.products-without-group-table td) {
+  padding-inline: 10px !important;
+  padding-block: 6px !important;
 }
 </style>

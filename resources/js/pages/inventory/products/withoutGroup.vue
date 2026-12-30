@@ -293,19 +293,21 @@ const handleApproveAiProposals = async (approvals) => {
 
 <template>
   <div>
-    <VCard class="mb-4 rounded-lg border shadow-sm">
-      <VCardText class="d-flex align-center justify-space-between flex-wrap gap-3 py-3">
+    <VCard class="mb-4 rounded-lg border bg-surface" elevation="0">
+      <VCardText class="d-flex align-center justify-space-between flex-wrap gap-3 py-3 px-4">
         <div>
-          <h1 class="text-h6 font-weight-bold mb-0">
+          <h1 class="page-header-title text-high-emphasis mb-0">
             Productos sin grupo
           </h1>
-          <div class="text-body-2 text-medium-emphasis">
-            {{ totalProduct }} pendientes de asignación de grupo.
+          <div class="page-header-subtitle text-medium-emphasis tabular-cell">
+            {{ totalProduct }} {{ totalProduct === 1 ? "pendiente" : "pendientes" }} de asignación de grupo
           </div>
         </div>
         <VBtn
           color="primary"
+          variant="flat"
           prepend-icon="tabler-sparkles"
+          class="text-none font-weight-medium"
           :loading="aiLoading"
           :disabled="loading || totalProduct === 0"
           @click="runAiGroupProposal(true)"
@@ -359,3 +361,22 @@ const handleApproveAiProposals = async (approvals) => {
     />
   </div>
 </template>
+
+<style scoped>
+.page-header-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.page-header-subtitle {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+</style>

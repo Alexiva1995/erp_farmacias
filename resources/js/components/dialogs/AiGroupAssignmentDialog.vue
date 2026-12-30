@@ -1,6 +1,7 @@
 <script setup>
 import AppEmptyState from "@/components/AppEmptyState.vue";
 import { computed, reactive, ref, watch } from "vue";
+import { useDisplay } from "vuetify";
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -23,19 +24,25 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["update:modelValue", "approve", "rerun-batch"]);
+const display = useDisplay();
 
 const dialogOpen = computed({
   get: () => props.modelValue,
   set: (value) => emit("update:modelValue", value),
 });
 
+const drawerWidth = computed(() => {
+  if (display.smAndDown.value) return "100%";
+  return "85%";
+});
+
 const draftRows = reactive({});
 const selectedProductIds = ref([]);
 
 const confidenceMeta = {
-  high: { label: "Alta", color: "success" },
-  medium: { label: "Media", color: "warning" },
-  low: { label: "Baja", color: "secondary" },
+  high: { label: "Alta", color: "success", variant: "tonal" },
+  medium: { label: "Media", color: "warning", variant: "tonal" },
+  low: { label: "Baja", color: "default", variant: "outlined" },
 };
 
 const matchTypeLabels = {
@@ -121,8 +128,7 @@ const readySelectedApprovals = computed(() => {
     });
 });
 
-const getConfidenceColor = (confidence) => confidenceMeta[confidence]?.color || "secondary";
-const getConfidenceLabel = (confidence) => confidenceMeta[confidence]?.label || "Baja";
+const getConfidenceMeta = (confidence) => confidenceMeta[confidence] || confidenceMeta.low;
 const getMatchLabel = (matchType) => matchTypeLabels[matchType] || "Sugerencia";
 
 const approveSingle = (item) => {
@@ -152,77 +158,117 @@ const toggleCreateMode = (productId) => {
 </script>
 
 <template>
-  <VDialog
+  <VNavigationDrawer
     v-model="dialogOpen"
-    max-width="1180"
-    scrollable
-    persistent
+    location="right"
+    temporary
+    :width="drawerWidth"
+    class="ai-group-drawer bg-surface"
+    :persistent="props.submitting"
+    elevation="12"
   >
-    <VCard class="rounded-lg">
-      <VCardTitle class="d-flex align-center justify-space-between flex-wrap gap-2 pa-4">
-        <div class="d-flex align-center gap-2">
-          <VIcon icon="tabler-sparkles" color="primary" size="22" />
-          <div>
-            <div class="text-h6 font-weight-bold">
-              Aprobación de grupos sugeridos por IA
-            </div>
-            <div class="text-body-2 text-medium-emphasis">
-              {{
-                props.isMasterContext
-                  ? "Revisa, ajusta y aprueba las propuestas para actualizar el Catálogo Maestro y propagar a los tenants."
-                  : "Revisa, ajusta y aprueba las asignaciones para este tenant. Las solicitudes quedan registradas para el Catálogo Maestro."
-              }}
+    <div class="d-flex flex-column fill-height">
+      <!-- Cabecera neutra fija (sticky top) -->
+      <div class="drawer-header bg-surface border-b px-4 px-sm-5 py-3 flex-shrink-0">
+        <div class="d-flex align-center justify-space-between gap-3">
+          <div class="d-flex align-center gap-3 min-width-0">
+            <VAvatar
+              size="36"
+              rounded="lg"
+              color="primary"
+              variant="tonal"
+              class="flex-shrink-0"
+            >
+              <VIcon icon="tabler-sparkles" size="20" />
+            </VAvatar>
+            <div class="min-width-0">
+              <div class="drawer-title text-high-emphasis text-truncate">
+                Aprobación de grupos sugeridos por IA
+              </div>
+              <div class="drawer-subtitle text-medium-emphasis">
+                {{
+                  props.isMasterContext
+                    ? "Revisa, ajusta y aprueba las propuestas para actualizar el Catálogo Maestro y propagar a los tenants."
+                    : "Revisa, ajusta y aprueba las asignaciones para este tenant. Las solicitudes quedan registradas para el Catálogo Maestro."
+                }}
+              </div>
             </div>
           </div>
+
+          <VBtn
+            icon
+            variant="text"
+            color="default"
+            size="small"
+            class="text-medium-emphasis flex-shrink-0"
+            aria-label="Cerrar"
+            :disabled="props.submitting"
+            @click="dialogOpen = false"
+          >
+            <VIcon icon="tabler-x" size="20" />
+            <VTooltip activator="parent" location="bottom">Cerrar</VTooltip>
+          </VBtn>
         </div>
-        <IconBtn
-          :disabled="props.submitting"
-          @click="dialogOpen = false"
-        >
-          <VIcon icon="tabler-x" />
-        </IconBtn>
-      </VCardTitle>
+      </div>
 
-      <VDivider />
+      <VProgressLinear v-if="props.loading || props.submitting" indeterminate color="primary" class="flex-shrink-0" />
 
-      <VProgressLinear v-if="props.loading || props.submitting" indeterminate color="primary" />
-
-      <VCardText class="pa-4">
-        <!-- Resumen del lote -->
+      <!-- Cuerpo desplazable -->
+      <div class="flex-grow-1 overflow-y-auto px-4 px-sm-5 py-4">
+        <!-- Franja compacta de 4 contadores neutros -->
         <VRow dense class="mb-3">
           <VCol cols="6" sm="3">
-            <VChip color="primary" variant="tonal" size="small" class="w-100 justify-center font-weight-bold">
-              Analizados: {{ props.meta?.analyzed ?? props.proposals.length }}
-            </VChip>
+            <div class="kpi-compact rounded-lg border bg-surface px-3 py-2 d-flex align-center justify-space-between gap-2">
+              <span class="text-caption text-medium-emphasis">Analizados</span>
+              <span class="text-body-2 font-weight-semibold text-high-emphasis tabular-cell">
+                {{ props.meta?.analyzed ?? props.proposals.length }}
+              </span>
+            </div>
           </VCol>
           <VCol cols="6" sm="3">
-            <VChip color="success" variant="tonal" size="small" class="w-100 justify-center font-weight-bold">
-              Grupos existentes: {{ props.meta?.matched_existing ?? 0 }}
-            </VChip>
+            <div class="kpi-compact rounded-lg border bg-surface px-3 py-2 d-flex align-center justify-space-between gap-2">
+              <span class="text-caption text-medium-emphasis">Grupos existentes</span>
+              <VChip
+                size="x-small"
+                color="success"
+                variant="tonal"
+                class="font-weight-semibold tabular-cell"
+              >
+                {{ props.meta?.matched_existing ?? 0 }}
+              </VChip>
+            </div>
           </VCol>
           <VCol cols="6" sm="3">
-            <VChip color="info" variant="tonal" size="small" class="w-100 justify-center font-weight-bold">
-              Sugeridos nuevos: {{ props.meta?.suggested_new ?? 0 }}
-            </VChip>
+            <div class="kpi-compact rounded-lg border bg-surface px-3 py-2 d-flex align-center justify-space-between gap-2">
+              <span class="text-caption text-medium-emphasis">Sugeridos nuevos</span>
+              <span class="text-body-2 font-weight-semibold text-high-emphasis tabular-cell">
+                {{ props.meta?.suggested_new ?? 0 }}
+              </span>
+            </div>
           </VCol>
           <VCol cols="6" sm="3">
-            <VChip color="secondary" variant="tonal" size="small" class="w-100 justify-center font-weight-bold">
-              Solicitudes creadas: {{ props.meta?.change_requests_created ?? 0 }}
-            </VChip>
+            <div class="kpi-compact rounded-lg border bg-surface px-3 py-2 d-flex align-center justify-space-between gap-2">
+              <span class="text-caption text-medium-emphasis">Solicitudes creadas</span>
+              <span class="text-body-2 font-weight-semibold text-high-emphasis tabular-cell">
+                {{ props.meta?.change_requests_created ?? 0 }}
+              </span>
+            </div>
           </VCol>
         </VRow>
 
-        <VAlert
+        <!-- Aviso discreto si no hubo API Key de Gemini -->
+        <div
           v-if="!props.loading && props.proposals.length > 0 && !props.meta?.ai_used"
-          type="info"
-          variant="tonal"
-          density="compact"
-          class="mb-3"
+          class="neutral-notice rounded-lg border px-3 py-2 mb-3 d-flex align-center gap-2 text-caption text-medium-emphasis"
         >
-          No se detectó una API Key de Gemini activa; se utilizaron reglas locales de coincidencia por principio activo y productos hermanos.
-        </VAlert>
+          <VIcon icon="tabler-info-circle" size="16" class="flex-shrink-0 text-medium-emphasis" />
+          <span>
+            No se detectó una API Key de Gemini activa; se utilizaron reglas locales de coincidencia por principio activo y productos hermanos.
+          </span>
+        </div>
 
-        <div v-if="!props.loading && props.proposals.length === 0" class="py-8">
+        <!-- Estado vacío -->
+        <div v-if="!props.loading && props.proposals.length === 0" class="py-10">
           <AppEmptyState
             title="Sin propuestas pendientes"
             message="No hay productos sin grupo en este lote para aprobar."
@@ -230,153 +276,165 @@ const toggleCreateMode = (productId) => {
           />
         </div>
 
-        <VTable
+        <!-- Tabla de propuestas -->
+        <div
           v-else-if="props.proposals.length > 0"
-          density="compact"
-          class="border rounded"
+          class="border rounded-lg overflow-hidden bg-surface"
         >
-          <thead>
-            <tr>
-              <th style="width: 44px;">
-                <VCheckboxBtn
-                  :model-value="allSelected"
-                  :disabled="props.submitting"
-                  @update:model-value="toggleSelectAll"
-                />
-              </th>
-              <th>Producto</th>
-              <th>Principio activo</th>
-              <th style="min-width: 300px;">Grupo a asignar</th>
-              <th>Confianza</th>
-              <th class="text-end">Acción</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="item in props.proposals"
-              :key="item.product_id"
-            >
-              <td>
-                <VCheckboxBtn
-                  :model-value="selectedProductIds.includes(item.product_id)"
-                  :disabled="props.submitting"
-                  @update:model-value="(val) => toggleRowSelection(item.product_id, val)"
-                />
-              </td>
+          <VTable density="comfortable" class="ai-proposals-table">
+            <thead>
+              <tr>
+                <th class="col-check">
+                  <VCheckboxBtn
+                    :model-value="allSelected"
+                    :disabled="props.submitting"
+                    @update:model-value="toggleSelectAll"
+                  />
+                </th>
+                <th class="col-product">Producto</th>
+                <th class="col-ingredient">Principio activo</th>
+                <th class="col-group">Grupo a asignar</th>
+                <th class="col-confidence">Confianza</th>
+                <th class="col-action text-end">Acción</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in props.proposals"
+                :key="item.product_id"
+              >
+                <td class="col-check">
+                  <VCheckboxBtn
+                    :model-value="selectedProductIds.includes(item.product_id)"
+                    :disabled="props.submitting"
+                    @update:model-value="(val) => toggleRowSelection(item.product_id, val)"
+                  />
+                </td>
 
-              <td class="py-2">
-                <div class="d-flex flex-column">
-                  <span class="text-body-2 font-weight-bold text-high-emphasis">
-                    #{{ item.product_id }} · {{ item.product_name }}
-                  </span>
-                  <div class="d-flex align-center flex-wrap gap-1 mt-1">
-                    <span class="text-caption text-medium-emphasis">
-                      {{ item.laboratory_name || "S/L" }}
-                    </span>
-                    <VChip
-                      v-if="item.change_request_id"
-                      size="x-small"
-                      color="primary"
-                      variant="tonal"
-                      label
-                    >
-                      Solicitud #{{ item.change_request_id }}
-                    </VChip>
+                <!-- Producto: 2 líneas limpias -->
+                <td class="py-2.5 col-product">
+                  <div class="d-flex flex-column min-width-0">
+                    <div class="d-flex align-baseline gap-1.5 min-width-0">
+                      <span class="id-mono text-medium-emphasis flex-shrink-0">#{{ item.product_id }}</span>
+                      <span class="product-row-title text-high-emphasis" :title="item.product_name">
+                        {{ item.product_name }}
+                      </span>
+                    </div>
+                    <div class="d-flex align-center flex-wrap gap-1.5 mt-1">
+                      <span class="lab-badge text-truncate" style="max-inline-size: 190px;">
+                        {{ item.laboratory_name || "S/L" }}
+                      </span>
+                      <span
+                        v-if="item.change_request_id"
+                        class="request-chip id-mono text-medium-emphasis"
+                      >
+                        Solicitud #{{ item.change_request_id }}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              </td>
+                </td>
 
-              <td class="py-2" style="min-width: 190px;">
-                <VTextField
-                  v-if="draftRows[item.product_id]"
-                  v-model="draftRows[item.product_id].active_ingredient"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  placeholder="Sin principio activo"
-                  :disabled="props.submitting"
-                />
-              </td>
+                <!-- Principio activo -->
+                <td class="py-2.5 col-ingredient">
+                  <VTextField
+                    v-if="draftRows[item.product_id]"
+                    v-model="draftRows[item.product_id].active_ingredient"
+                    density="compact"
+                    variant="outlined"
+                    hide-details
+                    placeholder="Sin principio activo"
+                    :disabled="props.submitting"
+                  />
+                </td>
 
-              <td class="py-2">
-                <div v-if="draftRows[item.product_id]" class="d-flex flex-column gap-1">
-                  <div class="d-flex align-center gap-1">
-                    <VTextField
-                      v-if="draftRows[item.product_id].creating_group"
-                      v-model="draftRows[item.product_id].new_group_name"
-                      density="compact"
-                      variant="outlined"
-                      hide-details
-                      placeholder="Nombre del nuevo grupo"
-                      :disabled="props.submitting"
-                    />
-                    <VAutocomplete
-                      v-else
-                      v-model="draftRows[item.product_id].group_id"
-                      :items="props.groups"
-                      item-title="name"
-                      item-value="id"
-                      density="compact"
-                      variant="outlined"
-                      hide-details
-                      clearable
-                      placeholder="Seleccionar grupo existente..."
-                      :disabled="props.submitting"
-                    />
-                    <IconBtn
-                      size="small"
-                      :color="draftRows[item.product_id].creating_group ? 'secondary' : 'primary'"
-                      :disabled="props.submitting"
-                      @click="toggleCreateMode(item.product_id)"
-                    >
-                      <VIcon :icon="draftRows[item.product_id].creating_group ? 'tabler-list' : 'tabler-plus'" size="18" />
-                      <VTooltip activator="parent">
-                        {{ draftRows[item.product_id].creating_group ? "Elegir grupo existente" : "Crear nuevo grupo" }}
-                      </VTooltip>
-                    </IconBtn>
+                <!-- Grupo a asignar -->
+                <td class="py-2.5 col-group">
+                  <div v-if="draftRows[item.product_id]" class="d-flex flex-column gap-1">
+                    <div class="d-flex align-center gap-1.5">
+                      <VTextField
+                        v-if="draftRows[item.product_id].creating_group"
+                        v-model="draftRows[item.product_id].new_group_name"
+                        density="compact"
+                        variant="outlined"
+                        hide-details
+                        placeholder="Nombre del nuevo grupo"
+                        :disabled="props.submitting"
+                      />
+                      <VAutocomplete
+                        v-else
+                        v-model="draftRows[item.product_id].group_id"
+                        :items="props.groups"
+                        item-title="name"
+                        item-value="id"
+                        density="compact"
+                        variant="outlined"
+                        hide-details
+                        clearable
+                        placeholder="Seleccionar grupo existente..."
+                        :disabled="props.submitting"
+                      />
+                      <VBtn
+                        icon
+                        variant="outlined"
+                        color="default"
+                        size="small"
+                        class="text-medium-emphasis toggle-create-btn flex-shrink-0"
+                        :disabled="props.submitting"
+                        @click="toggleCreateMode(item.product_id)"
+                      >
+                        <VIcon :icon="draftRows[item.product_id].creating_group ? 'tabler-list' : 'tabler-plus'" size="16" />
+                        <VTooltip activator="parent">
+                          {{ draftRows[item.product_id].creating_group ? "Elegir grupo existente" : "Crear nuevo grupo" }}
+                        </VTooltip>
+                      </VBtn>
+                    </div>
+                    <div class="match-note text-medium-emphasis">
+                      {{ getMatchLabel(item.match_type) }}
+                      <span v-if="draftRows[item.product_id].creating_group"> · Se creará al aprobar</span>
+                    </div>
                   </div>
-                  <div class="text-caption text-medium-emphasis">
-                    {{ getMatchLabel(item.match_type) }}
-                    <span v-if="draftRows[item.product_id].creating_group"> · Se creará al aprobar</span>
-                  </div>
-                </div>
-              </td>
+                </td>
 
-              <td class="py-2">
-                <VChip
-                  :color="getConfidenceColor(item.confidence)"
-                  size="x-small"
-                  variant="tonal"
-                  label
-                  class="font-weight-bold"
-                >
-                  {{ getConfidenceLabel(item.confidence) }}
-                </VChip>
-              </td>
+                <!-- Confianza -->
+                <td class="py-2.5 col-confidence">
+                  <VChip
+                    :color="getConfidenceMeta(item.confidence).color"
+                    :variant="getConfidenceMeta(item.confidence).variant"
+                    size="x-small"
+                    label
+                    class="font-weight-semibold"
+                  >
+                    {{ getConfidenceMeta(item.confidence).label }}
+                  </VChip>
+                </td>
 
-              <td class="py-2 text-end">
-                <VBtn
-                  size="small"
-                  color="success"
-                  variant="tonal"
-                  :disabled="!isRowReady(item.product_id) || props.submitting"
-                  @click="approveSingle(item)"
-                >
-                  Aprobar
-                </VBtn>
-              </td>
-            </tr>
-          </tbody>
-        </VTable>
-      </VCardText>
+                <!-- Acción -->
+                <td class="py-2.5 col-action text-end">
+                  <VBtn
+                    size="small"
+                    color="success"
+                    variant="tonal"
+                    class="text-none font-weight-medium"
+                    :disabled="!isRowReady(item.product_id) || props.submitting"
+                    @click="approveSingle(item)"
+                  >
+                    Aprobar
+                  </VBtn>
+                </td>
+              </tr>
+            </tbody>
+          </VTable>
+        </div>
+      </div>
 
-      <VDivider />
-
-      <VCardActions class="pa-4 d-flex justify-space-between flex-wrap gap-2">
+      <!-- Footer fijo (sticky bottom) -->
+      <div class="drawer-footer bg-surface border-t px-4 px-sm-5 py-3 d-flex align-center justify-space-between flex-wrap gap-2 flex-shrink-0">
         <VBtn
-          color="secondary"
+          color="default"
           variant="outlined"
           prepend-icon="tabler-refresh"
+          height="38"
+          class="text-none font-weight-medium footer-secondary-btn"
           :loading="props.loading"
           :disabled="props.loading || props.submitting"
           @click="emit('rerun-batch')"
@@ -386,8 +444,10 @@ const toggleCreateMode = (productId) => {
 
         <div class="d-flex align-center gap-2">
           <VBtn
-            variant="text"
-            color="secondary"
+            variant="outlined"
+            color="default"
+            height="38"
+            class="text-none font-weight-medium footer-secondary-btn"
             :disabled="props.submitting"
             @click="dialogOpen = false"
           >
@@ -395,7 +455,10 @@ const toggleCreateMode = (productId) => {
           </VBtn>
           <VBtn
             color="primary"
+            variant="flat"
             prepend-icon="tabler-check"
+            height="38"
+            class="text-none font-weight-medium"
             :loading="props.submitting"
             :disabled="readySelectedApprovals.length === 0 || props.loading || props.submitting"
             @click="approveSelected"
@@ -403,7 +466,133 @@ const toggleCreateMode = (productId) => {
             Aprobar seleccionados ({{ readySelectedApprovals.length }})
           </VBtn>
         </div>
-      </VCardActions>
-    </VCard>
-  </VDialog>
+      </div>
+    </div>
+  </VNavigationDrawer>
 </template>
+
+<style scoped>
+.ai-group-drawer {
+  max-inline-size: 100vw;
+}
+
+.drawer-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.drawer-subtitle {
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.kpi-compact {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+}
+
+.neutral-notice {
+  background-color: rgba(var(--v-theme-on-surface), 0.03);
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+}
+
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.product-row-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.lab-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgb(var(--v-theme-primary));
+  background-color: rgba(var(--v-theme-primary), 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.35;
+}
+
+:global(.v-theme--dark) .lab-badge {
+  background-color: rgba(var(--v-theme-primary), 0.16);
+}
+
+.request-chip {
+  font-size: 0.69rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background-color: rgba(var(--v-theme-on-surface), 0.04);
+  line-height: 1.35;
+}
+
+.match-note {
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+
+.toggle-create-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
+  block-size: 36px;
+  inline-size: 36px;
+}
+
+.footer-secondary-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+}
+
+.gap-1 { gap: 4px; }
+.gap-1\.5 { gap: 6px; }
+.gap-2 { gap: 8px; }
+.gap-3 { gap: 12px; }
+
+:deep(.ai-proposals-table th) {
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
+  font-size: 0.75rem !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  white-space: nowrap;
+}
+
+:deep(.ai-proposals-table .col-check) {
+  inline-size: 42px;
+  padding-inline-end: 4px !important;
+}
+
+:deep(.ai-proposals-table .col-product) {
+  min-inline-size: 260px;
+  max-inline-size: 340px;
+}
+
+:deep(.ai-proposals-table .col-ingredient) {
+  min-inline-size: 220px;
+}
+
+:deep(.ai-proposals-table .col-group) {
+  min-inline-size: 340px;
+}
+
+:deep(.ai-proposals-table .col-confidence) {
+  inline-size: 1%;
+  white-space: nowrap;
+}
+
+:deep(.ai-proposals-table .col-action) {
+  inline-size: 1%;
+  white-space: nowrap;
+}
+</style>
