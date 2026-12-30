@@ -452,35 +452,18 @@ class MasterLaboratoryService
     }
 
     /**
-     * Elimina un laboratorio de master_catalog desvinculando productos y relaciones.
+     * Elimina un laboratorio de master_catalog, central y todos los tenants desvinculando sus productos.
      */
     public function deleteLaboratory(int $laboratoryId): void
     {
-        $conn = $this->getMasterConnection();
+        $this->getMasterConnection();
+        $this->syncService->deleteAndUnlinkEverywhere([$laboratoryId], false);
+        $this->forgetAggregationCache();
 
-        DB::connection($conn)->transaction(function () use ($conn, $laboratoryId): void {
-            if (Schema::connection($conn)->hasTable('products')) {
-                DB::connection($conn)->table('products')
-                    ->where('laboratory_id', $laboratoryId)
-                    ->update(['laboratory_id' => null]);
-            }
-
-            if (Schema::connection($conn)->hasTable('supplier_laboratories')) {
-                DB::connection($conn)->table('supplier_laboratories')
-                    ->where('laboratory_id', $laboratoryId)
-                    ->delete();
-            }
-
-            if (Schema::connection($conn)->hasTable('employee_laboratory')) {
-                DB::connection($conn)->table('employee_laboratory')
-                    ->where('laboratory_id', $laboratoryId)
-                    ->delete();
-            }
-
-            DB::connection($conn)->table('laboratories')->where('id', $laboratoryId)->delete();
-        });
-
-        $this->clearCachesAndPropagate();
+        try {
+            ResourceService::clearLaboratoriesCache();
+        } catch (Throwable) {
+        }
     }
 
     /**
@@ -561,17 +544,62 @@ class MasterLaboratoryService
     }
 
     /**
-     * Elimina laboratorios en 0 productos en master_catalog.
+     * Elimina laboratorios en 0 productos en master_catalog y propaga la eliminación a los tenants.
      *
      * @return array{deleted: int, names: array<int, string>}
      */
     public function purgeEmptyLaboratories(bool $protectGenerales = true): array
     {
         $conn = $this->getMasterConnection();
-        $result = $this->deduplicationService->purgeEmptyLaboratories($protectGenerales, $conn);
+
+        $usedLabIds = DB::connection($conn)
+            ->table('products')
+            ->whereNotNull('laboratory_id')
+            ->distinct()
+            ->pluck('laboratory_id')
+            ->map(static fn ($v): int => (int) $v)
+            ->all();
+
+        $query = DB::connection($conn)
+            ->table('laboratories')
+            ->select(['id', 'name'])
+            ->orderBy('id');
+
+        if (!empty($usedLabIds)) {
+            $query->whereNotIn('id', $usedLabIds);
+        }
+
+        $candidateIds = [];
+        foreach ($query->get() as $lab) {
+            $upper = mb_strtoupper(trim((string) ($lab->name ?? '')));
+            if ($protectGenerales && in_array($upper, ['GENERAL', 'GENERALES'], true)) {
+                continue;
+            }
+            $candidateIds[] = (int) $lab->id;
+        }
+
+        if (empty($candidateIds)) {
+            return ['deleted' => 0, 'names' => []];
+        }
+
+        $syncResult = $this->syncService->deleteAndUnlinkEverywhere($candidateIds, $protectGenerales);
         $this->forgetAggregationCache();
 
-        return $result;
+        try {
+            ResourceService::clearLaboratoriesCache();
+        } catch (Throwable) {
+        }
+
+        $formattedNames = [];
+        foreach ($syncResult['deleted_ids'] as $idx => $id) {
+            $name = $syncResult['deleted_names'][$idx] ?? '';
+            $formattedNames[] = "[{$id}] {$name}";
+        }
+
+        return [
+            'deleted' => (int) $syncResult['deleted_laboratories'],
+            'names' => $formattedNames,
+        ];
     }
 
     /**

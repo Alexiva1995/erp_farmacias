@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Tenancy;
 
 use App\Models\Tenant;
+use App\Services\Catalog\LaboratoryResolverService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -291,6 +292,7 @@ class LaboratorySyncService
         // 4. Ejecutar en TODOS los tenants registrados
         $tenantPrefix = (string) config('tenancy.database.prefix', 'tovaerp_tenant_');
         $tenantSuffix = (string) config('tenancy.database.suffix', '');
+        $masterSiblingEnv = (string) (config('catalog.master_sibling_env') ?: config('catalog.sibling_envs.tovaerp_zorca', ''));
 
         foreach (array_unique($tenantIds) as $tenantIdStr) {
             $tenantDbName = $tenantPrefix . $tenantIdStr . $tenantSuffix;
@@ -298,19 +300,46 @@ class LaboratorySyncService
                 continue;
             }
 
-            $masterSiblingEnv = (string) (config('catalog.master_sibling_env') ?: config('catalog.sibling_envs.tovaerp_zorca', ''));
-            $tenantConnKey = 'merge_tenant_' . preg_replace('/[^a-zA-Z0-9_]/', '_', $tenantIdStr);
-            if (
-                $masterSiblingEnv !== ''
-                && $this->configureExternalDatabaseConnection(
-                    $tenantConnKey,
-                    $tenantDbName,
-                    $masterSiblingEnv,
-                    $centralConn
-                )
-            ) {
-                $runOnConnection($tenantConnKey, "Tenant {$tenantIdStr}");
-                DB::purge($tenantConnKey);
+            if ($masterSiblingEnv !== '') {
+                $tenantConnKey = 'merge_tenant_' . preg_replace('/[^a-zA-Z0-9_]/', '_', $tenantIdStr);
+                if (
+                    $this->configureExternalDatabaseConnection(
+                        $tenantConnKey,
+                        $tenantDbName,
+                        $masterSiblingEnv,
+                        $centralConn
+                    )
+                ) {
+                    $runOnConnection($tenantConnKey, "Tenant {$tenantIdStr}");
+                    DB::purge($tenantConnKey);
+                    continue;
+                }
+            }
+
+            // Fallback nativo para instalaciones donde todos los tenants viven en el mismo servidor
+            try {
+                $tenant = Tenant::find($tenantIdStr);
+                if ($tenant) {
+                    $tenant->run(function () use (
+                        $targetId,
+                        $sourceIds,
+                        $targetLab,
+                        $tenantDbName,
+                        &$processedDatabases,
+                        &$totalProductsReassigned,
+                        &$totalDatabasesUpdated
+                    ): void {
+                        if (!Schema::hasTable('laboratories')) {
+                            return;
+                        }
+                        $stats = $this->mergeInSingleConnection(DB::getDefaultConnection(), $targetId, $sourceIds, $targetLab);
+                        $processedDatabases[$tenantDbName] = $stats;
+                        $totalProductsReassigned += $stats['products_updated'];
+                        $totalDatabasesUpdated++;
+                    });
+                }
+            } catch (\Throwable $e) {
+                Log::warning("Aviso al fusionar laboratorios en Tenant {$tenantIdStr}: " . $e->getMessage());
             }
         }
 
@@ -588,21 +617,36 @@ class LaboratorySyncService
                     $insertData['parent_id'] = $targetLab['parent_id'] ?? null;
                 }
                 DB::connection($conn)->table('laboratories')->insert($insertData);
-            } elseif (empty($targetLab['group_id'])) {
-                // Si el laboratorio destino no tenía grupo asignado pero alguno de los absorbidos sí tiene grupo, heredarlo
-                $donorWithGroup = DB::connection($conn)->table('laboratories')
-                    ->whereIn('id', $sourceIds)
-                    ->whereNotNull('group_id')
-                    ->first();
-                if ($donorWithGroup && !empty($donorWithGroup->group_id)) {
-                    DB::connection($conn)->table('laboratories')
-                        ->where('id', $targetId)
-                        ->whereNull('group_id')
-                        ->update([
-                            'group_id' => $donorWithGroup->group_id,
-                            'updated_at' => now(),
-                        ]);
+            } else {
+                // Mantener sincronizado el nombre y el grupo oficial del laboratorio destino
+                $updateTarget = [
+                    'name' => $targetLab['name'],
+                    'updated_at' => now(),
+                ];
+
+                if (!empty($targetLab['group_id'])) {
+                    $updateTarget['group_id'] = $targetLab['group_id'];
+                } else {
+                    // Si el laboratorio destino no tenía grupo asignado pero alguno de los absorbidos sí tiene grupo, heredarlo
+                    $donorWithGroup = DB::connection($conn)->table('laboratories')
+                        ->whereIn('id', $sourceIds)
+                        ->whereNotNull('group_id')
+                        ->first();
+                    if ($donorWithGroup && !empty($donorWithGroup->group_id)) {
+                        $updateTarget['group_id'] = $donorWithGroup->group_id;
+                    }
                 }
+
+                if (
+                    array_key_exists('parent_id', $targetLab)
+                    && Schema::connection($conn)->hasColumn('laboratories', 'parent_id')
+                ) {
+                    $updateTarget['parent_id'] = $targetLab['parent_id'];
+                }
+
+                DB::connection($conn)->table('laboratories')
+                    ->where('id', $targetId)
+                    ->update($updateTarget);
             }
 
             // 2. Reasignar productos al laboratorio principal
@@ -664,6 +708,416 @@ class LaboratorySyncService
             'products_updated' => $productsUpdated,
             'labs_deleted' => $labsDeleted,
         ];
+    }
+
+    /**
+     * Reconcilia laboratorios de todos los tenants (o uno específico) contra master_catalog:
+     * aplica renombres/grupos, deduce fusiones históricas por productos y nombre normalizado,
+     * reasigna relaciones y elimina huérfanos resueltos.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function reconcileAllTenants(?string $tenantId = null, bool $dryRun = false): array
+    {
+        $centralConnection = (string) config('tenancy.database.central_connection', 'mysql');
+        if (!Schema::connection($centralConnection)->hasTable('tenants')) {
+            return [];
+        }
+
+        $masterGroups = $this->getMasterGroupsLaboratories();
+        $masterLabs = $this->getMasterLaboratories();
+        if (empty($masterLabs)) {
+            return [];
+        }
+
+        $masterConn = 'master_catalog';
+        if (!Schema::connection($masterConn)->hasTable('laboratories')) {
+            $masterConn = $centralConnection;
+        }
+
+        $masterLabIds = [];
+        $masterLabsByNormalized = [];
+        $resolver = app(LaboratoryResolverService::class);
+
+        foreach ($masterLabs as $mLab) {
+            $id = (int) $mLab['id'];
+            $masterLabIds[$id] = true;
+            $norm = $resolver->normalize((string) ($mLab['name'] ?? ''));
+            if ($norm !== '' && !isset($masterLabsByNormalized[$norm])) {
+                $masterLabsByNormalized[$norm] = $id;
+            }
+        }
+
+        // Precargar índice ligero de productos de master_catalog para evitar consultas N+1
+        $masterProductsByBarcode = [];
+        $masterProductsById = [];
+        $masterProductsByName = [];
+
+        if (Schema::connection($masterConn)->hasTable('products')) {
+            $hasDeletedAt = Schema::connection($masterConn)->hasColumn('products', 'deleted_at');
+            $mpQuery = DB::connection($masterConn)
+                ->table('products')
+                ->select(['id', 'barcode', 'name', 'laboratory_id'])
+                ->whereNotNull('laboratory_id');
+
+            if ($hasDeletedAt) {
+                $mpQuery->whereNull('deleted_at');
+            }
+
+            $mpQuery->orderBy('id')->chunk(2000, function ($rows) use (
+                $masterLabIds,
+                &$masterProductsByBarcode,
+                &$masterProductsById,
+                &$masterProductsByName
+            ): void {
+                foreach ($rows as $row) {
+                    $labId = (int) $row->laboratory_id;
+                    if (!isset($masterLabIds[$labId])) {
+                        continue;
+                    }
+
+                    $masterProductsById[(int) $row->id] = $labId;
+
+                    $barcode = trim((string) ($row->barcode ?? ''));
+                    if ($barcode !== '' && !isset($masterProductsByBarcode[$barcode])) {
+                        $masterProductsByBarcode[$barcode] = $labId;
+                    }
+
+                    $normName = mb_strtoupper(trim((string) ($row->name ?? '')));
+                    if ($normName !== '' && !isset($masterProductsByName[$normName])) {
+                        $masterProductsByName[$normName] = $labId;
+                    }
+                }
+            });
+        }
+
+        $tenantQuery = Tenant::query();
+        if ($tenantId !== null) {
+            $tenantQuery->where('id', $tenantId);
+        }
+
+        $results = [];
+        foreach ($tenantQuery->get() as $tenant) {
+            try {
+                $results[$tenant->id] = $this->reconcileTenantFromMaster(
+                    $tenant,
+                    $masterGroups,
+                    $masterLabs,
+                    $masterLabIds,
+                    $masterLabsByNormalized,
+                    $masterProductsByBarcode,
+                    $masterProductsById,
+                    $masterProductsByName,
+                    $resolver,
+                    $dryRun
+                );
+            } catch (\Throwable $e) {
+                Log::error("Error reconciliando laboratorios en tenant {$tenant->id}: " . $e->getMessage());
+                $results[$tenant->id] = [
+                    'status' => 'error',
+                    'error' => $e->getMessage(),
+                ];
+            }
+        }
+
+        if (!$dryRun) {
+            try {
+                Cache::forget('resources.laboratories');
+                Cache::forget('resources.laboratories.mysql');
+                Cache::forget('resources.laboratories.master_catalog');
+                Cache::forget('resources.laboratories.tenant');
+            } catch (\Throwable) {
+            }
+        }
+
+        return $results;
+    }
+
+    /**
+     * Ejecuta la reconciliación de laboratorios dentro de un tenant específico.
+     *
+     * @param array<int, array<string, mixed>> $masterGroups
+     * @param array<int, array<string, mixed>> $masterLabs
+     * @param array<int, bool> $masterLabIds
+     * @param array<string, int> $masterLabsByNormalized
+     * @param array<string, int> $masterProductsByBarcode
+     * @param array<int, int> $masterProductsById
+     * @param array<string, int> $masterProductsByName
+     * @return array<string, mixed>
+     */
+    protected function reconcileTenantFromMaster(
+        Tenant $tenant,
+        array $masterGroups,
+        array $masterLabs,
+        array $masterLabIds,
+        array $masterLabsByNormalized,
+        array $masterProductsByBarcode,
+        array $masterProductsById,
+        array $masterProductsByName,
+        LaboratoryResolverService $resolver,
+        bool $dryRun
+    ): array {
+        $summary = [
+            'status' => 'ok',
+            'dry_run' => $dryRun,
+            'synced_master_labs' => count($masterLabs),
+            'renamed_labs' => 0,
+            'orphans_found' => 0,
+            'orphans_mapped' => 0,
+            'orphans_deleted' => 0,
+            'products_reassigned' => 0,
+            'unresolved_orphans' => [],
+        ];
+
+        $masterNamesById = [];
+        foreach ($masterLabs as $mLab) {
+            $masterNamesById[(int) $mLab['id']] = (string) ($mLab['name'] ?? '');
+        }
+
+        $tenant->run(function () use (
+            &$summary,
+            $masterGroups,
+            $masterLabs,
+            $masterLabIds,
+            $masterNamesById,
+            $masterLabsByNormalized,
+            $masterProductsByBarcode,
+            $masterProductsById,
+            $masterProductsByName,
+            $resolver,
+            $dryRun
+        ): void {
+            if (!Schema::hasTable('laboratories')) {
+                return;
+            }
+
+            $tenantLabs = DB::table('laboratories')->select(['id', 'name'])->get();
+            $orphanLabs = [];
+
+            foreach ($tenantLabs as $tLab) {
+                $tId = (int) $tLab->id;
+                $tName = (string) ($tLab->name ?? '');
+
+                if (isset($masterLabIds[$tId])) {
+                    if ($masterNamesById[$tId] !== $tName) {
+                        $summary['renamed_labs']++;
+                    }
+                    continue;
+                }
+
+                $orphanLabs[$tId] = $tName;
+            }
+
+            $summary['orphans_found'] = count($orphanLabs);
+
+            // 1. Sincronizar grupos y laboratorios vigentes desde master_catalog (aplica renombres y group_id)
+            if (!$dryRun) {
+                if (!empty($masterGroups) && Schema::hasTable('groups_laboratories')) {
+                    DB::table('groups_laboratories')->upsert($masterGroups, ['id'], ['name', 'updated_at']);
+                }
+
+                $hasParentId = Schema::hasColumn('laboratories', 'parent_id');
+                $updateColumns = ['name', 'group_id', 'updated_at'];
+                if ($hasParentId) {
+                    $updateColumns[] = 'parent_id';
+                }
+
+                $filteredLabs = array_map(static function (array $lab) use ($hasParentId): array {
+                    if (!$hasParentId) {
+                        unset($lab['parent_id']);
+                    }
+                    return $lab;
+                }, $masterLabs);
+
+                DB::statement('SET FOREIGN_KEY_CHECKS = 0');
+                try {
+                    foreach (array_chunk($filteredLabs, 500) as $chunk) {
+                        DB::table('laboratories')->upsert($chunk, ['id'], $updateColumns);
+                    }
+                } finally {
+                    DB::statement('SET FOREIGN_KEY_CHECKS = 1');
+                }
+            }
+
+            if (empty($orphanLabs)) {
+                return;
+            }
+
+            $orphanIds = array_keys($orphanLabs);
+            $hasProducts = Schema::hasTable('products') && Schema::hasColumn('products', 'laboratory_id');
+
+            // 2. Nivel 1: cruce directo de productos huérfanos contra master_catalog
+            $directProductMoves = [];
+            $votesByOrphan = [];
+            $orphanProductCounts = [];
+
+            if ($hasProducts) {
+                $orphanProducts = DB::table('products')
+                    ->select(['id', 'barcode', 'name', 'laboratory_id'])
+                    ->whereIn('laboratory_id', $orphanIds)
+                    ->get();
+
+                foreach ($orphanProducts as $product) {
+                    $oLabId = (int) $product->laboratory_id;
+                    $orphanProductCounts[$oLabId] = ($orphanProductCounts[$oLabId] ?? 0) + 1;
+
+                    $targetLabId = null;
+                    $barcode = trim((string) ($product->barcode ?? ''));
+                    if ($barcode !== '' && isset($masterProductsByBarcode[$barcode])) {
+                        $targetLabId = $masterProductsByBarcode[$barcode];
+                    } elseif (isset($masterProductsById[(int) $product->id])) {
+                        $targetLabId = $masterProductsById[(int) $product->id];
+                    } else {
+                        $normName = mb_strtoupper(trim((string) ($product->name ?? '')));
+                        if ($normName !== '' && isset($masterProductsByName[$normName])) {
+                            $targetLabId = $masterProductsByName[$normName];
+                        }
+                    }
+
+                    if ($targetLabId !== null) {
+                        $directProductMoves[(int) $product->id] = $targetLabId;
+                        $votesByOrphan[$oLabId][$targetLabId] = ($votesByOrphan[$oLabId][$targetLabId] ?? 0) + 1;
+                    }
+                }
+            }
+
+            // 3. Nivel 2 y 3: deducir fusión por mayoría de productos o por nombre normalizado
+            $orphanToTarget = [];
+            foreach ($orphanLabs as $oId => $oName) {
+                if (!empty($votesByOrphan[$oId])) {
+                    arsort($votesByOrphan[$oId]);
+                    $topTarget = (int) array_key_first($votesByOrphan[$oId]);
+                    $orphanToTarget[$oId] = $topTarget;
+                    continue;
+                }
+
+                $normOrphan = $resolver->normalize($oName);
+                if ($normOrphan !== '' && isset($masterLabsByNormalized[$normOrphan])) {
+                    $orphanToTarget[$oId] = $masterLabsByNormalized[$normOrphan];
+                }
+            }
+
+            $summary['orphans_mapped'] = count($orphanToTarget);
+
+            // 4. Reasignar productos y relaciones en modo real
+            $productsReassigned = count($directProductMoves);
+
+            if (!$dryRun) {
+                DB::statement('SET FOREIGN_KEY_CHECKS = 0');
+                try {
+                    if ($hasProducts) {
+                        // Agrupar movimientos directos por targetId para actualizar en lote
+                        $directByTarget = [];
+                        foreach ($directProductMoves as $pId => $tId) {
+                            $directByTarget[$tId][] = $pId;
+                        }
+                        foreach ($directByTarget as $tId => $pIds) {
+                            foreach (array_chunk($pIds, 500) as $chunk) {
+                                DB::table('products')
+                                    ->whereIn('id', $chunk)
+                                    ->update(['laboratory_id' => $tId]);
+                            }
+                        }
+
+                        // Reasignar productos locales restantes cuya fusión se dedujo
+                        foreach ($orphanToTarget as $oId => $tId) {
+                            $affected = DB::table('products')
+                                ->where('laboratory_id', $oId)
+                                ->update(['laboratory_id' => $tId]);
+                            $productsReassigned += $affected;
+                        }
+                    }
+
+                    // Reasignar supplier_laboratories, employee_laboratory y parent_id por mapeo deducido
+                    $hasEmployeeLab = Schema::hasTable('employee_laboratory') && Schema::hasColumn('employee_laboratory', 'laboratory_id');
+                    $hasSupplierLab = Schema::hasTable('supplier_laboratories') && Schema::hasColumn('supplier_laboratories', 'laboratory_id');
+                    $hasParentId = Schema::hasColumn('laboratories', 'parent_id');
+
+                    foreach ($orphanToTarget as $oId => $tId) {
+                        if ($hasEmployeeLab) {
+                            DB::statement(
+                                'UPDATE IGNORE `employee_laboratory` SET `laboratory_id` = ? WHERE `laboratory_id` = ?',
+                                [$tId, $oId]
+                            );
+                            DB::table('employee_laboratory')->where('laboratory_id', $oId)->delete();
+                        }
+
+                        if ($hasSupplierLab) {
+                            DB::statement(
+                                'UPDATE IGNORE `supplier_laboratories` SET `laboratory_id` = ? WHERE `laboratory_id` = ?',
+                                [$tId, $oId]
+                            );
+                            DB::table('supplier_laboratories')->where('laboratory_id', $oId)->delete();
+                        }
+
+                        if ($hasParentId) {
+                            DB::table('laboratories')->where('parent_id', $oId)->update(['parent_id' => $tId]);
+                        }
+                    }
+
+                    // 5. Eliminar huérfanos que ya no tengan productos asociados
+                    $stillUsedIds = [];
+                    if ($hasProducts) {
+                        $stillUsedIds = DB::table('products')
+                            ->whereIn('laboratory_id', $orphanIds)
+                            ->distinct()
+                            ->pluck('laboratory_id')
+                            ->map(static fn ($v): int => (int) $v)
+                            ->all();
+                    }
+
+                    $deletableIds = array_values(array_diff($orphanIds, $stillUsedIds));
+                    if (!empty($deletableIds)) {
+                        if ($hasEmployeeLab) {
+                            DB::table('employee_laboratory')->whereIn('laboratory_id', $deletableIds)->delete();
+                        }
+                        if ($hasSupplierLab) {
+                            DB::table('supplier_laboratories')->whereIn('laboratory_id', $deletableIds)->delete();
+                        }
+                        foreach (array_chunk($deletableIds, 500) as $chunk) {
+                            $summary['orphans_deleted'] += DB::table('laboratories')->whereIn('id', $chunk)->delete();
+                        }
+                    }
+
+                    foreach ($stillUsedIds as $remId) {
+                        $summary['unresolved_orphans'][] = [
+                            'id' => $remId,
+                            'name' => $orphanLabs[$remId] ?? '',
+                            'products_count' => (int) DB::table('products')->where('laboratory_id', $remId)->count(),
+                        ];
+                    }
+                } finally {
+                    DB::statement('SET FOREIGN_KEY_CHECKS = 1');
+                }
+            } else {
+                // En simulación, calcular cuántos productos se moverían y qué huérfanos quedarían sin resolver
+                $simulatedMoved = count($directProductMoves);
+                foreach ($orphanLabs as $oId => $oName) {
+                    $totalForOrphan = $orphanProductCounts[$oId] ?? 0;
+                    if (isset($orphanToTarget[$oId])) {
+                        $alreadyMoved = 0;
+                        foreach ($votesByOrphan[$oId] ?? [] as $cnt) {
+                            $alreadyMoved += $cnt;
+                        }
+                        $simulatedMoved += max(0, $totalForOrphan - $alreadyMoved);
+                        $summary['orphans_deleted']++;
+                    } elseif ($totalForOrphan === 0) {
+                        $summary['orphans_deleted']++;
+                    } else {
+                        $summary['unresolved_orphans'][] = [
+                            'id' => $oId,
+                            'name' => $oName,
+                            'products_count' => $totalForOrphan,
+                        ];
+                    }
+                }
+                $productsReassigned = $simulatedMoved;
+            }
+
+            $summary['products_reassigned'] = $productsReassigned;
+        });
+
+        return $summary;
     }
 
     /**
