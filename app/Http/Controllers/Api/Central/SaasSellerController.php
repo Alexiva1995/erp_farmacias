@@ -235,7 +235,7 @@ class SaasSellerController extends Controller
 
         $query = SaasSellerRouteLog::query()
             ->select(['id', 'seller_id', 'route_date', 'visits_count', 'zone', 'notes', 'status', 'validated_by', 'validated_at', 'created_at'])
-            ->with(['visits:id,route_log_id,lead_id,pharmacy_name,visited_at,photo_path,notes,created_at', 'validator:id,username'])
+            ->with(['visits:id,route_log_id,lead_id,pharmacy_name,visited_at,photo_path,notes,created_at'])
             ->where('seller_id', $seller->id);
 
         if ($request->filled('period')) {
@@ -376,7 +376,7 @@ class SaasSellerController extends Controller
 
         return response()->json([
             'message' => 'Visita con evidencia registrada correctamente.',
-            'data' => new SaasSellerRouteLogResource($log->refresh()->load(['visits', 'validator:id,username'])),
+            'data' => new SaasSellerRouteLogResource($log->refresh()->load(['visits'])),
             'visit_id' => $visit->id,
         ], 201);
     }
@@ -412,7 +412,7 @@ class SaasSellerController extends Controller
 
         return response()->json([
             'message' => 'Visita eliminada.',
-            'data' => new SaasSellerRouteLogResource($log->refresh()->load(['visits', 'validator:id,username'])),
+            'data' => new SaasSellerRouteLogResource($log->refresh()->load(['visits'])),
         ]);
     }
 
@@ -425,7 +425,6 @@ class SaasSellerController extends Controller
             ->select(['id', 'seller_id', 'route_date', 'visits_count', 'zone', 'notes', 'status', 'validated_by', 'validated_at', 'created_at'])
             ->with([
                 'seller:id,name,code',
-                'validator:id,username',
                 'visits:id,route_log_id,lead_id,pharmacy_name,visited_at,photo_path,notes,created_at',
             ]);
 
@@ -482,7 +481,7 @@ class SaasSellerController extends Controller
             'message' => $status === 'validated'
                 ? 'Jornada validada para viático.'
                 : ($status === 'rejected' ? 'Jornada rechazada.' : 'Jornada marcada como pendiente.'),
-            'data' => new SaasSellerRouteLogResource($log->refresh()->load(['seller:id,name,code', 'validator:id,username', 'visits'])),
+            'data' => new SaasSellerRouteLogResource($log->refresh()->load(['seller:id,name,code', 'visits'])),
         ]);
     }
 

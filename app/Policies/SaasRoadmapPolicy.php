@@ -8,6 +8,7 @@ use App\Enums\RoleEnum;
 use App\Models\SaasRoadmap;
 use App\Models\SaasSeller;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 class SaasRoadmapPolicy
 {
@@ -83,7 +84,13 @@ class SaasRoadmapPolicy
             return true;
         }
 
-        return $roadmap->assignedUsers()->where('users.id', $user->id)->exists();
+        // Consultar directamente la tabla pivote central para evitar JOIN cruzado con la BD del tenant
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+
+        return DB::connection($centralConn)->table('saas_roadmap_user')
+            ->where('roadmap_id', $roadmap->id)
+            ->where('user_id', $user->id)
+            ->exists();
     }
 
     /**
@@ -111,9 +118,12 @@ class SaasRoadmapPolicy
             return true;
         }
 
-        return $roadmap->assignedUsers()
-            ->where('users.id', $user->id)
-            ->wherePivot('can_edit_tasks', true)
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+
+        return DB::connection($centralConn)->table('saas_roadmap_user')
+            ->where('roadmap_id', $roadmap->id)
+            ->where('user_id', $user->id)
+            ->where('can_edit_tasks', true)
             ->exists();
     }
 }

@@ -15,6 +15,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
 {
@@ -35,8 +36,6 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
                 'updated_at',
             ])
             ->with([
-                'owner:id,username,email,role_id',
-                'assignedUsers:id,username,email,role_id',
                 'phases:id,roadmap_id,title,color,sort_order',
                 'phases.tasks:id,phase_id,status,scheduled_date',
             ])
@@ -46,25 +45,34 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
         if (!$isAdmin && $userId !== null) {
             $query->where(static function (Builder $sub) use ($userId): void {
                 $sub->where('owner_user_id', $userId)
-                    ->orWhereHas('assignedUsers', static function (Builder $pivot) use ($userId): void {
-                        $pivot->where('users.id', $userId);
+                    ->orWhereExists(static function ($pivot) use ($userId): void {
+                        $pivot->select(DB::raw(1))
+                            ->from('saas_roadmap_user')
+                            ->whereColumn('saas_roadmap_user.roadmap_id', 'saas_roadmaps.id')
+                            ->where('saas_roadmap_user.user_id', $userId);
                     });
             });
         } elseif ($isAdmin && $filterUserId !== null) {
             $query->where(static function (Builder $sub) use ($filterUserId): void {
                 $sub->where('owner_user_id', $filterUserId)
-                    ->orWhereHas('assignedUsers', static function (Builder $pivot) use ($filterUserId): void {
-                        $pivot->where('users.id', $filterUserId);
+                    ->orWhereExists(static function ($pivot) use ($filterUserId): void {
+                        $pivot->select(DB::raw(1))
+                            ->from('saas_roadmap_user')
+                            ->whereColumn('saas_roadmap_user.roadmap_id', 'saas_roadmaps.id')
+                            ->where('saas_roadmap_user.user_id', $filterUserId);
                     });
             });
         }
 
-        return $query->limit(100)->get();
+        $roadmaps = $query->limit(100)->get();
+        $this->hydrateUsersForRoadmaps($roadmaps);
+
+        return $roadmaps;
     }
 
     public function findFullById(int $id): ?SaasRoadmap
     {
-        return SaasRoadmap::query()
+        $roadmap = SaasRoadmap::query()
             ->select([
                 'id',
                 'title',
@@ -79,8 +87,6 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
                 'updated_at',
             ])
             ->with([
-                'owner:id,username,email,role_id',
-                'assignedUsers:id,username,email,role_id',
                 'phases' => static function ($q): void {
                     $q->select([
                         'id',
@@ -110,9 +116,14 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
                         'updated_at',
                     ])->orderBy('sort_order')->orderBy('id');
                 },
-                'phases.tasks.completedByUser:id,username',
             ])
             ->find($id);
+
+        if ($roadmap !== null) {
+            $this->hydrateUsersForRoadmaps(collect([$roadmap]));
+        }
+
+        return $roadmap;
     }
 
     public function findPhaseById(int $phaseId): ?SaasRoadmapPhase
@@ -124,9 +135,15 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
 
     public function findTaskById(int $taskId): ?SaasRoadmapTask
     {
-        return SaasRoadmapTask::query()
-            ->with(['phase:id,roadmap_id', 'phase.roadmap:id,owner_user_id,status', 'completedByUser:id,username'])
+        $task = SaasRoadmapTask::query()
+            ->with(['phase:id,roadmap_id', 'phase.roadmap:id,owner_user_id,status'])
             ->find($taskId);
+
+        if ($task !== null) {
+            $this->hydrateUsersForTasks(collect([$task]));
+        }
+
+        return $task;
     }
 
     public function create(array $data): SaasRoadmap
@@ -166,15 +183,18 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
     public function createTask(array $data): SaasRoadmapTask
     {
         $task = SaasRoadmapTask::query()->create($data);
+        $this->hydrateUsersForTasks(collect([$task]));
 
-        return $task->load(['completedByUser:id,username']);
+        return $task;
     }
 
     public function updateTask(SaasRoadmapTask $task, array $data): SaasRoadmapTask
     {
         $task->update($data);
+        $fresh = $task->refresh();
+        $this->hydrateUsersForTasks(collect([$fresh]));
 
-        return $task->refresh()->load(['completedByUser:id,username']);
+        return $fresh;
     }
 
     public function deleteTask(SaasRoadmapTask $task): bool
@@ -242,5 +262,114 @@ class SaasRoadmapRepository implements SaasRoadmapRepositoryInterface
             ->orderBy('username')
             ->limit(200)
             ->get();
+    }
+
+    /**
+     * Hidrata owner, assignedUsers y completedByUser desde la conexión activa del tenant
+     * evitando consultas cruzadas hacia la tabla users de la BD central.
+     */
+    protected function hydrateUsersForRoadmaps(Collection $roadmaps): void
+    {
+        if ($roadmaps->isEmpty()) {
+            return;
+        }
+
+        $roadmapIds = $roadmaps->pluck('id')->filter()->values()->all();
+        $centralConn = (string) config('tenancy.database.central_connection', config('database.default'));
+
+        $pivotRows = DB::connection($centralConn)->table('saas_roadmap_user')
+            ->select(['roadmap_id', 'user_id', 'can_edit_tasks', 'assigned_by'])
+            ->whereIn('roadmap_id', $roadmapIds)
+            ->get();
+
+        $userIds = collect();
+        foreach ($roadmaps as $roadmap) {
+            if ($roadmap->owner_user_id) {
+                $userIds->push((int) $roadmap->owner_user_id);
+            }
+            if ($roadmap->relationLoaded('phases')) {
+                foreach ($roadmap->phases as $phase) {
+                    if ($phase->relationLoaded('tasks')) {
+                        foreach ($phase->tasks as $task) {
+                            if ($task->completed_by) {
+                                $userIds->push((int) $task->completed_by);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach ($pivotRows as $row) {
+            $userIds->push((int) $row->user_id);
+        }
+
+        $uniqueIds = $userIds->filter()->unique()->values()->all();
+        $usersMap = empty($uniqueIds)
+            ? collect()
+            : User::query()
+                ->select(['id', 'username', 'email', 'role_id'])
+                ->whereIn('id', $uniqueIds)
+                ->get()
+                ->keyBy('id');
+
+        $pivotByRoadmap = $pivotRows->groupBy('roadmap_id');
+
+        foreach ($roadmaps as $roadmap) {
+            $owner = $roadmap->owner_user_id ? $usersMap->get((int) $roadmap->owner_user_id) : null;
+            $roadmap->setRelation('owner', $owner);
+
+            $assigned = collect($pivotByRoadmap->get($roadmap->id, []))
+                ->map(static function ($row) use ($usersMap) {
+                    $user = $usersMap->get((int) $row->user_id);
+                    if (!$user) {
+                        return null;
+                    }
+
+                    $clone = clone $user;
+                    $clone->setRelation('pivot', (object) [
+                        'can_edit_tasks' => (bool) $row->can_edit_tasks,
+                        'assigned_by' => $row->assigned_by ? (int) $row->assigned_by : null,
+                    ]);
+
+                    return $clone;
+                })
+                ->filter()
+                ->values();
+
+            $roadmap->setRelation('assignedUsers', $assigned);
+
+            if ($roadmap->relationLoaded('phases')) {
+                foreach ($roadmap->phases as $phase) {
+                    if ($phase->relationLoaded('tasks')) {
+                        foreach ($phase->tasks as $task) {
+                            $completedBy = $task->completed_by ? $usersMap->get((int) $task->completed_by) : null;
+                            $task->setRelation('completedByUser', $completedBy);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Hidrata completedByUser en una colección de tareas desde la conexión activa del tenant.
+     */
+    protected function hydrateUsersForTasks(Collection $tasks): void
+    {
+        $ids = $tasks->pluck('completed_by')->filter()->map(static fn ($id) => (int) $id)->unique()->values()->all();
+        if (empty($ids)) {
+            return;
+        }
+
+        $usersMap = User::query()
+            ->select(['id', 'username'])
+            ->whereIn('id', $ids)
+            ->get()
+            ->keyBy('id');
+
+        foreach ($tasks as $task) {
+            $task->setRelation('completedByUser', $task->completed_by ? $usersMap->get((int) $task->completed_by) : null);
+        }
     }
 }

@@ -19,6 +19,7 @@ use App\Http\Resources\Central\SaasLeadResource;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Maatwebsite\Excel\Excel as ExcelFormat;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -81,7 +82,7 @@ class SaasLeadController extends Controller
     public function addNote(AddSaasLeadNoteRequest $request, int $id): JsonResponse
     {
         $leadModel = SaasLead::query()->findOrFail($id);
-        $this->authorize('update', $leadModel);
+        Gate::authorize('update', $leadModel);
 
         $lead = $this->leadService->addNote($id, (string) $request->validated('body'), (string) ($request->user()?->name ?? 'Usuario'));
 
@@ -145,7 +146,7 @@ class SaasLeadController extends Controller
     public function update(UpdateSaasLeadRequest $request, int $id): JsonResponse
     {
         $leadModel = SaasLead::query()->findOrFail($id);
-        $this->authorize('update', $leadModel);
+        Gate::authorize('update', $leadModel);
 
         $data = $request->validated();
         if ((int) ($request->user()?->role_id ?? 0) === RoleEnum::ASESOR_COMERCIAL->value) {
@@ -166,7 +167,7 @@ class SaasLeadController extends Controller
     public function quickUpdate(QuickUpdateSaasLeadRequest $request, int $id): JsonResponse
     {
         $leadModel = SaasLead::query()->findOrFail($id);
-        $this->authorize('update', $leadModel);
+        Gate::authorize('update', $leadModel);
 
         $data = $request->validated();
         if ((int) ($request->user()?->role_id ?? 0) === RoleEnum::ASESOR_COMERCIAL->value) {

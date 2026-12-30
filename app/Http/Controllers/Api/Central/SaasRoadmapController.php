@@ -23,6 +23,7 @@ use App\Models\SaasRoadmapPhase;
 use App\Models\SaasRoadmapTask;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 class SaasRoadmapController extends Controller
 {
@@ -70,7 +71,7 @@ class SaasRoadmapController extends Controller
     public function show(Request $request, int $id): JsonResponse
     {
         $roadmapModel = SaasRoadmap::query()->findOrFail($id);
-        $this->authorize('view', $roadmapModel);
+        Gate::authorize('view', $roadmapModel);
 
         $detail = $this->roadmapService->getDetail($id, $request->user());
 
@@ -213,7 +214,7 @@ class SaasRoadmapController extends Controller
     public function updateTask(UpdateSaasRoadmapTaskRequest $request, int $taskId): JsonResponse
     {
         $taskModel = SaasRoadmapTask::query()->with('phase.roadmap')->findOrFail($taskId);
-        $this->authorize('updateTask', $taskModel->phase->roadmap);
+        Gate::authorize('updateTask', $taskModel->phase->roadmap);
 
         $task = $this->roadmapService->updateTask($taskId, $request->validated(), $request->user());
 
@@ -229,7 +230,7 @@ class SaasRoadmapController extends Controller
     public function moveTask(MoveSaasRoadmapTaskRequest $request, int $taskId): JsonResponse
     {
         $taskModel = SaasRoadmapTask::query()->with('phase.roadmap')->findOrFail($taskId);
-        $this->authorize('updateTask', $taskModel->phase->roadmap);
+        Gate::authorize('updateTask', $taskModel->phase->roadmap);
 
         $task = $this->roadmapService->moveTask($taskId, $request->validated(), $request->user());
 
