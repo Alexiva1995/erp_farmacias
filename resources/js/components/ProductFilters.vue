@@ -38,6 +38,8 @@ const props = defineProps({
   loading:            { type: Boolean, default: false },
   mode:               { type: String,  default: "products" },
   showAddButton:      { type: Boolean, default: true },
+  showActionsMenu:    { type: Boolean, default: true },
+  showQuickChips:     { type: Boolean, default: true },
   addButtonText:      { type: String,  default: "" },
   isStrictSearch:     Boolean,
   flat:               { type: Boolean, default: false },
@@ -532,7 +534,7 @@ onBeforeUnmount(() => {
       </VBtn>
 
       <!-- Menú unificado de herramientas y acciones masivas -->
-      <VMenu v-if="props.mode === 'products' || canDelete">
+      <VMenu v-if="props.showActionsMenu && (props.mode === 'products' || canDelete)">
         <template #activator="{ props: menuProps }">
           <VBtn
             v-bind="menuProps"
@@ -817,7 +819,7 @@ onBeforeUnmount(() => {
   </AppFilterBase>
 
   <!-- Chips rápidos de 1 clic -->
-  <div v-if="props.mode === 'products' && showStockFilter" class="d-flex flex-wrap align-center gap-2 mb-3">
+  <div v-if="props.showQuickChips && props.mode === 'products' && showStockFilter" class="d-flex flex-wrap align-center gap-2 mb-3">
     <VChip
       size="small"
       :variant="props.lowReorder ? 'tonal' : 'outlined'"

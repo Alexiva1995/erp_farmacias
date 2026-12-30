@@ -55,9 +55,6 @@ const getSuccessMessage = (payload) => {
   if (payload.barcode) updatedFields.push("código de barras");
   if (payload.laboratory_id) updatedFields.push("laboratorio");
   if (payload.origin_id) updatedFields.push("origen");
-  if (payload.sale_price !== undefined) updatedFields.push("precio de venta");
-  if (payload.unit_cost !== undefined) updatedFields.push("costo");
-  if (payload.iva !== undefined) updatedFields.push("IVA");
 
   if (updatedFields.length === 1) {
     return `Se asignó ${updatedFields[0]} al producto`;
@@ -85,9 +82,6 @@ const handleUpdateProduct = async (payload) => {
         errors?.barcode?.[0] ||
         errors?.laboratory_id?.[0] ||
         errors?.origin_id?.[0] ||
-        errors?.sale_price?.[0] ||
-        errors?.unit_cost?.[0] ||
-        errors?.iva?.[0] ||
         Object.values(errors || {})?.[0]?.[0] ||
         err.response.data?.message ||
         "Error de validación al actualizar el producto";
@@ -219,6 +213,8 @@ const handleOriginCreated = (newOrigin) => {
       :loading="isLoadingFilters"
       mode="products"
       :show-add-button="false"
+      :show-actions-menu="false"
+      :show-quick-chips="false"
       @clear="handleClearFilters"
       @sort="handleSort"
     />

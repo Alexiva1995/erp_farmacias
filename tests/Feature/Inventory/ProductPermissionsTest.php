@@ -197,11 +197,11 @@ class ProductPermissionsTest extends TestCase
         $this->assertNull($created->purchase_cost);
         $this->assertFalse((bool) $created->iva);
 
-        // Aparece en /api/products/incomplete por falta de precio
+        // Solo por falta de precio NO debe aparecer en /api/products/incomplete
         $incRes = $this->getJson('/api/products/incomplete');
         $incRes->assertStatus(200);
         $ids = collect($incRes->json('data'))->pluck('id')->all();
-        $this->assertContains($createdId, $ids);
+        $this->assertNotContains($createdId, $ids);
 
         // Supervisor no puede completar el precio en /products/incomplete/{id}
         $this->patchJson("/api/products/incomplete/{$createdId}", [
@@ -209,7 +209,7 @@ class ProductPermissionsTest extends TestCase
             'iva' => true,
         ])->assertStatus(403);
 
-        // Admin (4) sí puede completar el precio e IVA y deja de aparecer en incompletos
+        // Admin (4) sí puede actualizar el precio e IVA
         $this->actingAsRole(4);
         $this->patchJson("/api/products/incomplete/{$createdId}", [
             'sale_price' => 25.00,
@@ -360,11 +360,17 @@ class ProductPermissionsTest extends TestCase
                 ]);
             }
 
-            // Producto vendible directo sin precio (no_pvp = 0 y no en receta): SÍ debe aparecer
+            // Producto vendible directo sin precio pero con barcode/lab/origen: NO debe aparecer
             $vendibleSinPrecio = $this->makeProduct([
                 'name' => "Bebida Sin Precio {$vertical}",
                 'no_pvp' => false,
                 'sale_price' => 0,
+            ]);
+
+            // Producto sin código de barras en restaurante: SÍ debe aparecer
+            $sinBarcode = $this->makeProduct([
+                'name' => "Bebida Sin Barcode {$vertical}",
+                'barcode' => null,
             ]);
 
             $res = $this->getJson('/api/products/incomplete');
@@ -375,7 +381,8 @@ class ProductPermissionsTest extends TestCase
             if (Schema::hasTable('dish_ingredients')) {
                 $this->assertNotContains($insumoEnReceta->id, $ids);
             }
-            $this->assertContains($vendibleSinPrecio->id, $ids);
+            $this->assertNotContains($vendibleSinPrecio->id, $ids);
+            $this->assertContains($sinBarcode->id, $ids);
         }
     }
 }

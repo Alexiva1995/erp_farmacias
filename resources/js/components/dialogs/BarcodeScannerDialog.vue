@@ -96,10 +96,10 @@ watch(() => props.modelValue, (newVal) => {
     @update:model-value="close"
   >
     <VCard>
-      <VCardTitle class="d-flex align-center justify-space-between">
-        <span>Escanear Código de Barras</span>
-        <VBtn icon variant="text" @click="close">
-          <VIcon icon="tabler-x" />
+      <VCardTitle class="d-flex align-center justify-space-between px-4 py-3 border-b bg-surface">
+        <span class="text-subtitle-1 font-weight-semibold text-high-emphasis">Escanear código de barras</span>
+        <VBtn icon variant="text" size="small" class="text-medium-emphasis" @click="close">
+          <VIcon icon="tabler-x" size="18" />
         </VBtn>
       </VCardTitle>
 
@@ -122,9 +122,9 @@ watch(() => props.modelValue, (newVal) => {
         </div>
       </VCardText>
 
-      <VCardActions class="pa-4">
+      <VCardActions class="pa-3 border-t bg-surface">
         <VSpacer />
-        <VBtn variant="outlined" color="secondary" @click="close">
+        <VBtn variant="outlined" color="default" size="small" @click="close">
           Cancelar
         </VBtn>
       </VCardActions>

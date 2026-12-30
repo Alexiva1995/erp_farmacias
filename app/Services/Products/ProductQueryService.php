@@ -785,42 +785,28 @@ class ProductQueryService
             : $businessType;
         $isGastro = $businessType === 'restaurant'
             || $vertical === 'restaurant';
-        $hasDishIngredientsTable = Schema::hasTable('dish_ingredients');
 
-        $query->where(function ($q) use ($isGastro, $hasDishIngredientsTable) {
-            $q->whereNull('barcode')
-                ->orWhereNull('laboratory_id');
+        // Detectar IDs de laboratorio vacíos o genéricos (S/L) sin subconsulta correlacionada
+        $genericLabIds = DB::table('laboratories')
+            ->where(function ($labQ) {
+                $labQ->whereNull('name')
+                    ->orWhereRaw("UPPER(TRIM(name)) IN ('', 'S/L', 'SIN LABORATORIO')");
+            })
+            ->pluck('id')
+            ->all();
+
+        // Regla de negocio: un producto está incompleto únicamente si falta código de barras, laboratorio u origen
+        $query->where(function ($q) use ($isGastro, $genericLabIds) {
+            $q->whereNull('products.barcode')
+                ->orWhereRaw("TRIM(products.barcode) = ''")
+                ->orWhereNull('products.laboratory_id');
+
+            if (!empty($genericLabIds)) {
+                $q->orWhereIn('products.laboratory_id', $genericLabIds);
+            }
 
             if (!$isGastro) {
-                $q->orWhereNull('origin_id')
-                  ->orWhere(function ($priceQ) {
-                      $priceQ->where(function ($p) {
-                          $p->whereNull('sale_price')
-                            ->orWhere('sale_price', '<=', 0);
-                      })->where(function ($np) {
-                          $np->whereNull('no_pvp')
-                            ->orWhere('no_pvp', false);
-                      });
-                  });
-            } else {
-                // En restaurant: excluir insumos (no_pvp o usados en dish_ingredients) para no inundar incompletos
-                $q->orWhere(function ($priceQ) use ($hasDishIngredientsTable) {
-                    $priceQ->where(function ($p) {
-                        $p->whereNull('sale_price')
-                          ->orWhere('sale_price', '<=', 0);
-                    })->where(function ($np) {
-                        $np->whereNull('no_pvp')
-                          ->orWhere('no_pvp', false);
-                    });
-
-                    if ($hasDishIngredientsTable) {
-                        $priceQ->whereNotExists(function ($ingQ) {
-                            $ingQ->select(DB::raw(1))
-                                ->from('dish_ingredients')
-                                ->whereColumn('dish_ingredients.product_id', 'products.id');
-                        });
-                    }
-                });
+                $q->orWhereNull('products.origin_id');
             }
         });
 
