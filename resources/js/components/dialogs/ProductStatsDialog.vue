@@ -1479,9 +1479,27 @@ const closeDialog = () => {
                             class="series-dot flex-shrink-0"
                             :style="{ backgroundColor: row.color }"
                           />
-                          <span v-if="row.id" class="barcode-mono text-medium-emphasis flex-shrink-0" style="font-size: 11px;">
-                            #{{ row.id }}
-                          </span>
+                          <template v-if="row.id">
+                            <span
+                              v-if="props.isMaster"
+                              class="barcode-mono text-medium-emphasis flex-shrink-0"
+                              style="font-size: 11px;"
+                            >
+                              {{ row.id }}
+                            </span>
+                            <a
+                              v-else
+                              :href="`/inventory/traceability?q=${row.id}`"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="barcode-mono text-medium-emphasis id-trace-link text-decoration-none flex-shrink-0"
+                              style="font-size: 11px;"
+                              title="Ver trazabilidad del producto"
+                              @click.stop
+                            >
+                              {{ row.id }}
+                            </a>
+                          </template>
                           <span
                             class="text-body-2 text-high-emphasis text-truncate"
                             :class="row.isMain ? 'font-weight-semibold' : 'font-weight-medium'"
@@ -2403,6 +2421,11 @@ const closeDialog = () => {
 
 .ranking-compact-table :deep(tbody tr) {
   block-size: 40px;
+}
+
+.id-trace-link:hover {
+  color: rgb(var(--v-theme-primary)) !important;
+  text-decoration: underline !important;
 }
 
 .comp-share-fill {

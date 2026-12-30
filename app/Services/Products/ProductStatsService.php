@@ -572,6 +572,7 @@ class ProductStatsService
 
         $series = [
             [
+                'id' => (int) $product->id,
                 'name' => $mainName,
                 'data' => $this->mapPeriodsForProducts([$product->id], $periods, $monthlyByProduct),
                 'is_main' => true,
@@ -595,6 +596,7 @@ class ProductStatsService
                     : $competitor->name;
 
                 $series[] = [
+                    'id' => (int) $competitor->id,
                     'name' => $compName,
                     'data' => $this->mapPeriodsForProducts([(int) $competitor->id], $periods, $monthlyByProduct),
                     'is_main' => false,

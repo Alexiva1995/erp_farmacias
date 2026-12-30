@@ -22,7 +22,8 @@ export function useProductComparator() {
   const supplierOption = ref(null);
   const selectedSupplier = ref(null);
   const selectedOrigin = ref(null);
-  const filterSearchQuery = ref("");
+  const initialQuery = String(route.query.q || "").trim();
+  const filterSearchQuery = ref(initialQuery);
   const stockStatusFilter = ref(null);
   const isStrictSearch = ref(false);
   const groupByProduct = ref(true);
@@ -52,7 +53,7 @@ export function useProductComparator() {
   const pollingInterval = ref(null);
   const pollingStartTime = ref(null);
 
-  const tab = ref(route.query.tab || "suppliers");
+  const tab = ref(route.query.tab || (initialQuery ? "products" : "suppliers"));
   const page = ref(1);
   const itemsPerPage = ref(10);
   const totalSupplierConnections = ref(0);
@@ -517,6 +518,17 @@ export function useProductComparator() {
       loadingSuppliers.value = false;
     }
   };
+
+  // Sincronizar cuando la URL recibe un nuevo parámetro ?q= con el componente ya montado
+  watch(
+    () => route.query.q,
+    (newQ) => {
+      const normalized = String(newQ || "").trim();
+      if (!normalized) return;
+      tab.value = "products";
+      filterSearchQuery.value = normalized;
+    },
+  );
 
   onMounted(() => {
     fetchOptions();

@@ -250,14 +250,19 @@ const headers = computed(() => {
     key: "id",
     sortable: true,
     visible: true,
-    cellClass: "tabular-cell text-medium-emphasis d-none d-sm-table-cell",
-    headerClass: "d-none d-sm-table-cell",
+    width: "1%",
+    cellClass: "tabular-cell text-medium-emphasis d-none d-sm-table-cell text-no-wrap",
+    headerClass: "d-none d-sm-table-cell text-no-wrap",
+    cellProps: { class: "col-compact-fit tabular-cell d-none d-sm-table-cell" },
+    headerProps: { class: "col-compact-fit d-none d-sm-table-cell" },
   },
   {
     title: brandingStore.labels?.productSingular || "Producto",
     key: "name",
     sortable: true,
     visible: true,
+    cellProps: { class: "col-product-fluid" },
+    headerProps: { class: "col-product-fluid" },
   },
   {
     title: brandingStore.labels.laboratorySingular,
@@ -267,37 +272,57 @@ const headers = computed(() => {
     cellClass: "d-none d-md-table-cell",
     headerClass: "d-none d-md-table-cell",
   },
-  { title: "Exp.", key: "next_expiration", sortable: true, align: "end", visible: showExpirations.value },
+  {
+    title: "Exp.",
+    key: "next_expiration",
+    sortable: true,
+    align: "end",
+    width: "1%",
+    visible: showExpirations.value,
+    cellProps: { class: "col-compact-fit" },
+    headerProps: { class: "col-compact-fit" },
+  },
   {
     title: "Stock",
     key: "stock_calculado",
     sortable: true,
     align: "end",
+    width: "1%",
     visible: props.mode !== "inventory" && showStock.value,
+    cellProps: { class: "col-compact-fit" },
+    headerProps: { class: "col-compact-fit" },
   },
   {
     title: "Costo",
     key: "unit_cost",
     sortable: true,
     align: "end",
+    width: "1%",
     visible: props.mode !== "inventory" && canViewCost.value,
     cellClass: "d-none d-lg-table-cell",
     headerClass: "d-none d-lg-table-cell",
+    cellProps: { class: "col-compact-fit d-none d-lg-table-cell" },
+    headerProps: { class: "col-compact-fit d-none d-lg-table-cell" },
   },
   {
     title: "P.V.P",
     key: "sale_price",
     sortable: true,
     align: "end",
+    width: "1%",
     visible: props.mode !== "inventory" && canViewPrice.value,
+    cellProps: { class: "col-compact-fit" },
+    headerProps: { class: "col-compact-fit" },
   },
   {
     title: "Acciones",
     key: "actions",
     sortable: false,
     align: "end",
+    width: "1%",
     visible: true,
-    width: "96px",
+    cellProps: { class: "col-compact-fit col-actions-sticky" },
+    headerProps: { class: "col-compact-fit col-actions-sticky" },
   },
   ];
 });
@@ -1235,11 +1260,49 @@ defineExpose({
 .gap-2 { gap: 8px !important; }
 .gap-3 { gap: 12px !important; }
 
+:deep(.products-table-desktop) {
+  inline-size: 100%;
+}
+
+:deep(.products-table-desktop .v-table__wrapper) {
+  inline-size: 100%;
+  overflow-x: auto;
+}
+
+:deep(.products-table-desktop table) {
+  inline-size: 100% !important;
+  min-inline-size: 0 !important;
+}
+
+:deep(.products-table-desktop .col-compact-fit) {
+  inline-size: 1%;
+  white-space: nowrap !important;
+}
+
+:deep(.products-table-desktop .col-product-fluid) {
+  inline-size: auto;
+  min-inline-size: 220px;
+  max-inline-size: 0;
+  overflow: hidden;
+}
+
+:deep(.products-table-desktop .col-actions-sticky) {
+  position: sticky;
+  inset-inline-end: 0;
+  background-color: rgb(var(--v-theme-surface)) !important;
+  z-index: 1;
+}
+
+:deep(.products-table-desktop thead .col-actions-sticky) {
+  z-index: 2;
+}
+
 :deep(.v-data-table th) {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
   font-size: 0.75rem !important;
   font-weight: 700 !important;
   text-transform: uppercase;
+  padding-inline: 10px !important;
 }
 
 /* Respetar densidad seleccionada sobre los estilos globales de tablas */
@@ -1250,12 +1313,13 @@ defineExpose({
   .v-data-table__th,
   .v-data-table-header th {
     height: 34px !important;
+    padding-inline: 10px !important;
   }
 
   td,
   .v-data-table__td {
     padding-block: 2px !important;
-    padding-inline: 8px !important;
+    padding-inline: 10px !important;
     font-size: 0.78rem !important;
   }
 
@@ -1275,12 +1339,13 @@ defineExpose({
   .v-data-table__th,
   .v-data-table-header th {
     height: 48px !important;
+    padding-inline: 10px !important;
   }
 
   td,
   .v-data-table__td {
     padding-block: 14px !important;
-    padding-inline: 14px !important;
+    padding-inline: 10px !important;
   }
 }
 </style>
