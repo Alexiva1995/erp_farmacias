@@ -37,9 +37,9 @@ const themeColors = computed(() => theme.current.value.colors);
 
 // Ancho adaptativo del Side-Drawer según Framework 5-5-5 (75%-85% desktop, 100% móvil)
 const drawerWidth = computed(() => {
-  if (smAndDown.value) return "100%";
-  if (lgAndUp.value) return "80%";
-  return "85%";
+  if (smAndDown.value) return "100vw";
+  if (lgAndUp.value) return "80vw";
+  return "85vw";
 });
 
 const brandingStore = useBrandingStore();
@@ -880,16 +880,20 @@ const closeDialog = () => {
 </script>
 
 <template>
-  <VNavigationDrawer
+  <VDialog
     :model-value="props.modelValue"
-    location="right"
-    temporary
-    scrim
+    scrollable
+    content-class="tova-side-drawer-content"
     :width="drawerWidth"
-    class="stats-side-drawer bg-surface"
+    max-width="100vw"
+    transition="slide-x-reverse-transition"
     @update:model-value="(val) => { if (!val) closeDialog() }"
   >
-    <div v-if="props.product" class="d-flex flex-column h-100 bg-surface">
+    <VCard
+      v-if="props.product"
+      class="d-flex flex-column h-100 rounded-0 bg-surface"
+      elevation="0"
+    >
       <!-- Cabecera neutra fija (sticky) -->
       <div class="drawer-sticky-header px-4 px-sm-5 py-3 d-flex align-center bg-surface border-b flex-shrink-0 gap-3">
         <VAvatar
@@ -2115,16 +2119,11 @@ const closeDialog = () => {
           </VWindowItem>
         </VWindow>
       </div>
-    </div>
-  </VNavigationDrawer>
+    </VCard>
+  </VDialog>
 </template>
 
 <style scoped>
-.stats-side-drawer {
-  z-index: 2005 !important;
-  box-shadow: -8px 0 32px rgba(var(--v-shadow-key-umbra-color), 0.14) !important;
-}
-
 .drawer-sticky-header {
   position: sticky;
   top: 0;
@@ -2214,5 +2213,19 @@ const closeDialog = () => {
 }
 :deep(.apexcharts-tooltip-y-value) {
   color: rgb(var(--v-theme-on-surface)) !important;
+}
+</style>
+
+<style>
+.v-overlay__content.tova-side-drawer-content {
+  position: fixed !important;
+  inset-block: 0 !important;
+  inset-inline-end: 0 !important;
+  inset-inline-start: auto !important;
+  margin: 0 !important;
+  max-height: 100dvh !important;
+  height: 100dvh !important;
+  border-radius: 0 !important;
+  box-shadow: -8px 0 32px rgba(var(--v-shadow-key-umbra-color), 0.14) !important;
 }
 </style>

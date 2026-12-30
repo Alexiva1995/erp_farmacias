@@ -20,7 +20,7 @@ const brandingStore = useBrandingStore();
 const { canEdit, canEditPrice } = useProductPermissions();
 
 // Ancho adaptativo del Side-Drawer de edición (75% desktop, 100% móvil)
-const editDrawerWidth = computed(() => (smAndDown.value ? "100%" : "75%"));
+const editDrawerWidth = computed(() => (smAndDown.value ? "100vw" : "75vw"));
 
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
@@ -862,18 +862,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <VNavigationDrawer
+  <VDialog
     :model-value="props.modelValue"
-    location="right"
-    temporary
-    scrim
+    persistent
+    scrollable
+    content-class="tova-side-drawer-content"
     :width="editDrawerWidth"
-    class="product-edit-drawer bg-surface"
+    max-width="100vw"
+    transition="slide-x-reverse-transition"
     @update:model-value="(val) => { if (!val) closeDialog() }"
   >
-    <div
+    <VCard
       v-if="formData"
-      class="d-flex flex-column h-100 bg-surface"
+      class="d-flex flex-column h-100 rounded-0 bg-surface"
+      elevation="0"
     >
       <!-- Cabecera neutra fija (sticky) -->
       <div class="drawer-sticky-header py-3 px-4 px-sm-5 bg-surface border-b d-flex align-center flex-shrink-0 gap-3">
@@ -1186,8 +1188,8 @@ onBeforeUnmount(() => {
           {{ isNewProduct ? "Guardar producto" : "Guardar cambios" }}
         </VBtn>
       </div>
-    </div>
-  </VNavigationDrawer>
+    </VCard>
+  </VDialog>
 
   <!-- Diálogo Desacoplado para crear Laboratorio / Marca -->
   <ProductCreateLaboratoryDialog
@@ -1210,11 +1212,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.product-edit-drawer {
-  z-index: 2010 !important;
-  box-shadow: -8px 0 32px rgba(var(--v-shadow-key-umbra-color), 0.14) !important;
-}
-
 .drawer-sticky-header {
   position: sticky;
   top: 0;
@@ -1239,10 +1236,6 @@ onBeforeUnmount(() => {
   border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 
-.product-edit-drawer :deep(input[type="number"]) {
-  font-variant-numeric: tabular-nums;
-}
-
 .product-edit-window :deep(.v-window__container) {
   block-size: auto !important;
   min-block-size: auto !important;
@@ -1260,5 +1253,23 @@ onBeforeUnmount(() => {
     max-block-size: none !important;
     overflow-y: visible !important;
   }
+}
+</style>
+
+<style>
+.v-overlay__content.tova-side-drawer-content {
+  position: fixed !important;
+  inset-block: 0 !important;
+  inset-inline-end: 0 !important;
+  inset-inline-start: auto !important;
+  margin: 0 !important;
+  max-height: 100dvh !important;
+  height: 100dvh !important;
+  border-radius: 0 !important;
+  box-shadow: -8px 0 32px rgba(var(--v-shadow-key-umbra-color), 0.14) !important;
+}
+
+.v-overlay__content.tova-side-drawer-content input[type="number"] {
+  font-variant-numeric: tabular-nums;
 }
 </style>
