@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import axios from '@/plugins/axios'
 
 const loading = ref(false)
@@ -11,6 +11,8 @@ const selectedIds = ref([])
 const laboratories = ref([])
 const groups = ref([])
 const tenants = ref([])
+const copiedId = ref(null)
+let copyTimer = null
 
 const filters = reactive({
   status: 'pending',
@@ -35,9 +37,9 @@ const snackbar = reactive({
   color: 'success',
 })
 
-const reviewDialog = reactive({
+// Side-Drawer derecho para aprobación/edición (cerrado por defecto)
+const approveDrawer = reactive({
   show: false,
-  mode: 'approve',
   item: null,
   reviewNotes: '',
   editedChanges: {},
@@ -45,6 +47,18 @@ const reviewDialog = reactive({
   newLaboratoryName: '',
   creatingGroup: false,
   newGroupName: '',
+})
+
+// Modal centrado exclusivo para rechazo individual
+const rejectDialog = reactive({
+  show: false,
+  item: null,
+  reviewNotes: '',
+})
+
+const bulkRejectDialog = reactive({
+  show: false,
+  notes: '',
 })
 
 const coreFields = ['name', 'active_ingredient', 'laboratory_id', 'group_id']
@@ -71,36 +85,75 @@ const statusOptions = [
 
 const originOptions = [
   { title: 'Todos los orígenes', value: 'all' },
-  { title: 'Normalizador Automático', value: 'normalizer' },
+  { title: 'Normalizador automático', value: 'normalizer' },
   { title: 'Tenants', value: 'tenants' },
 ]
 
 const qualityOptions = [
   { title: 'Todas las calidades', value: 'all' },
-  { title: 'Listas (alta confianza, sin alertas)', value: 'clean' },
+  { title: 'Alta confianza (sin alertas)', value: 'clean' },
   { title: 'Con alertas / revisión manual', value: 'alerts' },
 ]
 
-const bulkRejectDialog = reactive({
-  show: false,
-  notes: '',
-})
-
 const headers = [
-  { title: 'ID', key: 'id', sortable: false },
-  { title: 'Tenant', key: 'tenant_id', sortable: false },
-  { title: 'Barcode / Ref', key: 'barcode', sortable: false },
-  { title: 'Cambios propuestos', key: 'proposed_changes', sortable: false },
-  { title: 'Estado', key: 'status', sortable: false },
-  { title: 'Solicitante', key: 'requested_by_name', sortable: false },
-  { title: 'Acciones', key: 'actions', sortable: false, align: 'end' },
+  {
+    title: 'ID',
+    key: 'id',
+    sortable: false,
+    width: '1%',
+    cellProps: { class: 'col-compact-fit' },
+    headerProps: { class: 'col-compact-fit' },
+  },
+  {
+    title: 'Tenant',
+    key: 'tenant_id',
+    sortable: false,
+    width: '1%',
+    cellProps: { class: 'col-compact-fit' },
+    headerProps: { class: 'col-compact-fit' },
+  },
+  {
+    title: 'Barcode / Ref',
+    key: 'barcode',
+    sortable: false,
+    width: '1%',
+    cellProps: { class: 'col-compact-fit' },
+    headerProps: { class: 'col-compact-fit' },
+  },
+  {
+    title: 'Cambios propuestos',
+    key: 'proposed_changes',
+    sortable: false,
+    cellProps: { class: 'col-changes-fluid' },
+    headerProps: { class: 'col-changes-fluid' },
+  },
+  {
+    title: 'Estado',
+    key: 'status',
+    sortable: false,
+    align: 'center',
+    width: '1%',
+    cellProps: { class: 'col-compact-fit' },
+    headerProps: { class: 'col-compact-fit' },
+  },
+  {
+    title: 'Solicitante',
+    key: 'requested_by_name',
+    sortable: false,
+    width: '1%',
+    cellProps: { class: 'col-compact-fit' },
+    headerProps: { class: 'col-compact-fit' },
+  },
+  {
+    title: 'Acciones',
+    key: 'actions',
+    sortable: false,
+    align: 'end',
+    width: '1%',
+    cellProps: { class: 'col-compact-fit col-actions-sticky' },
+    headerProps: { class: 'col-compact-fit col-actions-sticky' },
+  },
 ]
-
-const reviewDialogTitle = computed(() =>
-  reviewDialog.mode === 'approve'
-    ? 'Aprobar / Editar solicitud de cambio'
-    : 'Rechazar solicitud de cambio'
-)
 
 const showToast = (text, color = 'success') => {
   snackbar.text = text
@@ -110,7 +163,35 @@ const showToast = (text, color = 'success') => {
 
 const formatDate = value => {
   if (!value) return '—'
-  return new Date(value).toLocaleString('es-VE')
+  return new Date(value).toLocaleString('es-VE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+const getStatusColor = status => {
+  if (status === 'approved') return 'success'
+  if (status === 'rejected') return 'error'
+  return 'warning'
+}
+
+const copyBarcode = async item => {
+  if (!item?.barcode) return
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(String(item.barcode))
+    }
+    copiedId.value = item.id
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copiedId.value = null
+    }, 1500)
+  } catch {
+    showToast('No se pudo copiar el código de barras.', 'error')
+  }
 }
 
 const formatFieldValue = (item, key, value) => {
@@ -129,16 +210,42 @@ const formatFieldValue = (item, key, value) => {
 }
 
 const extraEditedKeys = computed(() =>
-  Object.keys(reviewDialog.editedChanges || {}).filter(key => !coreFields.includes(key))
+  Object.keys(approveDrawer.editedChanges || {}).filter(key => !coreFields.includes(key))
 )
 
 const selectedProductTenant = computed(() =>
   tenants.value.find(t => t.id === filters.productTenantId) || null
 )
 
+const pendingSelectedIds = computed(() =>
+  items.value
+    .filter(item => selectedIds.value.includes(item.id) && item.status === 'pending')
+    .map(item => item.id)
+)
+
+const drawerSubtitle = computed(() => {
+  const item = approveDrawer.item
+  if (!item) return ''
+  const parts = [`#${item.id}`, item.tenant_id || 'Central']
+  if (item.barcode) parts.push(item.barcode)
+  return parts.join(' · ')
+})
+
+const rejectSubtitle = computed(() => {
+  const item = rejectDialog.item
+  if (!item) return ''
+  const parts = [`#${item.id}`, item.tenant_id || 'Central']
+  if (item.barcode) parts.push(item.barcode)
+  return parts.join(' · ')
+})
+
 const clearProductTenantFilter = () => {
   filters.productTenantId = null
   onSearch()
+}
+
+const clearSelection = () => {
+  selectedIds.value = []
 }
 
 const fetchCatalogLookups = async () => {
@@ -209,7 +316,7 @@ const normalizeGroupCompare = value =>
     .toUpperCase()
     .replace(/\s+/g, ' ')
 
-const openApproveDialog = item => {
+const openApproveDrawer = item => {
   const current = item.current_product || {}
   const proposed = item.proposed_changes || {}
   const suggestedName = String(item.suggested_group_name || '').trim()
@@ -233,77 +340,86 @@ const openApproveDialog = item => {
     }
   }
 
-  reviewDialog.mode = 'approve'
-  reviewDialog.item = item
-  reviewDialog.reviewNotes = ''
-  reviewDialog.creatingLab = false
-  reviewDialog.newLaboratoryName = ''
-  reviewDialog.creatingGroup = shouldCreateGroup
-  reviewDialog.newGroupName = suggestedName
-  reviewDialog.editedChanges = {
+  approveDrawer.item = item
+  approveDrawer.reviewNotes = ''
+  approveDrawer.creatingLab = false
+  approveDrawer.newLaboratoryName = ''
+  approveDrawer.creatingGroup = shouldCreateGroup
+  approveDrawer.newGroupName = suggestedName
+  approveDrawer.editedChanges = {
     ...proposed,
     name: proposed.name ?? current.name ?? '',
     active_ingredient: proposed.active_ingredient ?? current.active_ingredient ?? '',
     laboratory_id: proposed.laboratory_id ?? current.laboratory_id ?? null,
     group_id: resolvedGroupId,
   }
-  reviewDialog.show = true
+  approveDrawer.show = true
+}
+
+const closeApproveDrawer = () => {
+  if (submitting.value) return
+  approveDrawer.show = false
 }
 
 const openRejectDialog = item => {
-  reviewDialog.mode = 'reject'
-  reviewDialog.item = item
-  reviewDialog.reviewNotes = ''
-  reviewDialog.editedChanges = {}
-  reviewDialog.creatingLab = false
-  reviewDialog.newLaboratoryName = ''
-  reviewDialog.creatingGroup = false
-  reviewDialog.newGroupName = ''
-  reviewDialog.show = true
+  rejectDialog.item = item
+  rejectDialog.reviewNotes = ''
+  rejectDialog.show = true
 }
 
-const submitReview = async () => {
-  if (!reviewDialog.item || submitting.value) return
-  if (reviewDialog.mode === 'reject' && !reviewDialog.reviewNotes.trim()) {
+const submitApprove = async () => {
+  if (!approveDrawer.item || submitting.value) return
+
+  submitting.value = true
+  try {
+    const payloadChanges = { ...approveDrawer.editedChanges }
+    if (payloadChanges.active_ingredient === '') {
+      payloadChanges.active_ingredient = null
+    }
+
+    const body = {
+      edited_changes: payloadChanges,
+      review_notes: approveDrawer.reviewNotes || null,
+    }
+
+    if (approveDrawer.creatingLab && approveDrawer.newLaboratoryName.trim()) {
+      body.new_laboratory_name = approveDrawer.newLaboratoryName.trim()
+    }
+    if (approveDrawer.creatingGroup && approveDrawer.newGroupName.trim()) {
+      body.new_group_name = approveDrawer.newGroupName.trim()
+    }
+
+    await axios.post(`/master-catalog/change-requests/${approveDrawer.item.id}/approve`, body)
+    showToast('Solicitud aprobada y propagación encolada.')
+    if (body.new_laboratory_name || body.new_group_name) {
+      await fetchCatalogLookups()
+    }
+    approveDrawer.show = false
+    await fetchRequests()
+  } catch (error) {
+    showToast(error?.response?.data?.message || 'No se pudo aprobar la solicitud.', 'error')
+  } finally {
+    submitting.value = false
+  }
+}
+
+const submitReject = async () => {
+  if (!rejectDialog.item || submitting.value) return
+  if (!rejectDialog.reviewNotes.trim()) {
     showToast('Debes indicar el motivo del rechazo.', 'warning')
     return
   }
 
   submitting.value = true
   try {
-    if (reviewDialog.mode === 'approve') {
-      const payloadChanges = { ...reviewDialog.editedChanges }
-      if (payloadChanges.active_ingredient === '') {
-        payloadChanges.active_ingredient = null
-      }
-
-      const body = {
-        edited_changes: payloadChanges,
-        review_notes: reviewDialog.reviewNotes || null,
-      }
-
-      if (reviewDialog.creatingLab && reviewDialog.newLaboratoryName.trim()) {
-        body.new_laboratory_name = reviewDialog.newLaboratoryName.trim()
-      }
-      if (reviewDialog.creatingGroup && reviewDialog.newGroupName.trim()) {
-        body.new_group_name = reviewDialog.newGroupName.trim()
-      }
-
-      await axios.post(`/master-catalog/change-requests/${reviewDialog.item.id}/approve`, body)
-      showToast('Solicitud aprobada y propagación encolada.')
-      if (body.new_laboratory_name || body.new_group_name) {
-        await fetchCatalogLookups()
-      }
-    } else {
-      await axios.post(`/master-catalog/change-requests/${reviewDialog.item.id}/reject`, {
-        review_notes: reviewDialog.reviewNotes,
-      })
-      showToast('Solicitud rechazada.')
-    }
-    reviewDialog.show = false
+    await axios.post(`/master-catalog/change-requests/${rejectDialog.item.id}/reject`, {
+      review_notes: rejectDialog.reviewNotes,
+    })
+    showToast('Solicitud rechazada.')
+    rejectDialog.show = false
     await fetchRequests()
   } catch (error) {
-    showToast(error?.response?.data?.message || 'No se pudo procesar la solicitud.', 'error')
+    showToast(error?.response?.data?.message || 'No se pudo rechazar la solicitud.', 'error')
   } finally {
     submitting.value = false
   }
@@ -318,12 +434,6 @@ const onPageChange = page => {
   filters.page = page
   fetchRequests()
 }
-
-const pendingSelectedIds = computed(() =>
-  items.value
-    .filter(item => selectedIds.value.includes(item.id) && item.status === 'pending')
-    .map(item => item.id)
-)
 
 const runBulkApprove = async () => {
   if (pendingSelectedIds.value.length === 0 || bulkSubmitting.value) return
@@ -385,50 +495,85 @@ onMounted(() => {
   fetchCatalogLookups()
   fetchRequests()
 })
+
+onUnmounted(() => {
+  clearTimeout(copyTimer)
+})
 </script>
 
 <template>
   <div>
-    <v-card>
-      <v-card-title class="d-flex align-center justify-space-between flex-wrap gap-3">
+    <v-card
+      elevation="0"
+      class="border rounded-lg bg-surface overflow-hidden"
+    >
+      <!-- Cabecera neutra Quiet UI -->
+      <div class="d-flex align-center justify-space-between flex-wrap gap-3 px-5 py-4 border-b bg-surface">
         <div>
-          <h1 class="text-h5 font-weight-bold">
+          <h1 class="text-h6 font-weight-semibold text-high-emphasis mb-0">
             Solicitudes de cambio al Catálogo Maestro
           </h1>
-          <div class="text-body-2 text-medium-emphasis">
-            Revisión y aprobación de cambios propuestos por los tenants sobre nombres y ficha maestra.
+          <div class="text-caption text-medium-emphasis mt-1">
+            Revisión y aprobación de cambios propuestos sobre nombres y ficha maestra.
           </div>
         </div>
-        <div class="d-flex align-center ga-2 flex-wrap">
+        <div class="d-flex align-center gap-2 flex-wrap">
           <v-btn
-            color="secondary"
             variant="outlined"
-            prepend-icon="tabler-sparkles"
+            rounded="pill"
+            size="small"
+            class="text-none header-neutral-btn"
             :loading="regenerating"
             :disabled="regenerating || loading"
             @click="runRegenerate(pendingSelectedIds)"
           >
-            {{ pendingSelectedIds.length > 0 ? `Regenerar seleccionadas (${pendingSelectedIds.length})` : 'Regenerar pendientes' }}
+            <v-icon
+              icon="tabler-sparkles"
+              size="16"
+              class="me-1.5 text-primary"
+            />
+            {{ pendingSelectedIds.length > 0 ? `Regenerar (${pendingSelectedIds.length})` : 'Regenerar pendientes' }}
           </v-btn>
           <v-btn
-            color="primary"
             variant="outlined"
+            rounded="pill"
+            size="small"
+            class="text-none header-neutral-btn"
+            prepend-icon="tabler-refresh"
             :loading="loading"
             @click="fetchRequests"
           >
             Actualizar
           </v-btn>
         </div>
-      </v-card-title>
+      </div>
 
-      <v-card-text>
+      <!-- Barra de filtros compacta -->
+      <div class="px-5 py-3 border-b bg-surface">
         <v-row
-          class="mb-2"
           dense
+          align="center"
         >
           <v-col
             cols="12"
-            sm="6"
+            md="4"
+            lg="3"
+          >
+            <v-text-field
+              v-model="filters.q"
+              placeholder="Buscar por barcode, tenant o motivo..."
+              prepend-inner-icon="tabler-search"
+              density="compact"
+              variant="outlined"
+              clearable
+              hide-details
+              @keyup.enter="onSearch"
+              @click:clear="onSearch"
+            />
+          </v-col>
+          <v-col
+            cols="6"
+            sm="4"
             md="2"
           >
             <v-select
@@ -436,51 +581,56 @@ onMounted(() => {
               :items="statusOptions"
               label="Estado"
               density="compact"
+              variant="outlined"
               hide-details
               @update:model-value="onSearch"
             />
           </v-col>
           <v-col
-            cols="12"
-            sm="6"
-            md="3"
+            cols="6"
+            sm="4"
+            md="2"
           >
             <v-select
               v-model="filters.origin"
               :items="originOptions"
               label="Origen"
               density="compact"
+              variant="outlined"
               hide-details
               @update:model-value="onSearch"
             />
           </v-col>
           <v-col
-            cols="12"
-            sm="6"
-            md="3"
+            cols="6"
+            sm="4"
+            md="2"
           >
             <v-select
               v-model="filters.quality"
               :items="qualityOptions"
               label="Calidad"
               density="compact"
+              variant="outlined"
               hide-details
               @update:model-value="onSearch"
             />
           </v-col>
           <v-col
-            cols="12"
-            sm="6"
-            md="4"
+            cols="6"
+            sm="8"
+            md="2"
+            lg="2"
           >
             <v-autocomplete
               v-model="filters.productTenantId"
               :items="tenants"
               item-title="label"
               item-value="id"
-              label="Productos activos en tenant"
-              placeholder="Todos los tenants"
+              label="Activos en tenant"
+              placeholder="Todos"
               density="compact"
+              variant="outlined"
               clearable
               hide-details
               no-data-text="No se encontraron tenants."
@@ -489,28 +639,15 @@ onMounted(() => {
           </v-col>
           <v-col
             cols="12"
-            sm="9"
-            md="10"
-          >
-            <v-text-field
-              v-model="filters.q"
-              label="Buscar por barcode, tenant o motivo"
-              density="compact"
-              clearable
-              hide-details
-              @keyup.enter="onSearch"
-              @click:clear="onSearch"
-            />
-          </v-col>
-          <v-col
-            cols="12"
-            sm="3"
-            md="2"
-            class="d-flex align-center justify-end"
+            sm="4"
+            md="auto"
+            lg="1"
+            class="d-flex justify-end"
           >
             <v-btn
-              color="primary"
-              block
+              variant="tonal"
+              size="small"
+              class="text-none filter-apply-btn px-4"
               :loading="loading"
               @click="onSearch"
             >
@@ -521,234 +658,414 @@ onMounted(() => {
 
         <div
           v-if="selectedProductTenant"
-          class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3 px-3 py-2 rounded border bg-surface"
+          class="d-flex align-center justify-space-between flex-wrap gap-2 mt-3 px-3 py-2 rounded-lg border bg-background"
         >
-          <span class="text-body-2 text-medium-emphasis">
-            Mostrando únicamente solicitudes cuyos productos existen, no están borrados y no están en cuarentena en
+          <span class="text-caption text-medium-emphasis">
+            Mostrando solo solicitudes de productos activos (no borrados ni en cuarentena) en
             <strong class="text-high-emphasis">{{ selectedProductTenant.label }}</strong>.
           </span>
           <v-btn
             variant="text"
-            size="small"
+            size="x-small"
+            class="text-none"
             @click="clearProductTenantFilter"
           >
             Quitar filtro
           </v-btn>
         </div>
+      </div>
 
-        <div
-          v-if="pendingSelectedIds.length > 0"
-          class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3 pa-2 rounded border"
-        >
-          <span class="text-body-2 font-weight-medium">
-            {{ pendingSelectedIds.length }} solicitud(es) pendiente(s) seleccionada(s)
+      <!-- Tabla fluida con paridad visual respecto a ProductTable.vue -->
+      <v-skeleton-loader
+        v-if="loading && items.length === 0"
+        type="table"
+      />
+
+      <v-data-table
+        v-else
+        v-model="selectedIds"
+        show-select
+        item-value="id"
+        density="comfortable"
+        :headers="headers"
+        :items="items"
+        :loading="loading"
+        :items-per-page="-1"
+        hide-default-footer
+        class="change-requests-table-desktop"
+        no-data-text="No hay solicitudes de cambio con los filtros seleccionados."
+      >
+        <template #item.id="{ item }">
+          <span class="id-mono text-medium-emphasis">
+            #{{ item.id }}
           </span>
-          <div class="d-flex gap-2">
+        </template>
+
+        <template #item.tenant_id="{ item }">
+          <span class="tenant-pill text-no-wrap">
+            {{ item.tenant_id || 'Central' }}
+          </span>
+        </template>
+
+        <template #item.barcode="{ item }">
+          <div class="d-flex flex-column py-1">
+            <div class="d-flex align-center gap-1">
+              <span class="barcode-mono font-weight-medium text-high-emphasis">
+                {{ item.barcode || 'Sin barcode' }}
+              </span>
+              <v-btn
+                v-if="item.barcode"
+                icon
+                variant="text"
+                size="x-small"
+                density="compact"
+                class="copy-btn text-medium-emphasis"
+                @click="copyBarcode(item)"
+              >
+                <v-icon
+                  :icon="copiedId === item.id ? 'tabler-check' : 'tabler-copy'"
+                  size="13"
+                />
+                <v-tooltip
+                  activator="parent"
+                  location="top"
+                >
+                  {{ copiedId === item.id ? 'Copiado' : 'Copiar código' }}
+                </v-tooltip>
+              </v-btn>
+            </div>
+            <span class="ref-subline text-medium-emphasis tabular-cell">
+              Master ID: {{ item.master_product_id || 'Pendiente' }}
+            </span>
+          </div>
+        </template>
+
+        <template #item.proposed_changes="{ item }">
+          <div class="changes-cell py-1">
+            <div
+              v-for="(value, key) in item.proposed_changes"
+              :key="key"
+              class="diff-line d-flex align-baseline flex-wrap gap-1 mb-1"
+            >
+              <span class="diff-label text-medium-emphasis">
+                {{ fieldLabels[key] || key }}:
+              </span>
+              <span class="diff-prev text-medium-emphasis text-decoration-line-through">
+                {{ formatFieldValue(item, key, item.previous_values?.[key]) }}
+              </span>
+              <span class="diff-arrow text-medium-emphasis">→</span>
+              <span class="diff-next">
+                {{ formatFieldValue(item, key, value) }}
+              </span>
+            </div>
+            <div
+              v-if="item.reason"
+              class="reason-line text-medium-emphasis text-truncate"
+            >
+              {{ item.reason }}
+              <v-tooltip
+                activator="parent"
+                location="bottom"
+                max-width="460"
+              >
+                {{ item.reason }}
+              </v-tooltip>
+            </div>
+          </div>
+        </template>
+
+        <template #item.status="{ item }">
+          <v-chip
+            :color="getStatusColor(item.status)"
+            size="small"
+            variant="tonal"
+            class="font-weight-medium text-no-wrap"
+          >
+            {{ item.status_label }}
+          </v-chip>
+        </template>
+
+        <template #item.requested_by_name="{ item }">
+          <div class="d-flex flex-column py-1">
+            <span class="text-body-2 text-high-emphasis text-no-wrap">
+              {{ item.requested_by_name || 'Sistema' }}
+            </span>
+            <span class="ref-subline text-medium-emphasis tabular-cell">
+              {{ formatDate(item.created_at) }}
+            </span>
+          </div>
+        </template>
+
+        <template #item.actions="{ item }">
+          <div
+            v-if="item.status === 'pending'"
+            class="d-flex align-center justify-end gap-1"
+          >
             <v-btn
-              color="secondary"
-              variant="outlined"
+              variant="tonal"
               size="small"
+              class="text-none action-review-btn"
+              @click="openApproveDrawer(item)"
+            >
+              Revisar
+            </v-btn>
+            <v-btn
+              icon
+              variant="text"
+              size="small"
+              density="comfortable"
+              class="action-reject-btn"
+              @click="openRejectDialog(item)"
+            >
+              <v-icon
+                icon="tabler-x"
+                size="17"
+              />
+              <v-tooltip
+                activator="parent"
+                location="top"
+              >
+                Rechazar solicitud
+              </v-tooltip>
+            </v-btn>
+          </div>
+          <div
+            v-else
+            class="d-flex flex-column align-end py-1"
+          >
+            <span class="text-caption text-high-emphasis text-no-wrap">
+              {{ item.reviewed_by_name || 'Admin' }}
+            </span>
+            <span class="ref-subline text-medium-emphasis tabular-cell">
+              {{ formatDate(item.reviewed_at) }}
+            </span>
+          </div>
+        </template>
+      </v-data-table>
+
+      <!-- Pie de tabla y paginación -->
+      <div class="d-flex align-center justify-space-between flex-wrap gap-3 px-5 py-3 border-t bg-surface">
+        <span class="text-caption text-medium-emphasis tabular-cell">
+          {{ meta.total }} {{ meta.total === 1 ? 'solicitud' : 'solicitudes' }}
+        </span>
+        <v-pagination
+          v-if="meta.last_page > 1"
+          v-model="filters.page"
+          :length="meta.last_page"
+          :total-visible="7"
+          density="compact"
+          @update:model-value="onPageChange"
+        />
+      </div>
+    </v-card>
+
+    <!-- Barra flotante de acciones masivas (centrada y sin solapar con ?) -->
+    <Transition name="fade-slide">
+      <div
+        v-if="pendingSelectedIds.length > 0"
+        class="bulk-actions-wrapper"
+      >
+        <div class="bulk-actions-bar d-flex align-center">
+          <div class="d-flex align-center gap-2 flex-shrink-0 pe-3">
+            <v-chip
+              color="primary"
+              variant="tonal"
+              size="small"
+              class="font-weight-semibold tabular-cell"
+            >
+              {{ pendingSelectedIds.length }}
+            </v-chip>
+            <span class="dock-counter-label text-high-emphasis text-no-wrap">
+              {{ pendingSelectedIds.length === 1 ? 'pendiente' : 'pendientes' }}
+            </span>
+          </div>
+
+          <div class="dock-divider flex-shrink-0" />
+
+          <div class="d-flex align-center gap-1 px-2">
+            <v-btn
+              variant="text"
+              size="small"
+              class="dock-action-btn text-none"
               :loading="regenerating"
               :disabled="regenerating || bulkSubmitting"
               @click="runRegenerate(pendingSelectedIds)"
             >
-              Regenerar seleccionadas
+              <v-icon
+                icon="tabler-sparkles"
+                size="16"
+                class="me-1.5 text-primary"
+              />
+              Regenerar
             </v-btn>
             <v-btn
-              color="primary"
+              variant="text"
               size="small"
+              class="dock-action-btn text-none"
               :loading="bulkSubmitting"
               :disabled="bulkSubmitting"
               @click="runBulkApprove"
             >
-              Aprobar seleccionadas
+              <v-icon
+                icon="tabler-check"
+                size="16"
+                class="me-1.5 text-success"
+              />
+              Aprobar
             </v-btn>
+          </div>
+
+          <div class="dock-divider flex-shrink-0" />
+
+          <div class="d-flex align-center gap-1 ps-2">
             <v-btn
               color="error"
-              variant="outlined"
+              variant="tonal"
               size="small"
+              class="rounded-lg font-weight-semibold text-none"
               :disabled="bulkSubmitting"
               @click="bulkRejectDialog.show = true"
             >
-              Rechazar seleccionadas
+              <v-icon
+                icon="tabler-x"
+                size="16"
+                class="me-1"
+              />
+              Rechazar
+            </v-btn>
+            <v-btn
+              icon
+              variant="text"
+              size="small"
+              density="comfortable"
+              class="text-medium-emphasis"
+              @click="clearSelection"
+            >
+              <v-icon
+                icon="tabler-x"
+                size="18"
+              />
+              <v-tooltip
+                activator="parent"
+                location="top"
+              >
+                Limpiar selección
+              </v-tooltip>
             </v-btn>
           </div>
         </div>
+      </div>
+    </Transition>
 
-        <v-skeleton-loader
-          v-if="loading && items.length === 0"
-          type="table"
-        />
-
-        <v-data-table
-          v-else
-          v-model="selectedIds"
-          show-select
-          item-value="id"
-          :headers="headers"
-          :items="items"
-          :loading="loading"
-          :items-per-page="-1"
-          hide-default-footer
-          no-data-text="No hay solicitudes de cambio con los filtros seleccionados."
-        >
-          <template #item.tenant_id="{ item }">
-            <span>{{ item.tenant_id || 'Central' }}</span>
-          </template>
-
-          <template #item.barcode="{ item }">
-            <div class="font-weight-medium">
-              {{ item.barcode || 'Sin barcode' }}
-            </div>
-            <div class="text-caption text-medium-emphasis">
-              Master ID: {{ item.master_product_id || 'Pendiente' }}
-            </div>
-          </template>
-
-          <template #item.proposed_changes="{ item }">
-            <div
-              v-for="(value, key) in item.proposed_changes"
-              :key="key"
-              class="text-caption mb-1"
-            >
-              <strong>{{ fieldLabels[key] || key }}:</strong>
-              <span class="text-medium-emphasis text-decoration-line-through ms-1">
-                {{ formatFieldValue(item, key, item.previous_values?.[key]) }}
-              </span>
-              <span class="ms-1">→</span>
-              <span class="text-primary font-weight-medium ms-1">{{ formatFieldValue(item, key, value) }}</span>
-            </div>
-            <div
-              v-if="item.reason"
-              class="text-caption text-medium-emphasis"
-            >
-              Motivo: {{ item.reason }}
-            </div>
-          </template>
-
-          <template #item.status="{ item }">
-            <v-chip
-              :color="item.status_color"
-              size="small"
-              variant="tonal"
-            >
-              {{ item.status_label }}
-            </v-chip>
-          </template>
-
-          <template #item.requested_by_name="{ item }">
-            <div>{{ item.requested_by_name || 'Sistema' }}</div>
-            <div class="text-caption text-medium-emphasis">
-              {{ formatDate(item.created_at) }}
-            </div>
-          </template>
-
-          <template #item.actions="{ item }">
-            <div
-              v-if="item.status === 'pending'"
-              class="d-flex justify-end gap-2"
-            >
-              <v-btn
-                color="primary"
-                size="small"
-                @click="openApproveDialog(item)"
-              >
-                Aprobar / Editar
-              </v-btn>
-              <v-btn
-                color="error"
-                variant="outlined"
-                size="small"
-                @click="openRejectDialog(item)"
-              >
-                Rechazar
-              </v-btn>
-            </div>
-            <div
-              v-else
-              class="text-caption text-medium-emphasis text-end"
-            >
-              {{ item.reviewed_by_name || 'Admin' }}
-              <br>
-              {{ formatDate(item.reviewed_at) }}
-            </div>
-          </template>
-        </v-data-table>
-
-        <div
-          v-if="meta.last_page > 1"
-          class="d-flex justify-center mt-4"
-        >
-          <v-pagination
-            v-model="filters.page"
-            :length="meta.last_page"
-            :total-visible="7"
-            @update:model-value="onPageChange"
-          />
-        </div>
-      </v-card-text>
-    </v-card>
-
-    <v-dialog
-      v-model="reviewDialog.show"
-      max-width="700"
-      persistent
+    <!-- Side-Drawer derecho: Aprobar / editar solicitud de cambio -->
+    <v-navigation-drawer
+      v-model="approveDrawer.show"
+      location="right"
+      temporary
+      :width="740"
+      class="approve-drawer bg-surface"
     >
-      <v-card>
-        <v-card-title>{{ reviewDialogTitle }}</v-card-title>
-        <v-card-text>
-          <template v-if="reviewDialog.mode === 'approve'">
-            <p class="text-body-2 text-medium-emphasis mb-4">
-              Puedes editar nombre oficial, principio activo, laboratorio y grupo de equivalencia antes de aprobar.
+      <div class="d-flex flex-column h-100">
+        <!-- Cabecera fija neutra -->
+        <div class="drawer-header d-flex align-center justify-space-between px-5 py-4 border-b bg-surface flex-shrink-0">
+          <div class="d-flex align-center gap-3 min-w-0">
+            <div class="drawer-icon-box d-flex align-center justify-center rounded-lg flex-shrink-0">
+              <v-icon
+                icon="tabler-git-pull-request"
+                size="20"
+                class="text-medium-emphasis"
+              />
+            </div>
+            <div class="min-w-0">
+              <div class="drawer-title text-high-emphasis text-truncate">
+                Aprobar / editar solicitud de cambio
+              </div>
+              <div class="text-caption text-medium-emphasis barcode-mono text-truncate">
+                {{ drawerSubtitle }}
+              </div>
+            </div>
+          </div>
+          <v-btn
+            icon
+            variant="text"
+            size="small"
+            class="text-medium-emphasis flex-shrink-0"
+            :disabled="submitting"
+            @click="closeApproveDrawer"
+          >
+            <v-icon
+              icon="tabler-x"
+              size="20"
+            />
+          </v-btn>
+        </div>
+
+        <!-- Cuerpo scrollable -->
+        <div class="flex-grow-1 overflow-y-auto px-5 py-5">
+          <div class="d-flex align-start gap-2 pa-3 mb-5 rounded-lg border bg-background">
+            <v-icon
+              icon="tabler-info-circle"
+              size="17"
+              class="text-medium-emphasis mt-0-5 flex-shrink-0"
+            />
+            <span class="text-caption text-medium-emphasis">
+              Puedes ajustar nombre oficial, principio activo, laboratorio y grupo de equivalencia antes de aprobar.
               Al confirmar, se actualizará el catálogo maestro y se encolará la réplica hacia los tenants vinculados.
-            </p>
+            </span>
+          </div>
 
-            <v-text-field
-              v-model="reviewDialog.editedChanges.name"
-              label="Nombre oficial"
-              :hint="`Anterior: ${reviewDialog.item?.previous_values?.name ?? reviewDialog.item?.current_product?.name ?? '—'}`"
-              persistent-hint
-              density="compact"
-              variant="outlined"
-              class="mb-3"
-            />
+          <v-row>
+            <v-col cols="12">
+              <v-text-field
+                v-model="approveDrawer.editedChanges.name"
+                label="Nombre oficial"
+                :hint="`Anterior: ${approveDrawer.item?.previous_values?.name ?? approveDrawer.item?.current_product?.name ?? '—'}`"
+                persistent-hint
+                density="compact"
+                variant="outlined"
+              />
+            </v-col>
 
-            <v-text-field
-              v-model="reviewDialog.editedChanges.active_ingredient"
-              label="Principio activo (mayúsculas sin tildes)"
-              :hint="`Actual: ${reviewDialog.item?.current_product?.active_ingredient || 'Sin definir'}`"
-              persistent-hint
-              density="compact"
-              variant="outlined"
-              class="mb-3"
-            />
+            <v-col cols="12">
+              <v-text-field
+                v-model="approveDrawer.editedChanges.active_ingredient"
+                label="Principio activo (mayúsculas sin tildes)"
+                :hint="`Actual: ${approveDrawer.item?.current_product?.active_ingredient || 'Sin definir'}`"
+                persistent-hint
+                density="compact"
+                variant="outlined"
+              />
+            </v-col>
 
-            <div class="mb-3">
+            <v-col
+              cols="12"
+              md="6"
+            >
               <div class="d-flex align-center justify-space-between mb-1">
-                <span class="text-caption text-medium-emphasis">
-                  Laboratorio actual: <strong>{{ reviewDialog.item?.current_product?.laboratory_name || 'Sin asignar' }}</strong>
+                <span class="text-caption text-medium-emphasis text-truncate">
+                  Actual: <strong class="text-high-emphasis">{{ approveDrawer.item?.current_product?.laboratory_name || 'Sin asignar' }}</strong>
                 </span>
                 <v-btn
                   variant="text"
                   size="x-small"
-                  color="primary"
-                  @click="reviewDialog.creatingLab = !reviewDialog.creatingLab"
+                  class="text-none flex-shrink-0"
+                  @click="approveDrawer.creatingLab = !approveDrawer.creatingLab"
                 >
-                  {{ reviewDialog.creatingLab ? 'Elegir existente' : '+ Crear laboratorio nuevo' }}
+                  {{ approveDrawer.creatingLab ? 'Elegir existente' : '+ Crear laboratorio' }}
                 </v-btn>
               </div>
               <v-text-field
-                v-if="reviewDialog.creatingLab"
-                v-model="reviewDialog.newLaboratoryName"
-                label="Nombre del nuevo laboratorio"
-                placeholder="Ej: PHAMETIQUE"
+                v-if="approveDrawer.creatingLab"
+                v-model="approveDrawer.newLaboratoryName"
+                label="Nuevo laboratorio"
+                placeholder="Ej: PHARMETIQUE"
                 density="compact"
                 variant="outlined"
                 hide-details
               />
               <v-autocomplete
                 v-else
-                v-model="reviewDialog.editedChanges.laboratory_id"
+                v-model="approveDrawer.editedChanges.laboratory_id"
                 :items="laboratories"
                 item-title="name"
                 item-value="id"
@@ -758,29 +1075,32 @@ onMounted(() => {
                 variant="outlined"
                 hide-details
               />
-            </div>
+            </v-col>
 
-            <div class="mb-3">
+            <v-col
+              cols="12"
+              md="6"
+            >
               <div class="d-flex align-center justify-space-between mb-1">
-                <span class="text-caption text-medium-emphasis">
-                  Grupo actual: <strong>{{ reviewDialog.item?.current_product?.group_name || 'Sin grupo' }}</strong>
-                  <template v-if="reviewDialog.item?.suggested_group_name && !reviewDialog.editedChanges.group_id">
-                    · Sugerido: <strong class="text-primary">{{ reviewDialog.item.suggested_group_name }}</strong>
+                <span class="text-caption text-medium-emphasis text-truncate">
+                  Actual: <strong class="text-high-emphasis">{{ approveDrawer.item?.current_product?.group_name || 'Sin grupo' }}</strong>
+                  <template v-if="approveDrawer.item?.suggested_group_name && !approveDrawer.editedChanges.group_id">
+                    · Sug.: <strong class="text-primary">{{ approveDrawer.item.suggested_group_name }}</strong>
                   </template>
                 </span>
                 <v-btn
                   variant="text"
                   size="x-small"
-                  color="primary"
-                  @click="reviewDialog.creatingGroup = !reviewDialog.creatingGroup"
+                  class="text-none flex-shrink-0"
+                  @click="approveDrawer.creatingGroup = !approveDrawer.creatingGroup"
                 >
-                  {{ reviewDialog.creatingGroup ? 'Elegir existente' : '+ Crear grupo nuevo' }}
+                  {{ approveDrawer.creatingGroup ? 'Elegir existente' : '+ Crear grupo' }}
                 </v-btn>
               </div>
               <v-text-field
-                v-if="reviewDialog.creatingGroup"
-                v-model="reviewDialog.newGroupName"
-                label="Nombre del nuevo grupo de equivalencia"
+                v-if="approveDrawer.creatingGroup"
+                v-model="approveDrawer.newGroupName"
+                label="Nuevo grupo de equivalencia"
                 placeholder="Ej: TERBINAFINA 1% CREM"
                 density="compact"
                 variant="outlined"
@@ -788,7 +1108,7 @@ onMounted(() => {
               />
               <v-autocomplete
                 v-else
-                v-model="reviewDialog.editedChanges.group_id"
+                v-model="approveDrawer.editedChanges.group_id"
                 :items="groups"
                 item-title="name"
                 item-value="id"
@@ -798,72 +1118,161 @@ onMounted(() => {
                 variant="outlined"
                 hide-details
               />
-            </div>
+            </v-col>
 
-            <div
+            <v-col
               v-for="key in extraEditedKeys"
               :key="key"
-              class="mb-3"
+              cols="12"
+              md="6"
             >
               <v-text-field
-                v-model="reviewDialog.editedChanges[key]"
+                v-model="approveDrawer.editedChanges[key]"
                 :label="fieldLabels[key] || key"
-                :hint="`Anterior: ${formatFieldValue(reviewDialog.item, key, reviewDialog.item?.previous_values?.[key])}`"
+                :hint="`Anterior: ${formatFieldValue(approveDrawer.item, key, approveDrawer.item?.previous_values?.[key])}`"
                 persistent-hint
                 density="compact"
                 variant="outlined"
               />
-            </div>
-          </template>
+            </v-col>
 
-          <v-textarea
-            v-model="reviewDialog.reviewNotes"
-            :label="reviewDialog.mode === 'reject' ? 'Motivo del rechazo (obligatorio)' : 'Notas de revisión (opcional)'"
-            rows="3"
-            density="compact"
-            class="mt-2"
-          />
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
+            <v-col cols="12">
+              <v-textarea
+                v-model="approveDrawer.reviewNotes"
+                label="Notas de revisión (opcional)"
+                rows="3"
+                density="compact"
+                variant="outlined"
+                hide-details
+              />
+            </v-col>
+          </v-row>
+        </div>
+
+        <!-- Footer fijo -->
+        <div class="drawer-footer d-flex align-center justify-end gap-2 px-5 py-3 border-t bg-surface flex-shrink-0">
           <v-btn
-            variant="text"
+            variant="outlined"
+            class="text-none footer-action-btn header-neutral-btn"
             :disabled="submitting"
-            @click="reviewDialog.show = false"
+            @click="closeApproveDrawer"
           >
             Cancelar
           </v-btn>
           <v-btn
-            :color="reviewDialog.mode === 'approve' ? 'primary' : 'error'"
+            color="primary"
+            class="text-none footer-action-btn"
             :loading="submitting"
             :disabled="submitting"
-            @click="submitReview"
+            @click="submitApprove"
           >
-            {{ reviewDialog.mode === 'approve' ? 'Confirmar aprobación' : 'Confirmar rechazo' }}
+            Confirmar aprobación
           </v-btn>
-        </v-card-actions>
+        </div>
+      </div>
+    </v-navigation-drawer>
+
+    <!-- Modal centrado: Rechazar solicitud individual -->
+    <v-dialog
+      v-model="rejectDialog.show"
+      max-width="540"
+      persistent
+    >
+      <v-card class="bg-surface rounded-lg overflow-hidden border">
+        <div class="d-flex align-center justify-space-between px-5 py-4 border-b bg-surface">
+          <div class="min-w-0">
+            <div class="drawer-title text-high-emphasis">
+              Rechazar solicitud de cambio
+            </div>
+            <div class="text-caption text-medium-emphasis barcode-mono">
+              {{ rejectSubtitle }}
+            </div>
+          </div>
+          <v-btn
+            icon
+            variant="text"
+            size="small"
+            class="text-medium-emphasis"
+            :disabled="submitting"
+            @click="rejectDialog.show = false"
+          >
+            <v-icon
+              icon="tabler-x"
+              size="20"
+            />
+          </v-btn>
+        </div>
+        <v-card-text class="px-5 py-4">
+          <v-textarea
+            v-model="rejectDialog.reviewNotes"
+            label="Motivo del rechazo (obligatorio)"
+            rows="3"
+            density="compact"
+            variant="outlined"
+            hide-details
+          />
+        </v-card-text>
+        <div class="d-flex align-center justify-end gap-2 px-5 py-3 border-t bg-surface">
+          <v-btn
+            variant="outlined"
+            class="text-none footer-action-btn header-neutral-btn"
+            :disabled="submitting"
+            @click="rejectDialog.show = false"
+          >
+            Cancelar
+          </v-btn>
+          <v-btn
+            color="error"
+            class="text-none footer-action-btn"
+            :loading="submitting"
+            :disabled="submitting"
+            @click="submitReject"
+          >
+            Confirmar rechazo
+          </v-btn>
+        </div>
       </v-card>
     </v-dialog>
 
+    <!-- Modal centrado: Rechazo masivo -->
     <v-dialog
       v-model="bulkRejectDialog.show"
-      max-width="500"
+      max-width="520"
       persistent
     >
-      <v-card>
-        <v-card-title>Rechazar {{ pendingSelectedIds.length }} solicitudes</v-card-title>
-        <v-card-text>
+      <v-card class="bg-surface rounded-lg overflow-hidden border">
+        <div class="d-flex align-center justify-space-between px-5 py-4 border-b bg-surface">
+          <div class="drawer-title text-high-emphasis">
+            Rechazar {{ pendingSelectedIds.length }} {{ pendingSelectedIds.length === 1 ? 'solicitud' : 'solicitudes' }}
+          </div>
+          <v-btn
+            icon
+            variant="text"
+            size="small"
+            class="text-medium-emphasis"
+            :disabled="bulkSubmitting"
+            @click="bulkRejectDialog.show = false"
+          >
+            <v-icon
+              icon="tabler-x"
+              size="20"
+            />
+          </v-btn>
+        </div>
+        <v-card-text class="px-5 py-4">
           <v-textarea
             v-model="bulkRejectDialog.notes"
             label="Motivo del rechazo (obligatorio)"
             rows="3"
             density="compact"
+            variant="outlined"
+            hide-details
           />
         </v-card-text>
-        <v-card-actions>
-          <v-spacer />
+        <div class="d-flex align-center justify-end gap-2 px-5 py-3 border-t bg-surface">
           <v-btn
-            variant="text"
+            variant="outlined"
+            class="text-none footer-action-btn header-neutral-btn"
             :disabled="bulkSubmitting"
             @click="bulkRejectDialog.show = false"
           >
@@ -871,13 +1280,14 @@ onMounted(() => {
           </v-btn>
           <v-btn
             color="error"
+            class="text-none footer-action-btn"
             :loading="bulkSubmitting"
             :disabled="bulkSubmitting"
             @click="runBulkReject"
           >
             Confirmar rechazo
           </v-btn>
-        </v-card-actions>
+        </div>
       </v-card>
     </v-dialog>
 
@@ -890,3 +1300,251 @@ onMounted(() => {
     </v-snackbar>
   </div>
 </template>
+
+<style scoped>
+.gap-1 { gap: 4px !important; }
+.gap-2 { gap: 8px !important; }
+.gap-3 { gap: 12px !important; }
+.mt-0-5 { margin-top: 2px !important; }
+.min-w-0 { min-width: 0; }
+
+.header-neutral-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+}
+
+.filter-apply-btn {
+  min-height: 38px;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+}
+
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.barcode-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ref-subline {
+  font-size: 0.71875rem;
+  line-height: 1.3;
+}
+
+.copy-btn {
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+}
+
+/* Tinte corporativo azul noche/pizarra suave (paridad con location-pill de ProductTable) */
+.tenant-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgb(30, 58, 138);
+  background-color: rgba(30, 58, 138, 0.08);
+  border: 1px solid rgba(30, 58, 138, 0.14);
+  padding: 2px 8px;
+  border-radius: 6px;
+  line-height: 1.35;
+}
+
+:global(.v-theme--dark) .tenant-pill {
+  color: rgb(191, 219, 254);
+  background-color: rgba(147, 197, 253, 0.14);
+  border-color: rgba(147, 197, 253, 0.22);
+}
+
+/* Escaneabilidad del diff */
+.changes-cell {
+  min-width: 240px;
+}
+
+.diff-line {
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.diff-label {
+  font-weight: 500;
+}
+
+.diff-prev {
+  font-weight: 400;
+}
+
+.diff-next {
+  font-weight: 600;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+  background-color: rgba(var(--v-theme-primary), 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+:global(.v-theme--dark) .diff-next {
+  background-color: rgba(var(--v-theme-primary), 0.16);
+}
+
+.reason-line {
+  font-size: 0.71875rem;
+  max-width: 520px;
+}
+
+/* Acciones de baja fricción visual */
+.action-review-btn {
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+  font-weight: 500;
+}
+
+.action-reject-btn {
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.action-reject-btn:hover {
+  color: rgb(var(--v-theme-error)) !important;
+  background-color: rgba(var(--v-theme-error), 0.1) !important;
+}
+
+/* Paridad fluida con ProductTable.vue */
+:deep(.change-requests-table-desktop) {
+  inline-size: 100%;
+}
+
+:deep(.change-requests-table-desktop .v-table__wrapper) {
+  inline-size: 100%;
+  overflow-x: auto;
+}
+
+:deep(.change-requests-table-desktop table) {
+  inline-size: 100% !important;
+  min-inline-size: 0 !important;
+}
+
+:deep(.change-requests-table-desktop .col-compact-fit) {
+  inline-size: 1%;
+  white-space: nowrap !important;
+}
+
+:deep(.change-requests-table-desktop .col-changes-fluid) {
+  inline-size: auto;
+  min-inline-size: 260px;
+  max-inline-size: 0;
+}
+
+:deep(.change-requests-table-desktop .col-actions-sticky) {
+  position: sticky;
+  inset-inline-end: 0;
+  background-color: rgb(var(--v-theme-surface)) !important;
+  z-index: 1;
+}
+
+:deep(.change-requests-table-desktop thead .col-actions-sticky) {
+  z-index: 2;
+}
+
+:deep(.change-requests-table-desktop th) {
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
+  font-size: 0.72rem !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  padding-inline: 10px !important;
+  height: 44px !important;
+}
+
+:deep(.change-requests-table-desktop td) {
+  padding-block: 10px !important;
+  padding-inline: 10px !important;
+  vertical-align: middle;
+}
+
+/* Side-Drawer derecho Quiet UI */
+.approve-drawer {
+  max-width: 100vw !important;
+  z-index: 2400 !important;
+}
+
+.drawer-icon-box {
+  inline-size: 36px;
+  block-size: 36px;
+  background-color: rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.drawer-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.footer-action-btn {
+  min-height: 38px;
+  padding-inline: 18px;
+  font-weight: 500;
+}
+
+/* Barra flotante de acciones masivas (paridad con ProductBulkActionsBar.vue) */
+.bulk-actions-wrapper {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2000;
+  max-width: calc(100vw - 120px);
+}
+
+.bulk-actions-bar {
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 14px;
+  padding: 8px 12px 8px 14px;
+  box-shadow: 0 12px 32px rgba(var(--v-shadow-key-umbra-color), 0.16), 0 2px 6px rgba(var(--v-shadow-key-umbra-color), 0.08);
+  max-width: 100%;
+}
+
+.dock-counter-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dock-divider {
+  inline-size: 1px;
+  block-size: 22px;
+  background-color: rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.dock-action-btn {
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+  font-weight: 500;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.dock-action-btn:hover {
+  background-color: rgba(var(--v-theme-on-surface), 0.06) !important;
+}
+
+.fade-slide-enter-active,
+.fade-slide-leave-active {
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.fade-slide-enter-from,
+.fade-slide-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 24px);
+}
+</style>
