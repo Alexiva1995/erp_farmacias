@@ -353,10 +353,9 @@ watch(
   <div v-else :class="[xs ? 'gap-4' : 'gap-6', 'd-flex flex-column']">
     <div v-if="showSwitches || showPricingAndStock" class="d-flex flex-column gap-3">
       <div class="d-flex align-center justify-space-between flex-wrap gap-2">
-        <div class="d-flex align-center gap-2">
-          <div class="header-indicator primary shadow-sm" />
-          <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">
-            {{ isSaasAdmin ? 'Configuración del Plan y Precios' : ((compactPricing && showPricingAndStock) ? (isRestaurant ? (isNewProduct ? 'Precios, Costos y Stock Inicial' : 'Precios y Costos') : (isNewProduct ? 'Precios, Margen y Stock Inicial' : 'Precios y Margen')) : (showSwitches && !showPricingAndStock ? (isRestaurant ? 'Control, Umbrales y Reglas' : (isMiniMarket ? 'Control y Reglas de Inventario' : (isSportsRental ? 'Control y Reglas' : 'Control y Reglas Farmacéuticas'))) : 'Configuración Logística')) }}
+        <div class="d-flex align-center">
+          <span class="text-subtitle-2 font-weight-semibold text-high-emphasis">
+            {{ isSaasAdmin ? 'Configuración del plan y precios' : ((compactPricing && showPricingAndStock) ? (isRestaurant ? (isNewProduct ? 'Precios, costos y stock inicial' : 'Precios y costos') : (isNewProduct ? 'Precios, margen y stock inicial' : 'Precios y margen')) : (showSwitches && !showPricingAndStock ? (isRestaurant ? 'Control, umbrales y reglas' : (isMiniMarket ? 'Control y reglas de inventario' : (isSportsRental ? 'Control y reglas' : 'Control y reglas farmacéuticas'))) : 'Configuración logística')) }}
           </span>
         </div>
 
@@ -384,178 +383,196 @@ watch(
       >
         <VRow dense>
           <VCol v-if="showSwitches" cols="12">
-            <div class="d-flex flex-wrap gap-3 w-100 mb-2">
-              <VCard
+            <VRow dense class="mb-1">
+              <VCol
                 v-if="!compactPricing && (canEditPrice || !isNewProduct)"
-                variant="flat"
-                class="px-2 d-flex align-center bg-transparent"
-                style="min-width: 100px;"
+                cols="12"
+                sm="6"
+                md="4"
               >
-                <VSwitch
-                  v-model="formData.iva"
-                  label="IVA"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEditPrice"
-                  color="success"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
+                <div class="switch-tile d-flex align-center px-3 py-2 rounded-lg border bg-surface h-100">
+                  <VSwitch
+                    v-model="formData.iva"
+                    label="IVA"
+                    :true-value="1"
+                    :false-value="0"
+                    :disabled="!canEditPrice"
+                    color="success"
+                    density="compact"
+                    hide-details
+                    class="font-weight-medium w-100"
+                  />
+                </div>
+              </VCol>
 
-              <VCard
+              <VCol
                 v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
-                variant="flat"
-                class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
-                style="min-width: 140px; max-width: 220px;"
+                cols="12"
+                sm="6"
+                md="4"
               >
-                <VSwitch
-                  v-model="formData.is_novaventa"
-                  label="Novaventa"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEdit"
-                  color="secondary"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
+                <div class="switch-tile d-flex align-center px-3 py-2 rounded-lg border bg-surface h-100">
+                  <VSwitch
+                    v-model="formData.is_novaventa"
+                    label="Novaventa"
+                    :true-value="1"
+                    :false-value="0"
+                    :disabled="!canEdit"
+                    color="primary"
+                    density="compact"
+                    hide-details
+                    class="font-weight-medium w-100"
+                  />
+                </div>
+              </VCol>
 
-              <VCard
+              <VCol
                 v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && isFieldEnabled('psychotropic')"
-                variant="flat"
-                class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
-                style="min-width: 140px; max-width: 220px;"
+                cols="12"
+                sm="6"
+                md="4"
               >
-                <VSwitch
-                  v-model="formData.psychotropic"
-                  label="Psicotrópico"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEdit"
-                  color="warning"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
+                <div class="switch-tile d-flex align-center px-3 py-2 rounded-lg border bg-surface h-100">
+                  <VSwitch
+                    v-model="formData.psychotropic"
+                    label="Psicotrópico"
+                    :true-value="1"
+                    :false-value="0"
+                    :disabled="!canEdit"
+                    color="warning"
+                    density="compact"
+                    hide-details
+                    class="font-weight-medium w-100"
+                  />
+                </div>
+              </VCol>
 
-              <VCard
+              <VCol
                 v-if="(isPharmacy || isRestaurant || isMiniMarket) && isFieldEnabled('requires_cold_chain')"
-                variant="flat"
-                class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
-                style="min-width: 140px; max-width: 220px;"
+                cols="12"
+                sm="6"
+                md="4"
               >
-                <VSwitch
-                  v-model="formData.requires_cold_chain"
-                  :label="isRestaurant ? 'Refrigerado / Congelado' : (isMiniMarket ? 'Refrigerado / Nevera' : 'Cadena de Frío')"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEdit"
-                  color="info"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
+                <div class="switch-tile d-flex align-center px-3 py-2 rounded-lg border bg-surface h-100">
+                  <VSwitch
+                    v-model="formData.requires_cold_chain"
+                    :label="isRestaurant ? 'Refrigerado / congelado' : (isMiniMarket ? 'Refrigerado / nevera' : 'Cadena de frío')"
+                    :true-value="1"
+                    :false-value="0"
+                    :disabled="!canEdit"
+                    color="primary"
+                    density="compact"
+                    hide-details
+                    class="font-weight-medium w-100"
+                  />
+                </div>
+              </VCol>
 
-              <VCard
+              <VCol
                 v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
-                variant="flat"
-                class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
-                style="min-width: 140px; max-width: 220px;"
+                cols="12"
+                sm="6"
+                md="4"
               >
-                <VSwitch
-                  v-model="formData.is_colombian_origin"
-                  label="COL"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEdit"
-                  color="primary"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
+                <div class="switch-tile d-flex align-center px-3 py-2 rounded-lg border bg-surface h-100">
+                  <VSwitch
+                    v-model="formData.is_colombian_origin"
+                    label="COL"
+                    :true-value="1"
+                    :false-value="0"
+                    :disabled="!canEdit"
+                    color="primary"
+                    density="compact"
+                    hide-details
+                    class="font-weight-medium w-100"
+                  />
+                </div>
+              </VCol>
 
-              <VCard
+              <VCol
                 v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
-                variant="flat"
-                class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
-                style="min-width: 140px; max-width: 220px;"
+                cols="12"
+                sm="6"
+                md="4"
               >
-                <VSwitch
-                  v-model="formData.is_scarce"
-                  label="Redundante"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEdit"
-                  color="error"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
+                <div class="switch-tile d-flex align-center px-3 py-2 rounded-lg border bg-surface h-100">
+                  <VSwitch
+                    v-model="formData.is_scarce"
+                    label="Redundante"
+                    :true-value="1"
+                    :false-value="0"
+                    :disabled="!canEdit"
+                    color="error"
+                    density="compact"
+                    hide-details
+                    class="font-weight-medium w-100"
+                  />
+                </div>
+              </VCol>
 
-              <VCard
+              <VCol
                 v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
-                variant="flat"
-                class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
-                style="min-width: 140px; max-width: 220px;"
+                cols="12"
+                sm="6"
+                md="4"
               >
-                <VSwitch
-                  v-model="formData.is_unified_group"
-                  label="Unificado"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEdit"
-                  color="info"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
+                <div class="switch-tile d-flex align-center px-3 py-2 rounded-lg border bg-surface h-100">
+                  <VSwitch
+                    v-model="formData.is_unified_group"
+                    label="Unificado"
+                    :true-value="1"
+                    :false-value="0"
+                    :disabled="!canEdit"
+                    color="primary"
+                    density="compact"
+                    hide-details
+                    class="font-weight-medium w-100"
+                  />
+                </div>
+              </VCol>
 
-              <VCard
+              <VCol
                 v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin"
-                variant="flat"
-                class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
-                style="min-width: 140px; max-width: 220px;"
+                cols="12"
+                sm="6"
+                md="4"
               >
-                <VSwitch
-                  v-model="formData.is_chronic"
-                  label="Crónico"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEdit"
-                  color="purple"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
+                <div class="switch-tile d-flex align-center px-3 py-2 rounded-lg border bg-surface h-100">
+                  <VSwitch
+                    v-model="formData.is_chronic"
+                    label="Crónico"
+                    :true-value="1"
+                    :false-value="0"
+                    :disabled="!canEdit"
+                    color="primary"
+                    density="compact"
+                    hide-details
+                    class="font-weight-medium w-100"
+                  />
+                </div>
+              </VCol>
 
-              <VCard
+              <VCol
                 v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && isFieldEnabled('exclude_from_promotions')"
-                variant="flat"
-                class="pa-3 bg-light rounded-xl border-dashed-2 d-flex align-center flex-grow-1"
-                style="min-width: 160px; max-width: 240px;"
+                cols="12"
+                sm="6"
+                md="4"
               >
-                <VSwitch
-                  v-model="formData.exclude_from_promotions"
-                  label="Excluir de Promos"
-                  :true-value="1"
-                  :false-value="0"
-                  :disabled="!canEdit"
-                  color="warning"
-                  density="compact"
-                  hide-details
-                  class="font-weight-black scale-90"
-                />
-              </VCard>
-            </div>
+                <div class="switch-tile d-flex align-center px-3 py-2 rounded-lg border bg-surface h-100">
+                  <VSwitch
+                    v-model="formData.exclude_from_promotions"
+                    label="Excluir de promos"
+                    :true-value="1"
+                    :false-value="0"
+                    :disabled="!canEdit"
+                    color="warning"
+                    density="compact"
+                    hide-details
+                    class="font-weight-medium w-100"
+                  />
+                </div>
+              </VCol>
+            </VRow>
           </VCol>
 
           <!-- Días de Duración del Tratamiento Crónico -->

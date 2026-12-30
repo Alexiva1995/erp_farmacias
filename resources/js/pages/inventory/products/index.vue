@@ -611,6 +611,14 @@ const handleClearFilters = () => {
 };
 
 const productTableRef = ref(null);
+const isSelectionMode = ref(false);
+
+const handleToggleSelectionMode = () => {
+  isSelectionMode.value = !isSelectionMode.value;
+  if (!isSelectionMode.value && productTableRef.value) {
+    productTableRef.value.selectedProducts = [];
+  }
+};
 
 const handleBulkToggleActive = async () => {
   if (!canEdit.value) return;
@@ -640,6 +648,7 @@ const handleBulkToggleActive = async () => {
       if (productTableRef.value) {
         productTableRef.value.selectedProducts = [];
       }
+      isSelectionMode.value = false;
       fetchProducts();
       fetchKpis();
     } catch (e) {
@@ -688,6 +697,7 @@ const handleBulkDelete = async () => {
       if (productTableRef.value) {
         productTableRef.value.selectedProducts = [];
       }
+      isSelectionMode.value = false;
       fetchProducts();
       fetchKpis();
     } catch (e) {
@@ -805,6 +815,7 @@ const handleSort = sortOptions => {
       :is-syncing-demo="isSyncingDemo"
       :is-homologating="props.isHomologating"
       :homologation-tooltip="props.homologationTooltip"
+      :selection-mode="isSelectionMode"
       @clear="handleClearFilters"
       @export="handleExport"
       @add-product="handleAddProduct"
@@ -814,6 +825,7 @@ const handleSort = sortOptions => {
       @sync-demo-master="handleSyncDemoFromMaster"
       @open-normalization="emit('open-normalization')"
       @consolidate-homologate="emit('consolidate-homologate')"
+      @toggle-selection-mode="handleToggleSelectionMode"
     />
 
     <ProductTable
@@ -830,6 +842,7 @@ const handleSort = sortOptions => {
       :categories="categories"
       :density="tableDensity"
       :search-query="searchQuery"
+      :selection-mode="isSelectionMode"
       @update:options="updateTableOptions"
       @edit-product="handleEditProduct"
       @delete-product="handleDeleteProduct"
@@ -837,6 +850,7 @@ const handleSort = sortOptions => {
       @product-merged="() => { fetchProducts(); fetchKpis(); }"
       @view-stats="handleViewStats"
       @create-from-search="handleCreateFromSearch"
+      @cancel-selection="isSelectionMode = false"
     />
 
     <ProductEditDialog

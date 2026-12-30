@@ -142,7 +142,42 @@ const barChartOptions = computed(() => ({
   legend: { show: false },
 }));
 
-// Líneas rectas limpias (sin spline engañoso) para comparativo del grupo
+// Paleta sobria diferenciada por serie (sin repetir colores en Competencia)
+const COMPETITOR_PALETTE = [
+  "#2563EB", // Azul
+  "#059669", // Verde esmeralda
+  "#D97706", // Ámbar
+  "#7C3AED", // Violeta
+  "#0E7490", // Cian oscuro
+];
+const OTHERS_SERIES_COLOR = "#64748B"; // Gris pizarra
+
+const isOthersSeries = (name) => /otros\s+competidores/i.test(String(name || ""));
+
+const getSeriesColor = (s, index) => {
+  if (s?.is_main) return themeColors.value.primary;
+  if (isOthersSeries(s?.name)) return OTHERS_SERIES_COLOR;
+  return COMPETITOR_PALETTE[index % COMPETITOR_PALETTE.length];
+};
+
+const orderedChartSeries = computed(() => {
+  const list = [...series.value];
+  const colorCursor = { i: 0 };
+  const decorated = list.map((s) => {
+    const color = s.is_main
+      ? themeColors.value.primary
+      : isOthersSeries(s.name)
+        ? OTHERS_SERIES_COLOR
+        : COMPETITOR_PALETTE[colorCursor.i++ % COMPETITOR_PALETTE.length];
+    return {
+      ...s,
+      _color: color,
+    };
+  });
+  return decorated;
+});
+
+// Líneas rectas limpias sin leyenda duplicada (la tabla derecha funciona como leyenda visual)
 const chartOptions = computed(() => ({
   chart: {
     type: "line",
@@ -151,29 +186,17 @@ const chartOptions = computed(() => ({
     animations: { enabled: true, speed: 450 },
   },
   dataLabels: { enabled: false },
-  stroke: { curve: "straight", width: 2 },
+  stroke: {
+    curve: "straight",
+    width: orderedChartSeries.value.map((s) => (s.is_main ? 3 : 1.75)),
+  },
   markers: {
-    size: 3,
+    size: orderedChartSeries.value.map((s) => (s.is_main ? 4 : 2.5)),
     hover: { size: 5 },
   },
   ...baseAxesConfig.value,
-  legend: {
-    position: "top",
-    horizontalAlign: "left",
-    fontSize: "11px",
-    fontWeight: 600,
-    labels: {
-      colors: "rgba(var(--v-theme-on-surface), 0.8)",
-    },
-    markers: { radius: 12 },
-  },
-  colors: [
-    themeColors.value.primary,
-    themeColors.value.success,
-    themeColors.value.warning,
-    themeColors.value.error,
-    themeColors.value.secondary,
-  ],
+  legend: { show: false },
+  colors: orderedChartSeries.value.map((s) => s._color),
 }));
 
 // Etiqueta explícita del rango de fechas analizado en los gráficos
@@ -268,7 +291,7 @@ const mainOnlySeries = computed(() => {
 });
 
 const competitorRows = computed(() => {
-  return series.value.map((s) => {
+  const mapped = orderedChartSeries.value.map((s) => {
     const data = Array.isArray(s.data) ? s.data : [];
     const total = data.reduce((acc, v) => acc + (Number(v) || 0), 0);
 
@@ -276,7 +299,6 @@ const competitorRows = computed(() => {
     if (s.monthly_average !== null && s.monthly_average !== undefined) {
       avg = Math.round(Number(s.monthly_average) * 100) / 100;
     } else {
-      // Fallback sobre meses activos (tope 12) si la serie no trae monthly_average precalculado
       const last12 = data.slice(-12);
       const firstActiveIdx = last12.findIndex((v) => Number(v) > 0);
       const activeMonths = firstActiveIdx === -1 ? 1 : Math.max(1, last12.length - firstActiveIdx);
@@ -291,15 +313,55 @@ const competitorRows = computed(() => {
     const laboratory = match ? match[2].trim() : "";
 
     return {
+      id: s.id ?? (s.is_main ? props.product?.id ?? null : null),
       name: rawName,
       displayName,
       laboratory,
       isMain: Boolean(s.is_main),
+      isOthers: isOthersSeries(rawName),
+      color: s._color,
       total: Math.round(total * 100) / 100,
       avg,
+      sharePct: 0,
     };
   });
+
+  const groupTotal = mapped.reduce((acc, r) => acc + r.total, 0);
+  mapped.forEach((r) => {
+    r.sharePct = groupTotal > 0 ? Math.round((r.total / groupTotal) * 100) : 0;
+  });
+
+  // Ordenar por volumen descendente dejando "Otros competidores" al final
+  mapped.sort((a, b) => {
+    if (a.isOthers !== b.isOthers) return a.isOthers ? 1 : -1;
+    if (b.total !== a.total) return b.total - a.total;
+    return a.isMain ? -1 : 1;
+  });
+
+  return mapped;
 });
+
+const groupTotalUnits = computed(() =>
+  Math.round(competitorRows.value.reduce((acc, r) => acc + r.total, 0) * 100) / 100,
+);
+
+const mainCompetitorRank = computed(() => {
+  const realRows = competitorRows.value.filter((r) => !r.isOthers);
+  const idx = realRows.findIndex((r) => r.isMain);
+  return idx >= 0 ? { rank: idx + 1, total: realRows.length } : null;
+});
+
+const mainCompetitorSharePct = computed(() => {
+  const mainRow = competitorRows.value.find((r) => r.isMain);
+  return mainRow ? mainRow.sharePct : 0;
+});
+
+const formatUnitsNumber = (val) => {
+  const num = Number(val || 0);
+  return num.toLocaleString("es-VE", {
+    maximumFractionDigits: num % 1 === 0 ? 0 : 2,
+  });
+};
 
 const showCompetitorsTab = computed(() => {
   return showCompetitors.value && Boolean(props.product?.group_id || series.value.length > 1);
@@ -983,11 +1045,11 @@ const closeDialog = () => {
         <!-- Línea 2: Micro-Insight integrado -->
         <div
           v-if="microInsight"
-          class="d-flex align-center justify-space-between flex-wrap gap-2 ps-sm-9"
+          class="d-flex align-center justify-space-between flex-wrap gap-2 ps-sm-9 pt-0.5"
         >
           <div class="d-flex align-center gap-1.5 min-width-0">
-            <VIcon :icon="microInsight.icon" :color="microInsight.color" size="14" class="flex-shrink-0" />
-            <span class="text-caption font-weight-medium text-medium-emphasis text-truncate">
+            <VIcon :icon="microInsight.icon" :color="microInsight.color" size="15" class="flex-shrink-0" />
+            <span class="text-caption font-weight-medium text-high-emphasis">
               {{ microInsight.text }}
             </span>
           </div>
@@ -1310,34 +1372,60 @@ const closeDialog = () => {
 
           <!-- PESTAÑA 2: COMPETENCIA (GRUPO) -->
           <VWindowItem v-if="showCompetitorsTab" value="competencia">
+            <!-- Franja compacta de 3 mini-KPIs del grupo -->
+            <VRow dense class="mb-3">
+              <VCol cols="12" sm="4">
+                <AppKpiCard
+                  label="Posición en el grupo"
+                  :value="mainCompetitorRank ? `#${mainCompetitorRank.rank} de ${mainCompetitorRank.total}` : '—'"
+                  compact
+                />
+              </VCol>
+              <VCol cols="12" sm="4">
+                <AppKpiCard
+                  label="Total vendido del grupo"
+                  :value="formatUnitsNumber(groupTotalUnits)"
+                  unit="uds."
+                  compact
+                />
+              </VCol>
+              <VCol cols="12" sm="4">
+                <AppKpiCard
+                  label="Participación actual"
+                  :value="`${mainCompetitorSharePct}%`"
+                  compact
+                />
+              </VCol>
+            </VRow>
+
             <VRow dense class="align-stretch">
               <VCol cols="12" lg="6">
-                <VCard variant="flat" class="pa-3 pa-sm-4 rounded-lg border bg-surface h-100 d-flex flex-column quiet-panel">
-                  <div class="d-flex flex-column mb-2">
-                    <span class="text-subtitle-2 font-weight-semibold text-high-emphasis">
+                <VCard variant="flat" class="rounded-lg border bg-surface h-100 d-flex flex-column quiet-panel overflow-hidden">
+                  <div class="px-4 py-3 border-b d-flex flex-column">
+                    <span class="comp-card-title text-high-emphasis">
                       Comparativo de ventas vs competidores del grupo
                     </span>
-                    <span class="text-caption text-medium-emphasis">
+                    <span class="comp-card-subtitle text-medium-emphasis">
                       {{ trendPeriodLabel }} · Unidades vendidas por mes
                     </span>
                   </div>
-                  <div class="chart-hover-toolbar flex-grow-1">
+                  <div class="pa-3 chart-hover-toolbar flex-grow-1">
                     <VueApexCharts
                       v-if="stats"
                       :key="`comp-${props.product?.id}`"
                       type="line"
-                      height="265"
+                      height="320"
                       :options="chartOptions"
-                      :series="series"
+                      :series="orderedChartSeries"
                     />
                   </div>
                 </VCard>
               </VCol>
               <VCol cols="12" lg="6">
                 <VCard variant="flat" class="rounded-lg border bg-surface overflow-hidden h-100 d-flex flex-column quiet-panel">
-                  <div class="px-4 py-2.5 border-b d-flex align-center justify-space-between gap-2">
-                    <span class="text-caption font-weight-semibold text-high-emphasis">Resumen por producto</span>
-                    <span class="text-caption text-medium-emphasis text-no-wrap">{{ trendPeriodLabel }}</span>
+                  <div class="px-4 py-3 border-b d-flex flex-column">
+                    <span class="comp-card-title text-high-emphasis">Ranking del grupo</span>
+                    <span class="comp-card-subtitle text-medium-emphasis">{{ trendPeriodLabel }}</span>
                   </div>
                   <VTable density="compact" class="flex-grow-1">
                     <thead>
@@ -1350,23 +1438,56 @@ const closeDialog = () => {
                     <tbody>
                       <tr v-for="row in competitorRows" :key="row.name" :class="{ 'bg-primary-lighten-5': row.isMain }">
                         <td class="py-2">
-                          <div class="d-flex align-center flex-wrap gap-1.5">
+                          <div class="d-flex align-start gap-2">
                             <span
-                              class="text-body-2 text-high-emphasis"
-                              :class="row.isMain ? 'font-weight-semibold' : 'font-weight-medium'"
-                            >
-                              {{ row.displayName }}
-                            </span>
-                            <VChip v-if="row.isMain" size="x-small" color="primary" variant="tonal" class="font-weight-semibold">
-                              Actual
-                            </VChip>
-                          </div>
-                          <div v-if="row.laboratory" class="text-caption text-medium-emphasis mt-0.5">
-                            {{ row.laboratory }}
+                              class="series-dot flex-shrink-0 mt-1.5"
+                              :style="{ backgroundColor: row.color }"
+                            />
+                            <div class="min-width-0">
+                              <div class="d-flex align-center flex-wrap">
+                                <span v-if="row.id" class="barcode-mono text-medium-emphasis me-1.5" style="font-size: 11px;">
+                                  #{{ row.id }}
+                                </span>
+                                <span
+                                  class="text-body-2 text-high-emphasis"
+                                  :class="row.isMain ? 'font-weight-semibold' : 'font-weight-medium'"
+                                >
+                                  {{ row.displayName }}
+                                </span>
+                                <VChip
+                                  v-if="row.isMain"
+                                  size="x-small"
+                                  color="primary"
+                                  variant="tonal"
+                                  class="font-weight-semibold"
+                                  style="margin-inline-start: 6px;"
+                                >
+                                  Actual
+                                </VChip>
+                              </div>
+                              <div v-if="row.laboratory" class="text-caption text-medium-emphasis mt-0.5">
+                                {{ row.laboratory }}
+                              </div>
+                            </div>
                           </div>
                         </td>
-                        <td class="text-end font-weight-semibold tabular-cell text-no-wrap">{{ row.total }} uds.</td>
-                        <td class="text-end text-medium-emphasis tabular-cell text-no-wrap">{{ row.avg }} uds./mes</td>
+                        <td class="text-end py-2" style="min-inline-size: 132px;">
+                          <div class="font-weight-semibold text-high-emphasis tabular-cell text-no-wrap">
+                            {{ formatUnitsNumber(row.total) }} uds.
+                          </div>
+                          <div class="d-flex align-center justify-end gap-1.5 mt-1">
+                            <div class="comp-share-track">
+                              <div
+                                class="comp-share-fill"
+                                :style="{ width: `${row.sharePct}%`, backgroundColor: row.color }"
+                              />
+                            </div>
+                            <span class="text-super-xs text-medium-emphasis tabular-cell">{{ row.sharePct }}%</span>
+                          </div>
+                        </td>
+                        <td class="text-end text-medium-emphasis tabular-cell text-no-wrap" style="font-size: 12.5px; font-weight: 400;">
+                          {{ formatUnitsNumber(row.avg) }} uds./mes
+                        </td>
                       </tr>
                     </tbody>
                   </VTable>
@@ -2174,6 +2295,38 @@ const closeDialog = () => {
 .header-lab-chip {
   background-color: rgba(var(--v-theme-on-surface), 0.07);
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+
+.comp-card-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.comp-card-subtitle {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.series-dot {
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 9999px;
+  display: inline-block;
+}
+
+.comp-share-track {
+  inline-size: 56px;
+  block-size: 4px;
+  border-radius: 9999px;
+  background-color: rgba(var(--v-theme-on-surface), 0.1);
+  overflow: hidden;
+}
+
+.comp-share-fill {
+  block-size: 100%;
+  border-radius: 9999px;
+  transition: width 0.25s ease;
 }
 
 .tabular-cell {

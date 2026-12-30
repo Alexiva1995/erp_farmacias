@@ -116,6 +116,7 @@ const emit = defineEmits([
   "toggle-active-product",
   "bulk-action-completed",
   "create-from-search",
+  "cancel-selection",
 ]);
 
 // Manejadores de acciones masivas
@@ -141,6 +142,7 @@ const handleBulkDelete = async () => {
       });
       toast.success("Productos eliminados correctamente.");
       selectedProducts.value = [];
+      emit("cancel-selection");
       emit("product-merged");
     } catch (e) {
       toast.error("Ocurrió un error al eliminar los productos.");
@@ -181,7 +183,17 @@ const props = defineProps({
   categories: { type: Array, default: () => [] },
   density: { type: String, default: "compact" },
   searchQuery: { type: String, default: "" },
+  selectionMode: { type: Boolean, default: false },
 });
+
+watch(
+  () => props.selectionMode,
+  (active) => {
+    if (!active) {
+      selectedProducts.value = [];
+    }
+  },
+);
 
 const trimmedSearch = computed(() => String(props.searchQuery || "").trim());
 const isBarcodeSearch = computed(() => /^\d{4,}$/.test(trimmedSearch.value));
@@ -379,7 +391,7 @@ defineExpose({
         :sort-by="props.sortBy ? [{ key: props.sortBy, order: props.orderBy || 'asc' }] : []"
         class="products-table-desktop"
         :density="props.density === 'comfortable' ? 'comfortable' : 'compact'"
-        :show-select="(props.mode === 'products' && (canEdit || canDelete)) || isMasterMode"
+        :show-select="props.selectionMode && ((props.mode === 'products' && (canEdit || canDelete)) || isMasterMode)"
         item-value="id"
         @update:options="(options) => emit('update:options', options)"
       >
@@ -703,7 +715,7 @@ defineExpose({
                     class="location-pill d-inline-flex align-center gap-1 flex-shrink-0"
                     :title="`Ubicación: ${getProductLocations(item).join(', ')}`"
                   >
-                    <VIcon icon="tabler-map-pin" size="11" class="text-medium-emphasis" />
+                    <VIcon icon="tabler-map-pin" size="11" class="location-pill__icon" />
                     <span class="barcode-mono">{{ getProductLocations(item).join(', ') }}</span>
                   </span>
                 </template>
@@ -1090,7 +1102,7 @@ defineExpose({
       :categories="props.categories"
       @change-category="handleBulkChangeCategory"
       @delete-selected="handleBulkDelete"
-      @clear-selection="selectedProducts = []"
+      @clear-selection="selectedProducts = []; emit('cancel-selection')"
     />
     <v-dialog
       v-model="previewPhoto.show"
@@ -1172,8 +1184,8 @@ defineExpose({
 .lab-badge {
   font-size: 0.72rem;
   font-weight: 600;
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  background-color: rgba(var(--v-border-color), 0.08);
+  color: rgb(var(--v-theme-primary));
+  background-color: rgba(var(--v-theme-primary), 0.08);
   padding: 1px 6px;
   border-radius: 4px;
   line-height: 1.35;
@@ -1181,12 +1193,28 @@ defineExpose({
 
 .location-pill {
   font-size: 0.7rem;
-  font-weight: 500;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  font-weight: 600;
+  color: rgb(30, 58, 138);
+  background-color: rgba(30, 58, 138, 0.08);
+  border: 1px solid rgba(30, 58, 138, 0.14);
   padding: 0 5px;
   border-radius: 4px;
   line-height: 1.4;
+}
+
+.location-pill__icon {
+  color: inherit;
+  opacity: 0.85;
+}
+
+:global(.v-theme--dark) .lab-badge {
+  background-color: rgba(var(--v-theme-primary), 0.16);
+}
+
+:global(.v-theme--dark) .location-pill {
+  color: rgb(191, 219, 254);
+  background-color: rgba(147, 197, 253, 0.14);
+  border-color: rgba(147, 197, 253, 0.22);
 }
 
 .barcode-mono {

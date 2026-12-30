@@ -979,9 +979,9 @@ onBeforeUnmount(() => {
           class="border-b mb-0 flex-shrink-0"
           :height="xs ? 44 : 48"
         >
-          <VTab :value="0" class="text-button font-weight-black">
+          <VTab :value="0" class="text-none font-weight-medium">
             <VIcon icon="tabler-info-circle" class="me-2" size="18" />
-            {{ isPharmacyLayout ? 'Ficha' : ((isMiniMarketLayout || isSportsRentalLayout || isSaasAdminLayout) ? 'Ficha y Precios' : (isRestaurantLayout ? 'Ficha, Unidades y Costos' : 'General')) }}
+            {{ isPharmacyLayout ? 'Ficha' : ((isMiniMarketLayout || isSportsRentalLayout || isSaasAdminLayout) ? 'Ficha y precios' : (isRestaurantLayout ? 'Ficha, unidades y costos' : 'General')) }}
             <VBadge
               v-if="tabErrorCounts[0] > 0"
               :content="tabErrorCounts[0]"
@@ -990,7 +990,7 @@ onBeforeUnmount(() => {
               class="ms-2"
             />
           </VTab>
-          <VTab v-if="showVariationsTab" :value="3" class="text-button font-weight-black">
+          <VTab v-if="showVariationsTab" :value="3" class="text-none font-weight-medium">
             <VIcon icon="tabler-palette" class="me-2" size="18" />
             Variaciones
             <VBadge
@@ -1001,9 +1001,9 @@ onBeforeUnmount(() => {
               class="ms-2"
             />
           </VTab>
-          <VTab v-if="showInventoryTab" :value="1" class="text-button font-weight-black">
+          <VTab v-if="showInventoryTab" :value="1" class="text-none font-weight-medium">
             <VIcon :icon="isTwoTabLayout ? 'tabler-shield-check' : 'tabler-database'" class="me-2" size="18" />
-            {{ isPharmacyLayout ? 'Control, Reglas y Lotes' : ((isRestaurantLayout || isMiniMarketLayout) ? 'Control, Umbrales y Lotes' : (isSportsRentalLayout ? 'Control y Reglas' : 'Inventario')) }}
+            {{ isPharmacyLayout ? 'Control, reglas y lotes' : ((isRestaurantLayout || isMiniMarketLayout) ? 'Control, umbrales y lotes' : (isSportsRentalLayout ? 'Control y reglas' : 'Inventario')) }}
             <VBadge
               v-if="tabErrorCounts[1] > 0"
               :content="tabErrorCounts[1]"
@@ -1012,7 +1012,7 @@ onBeforeUnmount(() => {
               class="ms-2"
             />
           </VTab>
-          <VTab v-if="showRelationsTab" :value="2" class="text-button font-weight-black">
+          <VTab v-if="showRelationsTab" :value="2" class="text-none font-weight-medium">
             <VIcon icon="tabler-hierarchy-2" class="me-2" size="18" />
             Relaciones
             <VBadge
@@ -1027,7 +1027,7 @@ onBeforeUnmount(() => {
 
         <VWindow
           v-model="activeTab"
-          :class="[xs ? 'pa-3 flex-grow-1 overflow-y-auto' : 'pa-4 pa-sm-5 flex-grow-1 overflow-y-auto', 'product-edit-window']"
+          :class="[xs ? 'pa-3 flex-grow-1 overflow-y-auto' : 'px-5 py-4 flex-grow-1 overflow-y-auto', 'product-edit-window']"
           style="min-block-size: 0 !important;"
         >
           <!-- Pestaña General (en Farmacia incluye Grupo y bloque compacto de Precios/Stock) -->

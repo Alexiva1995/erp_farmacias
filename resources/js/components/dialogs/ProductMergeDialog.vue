@@ -363,56 +363,57 @@ const handleMerge = async () => {
         </div>
 
         <VCardText class="pa-0 bg-light">
-          <VContainer fluid class="pa-6">
-            <div class="d-flex flex-column gap-6">
+          <VContainer fluid class="pa-5">
+            <div class="d-flex flex-column gap-5">
               <!-- Selección de Registro Base -->
               <div class="d-flex flex-column gap-3">
-                <div class="d-flex align-center gap-2">
-                  <div class="header-indicator primary shadow-sm" />
-                  <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Seleccionar Registro Base (Cual se Mantiene)</span>
+                <div class="d-flex align-center">
+                  <span class="section-heading">Seleccionar registro base (cuál se mantiene)</span>
                 </div>
-                
-                <VRow>
+
+                <VRow dense>
                   <VCol cols="12" md="6">
                     <VCard
                       variant="flat"
                       :class="[
-                        'rounded-xl border shadow-sm cursor-pointer transition-all',
-                        selectedProductToKeep === 'product1' ? 'border-primary border-opacity-100 bg-primary-light elevation-2' : 'bg-surface opacity-60'
+                        'merge-option-card rounded-lg cursor-pointer transition-all h-100 bg-surface',
+                        selectedProductToKeep === 'product1' ? 'merge-option-card--selected' : 'merge-option-card--discarded'
                       ]"
                       @click="selectedProductToKeep = 'product1'; switchProductToKeep()"
                     >
                       <div class="pa-4">
-                        <div class="d-flex align-center justify-space-between mb-3">
+                        <div class="d-flex align-center justify-space-between gap-2 mb-3">
                           <VRadio
                             :model-value="selectedProductToKeep === 'product1'"
                             value="product1"
                             color="primary"
-                            label="PRODUCTO ACTUAL"
-                            class="font-weight-black uppercase scale-90"
+                            label="Producto actual"
+                            density="compact"
+                            hide-details
+                            class="font-weight-semibold"
                             @click.stop="selectedProductToKeep = 'product1'; switchProductToKeep()"
                           />
                           <VChip
                             :color="selectedProductToKeep === 'product1' ? 'success' : 'error'"
                             size="x-small"
-                            label
-                            class="font-weight-black uppercase"
+                            variant="tonal"
+                            class="font-weight-semibold"
                           >
-                            {{ selectedProductToKeep === "product1" ? "SE MANTIENE" : "SE ELIMINA" }}
+                            {{ selectedProductToKeep === "product1" ? "Se mantiene" : "Se elimina" }}
                           </VChip>
                         </div>
-                        <div class="d-flex flex-column gap-1 bg-light pa-3 rounded-lg border-dashed">
-                          <div class="d-flex justify-space-between text-xs">
-                            <span class="text-disabled font-weight-black uppercase">ID:</span>
-                            <span class="font-weight-black text-primary">{{ selectedProduct.id }}</span>
+                        <div class="d-flex flex-column gap-1.5 pa-3 rounded-lg merge-data-box">
+                          <div class="d-flex align-center justify-space-between text-caption">
+                            <span class="text-medium-emphasis">ID</span>
+                            <span class="id-mono text-medium-emphasis">#{{ selectedProduct.id }}</span>
                           </div>
-                          <div class="d-flex flex-column text-xs">
-                            <span class="text-disabled font-weight-black uppercase">Nombre:</span>
-                            <span class="font-weight-black text-high-emphasis uppercase truncate">{{ selectedProduct.name }}</span>
+                          <div class="d-flex flex-column">
+                            <span class="text-caption text-medium-emphasis">Nombre</span>
+                            <span class="text-body-2 font-weight-semibold text-high-emphasis text-truncate">{{ selectedProduct.name }}</span>
                           </div>
-                          <div v-if="brandingStore.isPharmacy" class="d-flex flex-column text-xs">
-                            <span class="text-disabled font-weight-black uppercase">P. Activo:</span>
-                            <span class="font-weight-black text-medium-emphasis uppercase truncate">{{ selectedProduct.active_ingredient }}</span>
+                          <div v-if="brandingStore.isPharmacy" class="d-flex flex-column">
+                            <span class="text-caption text-medium-emphasis">Principio activo</span>
+                            <span class="text-caption text-medium-emphasis text-truncate">{{ selectedProduct.active_ingredient || '—' }}</span>
                           </div>
                         </div>
                       </div>
@@ -423,42 +424,44 @@ const handleMerge = async () => {
                     <VCard
                       variant="flat"
                       :class="[
-                        'rounded-xl border shadow-sm cursor-pointer transition-all',
-                        selectedProductToKeep === 'product2' ? 'border-primary border-opacity-100 bg-primary-light elevation-2' : 'bg-surface opacity-60'
+                        'merge-option-card rounded-lg cursor-pointer transition-all h-100 bg-surface',
+                        selectedProductToKeep === 'product2' ? 'merge-option-card--selected' : 'merge-option-card--discarded'
                       ]"
                       @click="selectedProductToKeep = 'product2'; switchProductToKeep()"
                     >
                       <div class="pa-4">
-                        <div class="d-flex align-center justify-space-between mb-3">
+                        <div class="d-flex align-center justify-space-between gap-2 mb-3">
                           <VRadio
                             :model-value="selectedProductToKeep === 'product2'"
                             value="product2"
                             color="primary"
-                            label="PRODUCTO ENCONTRADO"
-                            class="font-weight-black uppercase scale-90"
+                            label="Producto encontrado"
+                            density="compact"
+                            hide-details
+                            class="font-weight-semibold"
                             @click.stop="selectedProductToKeep = 'product2'; switchProductToKeep()"
                           />
                           <VChip
                             :color="selectedProductToKeep === 'product2' ? 'success' : 'error'"
                             size="x-small"
-                            label
-                            class="font-weight-black uppercase"
+                            variant="tonal"
+                            class="font-weight-semibold"
                           >
-                            {{ selectedProductToKeep === "product2" ? "SE MANTIENE" : "SE ELIMINA" }}
+                            {{ selectedProductToKeep === "product2" ? "Se mantiene" : "Se elimina" }}
                           </VChip>
                         </div>
-                        <div class="d-flex flex-column gap-1 bg-light pa-3 rounded-lg border-dashed">
-                          <div class="d-flex justify-space-between text-xs">
-                            <span class="text-disabled font-weight-black uppercase">ID:</span>
-                            <span class="font-weight-black text-primary">{{ productToMerge.id }}</span>
+                        <div class="d-flex flex-column gap-1.5 pa-3 rounded-lg merge-data-box">
+                          <div class="d-flex align-center justify-space-between text-caption">
+                            <span class="text-medium-emphasis">ID</span>
+                            <span class="id-mono text-medium-emphasis">#{{ productToMerge.id }}</span>
                           </div>
-                          <div class="d-flex flex-column text-xs">
-                            <span class="text-disabled font-weight-black uppercase">Nombre:</span>
-                            <span class="font-weight-black text-high-emphasis uppercase truncate">{{ productToMerge.name }}</span>
+                          <div class="d-flex flex-column">
+                            <span class="text-caption text-medium-emphasis">Nombre</span>
+                            <span class="text-body-2 font-weight-semibold text-high-emphasis text-truncate">{{ productToMerge.name }}</span>
                           </div>
-                          <div v-if="brandingStore.isPharmacy" class="d-flex flex-column text-xs">
-                            <span class="text-disabled font-weight-black uppercase">P. Activo:</span>
-                            <span class="font-weight-black text-medium-emphasis uppercase truncate">{{ productToMerge.active_ingredient }}</span>
+                          <div v-if="brandingStore.isPharmacy" class="d-flex flex-column">
+                            <span class="text-caption text-medium-emphasis">Principio activo</span>
+                            <span class="text-caption text-medium-emphasis text-truncate">{{ productToMerge.active_ingredient || '—' }}</span>
                           </div>
                         </div>
                       </div>
@@ -469,84 +472,101 @@ const handleMerge = async () => {
 
               <!-- Datos Finales Consolidados -->
               <div class="d-flex flex-column gap-3">
-                <div class="d-flex align-center gap-2">
-                  <div class="header-indicator secondary shadow-sm" />
-                  <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Revisión de Datos Finales</span>
+                <div class="d-flex align-center">
+                  <span class="section-heading">Revisión de datos finales</span>
                 </div>
-                
-                <VCard variant="flat" class="pa-5 bg-surface rounded-xl border shadow-sm">
+
+                <VCard variant="flat" class="pa-4 bg-surface rounded-lg border">
                   <VRow dense>
                     <VCol cols="12" :md="brandingStore.isPharmacy ? 6 : 12">
-                      <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Nombre Maestro</span>
-                      <VTextField v-model="mergeFormData.name" variant="outlined" density="comfortable" class="rounded-lg font-weight-black" hide-details="auto" />
+                      <VTextField
+                        v-model="mergeFormData.name"
+                        label="Nombre maestro"
+                        variant="outlined"
+                        density="comfortable"
+                        class="rounded-lg"
+                        hide-details="auto"
+                      />
                     </VCol>
                     <VCol v-if="brandingStore.isPharmacy" cols="12" md="6">
-                      <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Principio Activo</span>
-                      <VTextField v-model="mergeFormData.active_ingredient" variant="outlined" density="comfortable" class="rounded-lg font-weight-black" hide-details="auto" />
+                      <VTextField
+                        v-model="mergeFormData.active_ingredient"
+                        label="Principio activo"
+                        variant="outlined"
+                        density="comfortable"
+                        class="rounded-lg"
+                        hide-details="auto"
+                      />
                     </VCol>
                     <VCol cols="12" md="4">
-                      <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">{{ brandingStore.labels.laboratorySingular }}</span>
-                      <VSelect v-model="mergeFormData.laboratory_id" :items="laboratories" item-title="name" item-value="id" variant="outlined" density="comfortable" class="rounded-lg font-weight-black" hide-details="auto" />
+                      <VSelect
+                        v-model="mergeFormData.laboratory_id"
+                        :items="laboratories"
+                        item-title="name"
+                        item-value="id"
+                        :label="brandingStore.labels.laboratorySingular"
+                        variant="outlined"
+                        density="comfortable"
+                        class="rounded-lg"
+                        hide-details="auto"
+                      />
                     </VCol>
                     <VCol cols="12" md="4">
-                      <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Código de Barras</span>
-                      <VTextField v-model="mergeFormData.barcode" variant="outlined" density="comfortable" class="rounded-lg font-weight-black" hide-details="auto" />
+                      <VTextField
+                        v-model="mergeFormData.barcode"
+                        label="Código de barras"
+                        variant="outlined"
+                        density="comfortable"
+                        class="rounded-lg tabular-input"
+                        hide-details="auto"
+                      />
                     </VCol>
                     <VCol cols="12" md="4">
-                      <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Configuración</span>
-                      <VCard variant="flat" class="pa-2 bg-light rounded-lg border-dashed d-flex flex-wrap align-center gap-2 h-100 min-height-44">
-                        <VCheckbox v-model="mergeFormData.iva" :true-value="1" :false-value="0" label="APLICA IVA" class="font-weight-black scale-90" hide-details />
-                        <VCheckbox v-if="brandingStore.isPharmacy" v-model="mergeFormData.psychotropic" :true-value="1" :false-value="0" label="PSICOTRÓPICO" class="font-weight-black scale-90" hide-details />
-                        <VCheckbox v-if="brandingStore.isPharmacy" v-model="mergeFormData.is_colombian_origin" :true-value="1" :false-value="0" label="ORIGEN COL" class="font-weight-black scale-90" hide-details />
-                      </VCard>
+                      <div class="pa-2 bg-light rounded-lg border d-flex flex-wrap align-center gap-3 h-100">
+                        <VCheckbox v-model="mergeFormData.iva" :true-value="1" :false-value="0" label="Aplica IVA" density="compact" hide-details />
+                        <VCheckbox v-if="brandingStore.isPharmacy" v-model="mergeFormData.psychotropic" :true-value="1" :false-value="0" label="Psicotrópico" density="compact" hide-details />
+                        <VCheckbox v-if="brandingStore.isPharmacy" v-model="mergeFormData.is_colombian_origin" :true-value="1" :false-value="0" label="Origen COL" density="compact" hide-details />
+                      </div>
                     </VCol>
                   </VRow>
                 </VCard>
               </div>
-              
+
               <VAlert
-                type="info"
+                type="warning"
                 variant="tonal"
                 density="compact"
                 icon="tabler-info-circle"
-                class="rounded-xl font-weight-bold"
+                class="rounded-lg text-caption"
               >
-                Al fusionar, el producto que **SE ELIMINA** transferirá todos sus lotes, historiales y movimientos al producto que **SE MANTIENE**. Esta acción no se puede deshacer.
+                Al fusionar, el producto que se elimina transferirá todos sus lotes, historiales y movimientos al producto que se mantiene. Esta acción no se puede deshacer.
               </VAlert>
             </div>
           </VContainer>
         </VCardText>
 
-        <VCardActions class="pa-4 bg-surface border-t px-6">
-          <VRow dense class="w-100 ma-0">
-            <VCol cols="6">
-              <VBtn
-                variant="outlined"
-                color="secondary"
-                height="44"
-                block
-                class="font-weight-black rounded-lg text-button uppercase"
-                @click="closeProductModal"
-              >
-                Cancelar
-              </VBtn>
-            </VCol>
-            <VCol cols="6">
-              <VBtn
-                color="error"
-                variant="flat"
-                height="40"
-                block
-                class="font-weight-semibold rounded-lg text-none"
-                prepend-icon="tabler-git-merge"
-                :loading="isMerging"
-                @click="handleMerge"
-              >
-                Confirmar fusión
-              </VBtn>
-            </VCol>
-          </VRow>
-        </VCardActions>
+        <div class="merge-sticky-footer px-5 py-3 bg-surface border-t d-flex align-center justify-end gap-2">
+          <VBtn
+            variant="outlined"
+            color="default"
+            height="38"
+            class="quiet-btn font-weight-medium rounded-lg text-none px-5"
+            @click="closeProductModal"
+          >
+            Cancelar
+          </VBtn>
+          <VBtn
+            color="error"
+            variant="flat"
+            height="38"
+            class="font-weight-semibold rounded-lg text-none px-5"
+            prepend-icon="tabler-git-merge"
+            :loading="isMerging"
+            @click="handleMerge"
+          >
+            Confirmar fusión
+          </VBtn>
+        </div>
       </VCard>
     </VDialog>
   </div>
@@ -566,30 +586,43 @@ const handleMerge = async () => {
   font-variant-numeric: tabular-nums;
 }
 
-.bg-primary-light {
-  background-color: rgba(var(--v-theme-primary), 0.04) !important;
+.section-heading {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
 }
 
-.border-dashed {
-  border: 1px dashed rgba(var(--v-border-color), 0.3) !important;
+.merge-option-card {
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
+}
+
+.merge-option-card--selected {
+  border: 1.5px solid rgb(var(--v-theme-primary)) !important;
+}
+
+.merge-option-card--discarded {
+  opacity: 0.78;
+}
+
+.merge-data-box {
+  background-color: rgba(var(--v-theme-on-surface), 0.03);
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.merge-sticky-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
 }
 
 .detail-dialog-card {
   border-radius: 12px !important;
-}
-
-.header-indicator {
-  border-radius: 4px !important;
-  block-size: 16px;
-  inline-size: 4px;
-}
-
-.header-indicator.primary {
-  background-color: rgb(var(--v-theme-primary));
-}
-
-.header-indicator.secondary {
-  background-color: rgb(var(--v-theme-secondary));
 }
 
 .text-super-xs {

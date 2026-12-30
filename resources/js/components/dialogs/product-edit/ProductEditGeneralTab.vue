@@ -250,16 +250,27 @@ watch(
       >
         <VForm @submit.prevent="emit('submit')">
           <VRow dense>
+            <!-- Nombre del Producto a ancho completo -->
+            <VCol v-if="isFieldEnabled('name')" cols="12">
+              <VTextField v-model="formData.name" :label="`Nombre del ${(labels.productSingular || 'producto').toLowerCase()}`"
+                variant="outlined"
+                :density="fieldDensity"
+                :error-messages="formErrors.name"
+                class="rounded-lg font-weight-semibold"
+                hide-details="auto"
+              />
+            </VCol>
+
             <!-- Imagen del Producto -->
-            <VCol v-if="isFieldEnabled('photo_url')" cols="12" md="4" :class="isRestaurant ? 'order-md-last' : ''">
+            <VCol v-if="isFieldEnabled('photo_url')" cols="12" md="6" :class="isRestaurant ? 'order-md-last' : ''">
               <div class="d-flex align-center gap-2">
                 <VFileInput
                   :model-value="imageFile"
                   @update:model-value="emit('update:imageFile', $event)"
-                  :label="`Imagen del ${labels.productSingular || 'Producto'}`"
+                  :label="`Imagen del ${(labels.productSingular || 'producto').toLowerCase()}`"
                   accept="image/*"
                   variant="outlined"
-                  :placeholder="`Imagen del ${labels.productSingular || 'Producto'}`"
+                  :placeholder="`Imagen del ${(labels.productSingular || 'producto').toLowerCase()}`"
                   :prepend-icon="null"
                   prepend-inner-icon="tabler-camera"
                   clearable
@@ -282,19 +293,8 @@ watch(
               </div>
             </VCol>
 
-            <!-- Nombre del Producto -->
-            <VCol v-if="isFieldEnabled('name')" cols="12" :md="isRestaurant ? 8 : (isFieldEnabled('photo_url') ? 8 : 12)">
-              <VTextField v-model="formData.name" :label="`Nombre del ${labels.productSingular || 'Producto'}`"
-                variant="outlined"
-                :density="fieldDensity"
-                :error-messages="formErrors.name"
-                class="rounded-lg font-weight-black"
-                hide-details="auto"
-              />
-            </VCol>
-
             <!-- Código de Barras -->
-            <VCol v-if="isFieldEnabled('barcode')" cols="12" md="4">
+            <VCol v-if="isFieldEnabled('barcode')" cols="12" md="6">
               <VTextField v-model="formData.barcode" label="Código de Barras (SCAN O MANUAL)"
                 variant="outlined"
                 :density="fieldDensity"
@@ -412,18 +412,18 @@ watch(
             </VCol>
 
             <!-- Principio Activo -->
-            <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && isFieldEnabled('active_ingredient')" cols="12" md="4">
-              <VTextField v-model="formData.active_ingredient" label="Principio Activo"
+            <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && isFieldEnabled('active_ingredient')" cols="12" md="6">
+              <VTextField v-model="formData.active_ingredient" label="Principio activo"
                 variant="outlined"
                 density="comfortable"
                 :error-messages="formErrors.active_ingredient"
-                class="rounded-lg font-weight-black"
+                class="rounded-lg"
                 hide-details="auto"
               />
             </VCol>
 
             <!-- Laboratorio / Marca -->
-            <VCol v-if="isFieldEnabled('laboratory_id')" cols="12" :md="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin ? 4 : 4">
+            <VCol v-if="isFieldEnabled('laboratory_id')" cols="12" md="6">
               <VAutocomplete v-model="formData.laboratory_id" :label="labels.laboratorySingular"
                 :items="laboratories"
                 item-title="name"
@@ -432,7 +432,7 @@ watch(
                 :density="fieldDensity"
                 clearable
                 :error-messages="formErrors.laboratory_id"
-                class="rounded-lg font-weight-black"
+                class="rounded-lg"
                 hide-details="auto"
               >
                 <template #append-inner>
@@ -449,7 +449,7 @@ watch(
             </VCol>
 
             <!-- Categoría -->
-            <VCol v-if="isFieldEnabled('category_id')" cols="12" md="4">
+            <VCol v-if="isFieldEnabled('category_id')" cols="12" md="6">
               <VAutocomplete v-model="formData.category_id" label="Categoría"
                 :items="categories"
                 item-title="name"
@@ -458,13 +458,13 @@ watch(
                 :density="fieldDensity"
                 clearable
                 :error-messages="formErrors.category_id"
-                class="rounded-lg font-weight-black"
+                class="rounded-lg"
                 hide-details="auto"
               />
             </VCol>
 
             <!-- Origen -->
-            <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && isFieldEnabled('origin_id')" cols="12" md="4">
+            <VCol v-if="!isRestaurant && !isMiniMarket && !isSportsRental && !isSaasAdmin && isFieldEnabled('origin_id')" cols="12" md="6">
               <VAutocomplete v-model="formData.origin_id" label="Origen"
                 :items="origins"
                 item-title="name"
@@ -473,24 +473,28 @@ watch(
                 density="comfortable"
                 clearable
                 :error-messages="formErrors.origin_id"
-                class="rounded-lg font-weight-black"
+                class="rounded-lg"
                 hide-details="auto"
               />
             </VCol>
 
-            <!-- Grupo (integrado en Ficha y Precios para Farmacia) -->
-            <VCol v-if="showGroupSelector && brandingStore.settings?.enable_groups !== false" cols="12" md="4">
+            <!-- Grupo (integrado en Ficha para Farmacia, neutro y legible con tooltip) -->
+            <VCol v-if="showGroupSelector && brandingStore.settings?.enable_groups !== false" cols="12" md="6">
               <div v-if="formData.group?.name" class="d-flex align-center h-100">
                 <VChip
-                  color="primary"
-                  variant="tonal"
-                  label
+                  variant="outlined"
                   closable
-                  class="font-weight-black px-3 rounded-lg w-100 justify-space-between"
-                  height="46"
+                  class="group-neutral-chip px-3 rounded-lg w-100 justify-space-between"
+                  style="block-size: 46px;"
                   @click:close="emit('remove-group')"
                 >
-                  <span class="text-truncate">GRUPO: {{ formData.group.name }}</span>
+                  <span class="text-truncate">
+                    <span class="text-medium-emphasis font-weight-regular me-1">Grupo:</span>
+                    <span class="text-high-emphasis font-weight-medium">{{ formData.group.name }}</span>
+                  </span>
+                  <VTooltip activator="parent" location="top">
+                    Grupo: {{ formData.group.name }}
+                  </VTooltip>
                 </VChip>
               </div>
               <VAutocomplete
@@ -499,7 +503,7 @@ watch(
                 :items="groups"
                 item-title="name"
                 item-value="id"
-                label="Grupo (Terapéutico / Equivalentes)"
+                label="Grupo (terapéutico / equivalentes)"
                 placeholder="Buscar grupo..."
                 variant="outlined"
                 density="comfortable"
@@ -507,7 +511,7 @@ watch(
                 return-object
                 :loading="loadingGroups"
                 :error-messages="formErrors.group_id"
-                class="rounded-lg font-weight-black"
+                class="rounded-lg"
                 hide-details="auto"
                 @update:model-value="emit('group-selected', $event)"
               />
@@ -782,6 +786,11 @@ watch(
 </template>
 
 <style scoped>
+.group-neutral-chip {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  background-color: rgba(var(--v-theme-on-surface), 0.04) !important;
+}
+
 .header-indicator {
   border-radius: 8px !important;
   block-size: 16px;

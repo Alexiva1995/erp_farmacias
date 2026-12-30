@@ -165,7 +165,7 @@ const isLossSale = computed(() => {
             </span>
             <template v-if="showLocations && getProductLocations(item).length > 0">
               <span class="location-pill d-inline-flex align-center gap-1 flex-shrink-0">
-                <VIcon icon="tabler-map-pin" size="11" class="text-medium-emphasis" />
+                <VIcon icon="tabler-map-pin" size="11" class="location-pill__icon" />
                 <span class="id-mono">{{ getProductLocations(item).join(', ') }}</span>
               </span>
             </template>
@@ -505,8 +505,8 @@ const isLossSale = computed(() => {
 .lab-badge {
   font-size: 0.7rem;
   font-weight: 600;
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  background-color: rgba(var(--v-border-color), 0.08);
+  color: rgb(var(--v-theme-primary));
+  background-color: rgba(var(--v-theme-primary), 0.08);
   padding: 1px 6px;
   border-radius: 4px;
   line-height: 1.35;
@@ -514,12 +514,28 @@ const isLossSale = computed(() => {
 
 .location-pill {
   font-size: 0.68rem;
-  font-weight: 500;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  font-weight: 600;
+  color: rgb(30, 58, 138);
+  background-color: rgba(30, 58, 138, 0.08);
+  border: 1px solid rgba(30, 58, 138, 0.14);
   padding: 0 5px;
   border-radius: 4px;
   line-height: 1.4;
+}
+
+.location-pill__icon {
+  color: inherit;
+  opacity: 0.85;
+}
+
+:global(.v-theme--dark) .lab-badge {
+  background-color: rgba(var(--v-theme-primary), 0.16);
+}
+
+:global(.v-theme--dark) .location-pill {
+  color: rgb(191, 219, 254);
+  background-color: rgba(147, 197, 253, 0.14);
+  border-color: rgba(147, 197, 253, 0.22);
 }
 
 .mobile-actions-bar {

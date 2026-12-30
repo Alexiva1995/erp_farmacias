@@ -45,6 +45,7 @@ const props = defineProps({
   isSyncingDemo:      { type: Boolean, default: false },
   isHomologating:     { type: Boolean, default: false },
   homologationTooltip:{ type: String,  default: "Actualizar y Homologar Tenants" },
+  selectionMode:      { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -77,6 +78,7 @@ const emit = defineEmits([
   "sync-demo-master",
   "open-normalization",
   "consolidate-homologate",
+  "toggle-selection-mode",
 ]);
 
 const stockOptions = [
@@ -567,7 +569,19 @@ onBeforeUnmount(() => {
           </VListItem>
 
           <VListItem
-            v-if="props.mode !== 'master' && canEdit && brandingStore.settings.enable_bulk_toggle_active !== false"
+            v-if="props.mode === 'products' && (canEdit || canDelete)"
+            @click="emit('toggle-selection-mode')"
+          >
+            <template #prepend>
+              <VIcon :icon="props.selectionMode ? 'tabler-square-x' : 'tabler-checkbox'" size="18" />
+            </template>
+            <VListItemTitle>
+              {{ props.selectionMode ? 'Cancelar selección' : 'Seleccionar' }}
+            </VListItemTitle>
+          </VListItem>
+
+          <VListItem
+            v-if="props.selectionMode && props.mode !== 'master' && canEdit && brandingStore.settings.enable_bulk_toggle_active !== false"
             @click="emit('bulk-toggle-active')"
           >
             <template #prepend>
@@ -576,7 +590,7 @@ onBeforeUnmount(() => {
             <VListItemTitle>Habilitar / inhabilitar seleccionados</VListItemTitle>
           </VListItem>
 
-          <template v-if="canDelete">
+          <template v-if="canDelete && props.selectionMode">
             <VDivider class="my-1" />
             <VListItem
               class="text-error"
