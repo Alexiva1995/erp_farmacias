@@ -344,10 +344,11 @@ class ResourceService
      */
     public function getProductByBarcode(string $barcode): Product
     {
-        $foundProduct = Product::where('barcode', $barcode)->first();
+        $foundProduct = null;
         $matchedVariant = null;
 
-        if (!$foundProduct && \Illuminate\Support\Facades\Schema::hasTable('product_variants')) {
+        // Priorizar la búsqueda exacta por código de barras de variante activa
+        if (\Illuminate\Support\Facades\Schema::hasTable('product_variants')) {
             $matchedVariant = \App\Models\ProductVariant::query()
                 ->where('barcode', $barcode)
                 ->where('is_active', true)
@@ -356,6 +357,10 @@ class ResourceService
             if ($matchedVariant) {
                 $foundProduct = Product::find($matchedVariant->product_id);
             }
+        }
+
+        if (!$foundProduct) {
+            $foundProduct = Product::where('barcode', $barcode)->first();
         }
 
         if (!$foundProduct && \Illuminate\Support\Facades\Schema::hasTable('product_barcodes')) {
@@ -372,7 +377,8 @@ class ResourceService
         $product = $this->loadProductDetails($foundProduct);
 
         if ($matchedVariant) {
-            // Adjuntar la variante coincidente sin alterar el contrato base esperado por el POS
+            // Adjuntar la variante coincidente para agregar directo en TPV
+            $product->setAttribute('selected_variant_id', $matchedVariant->id);
             $product->setAttribute('matched_variant', $matchedVariant);
             $product->setAttribute('matched_variant_id', $matchedVariant->id);
         }
@@ -386,9 +392,12 @@ class ResourceService
             throw new ModelNotFoundException("Producto no encontrado.");
         }
 
-        $product->load([
-            'laboratory',
-        ]);
+        $relations = ['laboratory'];
+        if (\Illuminate\Support\Facades\Schema::hasTable('product_variants')) {
+            $relations['variants'] = fn ($q) => $q->where('is_active', true)->orderBy('id');
+        }
+
+        $product->load($relations);
 
         $product->loadSum('lots', 'quantity');
 
@@ -398,6 +407,32 @@ class ResourceService
             ->sum('quantity');
 
         $product->setAttribute('valid_stock_sum', (int) ($validStockSum ?? 0));
+
+        // Calcular stock real por variante activa desde product_lots (fallback a product_variants.stock)
+        if ($product->relationLoaded('variants') && $product->variants->isNotEmpty()) {
+            $hasLotVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id');
+            $lotStockByVariant = [];
+
+            if ($hasLotVariantCol) {
+                $lotStockByVariant = \App\Models\ProductLot::query()
+                    ->available()
+                    ->select('product_variant_id', \Illuminate\Support\Facades\DB::raw('SUM(quantity) as total_qty'))
+                    ->whereIn('product_variant_id', $product->variants->pluck('id')->all())
+                    ->where('quantity', '>', 0)
+                    ->groupBy('product_variant_id')
+                    ->pluck('total_qty', 'product_variant_id')
+                    ->all();
+            }
+
+            $product->variants->each(function (\App\Models\ProductVariant $variant) use ($hasLotVariantCol, $lotStockByVariant): void {
+                $realStock = $hasLotVariantCol && array_key_exists($variant->id, $lotStockByVariant)
+                    ? max(0, (int) floor((float) $lotStockByVariant[$variant->id]))
+                    : ($hasLotVariantCol ? 0 : max(0, (int) $variant->stock));
+
+                $variant->setAttribute('stock', $realStock);
+                $variant->setAttribute('available_stock', $realStock);
+            });
+        }
 
         return $product;
     }

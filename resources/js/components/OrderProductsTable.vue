@@ -4,9 +4,28 @@ import { roundUpToNearestHundred } from "@/utils/roundUpToNearesHundred.js";
 import axios from "@/plugins/axios";
 import { computed, ref, watch, onMounted } from "vue";
 import { useBrandingStore } from "@/stores/useBrandingStore";
+import TpvVariantSelectorDialog from "@/components/tpv/TpvVariantSelectorDialog.vue";
 
 const brandingStore = useBrandingStore();
 const showProductPhotos = computed(() => Boolean(brandingStore.settings?.show_product_photos));
+
+const variantSelector = ref({
+  show: false,
+  product: null,
+  initialQuantity: 1,
+});
+
+const getActiveVariants = (item) => {
+  if (!item || !Array.isArray(item.variants)) return [];
+  return item.variants.filter((v) => v && v.is_active !== false);
+};
+
+const hasActiveVariants = (item) => getActiveVariants(item).length > 0;
+
+const handleVariantConfirm = (payload) => {
+  emit("add-product", payload);
+  inputQuantities.value.set(payload.productId, 1);
+};
 
 const previewPhoto = ref({
   show: false,
@@ -199,6 +218,14 @@ const handleAddProduct = (productId) => {
   const productData = props.products.find((p) => p.id === productId) || null;
   if (Number(productData?.valid_stock_sum ?? 0) <= 0) {
     inputQuantities.value.set(productId, 0);
+    return;
+  }
+  if (hasActiveVariants(productData)) {
+    variantSelector.value = {
+      show: true,
+      product: productData,
+      initialQuantity: quantityToAdd,
+    };
     return;
   }
   emit("add-product", { productId, quantity: quantityToAdd, productData });
@@ -425,6 +452,18 @@ const getRowClass = (item) => {
               <VIcon icon="tabler-packages" size="12" class="me-0.5" /> COMBO
             </VChip>
 
+            <!-- Indicador de variaciones activas -->
+            <VChip
+              v-if="hasActiveVariants(item)"
+              size="x-small"
+              color="info"
+              variant="tonal"
+              class="font-weight-bold px-1.5"
+            >
+              <VIcon icon="tabler-palette" size="12" class="me-0.5" />
+              {{ getActiveVariants(item).length }} variac.
+            </VChip>
+
             <!-- Indicador IVA simplificado a 'G' con tono suave y neutro -->
             <VChip v-if="item.iva == 1" size="x-small" color="secondary" variant="tonal" class="font-weight-bold px-1 text-caption">G</VChip>
             <VChip v-if="item.is_colombian_origin == 1" size="x-small" color="info" variant="tonal" class="font-weight-bold">COL</VChip>
@@ -626,6 +665,16 @@ const getRowClass = (item) => {
               <VChip v-if="item.item_type === 'pack'" size="x-small" color="primary" variant="flat" class="font-weight-bold px-1.5">
                 <VIcon icon="tabler-packages" size="12" class="me-0.5" /> COMBO
               </VChip>
+              <VChip
+                v-if="hasActiveVariants(item)"
+                size="x-small"
+                color="info"
+                variant="tonal"
+                class="font-weight-bold px-1.5"
+              >
+                <VIcon icon="tabler-palette" size="12" class="me-0.5" />
+                {{ getActiveVariants(item).length }} variac.
+              </VChip>
               <VChip v-if="item.iva == 1" size="x-small" color="secondary" variant="tonal" class="font-weight-bold px-1">G</VChip>
               <VChip v-if="item.is_colombian_origin == 1" size="x-small" color="info" variant="tonal" class="font-weight-bold">COL</VChip>
               <VChip
@@ -775,6 +824,15 @@ const getRowClass = (item) => {
         </div>
       </div>
     </VCardText>
+
+    <TpvVariantSelectorDialog
+      v-model="variantSelector.show"
+      :product="variantSelector.product"
+      :currency="props.currency"
+      :exchange-rates="props.exchangeRates"
+      :initial-quantity="variantSelector.initialQuantity"
+      @confirm="handleVariantConfirm"
+    />
 
     <v-dialog
       v-model="previewPhoto.show"

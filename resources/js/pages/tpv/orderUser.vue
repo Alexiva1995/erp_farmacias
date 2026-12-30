@@ -7,6 +7,7 @@ import TpvZoomSection from "@/components/tpv/TpvZoomSection.vue";
 import TpvDialogsContainer from "@/components/tpv/TpvDialogsContainer.vue";
 import TpvRestaurantWorkspace from "@/components/tpv/restaurant/TpvRestaurantWorkspace.vue";
 import DishModifiersSelectDialog from "@/components/dialogs/DishModifiersSelectDialog.vue";
+import TpvVariantSelectorDialog from "@/components/tpv/TpvVariantSelectorDialog.vue";
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import { useAuthStore } from "@/stores/auth";
@@ -452,7 +453,17 @@ const {
 });
 
 // ─── Código de barras ─────────────────────────────────────────────────────────
-const { barcodeSearchQuery, barcodeInputTimer } = useTpvBarcode({ addProductToOrder });
+const barcodeVariantSelector = ref({
+  show: false,
+  product: null,
+});
+
+const { barcodeSearchQuery, barcodeInputTimer } = useTpvBarcode({
+  addProductToOrder,
+  onSelectVariantRequired: (product) => {
+    barcodeVariantSelector.value = { show: true, product };
+  },
+});
 
 // ─── Impresión de tickets ─────────────────────────────────────────────────────
 const {
@@ -973,6 +984,15 @@ useTpvInit({
       :selected-display-currency="selectedDisplayCurrency || 'USD'"
       :exchange-rates="exchangeRates"
       @confirm="handleAddDishToOrder"
+    />
+
+    <TpvVariantSelectorDialog
+      v-model="barcodeVariantSelector.show"
+      :product="barcodeVariantSelector.product"
+      :currency="selectedDisplayCurrency || 'USD'"
+      :exchange-rates="exchangeRates"
+      :initial-quantity="1"
+      @confirm="addProductToOrder"
     />
 
     <TpvOpenQuotationsDrawer

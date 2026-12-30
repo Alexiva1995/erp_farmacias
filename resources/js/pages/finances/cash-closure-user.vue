@@ -7,6 +7,7 @@ import ThirdPartyCollectionDialog from "@/components/dialogs/ThirdPartyCollectio
 import OrderViewModal from "@/components/dialogs/OrderViewModal.vue";
 import CashClosurePrintContainers from "@/components/CashClosurePrintContainers.vue";
 import UserCashFilters from "@/components/UserCashFilters.vue";
+import { ticketStyles, useCashClosurePrint } from "@/composables/useCashClosurePrint";
 import axios from "@/plugins/axios";
 import { toast } from "@/plugins/sweetalert";
 import Swal from "sweetalert2";
@@ -46,11 +47,18 @@ const ordersState = reactive({
   }
 });
 
-// Estado de impresión y descarga
-const isPrinting = ref(false);
-const cashData = ref(null);
-const isDownload = ref(false);
-const isDownloadingPdf = ref(false);
+// Estado unificado de impresión y descarga
+const {
+  isPrinting,
+  cashData,
+  isDownload,
+  isDownloadingPdf,
+  downloadingCashId,
+  orderDataHistory,
+  downloadcash,
+  printCash,
+  printCashStandard,
+} = useCashClosurePrint();
 
 // Modal e información de orden para visualización
 const viewModal = ref(false);
@@ -62,7 +70,6 @@ const amountForPrint = ref(0);
 const creditForPrint = ref(false);
 const currency = ref("COP");
 const orderItems = ref([]);
-const orderDataHistory = ref(null);
 
 const filters = ref({
   search: "",
@@ -212,156 +219,6 @@ const updateTableOptionsOrders = (options) => {
   } else {
     ordersState.options.sortBy = null;
     ordersState.options.orderBy = null;
-  }
-};
-
-// Impresión segura mediante Iframe oculto para evitar bloqueadores de popups
-const printCash = async (cash) => {
-  try {
-    isDownloadingPdf.value = false;
-    cashData.value = cash;
-    isPrinting.value = true;
-    await nextTick();
-    
-    const printContents = document.getElementById("CashClosurePrint");
-    if (!printContents) {
-      console.warn("Elemento #CashClosurePrint no encontrado.");
-      window.print();
-      return;
-    }
-
-    // Creación dinámica de un iframe invisible para impresión segura
-    let iframe = document.getElementById("secure-print-iframe");
-    if (!iframe) {
-      iframe = document.createElement("iframe");
-      iframe.id = "secure-print-iframe";
-      iframe.style.position = "absolute";
-      iframe.style.width = "0px";
-      iframe.style.height = "0px";
-      iframe.style.border = "none";
-      document.body.appendChild(iframe);
-    }
-
-    const doc = iframe.contentWindow.document || iframe.contentDocument;
-    doc.open();
-    doc.write("<html><head><title>Imprimir Cierre de Caja</title>");
-    
-    // Inyectar hojas de estilo existentes
-    const styleSheets = document.styleSheets;
-    for (let i = 0; i < styleSheets.length; i++) {
-      const sheet = styleSheets[i];
-      try {
-        if (sheet.cssRules) {
-          let cssText = "";
-          for (let j = 0; j < sheet.cssRules.length; j++) {
-            cssText += sheet.cssRules[j].cssText;
-          }
-          doc.write(`<style>${cssText}</style>`);
-        } else if (sheet.href) {
-          doc.write(`<link rel="stylesheet" href="${sheet.href}">`);
-        }
-      } catch (e) {
-        // Ignorar hojas de estilo con restricciones CORS
-      }
-    }
-    
-    doc.write("</head><body>");
-    doc.write(printContents.innerHTML);
-    doc.write("</body></html>");
-    doc.close();
-
-    // Esperar a que se carguen recursos e imprimir
-    setTimeout(() => {
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
-    }, 250);
-
-  } catch (error) {
-    console.error("Error al imprimir los detalles del cierre de caja:", error);
-    toast.error("No se pudo cargar los detalles del cierre de caja.");
-  } finally {
-    setTimeout(() => {
-      isPrinting.value = false;
-      cashData.value = null;
-    }, 500);
-  }
-};
-
-const ticketStyles = `
-.pa-2 { padding: 8px; }
-.text-center { text-align: center; }
-.text-right { text-align: right; }
-.mb-2 { margin-bottom: 8px; }
-.tbody-bordered { border: 1px solid #dfdfdff9; background-color: #f9f8f8; }`;
-
-/** Estilos para reporte PDF A4 */
-const reportStyles = `
-  @page { margin: 10mm; size: A4; }
-  body { margin: 0; padding: 0; background: #fff; font-family: Helvetica, Arial, sans-serif; font-size: 12px; color: #333; }
-  * { box-sizing: border-box; }
-  table { width: 100% !important; border-collapse: collapse; }
-  .v-card--variant-outlined { border: none !important; }
-  .v-card { box-shadow: none !important; border: none !important; background: transparent !important; display: block !important; }
-  div, span, p, h1, h2, h3, h4, td, th { display: revert; }
-`;
-
-/**
- * Sanitiza propiedades CSS lógicas a físicas para compatibilidad con DomPDF (CSS 2.1)
- */
-const sanitizeHtmlForDompdf = (html) => {
-  return html
-    .replace(/inline-size/g, 'width')
-    .replace(/block-size/g, 'height')
-    .replace(/min-inline-size/g, 'min-width')
-    .replace(/max-inline-size/g, 'max-width')
-    .replace(/min-block-size/g, 'min-height')
-    .replace(/max-block-size/g, 'max-height')
-    .replace(/margin-block-start/g, 'margin-top')
-    .replace(/margin-block-end/g, 'margin-bottom')
-    .replace(/margin-block/g, 'margin-top')
-    .replace(/margin-inline-start/g, 'margin-left')
-    .replace(/margin-inline-end/g, 'margin-right')
-    .replace(/margin-inline/g, 'margin-left')
-    .replace(/padding-block-start/g, 'padding-top')
-    .replace(/padding-block-end/g, 'padding-bottom')
-    .replace(/padding-block/g, 'padding-top')
-    .replace(/padding-inline-start/g, 'padding-left')
-    .replace(/padding-inline-end/g, 'padding-right')
-    .replace(/padding-inline/g, 'padding-left')
-    .replace(/border-block-start/g, 'border-top')
-    .replace(/border-block-end/g, 'border-bottom')
-    .replace(/border-block/g, 'border-top')
-    .replace(/border-inline-start/g, 'border-left')
-    .replace(/border-inline-end/g, 'border-right')
-    .replace(/border-inline/g, 'border-left')
-    .replace(/text-align:\s*start/g, 'text-align: left')
-    .replace(/text-align:\s*end/g, 'text-align: right');
-};
-
-const downloadcash = async (cash) => {
-  try {
-    toast.info("Generando reporte de cierre...");
-
-    const response = await axios.get(
-      `/finances/cash-closure/download-pdf/${cash.id}`,
-      { responseType: "blob" }
-    );
-
-    const blob = new Blob([response.data], { type: "application/pdf" });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", `Cierre-Caja-${cash.id}.pdf`);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => {
-      window.URL.revokeObjectURL(url);
-    }, 1000);
-    toast.success("PDF descargado con éxito.");
-  } catch (error) {
-    console.error("Error al descargar el PDF:", error);
-    toast.error("Hubo un error al generar y descargar el PDF.");
   }
 };
 
@@ -723,8 +580,11 @@ onMounted(() => {
                     :total-closing="closingState.total"
                     :items-per-page="closingState.options.itemsPerPage"
                     :page="closingState.options.page"
+                    :downloading-cash-id="downloadingCashId"
                     @update:options="updateTableOptions"
                     @print-cash="printCash"
+                    @print-cash-standard="printCashStandard"
+                    @download-cash="downloadcash"
                   />
                 </VCardText>
               </VCard>

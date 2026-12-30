@@ -86,6 +86,7 @@ const {
   monthlyCashDataSellers,
   downloadcash,
   printCash,
+  printCashStandard,
   closingCashAllSellers,
 } = useCashClosurePrint();
 
@@ -538,6 +539,7 @@ const closingDaily = async (daily) => {
             :is-admin="authStore.isAdmin"
             @update:options="updateTableOptionsSellerCash"
             @print-cash="printCash"
+            @print-cash-standard="printCashStandard"
             @download-cash="downloadcash"
             @assign-date="openAssignDateModal"
             class="mb-6"

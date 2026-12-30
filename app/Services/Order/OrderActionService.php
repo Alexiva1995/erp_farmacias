@@ -433,12 +433,35 @@ class OrderActionService
             }
             $hasOrderDetailVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('order_details', 'product_variant_id');
             $hasLotVariantCol = \Illuminate\Support\Facades\Schema::hasColumn('product_lots', 'product_variant_id');
+            $hasVariantsTable = \Illuminate\Support\Facades\Schema::hasTable('product_variants');
             $variantId = $validatedData['product_variant_id'] ?? $validatedData['variant_id'] ?? null;
+            $packId = $validatedData['pack_id'] ?? null;
+            $isFractionalRequest = (bool) ($validatedData['is_fractional'] ?? false);
             $variant = null;
+
+            if (
+                $hasVariantsTable
+                && !$variantId
+                && !$packId
+                && !$isFractionalRequest
+                && (float) ($validatedData['quantity'] ?? 0) > 0
+            ) {
+                $hasActiveVariants = \App\Models\ProductVariant::query()
+                    ->where('product_id', $product->id)
+                    ->where('is_active', true)
+                    ->exists();
+
+                if ($hasActiveVariants) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'product_variant_id' => ['Este producto tiene variaciones activas. Debe seleccionar una variación antes de agregarlo.'],
+                    ]);
+                }
+            }
 
             if ($variantId) {
                 $variant = \App\Models\ProductVariant::where('id', $variantId)
                     ->where('product_id', $product->id)
+                    ->where('is_active', true)
                     ->firstOrFail();
                 $availableStock = $hasLotVariantCol
                     ? (float) $product->lots()->available()->where('product_variant_id', $variant->id)->sum('quantity')
@@ -449,18 +472,36 @@ class OrderActionService
             }
 
             $requestedQuantity = $validatedData['quantity'];
+            $baseProductUsd = (float) ($product->designated_price ?? $product->sale_price ?? 0);
+            $variantModifierUsd = $variant ? (float) ($variant->price_modifier ?? 0) : 0.0;
+
             $price_usd = array_key_exists('price_usd_unit', $validatedData) && $validatedData['price_usd_unit'] !== null
                 ? (float) $validatedData['price_usd_unit']
-                : (float) ($product->designated_price ?? $product->sale_price ?? 0);
+                : ($baseProductUsd + $variantModifierUsd);
+
+            // Asegurar que el price_modifier se aplique si se envió el precio base sin ajustar
+            $modifierAppliedOnServer = false;
+            if ($variant && abs($variantModifierUsd) > 0.0001 && abs($price_usd - $baseProductUsd) < 0.01) {
+                $price_usd = round($baseProductUsd + $variantModifierUsd, 2);
+                $modifierAppliedOnServer = true;
+            }
+
             $unitPriceAtOrder = array_key_exists('price_at_product', $validatedData) && $validatedData['price_at_product'] !== null
                 ? (float) $validatedData['price_at_product']
                 : $price_usd;
 
+            if ($modifierAppliedOnServer) {
+                if ($order->currency === 'USD') {
+                    $unitPriceAtOrder = $price_usd;
+                } elseif ($baseProductUsd > 0 && $unitPriceAtOrder > 0) {
+                    $currencyRatio = $unitPriceAtOrder / $baseProductUsd;
+                    $unitPriceAtOrder = round($price_usd * $currencyRatio, 2);
+                }
+            }
+
             if ($order->currency === 'COP') {
                 $unitPriceAtOrder = $unitPriceAtOrder; // Ya no redondeamos por unidad
             }
-
-            $packId = $validatedData['pack_id'] ?? null;
 
             // HANDLE PACKS: Use standard logic (single line, no splitting)
             if ($packId) {
@@ -798,13 +839,19 @@ class OrderActionService
 
             DB::commit();
             if ($mainItem) {
-                $mainItem->load([
+                $loadRelations = [
                     'product' => function ($q) {
                         $q->withSum('lots', 'quantity');
                     }
-                ]);
+                ];
+                if ($hasOrderDetailVariantCol) {
+                    $loadRelations[] = 'variant';
+                }
+                $mainItem->load($loadRelations);
                 if ($mainItem->product) {
-                    $mainItem->product->valid_stock_sum = $mainItem->product->lots_sum_quantity ?? 0;
+                    $mainItem->product->valid_stock_sum = $variant
+                        ? $availableStock
+                        : ($mainItem->product->lots_sum_quantity ?? 0);
                 }
                 return $mainItem;
             }

@@ -139,8 +139,46 @@
 
     <hr class="divider" />
 
-    <!-- FACTURAS -->
-    <div class="section-title">Detalle de Facturas</div>
+    @if($cashClosing->blind_cash_closure)
+        <!-- MODALIDAD CIERRE CIEGO: VALORES DECLARADOS -->
+        <div class="section-title">Valores Declarados (Cierre Ciego)</div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th class="text-left" style="width: 65%;">Concepto</th>
+                    <th class="text-right" style="width: 35%;">Monto Declarado</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Efectivo COP</td>
+                    <td class="text-right font-bold">{{ number_format((float) ($cashClosing->declared_cop ?? 0), 2, ',', '.') }} COP</td>
+                </tr>
+                <tr>
+                    <td>Transferencia COP</td>
+                    <td class="text-right font-bold">{{ number_format((float) ($cashClosing->declared_cop_transfer ?? 0), 2, ',', '.') }} COP</td>
+                </tr>
+                <tr>
+                    <td>Efectivo USD</td>
+                    <td class="text-right font-bold">{{ number_format((float) ($cashClosing->declared_usd ?? 0), 2, ',', '.') }} USD</td>
+                </tr>
+                <tr>
+                    <td>Créditos USD</td>
+                    <td class="text-right font-bold">{{ number_format((float) ($cashClosing->declared_credit ?? 0), 2, ',', '.') }} USD</td>
+                </tr>
+                <tr>
+                    <td>Bolívares (Transferencia / Pago Móvil)</td>
+                    <td class="text-right font-bold">{{ number_format((float) ($cashClosing->declared_bs_mobile ?? 0), 2, ',', '.') }} BS</td>
+                </tr>
+                <tr>
+                    <td>Bolívares (Tarjetas)</td>
+                    <td class="text-right font-bold">{{ number_format((float) ($cashClosing->declared_bs_card ?? 0), 2, ',', '.') }} BS</td>
+                </tr>
+            </tbody>
+        </table>
+    @else
+        <!-- FACTURAS -->
+        <div class="section-title">Detalle de Facturas</div>
     <table class="data-table">
         <thead>
             <tr>
@@ -282,6 +320,30 @@
             </tbody>
         </table>
     @endif
+    @endif
+
+    <!-- SECCIÓN DE FIRMAS -->
+    <table style="width: 100%; margin-top: 45px; border-collapse: collapse;">
+        <tr>
+            <td style="width: 45%; text-align: center; padding: 0 20px; border: none;">
+                <div style="border-top: 1px solid #2d3748; padding-top: 6px; font-weight: bold; font-size: 10px; color: #2d3748;">
+                    Firma Cajero
+                </div>
+                <div class="text-muted" style="font-size: 9px; margin-top: 2px;">
+                    {{ strtoupper($cashClosing->seller->username ?? 'Cajero') }}
+                </div>
+            </td>
+            <td style="width: 10%; border: none;"></td>
+            <td style="width: 45%; text-align: center; padding: 0 20px; border: none;">
+                <div style="border-top: 1px solid #2d3748; padding-top: 6px; font-weight: bold; font-size: 10px; color: #2d3748;">
+                    Firma Supervisor
+                </div>
+                <div class="text-muted" style="font-size: 9px; margin-top: 2px;">
+                    Verificación y Recepción
+                </div>
+            </td>
+        </tr>
+    </table>
 
     <div class="footer">
         Reporte generado automáticamente por el sistema financiero.

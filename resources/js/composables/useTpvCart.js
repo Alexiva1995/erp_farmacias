@@ -82,10 +82,12 @@ export function useTpvCart({
         ? (currentItem.basePrice || currentItem.original_price_usd || currentItem.price || 0)
         : (currentItem.basePrice || currentItem.price)
 
+      const normalizedVariantId = currentItem.is_dish ? null : (currentItem.product_variant_id || null)
+
       const payload = {
         order_detail_id: currentItem.is_dish ? currentItem.order_detail_id : undefined,
         product_id: currentItem.is_dish ? null : productId,
-        product_variant_id: currentItem.is_dish ? null : (currentItem.product_variant_id || null),
+        product_variant_id: normalizedVariantId,
         dish_id: currentItem.is_dish ? currentItem.dish_id : null,
         quantity: computedTotalQuantity,
         price_usd_unit: basePriceForPayload,
@@ -112,7 +114,11 @@ export function useTpvCart({
             const idx = orderItems.value.findIndex(
               (i) =>
                 (orderDetailId && i.order_detail_id === orderDetailId) ||
-                (productId && i.product_id === productId) ||
+                (!orderDetailId &&
+                  productId &&
+                  i.product_id === productId &&
+                  (i.product_variant_id || null) === normalizedVariantId &&
+                  (i.pack_id || null) === (currentItem.pack_id || null)) ||
                 (!orderDetailId && updatedItem.dish_id && i.dish_id === updatedItem.dish_id)
             )
             if (idx !== -1) {
@@ -167,7 +173,7 @@ export function useTpvCart({
     }
   }
 
-  const addProductToOrder = async ({ productId, quantity, packId = null, customPrice = null, productData = null }) => {
+  const addProductToOrder = async ({ productId, quantity, packId = null, customPrice = null, productData = null, variantId = null, variantData = null }) => {
     if (quantity <= 0) {
       toast.error('La cantidad a agregar debe ser mayor que cero.')
       return
@@ -197,16 +203,56 @@ export function useTpvCart({
         productDetails = response.data
       }
 
-      const availableQuantity = parseInt(productDetails.valid_stock_sum ?? productDetails.lots_sum_quantity ?? 0)
+      const activeVariants = Array.isArray(productDetails.variants)
+        ? productDetails.variants.filter((v) => v && v.is_active !== false)
+        : []
 
-      const currentItemInOrder = orderItems.value.find((item) => item.product_id === productId)
-      const currentQuantityInOrder = orderItems.value.filter(i => i.product_id === productId && !i.pack_id).reduce((sum, i) => sum + i.selectedQuantity, 0)
-      const newTotalQuantity = currentQuantityInOrder + quantity
+      // Resolver variante explícita recibida (sin auto-seleccionar silenciosamente)
+      const resolvedVariantId = variantId ?? productDetails.selected_variant_id ?? null
+      const resolvedVariant = variantData
+        || (resolvedVariantId ? activeVariants.find((v) => Number(v.id) === Number(resolvedVariantId)) : null)
+        || null
 
-      if (quantity > availableQuantity) {
-        toast.error(`No hay suficiente stock para "${productDetails.name}". Disponible: ${availableQuantity}. Solicitado: ${quantity}.`)
+      if (!packId && activeVariants.length > 0 && !resolvedVariant) {
+        toast.warning(`Seleccione una variación para "${productDetails.name}".`)
         return
       }
+
+      const availableQuantity = resolvedVariant
+        ? parseInt(resolvedVariant.available_stock ?? resolvedVariant.stock ?? 0)
+        : parseInt(productDetails.valid_stock_sum ?? productDetails.lots_sum_quantity ?? 0)
+
+      // Clave compuesta: (product_id, product_variant_id, pack_id)
+      const targetVariantKey = resolvedVariant ? Number(resolvedVariant.id) : null
+      const targetPackKey = packId || null
+      const matchesCartItem = (item) =>
+        item.product_id === productId &&
+        (item.product_variant_id ? Number(item.product_variant_id) : null) === targetVariantKey &&
+        (item.pack_id || null) === targetPackKey
+
+      const currentItemInOrder = orderItems.value.find(matchesCartItem)
+      const currentQuantityInOrder = orderItems.value
+        .filter((i) =>
+          i.product_id === productId &&
+          (i.product_variant_id ? Number(i.product_variant_id) : null) === targetVariantKey &&
+          !i.pack_id
+        )
+        .reduce((sum, i) => sum + i.selectedQuantity, 0)
+      const newTotalQuantity = currentQuantityInOrder + quantity
+
+      const displayLabel = resolvedVariant?.attribute_value
+        ? `${productDetails.name} (${resolvedVariant.attribute_value})`
+        : productDetails.name
+
+      if (newTotalQuantity > availableQuantity) {
+        toast.error(`No hay suficiente stock para "${displayLabel}". Disponible: ${availableQuantity}. Solicitado: ${newTotalQuantity}.`)
+        return
+      }
+
+      const baseUsdPrice = parseFloat(productDetails.designated_price ?? productDetails.sale_price ?? productDetails.price ?? 0)
+      const variantModifierUsd = resolvedVariant ? parseFloat(resolvedVariant.price_modifier ?? 0) : 0
+      const adjustedUsdPrice = Math.max(0, baseUsdPrice + variantModifierUsd)
+      const basePriceUsdForPayload = customPrice !== null ? parseFloat(customPrice) : adjustedUsdPrice
 
       let priceInSelectedCurrency
       if (customPrice !== null) {
@@ -214,32 +260,35 @@ export function useTpvCart({
         if (selectedDisplayCurrency.value === 'USD') {
           priceInSelectedCurrency = customPriceUSD
         } else if (selectedDisplayCurrency.value === 'BS') {
-          const rate = productDetails.sale_price > 0 ? productDetails.price_bs / productDetails.sale_price : 1
+          const rate = baseUsdPrice > 0 ? productDetails.price_bs / baseUsdPrice : 1
           priceInSelectedCurrency = customPriceUSD * rate
         } else if (selectedDisplayCurrency.value === 'COP') {
-          const rate = productDetails.sale_price > 0 ? productDetails.price_cop / productDetails.sale_price : 1
+          const rate = baseUsdPrice > 0 ? productDetails.price_cop / baseUsdPrice : 1
           priceInSelectedCurrency = customPriceUSD * rate
         } else {
           priceInSelectedCurrency = customPriceUSD
         }
       } else if (selectedDisplayCurrency.value === 'COP') {
-        if (Number(productDetails?.designated_price_cop) > 0) {
+        if (variantModifierUsd === 0 && Number(productDetails?.designated_price_cop) > 0) {
           priceInSelectedCurrency = Math.round(Number(productDetails.designated_price_cop))
         } else {
-          priceInSelectedCurrency = roundUpToNearestHundred(getItemPriceByCurrency(productDetails, 'COP'))
+          const baseCop = getItemPriceByCurrency(productDetails, 'COP')
+          const rateCop = baseUsdPrice > 0 && baseCop > 0 ? baseCop / baseUsdPrice : 1
+          priceInSelectedCurrency = roundUpToNearestHundred(adjustedUsdPrice * rateCop)
         }
+      } else if (selectedDisplayCurrency.value === 'BS') {
+        const baseBs = getItemPriceByCurrency(productDetails, 'BS')
+        const rateBs = baseUsdPrice > 0 && baseBs > 0 ? baseBs / baseUsdPrice : 1
+        priceInSelectedCurrency = Number((adjustedUsdPrice * rateBs).toFixed(2))
       } else {
-        priceInSelectedCurrency = getItemPriceByCurrency(productDetails, selectedDisplayCurrency.value)
+        priceInSelectedCurrency = Number(adjustedUsdPrice.toFixed(2))
       }
-
-      const selectedVariantId = productDetails.selected_variant_id
-        || (productDetails.variants?.length ? (productDetails.variants.find(v => Number(v.stock) > 0)?.id || productDetails.variants[0].id) : null)
 
       const payload = {
         product_id: productDetails.id,
-        product_variant_id: selectedVariantId,
+        product_variant_id: targetVariantKey,
         quantity: newTotalQuantity,
-        price_usd_unit: customPrice !== null ? parseFloat(customPrice) : (productDetails.designated_price ?? productDetails.sale_price),
+        price_usd_unit: basePriceUsdForPayload,
         price_at_product: priceInSelectedCurrency,
         tax_rate_at_order: productDetails.iva === 1 ? 0.16 : 0,
         currency_at_order: selectedDisplayCurrency.value,
@@ -247,33 +296,37 @@ export function useTpvCart({
       }
 
       // ── Optimistic UI: Actualización instantánea en la interfaz de usuario ──
-      const isExisting = orderItems.value.some((item) => item.product_id === productDetails.id)
+      const isExisting = orderItems.value.some(matchesCartItem)
       const isGeneralPreDiscounted = productDetails.discount_type === 'general' || productDetails.discount_type === 'fixed_price'
-      const rawUsdForCart = isGeneralPreDiscounted
+      const rawUsdForCart = (isGeneralPreDiscounted
         ? (productDetails.original_price ?? productDetails.designated_price ?? productDetails.price ?? productDetails.sale_price)
-        : (productDetails.designated_price ?? productDetails.price ?? productDetails.sale_price)
+        : (productDetails.designated_price ?? productDetails.price ?? productDetails.sale_price)) + variantModifierUsd
+      const rateBsForCart = baseUsdPrice > 0 && productDetails.price_bs > 0 ? productDetails.price_bs / baseUsdPrice : 0
+      const rateCopForCart = baseUsdPrice > 0 && productDetails.price_cop > 0 ? productDetails.price_cop / baseUsdPrice : 0
       const rawBsForCart = isGeneralPreDiscounted
         ? (productDetails.original_price_bs ?? productDetails.price_bs)
-        : productDetails.price_bs
+        : (variantModifierUsd !== 0 && rateBsForCart > 0 ? adjustedUsdPrice * rateBsForCart : productDetails.price_bs)
       const rawCopForCart = isGeneralPreDiscounted
         ? (productDetails.original_price_cop ?? productDetails.price_cop)
-        : productDetails.price_cop
+        : (variantModifierUsd !== 0 && rateCopForCart > 0 ? roundUpToNearestHundred(adjustedUsdPrice * rateCopForCart) : productDetails.price_cop)
 
       const formattedOptimisticItem = formatOrderItemForFrontend({
         id: currentItemInOrder?.order_detail_id || 'temp_' + Date.now(),
         quantity: newTotalQuantity,
         price_usd_unit: payload.price_usd_unit,
         price_at_product: payload.price_at_product,
+        product_variant_id: targetVariantKey,
+        variant: resolvedVariant,
         discount_percentage: currentItemInOrder?.discount_percentage || productDetails.discount_percentage || 0,
         discount_type: currentItemInOrder?.discount_type || productDetails.discount_type || null,
         product: {
           id: productDetails.id,
           name: productDetails.name,
           active_ingredient: productDetails.active_ingredient,
-          barcode: productDetails.barcode,
+          barcode: resolvedVariant?.barcode || productDetails.barcode,
           price: rawUsdForCart,
-          designated_price: productDetails.designated_price ?? null,
-          designated_price_cop: productDetails.designated_price_cop ?? null,
+          designated_price: variantModifierUsd === 0 ? (productDetails.designated_price ?? null) : null,
+          designated_price_cop: variantModifierUsd === 0 ? (productDetails.designated_price_cop ?? null) : null,
           price_bs: rawBsForCart,
           price_cop: rawCopForCart,
           unit_cost: productDetails.unit_cost,
@@ -287,7 +340,7 @@ export function useTpvCart({
 
       if (isExisting) {
         orderItems.value = orderItems.value.map((item) =>
-          item.product_id === productDetails.id
+          matchesCartItem(item)
             ? { ...item, selectedQuantity: newTotalQuantity }
             : item
         )
@@ -297,17 +350,15 @@ export function useTpvCart({
 
       toast.success(
         isExisting
-          ? `Cantidad de "${productDetails.name}" incrementada a ${newTotalQuantity}.`
-          : `"${productDetails.name}" agregado a la orden.`
+          ? `Cantidad de "${displayLabel}" incrementada a ${newTotalQuantity}.`
+          : `"${displayLabel}" agregado a la orden.`
       )
 
       // Guardar en servidor en segundo plano
       const backendResponse = await axios.post(`/tpv/orders/${openOrderData.value.id}/items`, payload)
       const savedItem = backendResponse.data?.data?.order_item
       if (savedItem) {
-        const itemIndex = orderItems.value.findIndex(
-          (i) => i.product_id === productDetails.id && (!packId || i.pack_id === packId)
-        )
+        const itemIndex = orderItems.value.findIndex(matchesCartItem)
         if (itemIndex !== -1) {
           orderItems.value[itemIndex] = formatOrderItemForFrontend(savedItem, (from, to) => 1)
         }

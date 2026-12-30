@@ -7,9 +7,10 @@ const props = defineProps({
   totalClosing: { type: Number, required: true },
   itemsPerPage: { type: Number, required: true },
   page: { type: Number, required: true },
+  downloadingCashId: { type: [Number, String], default: null },
 });
 
-const emit = defineEmits(["update:options", "print-cash"]);
+const emit = defineEmits(["update:options", "print-cash", "print-cash-standard", "download-cash"]);
 const { mobile } = useDisplay();
 
 const headers = [
@@ -55,19 +56,49 @@ const formatDate = (dateStr) => {
       </template>
 
       <template #item.actions="{ item }">
-        <VTooltip text="Imprimir Comprobante">
-          <template #activator="{ props: tooltip }">
-            <VBtn
-              v-bind="tooltip"
-              icon="tabler-printer"
-              variant="tonal"
-              color="primary"
-              size="32"
-              class="rounded-lg"
-              @click="emit('print-cash', item)"
-            />
-          </template>
-        </VTooltip>
+        <div class="d-flex align-center justify-end gap-1">
+          <VMenu location="bottom end">
+            <template #activator="{ props: menuProps }">
+              <VBtn
+                v-bind="menuProps"
+                icon="tabler-printer"
+                variant="tonal"
+                color="primary"
+                size="32"
+                class="rounded-lg"
+                title="Opciones de impresión"
+              />
+            </template>
+            <VList density="compact" min-width="230">
+              <VListItem
+                prepend-icon="tabler-receipt"
+                title="Imprimir Ticket (80mm)"
+                @click="emit('print-cash', item)"
+              />
+              <VListItem
+                prepend-icon="tabler-printer"
+                title="Imprimir Hoja Blanca (Carta/A4)"
+                @click="emit('print-cash-standard', item)"
+              />
+            </VList>
+          </VMenu>
+
+          <VTooltip text="Descargar PDF">
+            <template #activator="{ props: tooltip }">
+              <VBtn
+                v-bind="tooltip"
+                icon="tabler-file-type-pdf"
+                variant="tonal"
+                color="error"
+                size="32"
+                class="rounded-lg"
+                :loading="props.downloadingCashId === item.id"
+                :disabled="props.downloadingCashId !== null"
+                @click="emit('download-cash', item)"
+              />
+            </template>
+          </VTooltip>
+        </div>
       </template>
     </VDataTableServer>
 
@@ -89,14 +120,42 @@ const formatDate = (dateStr) => {
                     </div>
                   </div>
                 </div>
-                <VBtn
-                  icon="tabler-printer"
-                  variant="tonal"
-                  color="primary"
-                  size="40"
-                  class="rounded-lg"
-                  @click="emit('print-cash', item)"
-                />
+                <div class="d-flex align-center gap-2">
+                  <VMenu location="bottom end">
+                    <template #activator="{ props: menuProps }">
+                      <VBtn
+                        v-bind="menuProps"
+                        icon="tabler-printer"
+                        variant="tonal"
+                        color="primary"
+                        size="40"
+                        class="rounded-lg"
+                      />
+                    </template>
+                    <VList density="compact" min-width="230">
+                      <VListItem
+                        prepend-icon="tabler-receipt"
+                        title="Imprimir Ticket (80mm)"
+                        @click="emit('print-cash', item)"
+                      />
+                      <VListItem
+                        prepend-icon="tabler-printer"
+                        title="Imprimir Hoja Blanca (Carta/A4)"
+                        @click="emit('print-cash-standard', item)"
+                      />
+                    </VList>
+                  </VMenu>
+                  <VBtn
+                    icon="tabler-file-type-pdf"
+                    variant="tonal"
+                    color="error"
+                    size="40"
+                    class="rounded-lg"
+                    :loading="props.downloadingCashId === item.id"
+                    :disabled="props.downloadingCashId !== null"
+                    @click="emit('download-cash', item)"
+                  />
+                </div>
               </div>
 
               <VDivider class="my-3 border-dashed" />

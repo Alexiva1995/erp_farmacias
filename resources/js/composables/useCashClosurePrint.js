@@ -144,11 +144,18 @@ export function useCashClosurePrint() {
     }
   };
 
+  const cleanupHiddenIframe = (id) => {
+    const existing = document.getElementById(id);
+    if (existing) {
+      existing.remove();
+    }
+  };
+
   const printCash = async (cash) => {
     try {
       toast.info("Obteniendo detalles del cierre de caja...");
       const detailsResponse = await axios.get(`/finances/cash-closure/${cash.id}`);
-      const cashDetailed = detailsResponse.data.data;
+      const cashDetailed = detailsResponse.data.data || cash;
 
       isDownloadingPdf.value = false;
       cashData.value = cashDetailed;
@@ -161,43 +168,138 @@ export function useCashClosurePrint() {
         return;
       }
 
-      const printWindow = window.open("", "", "height=600,width=800");
-      printWindow.document.write("<html><head><title>Cierre de Caja</title>");
-      const styleSheets = document.styleSheets;
-      for (let i = 0; i < styleSheets.length; i++) {
-        const sheet = styleSheets[i];
-        try {
-          if (sheet.cssRules) {
-            let cssText = "";
-            for (let j = 0; j < sheet.cssRules.length; j++) {
-              cssText += sheet.cssRules[j].cssText;
-            }
-            printWindow.document.write(`<style>${cssText}</style>`);
-          } else if (sheet.href) {
-            printWindow.document.write(`<link rel="stylesheet" href="${sheet.href}">`);
-          }
-        } catch (e) {
-          console.warn("No se pudo acceder a la hoja de estilo:", sheet.href || sheet, e);
-        }
+      const iframeId = "cash-closure-thermal-print-iframe";
+      cleanupHiddenIframe(iframeId);
+
+      const iframe = document.createElement("iframe");
+      iframe.id = iframeId;
+      iframe.style.position = "fixed";
+      iframe.style.right = "0";
+      iframe.style.bottom = "0";
+      iframe.style.width = "0";
+      iframe.style.height = "0";
+      iframe.style.border = "0";
+      document.body.appendChild(iframe);
+
+      const doc = iframe.contentWindow?.document || iframe.contentDocument;
+      if (!doc) {
+        toast.error("No se pudo preparar la vista de impresión.");
+        return;
       }
-      printWindow.document.write("</head><body>");
-      printWindow.document.write(printContents.innerHTML);
-      printWindow.document.write("</body></html>");
-      printWindow.document.close();
-      printWindow.focus();
-      printWindow.print();
-      printWindow.close();
+
+      doc.open();
+      doc.write(
+        `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Cierre de Caja #${cashDetailed.id}</title><style>${ticketStyles}</style></head><body>${printContents.innerHTML}</body></html>`
+      );
+      doc.close();
+
+      await new Promise((resolve) => {
+        const imgs = Array.from(doc.images || []);
+        const pending = imgs.filter((img) => !img.complete);
+        if (pending.length === 0) {
+          setTimeout(resolve, 150);
+          return;
+        }
+        let done = 0;
+        const markDone = () => {
+          done += 1;
+          if (done >= pending.length) resolve();
+        };
+        pending.forEach((img) => {
+          img.addEventListener("load", markDone, { once: true });
+          img.addEventListener("error", markDone, { once: true });
+        });
+        // Límite de seguridad para no bloquear la impresión si una imagen falla
+        setTimeout(resolve, 1500);
+      });
+
+      const win = iframe.contentWindow;
+      if (win) {
+        const clearState = () => {
+          isPrinting.value = false;
+          cashData.value = null;
+          isDownloadingPdf.value = false;
+          setTimeout(() => cleanupHiddenIframe(iframeId), 500);
+        };
+        win.addEventListener("afterprint", clearState, { once: true });
+        win.focus();
+        win.print();
+        setTimeout(clearState, 2000);
+      }
     } catch (error) {
+      console.error("Error al imprimir ticket térmico:", error);
       toast.error("No se pudo cargar los detalles del cierre de caja.");
       isPrinting.value = false;
       cashData.value = null;
       isDownloadingPdf.value = false;
+    }
+  };
+
+  /**
+   * Imprime el cierre de caja en hoja blanca (Carta/A4) usando el PDF inline.
+   */
+  const printCashStandard = async (cash) => {
+    try {
+      downloadingCashId.value = cash.id;
+      toast.info("Preparando impresión en hoja blanca...");
+
+      const response = await axios.get(
+        `/finances/cash-closure/download-pdf/${cash.id}`,
+        {
+          params: { inline: 1 },
+          responseType: "blob",
+        }
+      );
+
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const blobUrl = window.URL.createObjectURL(blob);
+
+      const iframeId = "cash-closure-standard-print-iframe";
+      cleanupHiddenIframe(iframeId);
+
+      const iframe = document.createElement("iframe");
+      iframe.id = iframeId;
+      iframe.style.position = "fixed";
+      iframe.style.right = "0";
+      iframe.style.bottom = "0";
+      iframe.style.width = "0";
+      iframe.style.height = "0";
+      iframe.style.border = "0";
+
+      let fallbackTriggered = false;
+      const openFallback = () => {
+        if (fallbackTriggered) return;
+        fallbackTriggered = true;
+        window.open(blobUrl, "_blank", "noopener,noreferrer");
+        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60000);
+      };
+
+      iframe.onload = () => {
+        try {
+          if (iframe.contentWindow) {
+            iframe.contentWindow.focus();
+            iframe.contentWindow.print();
+            setTimeout(() => {
+              cleanupHiddenIframe(iframeId);
+              window.URL.revokeObjectURL(blobUrl);
+            }, 60000);
+          } else {
+            openFallback();
+          }
+        } catch (err) {
+          console.warn("Impresión embebida bloqueada, abriendo en nueva pestaña:", err);
+          openFallback();
+        }
+      };
+
+      iframe.onerror = openFallback;
+      iframe.src = blobUrl;
+      document.body.appendChild(iframe);
+    } catch (error) {
+      console.error("Error al imprimir cierre en hoja blanca:", error);
+      toast.error("No se pudo generar la vista de impresión en hoja blanca.");
     } finally {
-      setTimeout(() => {
-        isPrinting.value = false;
-        cashData.value = null;
-        isDownloadingPdf.value = false;
-      }, 500);
+      downloadingCashId.value = null;
     }
   };
 
@@ -256,6 +358,7 @@ export function useCashClosurePrint() {
     monthlyCashDataSellers,
     downloadcash,
     printCash,
+    printCashStandard,
     closingCashAllSellers,
   };
 }

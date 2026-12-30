@@ -1,8 +1,10 @@
 <script setup>
 import PaymentTable from "@/components/PaymentTable.vue";
+import ReferenceTable from "@/components/ReferenceTable.vue";
 import SectionDivider from "@/components/SectionDivider.vue";
 import TicketHeader from "@/components/TicketHeader.vue";
 import { BASE64_LOGO_DATA } from "@/constants/logo.js";
+import { formatCurrency } from "@/utils/currencyFormatter";
 import { formatDateTime } from "@/utils/formatDateTime";
 import { computed } from "vue";
 
@@ -101,6 +103,7 @@ const allReferences = computed(() => {
   const references = {
     BINANCE: [],
     PAYPAL: [],
+    ZELLE: [],
     TARJETA: [],
     "TARJETA DEBITO": [],
     "TARJETA CREDITO": [],
@@ -123,7 +126,6 @@ const allReferences = computed(() => {
               monto: parseFloat(payment.amount),
               currency: currency,
             };
-              console.log(method);
             if (method === "BINANCE" && currency === "USD") {
               references.BINANCE.push(referenceData);
             } else if (method === "PAYPAL" && currency === "USD") {
@@ -153,6 +155,7 @@ const allReferences = computed(() => {
 
 const binanceReferences = computed(() => allReferences.value.BINANCE);
 const paypalReferences = computed(() => allReferences.value.PAYPAL);
+const zelleReferences = computed(() => allReferences.value.ZELLE);
 const tarjetaReferencesBs = computed(() => allReferences.value.TARJETA);
 const tarjetaDebitoReferencesBs = computed(() => allReferences.value["TARJETA DEBITO"]);
 const tarjetaCreditoReferencesBs = computed(() => allReferences.value["TARJETA CREDITO"]);
@@ -250,6 +253,7 @@ const hasAnyReference = computed(() => {
   return (
     binanceReferences.value.length > 0 ||
     paypalReferences.value.length > 0 ||
+    zelleReferences.value.length > 0 ||
     tarjetaReferencesBs.value.length > 0 ||
     tarjetaDebitoReferencesBs.value.length > 0 ||
     tarjetaCreditoReferencesBs.value.length > 0 ||
@@ -371,6 +375,7 @@ const blindPayments = computed(() => [
           <SectionDivider :isPdf="props.isPdf" text="REFERENCIAS MÓVILES" width="85%" />
           <ReferenceTable title="BINANCE (USD)" :references="binanceReferences" />
           <ReferenceTable title="PAYPAL (USD)" :references="paypalReferences" />
+          <ReferenceTable title="ZELLE (USD)" :references="zelleReferences" />
           <ReferenceTable title="TARJETA (Bs)" :references="tarjetaReferencesBs" />
           <ReferenceTable title="TARJETA DEBITO (Bs)" :references="tarjetaDebitoReferencesBs" />
           <ReferenceTable title="TARJETA CREDITO (Bs)" :references="tarjetaCreditoReferencesBs" />

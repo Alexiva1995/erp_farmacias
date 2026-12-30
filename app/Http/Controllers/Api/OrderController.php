@@ -58,6 +58,7 @@ class OrderController extends Controller
 
         if ($perPage < 1) {
             $items = $dataQuery->get();
+            $this->orderQueryService->attachActiveVariantsToProducts($items);
             app(\App\Services\Order\OrderActionService::class)->applyGeneralPromotionsToProducts($items);
             return response()->json(['data' => $items, 'total' => $items->count()]);
         }
@@ -65,7 +66,8 @@ class OrderController extends Controller
         $offset = ($page - 1) * $perPage;
         $items = $dataQuery->skip($offset)->take($perPage)->get();
 
-        // Aplicar promociones generales activas
+        // Adjuntar variantes activas con stock real por lote y aplicar promociones generales activas
+        $this->orderQueryService->attachActiveVariantsToProducts($items);
         app(\App\Services\Order\OrderActionService::class)->applyGeneralPromotionsToProducts($items);
 
         return response()->json([

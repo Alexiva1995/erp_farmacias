@@ -14,6 +14,7 @@ import { toast } from '@/plugins/sweetalert'
  */
 export function useTpvBarcode({
   addProductToOrder,
+  onSelectVariantRequired = null,
   BARCODE_LENGTH_THRESHOLD = 8,
   SCANNER_MAX_INTERVAL_MS = 50,  // intervalo máximo entre chars de un scanner real
   HUMAN_PAUSE_MS = 250,          // pausa mayor → el usuario empezó a escribir de nuevo
@@ -32,6 +33,32 @@ export function useTpvBarcode({
     try {
       const response = await axios.get(`/barcode/${barcode}`)
       const productDetails = response.data
+      const activeVariants = Array.isArray(productDetails.variants)
+        ? productDetails.variants.filter((v) => v && v.is_active !== false)
+        : []
+      const selectedVariantId = productDetails.selected_variant_id ?? productDetails.matched_variant_id ?? null
+
+      // Si se escaneó una variante específica, agregarla directamente
+      if (selectedVariantId) {
+        const matchedVariant = productDetails.matched_variant
+          || activeVariants.find((v) => Number(v.id) === Number(selectedVariantId))
+          || null
+        await addProductToOrder({
+          productId: productDetails.id,
+          quantity: 1,
+          productData: productDetails,
+          variantId: selectedVariantId,
+          variantData: matchedVariant,
+        })
+        return
+      }
+
+      // Si el producto padre tiene variantes activas, abrir el selector en el TPV
+      if (activeVariants.length > 0 && typeof onSelectVariantRequired === 'function') {
+        onSelectVariantRequired(productDetails)
+        return
+      }
+
       await addProductToOrder({ productId: productDetails.id, quantity: 1, productData: productDetails })
     } catch (error) {
       console.error('Error al agregar producto por código de barras:', error.response ? error.response.data : error.message)

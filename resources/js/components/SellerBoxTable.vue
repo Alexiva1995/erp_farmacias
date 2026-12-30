@@ -13,7 +13,7 @@ const props = defineProps({
   isAdmin: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["update:options", "print-cash", "download-cash", "assign-date"]);
+const emit = defineEmits(["update:options", "print-cash", "print-cash-standard", "download-cash", "assign-date"]);
 
 const { mobile } = useDisplay();
 
@@ -339,19 +339,31 @@ const getAvatarColor = (id) => {
         <!-- Acciones -->
         <template #item.actions="{ item }">
           <div class="d-flex align-center justify-center gap-1">
-            <VTooltip text="Ver / Imprimir" location="top">
-              <template #activator="{ props: tip }">
+            <VMenu location="bottom end">
+              <template #activator="{ props: menuProps }">
                 <VBtn
-                  v-bind="tip"
+                  v-bind="menuProps"
                   icon="tabler-printer"
                   size="32"
                   variant="text"
                   color="info"
                   class="rounded-lg"
-                  @click="emit('print-cash', item)"
+                  title="Opciones de impresión"
                 />
               </template>
-            </VTooltip>
+              <VList density="compact" min-width="230">
+                <VListItem
+                  prepend-icon="tabler-receipt"
+                  title="Imprimir Ticket (80mm)"
+                  @click="emit('print-cash', item)"
+                />
+                <VListItem
+                  prepend-icon="tabler-printer"
+                  title="Imprimir Hoja Blanca (Carta/A4)"
+                  @click="emit('print-cash-standard', item)"
+                />
+              </VList>
+            </VMenu>
             <VTooltip text="Descargar PDF" location="top">
               <template #activator="{ props: tip }">
                 <VBtn
@@ -516,16 +528,32 @@ const getAvatarColor = (id) => {
 
           <!-- Acciones Móvil -->
           <div class="d-flex align-center gap-2">
-            <VBtn
-              block
-              color="primary"
-              variant="tonal"
-              class="rounded-lg font-weight-black text-xs h-10 flex-grow-1"
-              prepend-icon="tabler-printer"
-              @click="emit('print-cash', item)"
-            >
-              IMPRIMIR
-            </VBtn>
+            <VMenu location="bottom end">
+              <template #activator="{ props: menuProps }">
+                <VBtn
+                  v-bind="menuProps"
+                  block
+                  color="primary"
+                  variant="tonal"
+                  class="rounded-lg font-weight-black text-xs h-10 flex-grow-1"
+                  prepend-icon="tabler-printer"
+                >
+                  IMPRIMIR
+                </VBtn>
+              </template>
+              <VList density="compact" min-width="230">
+                <VListItem
+                  prepend-icon="tabler-receipt"
+                  title="Imprimir Ticket (80mm)"
+                  @click="emit('print-cash', item)"
+                />
+                <VListItem
+                  prepend-icon="tabler-printer"
+                  title="Imprimir Hoja Blanca (Carta/A4)"
+                  @click="emit('print-cash-standard', item)"
+                />
+              </VList>
+            </VMenu>
             <VBtn
               icon="tabler-file-type-pdf"
               color="error"

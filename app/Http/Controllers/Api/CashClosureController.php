@@ -274,7 +274,7 @@ class CashClosureController extends Controller
         ]);
     }
 
-    public function downloadDirectPdf(int $id)
+    public function downloadDirectPdf(Request $request, int $id)
     {
         $cashClosing = \App\Models\CashClosing::with([
             'seller',
@@ -321,10 +321,12 @@ class CashClosureController extends Controller
           ]);
 
         $filename = "Cierre-Caja-{$cashClosing->id}.pdf";
+        // Permitir visualización e impresión directa en hoja blanca cuando se solicita ?inline=1
+        $disposition = $request->boolean('inline') ? 'inline' : 'attachment';
 
         return response($pdf->output(), 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Disposition' => $disposition . '; filename="' . $filename . '"',
         ]);
     }
 

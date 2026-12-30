@@ -951,6 +951,93 @@ class OrderQueryService
         return $query;
     }
 
+    /**
+     * Adjunta las variantes activas con su stock real por lote a los productos del catálogo TPV sin N+1.
+     */
+    public function attachActiveVariantsToProducts($items): void
+    {
+        if (!$items || $items->isEmpty() || !Schema::hasTable('product_variants')) {
+            return;
+        }
+
+        $productIds = $items
+            ->filter(fn ($item) => !in_array($item->item_type ?? 'product', ['pack', 'dish', 'court'], true))
+            ->pluck('id')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($productIds)) {
+            return;
+        }
+
+        $variants = \App\Models\ProductVariant::query()
+            ->select([
+                'id',
+                'product_id',
+                'sku',
+                'barcode',
+                'attribute_type',
+                'attribute_value',
+                'color_hex',
+                'photo_url',
+                'price_modifier',
+                'stock',
+                'is_active',
+            ])
+            ->whereIn('product_id', $productIds)
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->get();
+
+        $lotStockByVariant = [];
+        $hasLotVariantCol = Schema::hasColumn('product_lots', 'product_variant_id');
+
+        if ($hasLotVariantCol && $variants->isNotEmpty()) {
+            $variantIds = $variants->pluck('id')->all();
+            $lotStockByVariant = \App\Models\ProductLot::query()
+                ->available()
+                ->select('product_variant_id', DB::raw('SUM(quantity) as total_qty'))
+                ->whereIn('product_variant_id', $variantIds)
+                ->where('quantity', '>', 0)
+                ->groupBy('product_variant_id')
+                ->pluck('total_qty', 'product_variant_id')
+                ->all();
+        }
+
+        $variantsByProduct = $variants->groupBy('product_id');
+
+        foreach ($items as $item) {
+            if (in_array($item->item_type ?? 'product', ['pack', 'dish', 'court'], true)) {
+                $item->variants = [];
+                continue;
+            }
+
+            $prodVariants = $variantsByProduct->get($item->id, collect());
+            $item->variants = $prodVariants->map(function (\App\Models\ProductVariant $variant) use ($hasLotVariantCol, $lotStockByVariant) {
+                $realStock = $hasLotVariantCol && array_key_exists($variant->id, $lotStockByVariant)
+                    ? max(0, (int) floor((float) $lotStockByVariant[$variant->id]))
+                    : ($hasLotVariantCol ? 0 : max(0, (int) $variant->stock));
+
+                return [
+                    'id' => $variant->id,
+                    'product_id' => $variant->product_id,
+                    'sku' => $variant->sku,
+                    'barcode' => $variant->barcode,
+                    'attribute_type' => $variant->attribute_type,
+                    'attribute_value' => $variant->attribute_value,
+                    'color_hex' => $variant->color_hex,
+                    'photo_url' => $variant->photo_url,
+                    'price_modifier' => (float) ($variant->price_modifier ?? 0),
+                    'stock' => $realStock,
+                    'available_stock' => $realStock,
+                    'is_active' => (bool) $variant->is_active,
+                ];
+            })->values()->all();
+        }
+    }
+
     public function getDebitoFiscal(string $startDate, string $endDate): array
     {
         try {
