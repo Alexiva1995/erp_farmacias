@@ -169,20 +169,40 @@ const orderedChartSeries = computed(() => {
       : isOthersSeries(s.name)
         ? OTHERS_SERIES_COLOR
         : COMPETITOR_PALETTE[colorCursor.i++ % COMPETITOR_PALETTE.length];
+    const rawData = Array.isArray(s.data) ? s.data : [];
+    const data12m = rawData.slice(-12);
     return {
       ...s,
+      data: data12m,
       _color: color,
     };
   });
   return decorated;
 });
 
-// Líneas rectas limpias sin leyenda duplicada (la tabla derecha funciona como leyenda visual)
+const showAllCompetitors = ref(false);
+
+const competitorLabels12m = computed(() => {
+  const labelsList = stats.value?.trend_chart?.labels;
+  if (!Array.isArray(labelsList)) return [];
+  return labelsList.slice(-12);
+});
+
+const competitorPeriodLabel = computed(() => {
+  const list = competitorLabels12m.value;
+  if (list.length === 0) return "Últimos 12 meses · Unidades vendidas por mes";
+  const count = list.length;
+  const first = list[0];
+  const last = list[count - 1];
+  return `Últimos ${count} ${count === 1 ? "mes" : "meses"} (${first} – ${last}) · Unidades vendidas por mes`;
+});
+
+// Líneas rectas limpias sin leyenda duplicada ni toolbar (la tabla inferior funciona como leyenda visual)
 const chartOptions = computed(() => ({
   chart: {
     type: "line",
-    toolbar: { show: true },
-    zoom: { enabled: true },
+    toolbar: { show: false },
+    zoom: { enabled: false },
     animations: { enabled: true, speed: 450 },
   },
   dataLabels: { enabled: false },
@@ -195,6 +215,10 @@ const chartOptions = computed(() => ({
     hover: { size: 5 },
   },
   ...baseAxesConfig.value,
+  xaxis: {
+    ...baseAxesConfig.value.xaxis,
+    categories: competitorLabels12m.value,
+  },
   legend: { show: false },
   colors: orderedChartSeries.value.map((s) => s._color),
 }));
@@ -292,19 +316,11 @@ const mainOnlySeries = computed(() => {
 
 const competitorRows = computed(() => {
   const mapped = orderedChartSeries.value.map((s) => {
+    // s.data ya viene recortado a los últimos 12 meses
     const data = Array.isArray(s.data) ? s.data : [];
     const total = data.reduce((acc, v) => acc + (Number(v) || 0), 0);
-
-    let avg;
-    if (s.monthly_average !== null && s.monthly_average !== undefined) {
-      avg = Math.round(Number(s.monthly_average) * 100) / 100;
-    } else {
-      const last12 = data.slice(-12);
-      const firstActiveIdx = last12.findIndex((v) => Number(v) > 0);
-      const activeMonths = firstActiveIdx === -1 ? 1 : Math.max(1, last12.length - firstActiveIdx);
-      const sumLast12 = last12.reduce((acc, v) => acc + (Number(v) || 0), 0);
-      avg = Math.round((sumLast12 / activeMonths) * 100) / 100;
-    }
+    const monthsCount = Math.max(1, data.length);
+    const avg = Math.round((total / monthsCount) * 100) / 100;
 
     // Separar nombre del producto y laboratorio desde el formato "NOMBRE (LABORATORIO)"
     const rawName = String(s.name || "");
@@ -339,6 +355,19 @@ const competitorRows = computed(() => {
   });
 
   return mapped;
+});
+
+const visibleCompetitorRows = computed(() => {
+  const rows = competitorRows.value;
+  if (showAllCompetitors.value || rows.length <= 3) return rows;
+
+  const top3 = rows.slice(0, 3);
+  if (top3.some((r) => r.isMain)) {
+    return top3;
+  }
+
+  const mainRow = rows.find((r) => r.isMain);
+  return mainRow ? [...rows.slice(0, 2), mainRow] : top3;
 });
 
 const groupTotalUnits = computed(() =>
@@ -639,6 +668,7 @@ watch(
     }
 
     if (justOpened || productChanged) {
+      showAllCompetitors.value = false;
       resetDialogState(justOpened);
       fetchStats();
       if (activeTab.value === "resumen" || activeTab.value === "precios") {
@@ -964,10 +994,13 @@ const closeDialog = () => {
       class="d-flex flex-column h-100 rounded-0 bg-surface"
       elevation="0"
     >
-      <!-- Cabecera neutra fija (sticky) compacta en 2 líneas con Micro-Insight integrado -->
-      <div class="drawer-sticky-header px-4 px-sm-5 py-2.5 d-flex flex-column bg-surface border-b flex-shrink-0 gap-1">
+      <!-- Cabecera neutra fija (sticky) + franja de Micro-Insight de ancho completo -->
+      <div class="drawer-sticky-header bg-surface flex-shrink-0">
         <!-- Línea 1: #ID · Nombre · Laboratorio | Navegación < > × -->
-        <div class="d-flex align-center gap-2 min-width-0">
+        <div
+          class="px-4 px-sm-6 py-2.5 d-flex align-center gap-2 min-width-0"
+          :class="{ 'border-b': !microInsight }"
+        >
           <VAvatar
             color="primary"
             variant="tonal"
@@ -1042,12 +1075,13 @@ const closeDialog = () => {
           />
         </div>
 
-        <!-- Línea 2: Micro-Insight integrado -->
+        <!-- Franja de Micro-Insight de ancho completo -->
         <div
           v-if="microInsight"
-          class="d-flex align-center justify-space-between flex-wrap gap-2 ps-sm-9 pt-0.5"
+          class="micro-insight-strip d-flex align-center justify-space-between flex-wrap gap-2"
+          :class="`micro-insight-strip--${microInsight.color || 'neutral'}`"
         >
-          <div class="d-flex align-center gap-1.5 min-width-0">
+          <div class="d-flex align-center gap-2 min-width-0">
             <VIcon :icon="microInsight.icon" :color="microInsight.color" size="15" class="flex-shrink-0" />
             <span class="text-caption font-weight-medium text-high-emphasis">
               {{ microInsight.text }}
@@ -1059,7 +1093,7 @@ const closeDialog = () => {
             color="primary"
             size="x-small"
             class="text-none font-weight-semibold px-1.5"
-            height="22"
+            height="24"
             append-icon="tabler-arrow-right"
             @click="activeTab = 'precios'"
           >
@@ -1372,128 +1406,143 @@ const closeDialog = () => {
 
           <!-- PESTAÑA 2: COMPETENCIA (GRUPO) -->
           <VWindowItem v-if="showCompetitorsTab" value="competencia">
-            <!-- Franja compacta de 3 mini-KPIs del grupo -->
-            <VRow dense class="mb-3">
-              <VCol cols="12" sm="4">
-                <AppKpiCard
-                  label="Posición en el grupo"
-                  :value="mainCompetitorRank ? `#${mainCompetitorRank.rank} de ${mainCompetitorRank.total}` : '—'"
-                  compact
-                />
-              </VCol>
-              <VCol cols="12" sm="4">
-                <AppKpiCard
-                  label="Total vendido del grupo"
-                  :value="formatUnitsNumber(groupTotalUnits)"
-                  unit="uds."
-                  compact
-                />
-              </VCol>
-              <VCol cols="12" sm="4">
-                <AppKpiCard
-                  label="Participación actual"
-                  :value="`${mainCompetitorSharePct}%`"
-                  compact
-                />
-              </VCol>
-            </VRow>
+            <div class="d-flex flex-column gap-3">
+              <!-- Bloque 1: Franja compacta de 3 mini-KPIs del grupo -->
+              <VRow dense>
+                <VCol cols="12" sm="4">
+                  <AppKpiCard
+                    label="Posición en el grupo"
+                    :value="mainCompetitorRank ? `#${mainCompetitorRank.rank} de ${mainCompetitorRank.total}` : '—'"
+                    compact
+                  />
+                </VCol>
+                <VCol cols="12" sm="4">
+                  <AppKpiCard
+                    label="Total del grupo (12m)"
+                    :value="formatUnitsNumber(groupTotalUnits)"
+                    unit="uds."
+                    compact
+                  />
+                </VCol>
+                <VCol cols="12" sm="4">
+                  <AppKpiCard
+                    label="Participación actual"
+                    :value="`${mainCompetitorSharePct}%`"
+                    compact
+                  />
+                </VCol>
+              </VRow>
 
-            <VRow dense class="align-stretch">
-              <VCol cols="12" lg="6">
-                <VCard variant="flat" class="rounded-lg border bg-surface h-100 d-flex flex-column quiet-panel overflow-hidden">
-                  <div class="px-4 py-3 border-b d-flex flex-column">
-                    <span class="comp-card-title text-high-emphasis">
-                      Comparativo de ventas vs competidores del grupo
-                    </span>
-                    <span class="comp-card-subtitle text-medium-emphasis">
-                      {{ trendPeriodLabel }} · Unidades vendidas por mes
-                    </span>
-                  </div>
-                  <div class="pa-3 chart-hover-toolbar flex-grow-1">
-                    <VueApexCharts
-                      v-if="stats"
-                      :key="`comp-${props.product?.id}`"
-                      type="line"
-                      height="320"
-                      :options="chartOptions"
-                      :series="orderedChartSeries"
-                    />
-                  </div>
-                </VCard>
-              </VCol>
-              <VCol cols="12" lg="6">
-                <VCard variant="flat" class="rounded-lg border bg-surface overflow-hidden h-100 d-flex flex-column quiet-panel">
-                  <div class="px-4 py-3 border-b d-flex flex-column">
+              <!-- Bloque 2: Gráfico a 100% de ancho -->
+              <VCard variant="flat" class="rounded-lg border bg-surface d-flex flex-column quiet-panel overflow-hidden">
+                <div class="px-4 py-2.5 border-b d-flex flex-column">
+                  <span class="comp-card-title text-high-emphasis">
+                    Comparativo de ventas vs competidores del grupo
+                  </span>
+                  <span class="comp-card-subtitle text-medium-emphasis">
+                    {{ competitorPeriodLabel }}
+                  </span>
+                </div>
+                <div class="px-3 py-2">
+                  <VueApexCharts
+                    v-if="stats"
+                    :key="`comp-${props.product?.id}`"
+                    type="line"
+                    height="215"
+                    :options="chartOptions"
+                    :series="orderedChartSeries"
+                  />
+                </div>
+              </VCard>
+
+              <!-- Bloque 3: Tabla Ranking del grupo (Top 3 + Ver todos) -->
+              <VCard variant="flat" class="rounded-lg border bg-surface overflow-hidden d-flex flex-column quiet-panel">
+                <div class="px-4 py-2.5 border-b d-flex align-center justify-space-between flex-wrap gap-2">
+                  <div class="d-flex flex-column">
                     <span class="comp-card-title text-high-emphasis">Ranking del grupo</span>
-                    <span class="comp-card-subtitle text-medium-emphasis">{{ trendPeriodLabel }}</span>
+                    <span class="comp-card-subtitle text-medium-emphasis">{{ competitorPeriodLabel }}</span>
                   </div>
-                  <VTable density="compact" class="flex-grow-1">
-                    <thead>
-                      <tr>
-                        <th class="text-caption font-weight-semibold">Producto</th>
-                        <th class="text-caption font-weight-semibold text-end text-no-wrap">Total período</th>
-                        <th class="text-caption font-weight-semibold text-end text-no-wrap">Promedio mensual</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="row in competitorRows" :key="row.name" :class="{ 'bg-primary-lighten-5': row.isMain }">
-                        <td class="py-2">
-                          <div class="d-flex align-start gap-2">
-                            <span
-                              class="series-dot flex-shrink-0 mt-1.5"
-                              :style="{ backgroundColor: row.color }"
+                </div>
+                <VTable density="compact">
+                  <thead>
+                    <tr>
+                      <th class="text-caption font-weight-semibold">Producto</th>
+                      <th class="text-caption font-weight-semibold text-end text-no-wrap">Total período</th>
+                      <th class="text-caption font-weight-semibold text-end text-no-wrap">Promedio mensual</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in visibleCompetitorRows" :key="row.name" :class="{ 'bg-primary-lighten-5': row.isMain }">
+                      <td class="py-2">
+                        <div class="d-flex align-start gap-2">
+                          <span
+                            class="series-dot flex-shrink-0 mt-1.5"
+                            :style="{ backgroundColor: row.color }"
+                          />
+                          <div class="min-width-0">
+                            <div class="d-flex align-center flex-wrap">
+                              <span v-if="row.id" class="barcode-mono text-medium-emphasis me-1.5" style="font-size: 11px;">
+                                #{{ row.id }}
+                              </span>
+                              <span
+                                class="text-body-2 text-high-emphasis"
+                                :class="row.isMain ? 'font-weight-semibold' : 'font-weight-medium'"
+                              >
+                                {{ row.displayName }}
+                              </span>
+                              <VChip
+                                v-if="row.isMain"
+                                size="x-small"
+                                color="primary"
+                                variant="tonal"
+                                class="font-weight-semibold"
+                                style="margin-inline-start: 6px;"
+                              >
+                                Actual
+                              </VChip>
+                            </div>
+                            <div v-if="row.laboratory" class="text-caption text-medium-emphasis mt-0.5">
+                              {{ row.laboratory }}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="text-end py-2" style="min-inline-size: 132px;">
+                        <div class="font-weight-semibold text-high-emphasis tabular-cell text-no-wrap">
+                          {{ formatUnitsNumber(row.total) }} uds.
+                        </div>
+                        <div class="d-flex align-center justify-end gap-1.5 mt-1">
+                          <div class="comp-share-track">
+                            <div
+                              class="comp-share-fill"
+                              :style="{ width: `${row.sharePct}%`, backgroundColor: row.color }"
                             />
-                            <div class="min-width-0">
-                              <div class="d-flex align-center flex-wrap">
-                                <span v-if="row.id" class="barcode-mono text-medium-emphasis me-1.5" style="font-size: 11px;">
-                                  #{{ row.id }}
-                                </span>
-                                <span
-                                  class="text-body-2 text-high-emphasis"
-                                  :class="row.isMain ? 'font-weight-semibold' : 'font-weight-medium'"
-                                >
-                                  {{ row.displayName }}
-                                </span>
-                                <VChip
-                                  v-if="row.isMain"
-                                  size="x-small"
-                                  color="primary"
-                                  variant="tonal"
-                                  class="font-weight-semibold"
-                                  style="margin-inline-start: 6px;"
-                                >
-                                  Actual
-                                </VChip>
-                              </div>
-                              <div v-if="row.laboratory" class="text-caption text-medium-emphasis mt-0.5">
-                                {{ row.laboratory }}
-                              </div>
-                            </div>
                           </div>
-                        </td>
-                        <td class="text-end py-2" style="min-inline-size: 132px;">
-                          <div class="font-weight-semibold text-high-emphasis tabular-cell text-no-wrap">
-                            {{ formatUnitsNumber(row.total) }} uds.
-                          </div>
-                          <div class="d-flex align-center justify-end gap-1.5 mt-1">
-                            <div class="comp-share-track">
-                              <div
-                                class="comp-share-fill"
-                                :style="{ width: `${row.sharePct}%`, backgroundColor: row.color }"
-                              />
-                            </div>
-                            <span class="text-super-xs text-medium-emphasis tabular-cell">{{ row.sharePct }}%</span>
-                          </div>
-                        </td>
-                        <td class="text-end text-medium-emphasis tabular-cell text-no-wrap" style="font-size: 12.5px; font-weight: 400;">
-                          {{ formatUnitsNumber(row.avg) }} uds./mes
-                        </td>
-                      </tr>
-                    </tbody>
-                  </VTable>
-                </VCard>
-              </VCol>
-            </VRow>
+                          <span class="text-super-xs text-medium-emphasis tabular-cell">{{ row.sharePct }}%</span>
+                        </div>
+                      </td>
+                      <td class="text-end text-medium-emphasis tabular-cell text-no-wrap" style="font-size: 12.5px; font-weight: 400;">
+                        {{ formatUnitsNumber(row.avg) }} uds./mes
+                      </td>
+                    </tr>
+                  </tbody>
+                </VTable>
+                <div
+                  v-if="competitorRows.length > 3"
+                  class="py-1.5 border-t d-flex justify-center"
+                >
+                  <VBtn
+                    variant="text"
+                    color="primary"
+                    size="small"
+                    class="text-none font-weight-semibold"
+                    @click="showAllCompetitors = !showAllCompetitors"
+                  >
+                    {{ showAllCompetitors ? 'Mostrar menos' : `Ver todos (${competitorRows.length} productos)` }}
+                  </VBtn>
+                </div>
+              </VCard>
+            </div>
           </VWindowItem>
 
           <!-- PESTAÑA 3: LOTES, REGLAS Y CÓDIGOS -->
@@ -2290,6 +2339,38 @@ const closeDialog = () => {
 .quiet-empty-inline {
   background-color: rgba(var(--v-border-color), 0.04);
   border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+}
+
+.micro-insight-strip {
+  padding: 6px 24px;
+  min-height: 36px;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-block-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background-color: rgba(var(--v-theme-on-surface), 0.03);
+}
+
+.micro-insight-strip--error {
+  background-color: rgba(var(--v-theme-error), 0.05);
+}
+
+.micro-insight-strip--success {
+  background-color: rgba(var(--v-theme-success), 0.05);
+}
+
+.micro-insight-strip--warning {
+  background-color: rgba(var(--v-theme-warning), 0.06);
+}
+
+:global(.v-theme--dark) .micro-insight-strip--error {
+  background-color: rgba(var(--v-theme-error), 0.12);
+}
+
+:global(.v-theme--dark) .micro-insight-strip--success {
+  background-color: rgba(var(--v-theme-success), 0.12);
+}
+
+:global(.v-theme--dark) .micro-insight-strip--warning {
+  background-color: rgba(var(--v-theme-warning), 0.12);
 }
 
 .header-lab-chip {
