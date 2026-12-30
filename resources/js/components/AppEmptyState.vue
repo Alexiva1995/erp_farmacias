@@ -1,9 +1,9 @@
 <template>
   <div class="d-flex flex-column align-center justify-center py-12 px-4 text-center">
     <VAvatar
-      color="grey-light"
+      color="surface-variant"
       size="72"
-      class="mb-4 text-secondary"
+      class="mb-4 text-medium-emphasis"
     >
       <VIcon
         :icon="icon"

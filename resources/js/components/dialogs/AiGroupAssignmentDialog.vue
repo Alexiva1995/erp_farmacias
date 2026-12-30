@@ -32,9 +32,16 @@ const dialogOpen = computed({
 });
 
 const drawerWidth = computed(() => {
-  if (display.smAndDown.value) return "100%";
-  return "85%";
+  const viewportWidth = Number(display.width.value) || 1280;
+  if (display.smAndDown.value) return Math.max(320, viewportWidth);
+  return Math.max(760, Math.round(viewportWidth * 0.85));
 });
+
+const handleDrawerUpdate = (value) => {
+  if (!props.submitting) {
+    dialogOpen.value = value;
+  }
+};
 
 const draftRows = reactive({});
 const selectedProductIds = ref([]);
@@ -159,13 +166,15 @@ const toggleCreateMode = (productId) => {
 
 <template>
   <VNavigationDrawer
-    v-model="dialogOpen"
+    :model-value="dialogOpen"
     location="right"
     temporary
     :width="drawerWidth"
     class="ai-group-drawer bg-surface"
-    :persistent="props.submitting"
+    :scrim="true"
+    style="z-index: 2400;"
     elevation="12"
+    @update:model-value="handleDrawerUpdate"
   >
     <div class="d-flex flex-column fill-height">
       <!-- Cabecera neutra fija (sticky top) -->
@@ -474,6 +483,7 @@ const toggleCreateMode = (productId) => {
 <style scoped>
 .ai-group-drawer {
   max-inline-size: 100vw;
+  z-index: 2400 !important;
 }
 
 .drawer-title {

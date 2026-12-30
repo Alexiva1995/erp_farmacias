@@ -218,7 +218,7 @@ const getMergedLots = (lots) => {
 
         <!-- Producto: máx. 2 líneas con paridad visual respecto a ProductTable -->
         <template #item.name="{ item }">
-          <div class="d-flex flex-column min-width-0 py-1">
+          <div class="d-flex flex-column min-width-0 py-0">
             <span
               class="product-row-title text-high-emphasis text-truncate"
               :class="{
@@ -643,15 +643,36 @@ const getMergedLots = (lots) => {
 :deep(.products-without-group-table th) {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
   font-size: 0.75rem !important;
-  font-weight: 600 !important;
-  text-transform: none !important;
-  letter-spacing: normal !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
   padding-inline: 10px !important;
   white-space: nowrap;
 }
 
-:deep(.products-without-group-table td) {
-  padding-inline: 10px !important;
-  padding-block: 6px !important;
+/* Paridad exacta con la densidad compacta de ProductTable.vue */
+:deep(.products-without-group-table.v-table--density-compact) {
+  --v-table-row-height: 36px;
+
+  th,
+  .v-data-table__th,
+  .v-data-table-header th {
+    height: 34px !important;
+    padding-inline: 10px !important;
+  }
+
+  td,
+  .v-data-table__td {
+    padding-block: 2px !important;
+    padding-inline: 10px !important;
+    font-size: 0.78rem !important;
+  }
+
+  td:last-child:has(.v-btn--icon) .v-btn--icon,
+  td.text-center:has(.v-btn--icon) .v-btn--icon {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+  }
 }
 </style>

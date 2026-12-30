@@ -494,6 +494,9 @@ onBeforeUnmount(() => {
           class="flex-shrink-0"
           @update:model-value="emit('update:isStrictSearch', $event)"
         />
+
+        <!-- Badge compacto opcional junto al buscador -->
+        <slot name="search-badge" />
       </div>
     </template>
 
@@ -604,6 +607,11 @@ onBeforeUnmount(() => {
           </template>
         </VList>
       </VMenu>
+    </template>
+
+    <template v-if="$slots['actions-extra']" #actions-extra>
+      <VDivider vertical class="mx-1 my-1 d-none d-sm-block" />
+      <slot name="actions-extra" />
     </template>
 
     <template #advanced-filters>
