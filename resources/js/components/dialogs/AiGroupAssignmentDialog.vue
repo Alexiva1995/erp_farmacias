@@ -172,7 +172,7 @@ const toggleCreateMode = (productId) => {
     :width="drawerWidth"
     class="ai-group-drawer bg-surface"
     :scrim="true"
-    style="z-index: 2400;"
+    style="z-index: 1500;"
     elevation="12"
     @update:model-value="handleDrawerUpdate"
   >
@@ -380,6 +380,7 @@ const toggleCreateMode = (productId) => {
                         hide-details
                         clearable
                         placeholder="Seleccionar grupo existente..."
+                        no-data-text="No se encontraron grupos coincidentes"
                         :disabled="props.submitting"
                       />
                       <VBtn
@@ -483,7 +484,7 @@ const toggleCreateMode = (productId) => {
 <style scoped>
 .ai-group-drawer {
   max-inline-size: 100vw;
-  z-index: 2400 !important;
+  z-index: 1500 !important;
 }
 
 .drawer-title {
