@@ -178,7 +178,7 @@ const toggleCreateMode = (productId) => {
   >
     <div class="d-flex flex-column fill-height">
       <!-- Cabecera neutra fija (sticky top) -->
-      <div class="drawer-header bg-surface border-b px-4 px-sm-5 py-2.5 flex-shrink-0">
+      <div class="drawer-header bg-surface border-b flex-shrink-0">
         <div class="d-flex align-center justify-space-between gap-3">
           <div class="d-flex align-center gap-3 min-width-0">
             <VAvatar
@@ -222,48 +222,50 @@ const toggleCreateMode = (productId) => {
 
       <VProgressLinear v-if="props.loading || props.submitting" indeterminate color="primary" class="flex-shrink-0" />
 
+      <!-- Franja horizontal limpia de contadores alineados a la izquierda -->
+      <div class="summary-strip bg-surface border-b d-flex align-center flex-wrap flex-shrink-0">
+        <div class="summary-item">
+          <span class="summary-label text-medium-emphasis">Analizados</span>
+          <span class="summary-value text-high-emphasis tabular-cell">
+            {{ props.meta?.analyzed ?? props.proposals.length }}
+          </span>
+        </div>
+
+        <span class="summary-divider d-none d-sm-inline-block" aria-hidden="true" />
+
+        <div class="summary-item">
+          <span class="summary-label text-medium-emphasis">Grupos existentes</span>
+          <VChip
+            size="x-small"
+            color="success"
+            variant="tonal"
+            class="summary-value-chip font-weight-semibold tabular-cell"
+          >
+            {{ props.meta?.matched_existing ?? 0 }}
+          </VChip>
+        </div>
+
+        <span class="summary-divider d-none d-sm-inline-block" aria-hidden="true" />
+
+        <div class="summary-item">
+          <span class="summary-label text-medium-emphasis">Sugeridos nuevos</span>
+          <span class="summary-value text-high-emphasis tabular-cell">
+            {{ props.meta?.suggested_new ?? 0 }}
+          </span>
+        </div>
+
+        <span class="summary-divider d-none d-sm-inline-block" aria-hidden="true" />
+
+        <div class="summary-item">
+          <span class="summary-label text-medium-emphasis">Solicitudes creadas</span>
+          <span class="summary-value text-high-emphasis tabular-cell">
+            {{ props.meta?.change_requests_created ?? 0 }}
+          </span>
+        </div>
+      </div>
+
       <!-- Cuerpo desplazable -->
-      <div class="flex-grow-1 overflow-y-auto px-4 px-sm-5 py-3">
-        <!-- Franja compacta de 4 contadores neutros -->
-        <VRow dense class="mb-2.5">
-          <VCol cols="6" sm="3">
-            <div class="kpi-compact rounded-lg border bg-surface px-3 py-1.5 d-flex align-center justify-space-between gap-2">
-              <span class="text-caption text-medium-emphasis">Analizados</span>
-              <span class="text-body-2 font-weight-semibold text-high-emphasis tabular-cell">
-                {{ props.meta?.analyzed ?? props.proposals.length }}
-              </span>
-            </div>
-          </VCol>
-          <VCol cols="6" sm="3">
-            <div class="kpi-compact rounded-lg border bg-surface px-3 py-1.5 d-flex align-center justify-space-between gap-2">
-              <span class="text-caption text-medium-emphasis">Grupos existentes</span>
-              <VChip
-                size="x-small"
-                color="success"
-                variant="tonal"
-                class="font-weight-semibold tabular-cell"
-              >
-                {{ props.meta?.matched_existing ?? 0 }}
-              </VChip>
-            </div>
-          </VCol>
-          <VCol cols="6" sm="3">
-            <div class="kpi-compact rounded-lg border bg-surface px-3 py-1.5 d-flex align-center justify-space-between gap-2">
-              <span class="text-caption text-medium-emphasis">Sugeridos nuevos</span>
-              <span class="text-body-2 font-weight-semibold text-high-emphasis tabular-cell">
-                {{ props.meta?.suggested_new ?? 0 }}
-              </span>
-            </div>
-          </VCol>
-          <VCol cols="6" sm="3">
-            <div class="kpi-compact rounded-lg border bg-surface px-3 py-1.5 d-flex align-center justify-space-between gap-2">
-              <span class="text-caption text-medium-emphasis">Solicitudes creadas</span>
-              <span class="text-body-2 font-weight-semibold text-high-emphasis tabular-cell">
-                {{ props.meta?.change_requests_created ?? 0 }}
-              </span>
-            </div>
-          </VCol>
-        </VRow>
+      <div class="flex-grow-1 overflow-y-auto px-4 px-sm-6 py-3">
 
         <!-- Aviso discreto si no hubo API Key de Gemini -->
         <div
@@ -492,6 +494,10 @@ const toggleCreateMode = (productId) => {
   z-index: 1500 !important;
 }
 
+.drawer-header {
+  padding: 14px 24px;
+}
+
 .drawer-title {
   font-size: 1.0625rem;
   font-weight: 600;
@@ -504,8 +510,39 @@ const toggleCreateMode = (productId) => {
   line-height: 1.35;
 }
 
-.kpi-compact {
-  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+.summary-strip {
+  padding: 10px 24px;
+  gap: 24px;
+}
+
+.summary-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.summary-label {
+  font-size: 12.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.summary-value {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.summary-value-chip {
+  font-size: 13px;
+  block-size: 22px;
+  padding-inline: 8px;
+}
+
+.summary-divider {
+  inline-size: 1px;
+  block-size: 16px;
+  background-color: rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .neutral-notice {
