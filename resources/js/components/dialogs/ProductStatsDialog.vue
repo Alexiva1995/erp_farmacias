@@ -1068,7 +1068,7 @@ const closeDialog = () => {
                 <VCol cols="12" md="4" class="d-flex flex-column gap-2">
                   <VCard variant="flat" class="pa-4 rounded-lg border shadow-sm bg-surface flex-grow-1 d-flex flex-column align-center justify-center">
                     <template v-if="showCompetitors && props.product?.group_id">
-                      <div class="text-xs font-weight-black text-disabled uppercase mb-2">Preferencia de Compra</div>
+                      <div class="section-title mb-2">Preferencia de compra</div>
                       <VueApexCharts
                         :key="`mkt-${props.product?.id}`"
                         type="radialBar"
@@ -1081,8 +1081,8 @@ const closeDialog = () => {
                       </div>
                     </template>
                     <template v-else>
-                      <div class="text-xs font-weight-black text-disabled uppercase mb-3">
-                        {{ isIngredient ? 'Estado del Ingrediente' : `Estado del ${labels.productSingular}` }}
+                      <div class="section-title mb-3">
+                        {{ isIngredient ? 'Estado del ingrediente' : `Estado del ${labels.productSingular.toLowerCase()}` }}
                       </div>
                       <VChip
                         :color="ingredientStatusColor"
@@ -1238,12 +1238,12 @@ const closeDialog = () => {
                   <VCard variant="flat" class="pa-3 rounded-lg border shadow-sm bg-surface">
                     <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
                       <div class="d-flex align-center gap-2">
-                        <VIcon icon="tabler-cut" size="18" color="secondary" />
-                        <span class="text-xs font-weight-black text-high-emphasis uppercase letter-spacing-1">
-                          Desglose de Venta: Cajas vs. {{ fractionalBreakdown.fraction_unit_name }}
+                        <VIcon icon="tabler-cut" size="17" class="text-medium-emphasis" />
+                        <span class="section-title">
+                          Desglose de venta: cajas vs. {{ fractionalBreakdown.fraction_unit_name }}
                         </span>
                       </div>
-                      <VChip size="x-small" color="secondary" variant="tonal" class="font-weight-bold">
+                      <VChip size="x-small" variant="outlined" class="font-weight-medium text-medium-emphasis tabular-cell">
                         Total eq.: {{ fractionalBreakdown.total_box_equivalent }} cajas
                       </VChip>
                     </div>
@@ -1363,9 +1363,8 @@ const closeDialog = () => {
                 <VCard variant="flat" class="pa-4 rounded-lg border shadow-sm bg-surface mb-3">
                   <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
                     <div class="d-flex align-center gap-2">
-                      <div class="header-indicator primary" />
-                      <span class="text-xs font-weight-black text-high-emphasis uppercase letter-spacing-1">
-                        Reglas Operativas y Códigos
+                      <span class="section-title">
+                        Reglas operativas y códigos
                       </span>
                     </div>
                     <VBtn
@@ -1501,9 +1500,8 @@ const closeDialog = () => {
                 <VCard variant="flat" class="pa-4 rounded-lg border shadow-sm bg-surface mb-3">
                   <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
                     <div class="d-flex align-center gap-2">
-                      <div class="header-indicator primary" />
-                      <span class="text-xs font-weight-black text-high-emphasis uppercase letter-spacing-1">
-                        Resumen Regulatorio (Farmacia)
+                      <span class="section-title">
+                        Resumen regulatorio (farmacia)
                       </span>
                     </div>
                     <VBtn
@@ -1724,18 +1722,17 @@ const closeDialog = () => {
               class="rounded-lg border shadow-sm bg-surface overflow-hidden mb-3"
             >
               <div class="pa-3 border-b d-flex align-center justify-space-between flex-wrap gap-2">
-                <span class="text-xs font-weight-black uppercase">Comparativo de Droguerías y Mercado</span>
+                <span class="section-title">Comparativo de droguerías y mercado</span>
                 <div class="d-flex align-center gap-2">
                   <VChip
                     v-if="marketComparison?.active_suppliers_count"
                     size="x-small"
-                    color="secondary"
-                    variant="tonal"
-                    class="font-weight-bold"
+                    variant="outlined"
+                    class="font-weight-medium text-medium-emphasis tabular-cell"
                   >
                     {{ marketComparison.active_suppliers_count }} {{ marketComparison.active_suppliers_count === 1 ? 'droguería' : 'droguerías' }}
                   </VChip>
-                  <VChip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
+                  <VChip size="x-small" variant="outlined" class="font-weight-medium text-medium-emphasis">
                     USD
                   </VChip>
                 </div>
@@ -1892,10 +1889,10 @@ const closeDialog = () => {
                 <!-- Tendencia semanal de mercado -->
                 <div v-if="marketHistory.length >= 2" class="border-t pa-3">
                   <div class="d-flex align-center justify-space-between mb-2">
-                    <span class="text-super-xs font-weight-black uppercase text-medium-emphasis">
-                      Tendencia Semanal de Precios de Mercado (Últimas {{ marketHistory.length }} semanas)
+                    <span class="section-title">
+                      Tendencia semanal de precios de mercado ({{ marketHistory.length }} semanas)
                     </span>
-                    <VChip size="x-small" color="secondary" variant="tonal" class="font-weight-bold">
+                    <VChip size="x-small" variant="outlined" class="font-weight-medium text-medium-emphasis">
                       Máx. 6 meses
                     </VChip>
                   </div>
@@ -1919,8 +1916,8 @@ const closeDialog = () => {
 
             <VCard variant="flat" class="rounded-lg border shadow-sm bg-surface overflow-hidden">
               <div class="pa-3 border-b d-flex align-center justify-space-between">
-                <span class="text-xs font-weight-black uppercase">Últimos Cambios de Costo</span>
-                <VChip size="x-small" color="secondary" variant="tonal" class="font-weight-bold">
+                <span class="section-title">Últimos cambios de costo</span>
+                <VChip size="x-small" variant="outlined" class="font-weight-medium text-medium-emphasis">
                   Máx. 50 registros
                 </VChip>
               </div>
@@ -2047,9 +2044,9 @@ const closeDialog = () => {
           <VWindowItem v-if="showDishesTab" value="platos">
             <VCard variant="flat" class="rounded-lg border shadow-sm bg-surface overflow-hidden">
               <div class="pa-3 border-b d-flex align-center justify-space-between">
-                <span class="text-xs font-weight-black uppercase">Recetas y Platos Asociados</span>
-                <VChip size="x-small" color="primary" variant="tonal" class="font-weight-black">
-                  {{ usedInDishes.length }} {{ usedInDishes.length === 1 ? 'RECETA' : 'RECETAS' }}
+                <span class="section-title">Recetas y platos asociados</span>
+                <VChip size="x-small" variant="outlined" class="font-weight-medium text-medium-emphasis tabular-cell">
+                  {{ usedInDishes.length }} {{ usedInDishes.length === 1 ? 'receta' : 'recetas' }}
                 </VChip>
               </div>
 
@@ -2178,17 +2175,13 @@ const closeDialog = () => {
   background-color: rgba(var(--v-theme-primary), 0.06) !important;
 }
 
-.header-indicator {
-  inline-size: 4px;
-  block-size: 16px;
-  border-radius: 4px;
+.section-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
 }
 
-.header-indicator.primary {
-  background-color: rgb(var(--v-theme-primary));
-}
-
-.uppercase { text-transform: uppercase; }
 .letter-spacing-1 { letter-spacing: 0.05em; }
 .text-super-xs { font-size: 0.7rem; }
 

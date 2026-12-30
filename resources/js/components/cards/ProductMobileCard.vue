@@ -107,57 +107,56 @@ const isLossSale = computed(() => {
           <VIcon :icon="item.is_favorite ? 'tabler-heart-filled' : 'tabler-heart'" size="18" />
         </VBtn>
         <div class="flex-grow-1 min-width-0">
-          <div class="d-flex align-center gap-1 mb-1">
+          <div class="d-flex align-center gap-1.5 mb-1">
             <span
               v-if="mode === 'master'"
-              class="text-primary font-weight-black text-super-xs bg-primary-lighten-5 px-1-5 py-0-5 rounded flex-shrink-0"
+              class="id-mono text-medium-emphasis flex-shrink-0"
             >
-              ID: {{ item.id }}
+              #{{ item.id }}
             </span>
             <a
               v-else
               :href="'/inventory/traceability?q=' + item.id"
               target="_blank"
-              class="text-decoration-none text-primary font-weight-black text-super-xs bg-primary-lighten-5 px-1-5 py-0-5 rounded flex-shrink-0"
+              class="text-decoration-none id-mono text-medium-emphasis flex-shrink-0"
             >
-              ID: {{ item.id }}
+              #{{ item.id }}
             </a>
             <template v-if="!isMiniMarket && !isSaasAdmin">
-              <span class="text-primary font-weight-bold text-super-xs text-uppercase truncate" style="max-inline-size: 140px;">
+              <span class="lab-badge text-truncate" style="max-inline-size: 160px;">
                 {{ item.laboratory?.name || brandingStore.labels.noLabFallback }}
               </span>
             </template>
             <template v-else>
-              <span class="text-primary font-weight-bold text-super-xs text-uppercase truncate" style="max-inline-size: 140px;">
-                {{ item.category?.name || 'SIN CATEGORÍA' }}
+              <span class="lab-badge text-truncate" style="max-inline-size: 160px;">
+                {{ item.category?.name || 'Sin categoría' }}
               </span>
             </template>
             <VSpacer />
-            <VChip v-if="isPharmacy && item.psychotropic" color="warning" size="x-small" label variant="flat" class="text-super-xs flex-shrink-0">PSI</VChip>
+            <VChip v-if="isPharmacy && item.psychotropic" color="warning" size="x-small" label variant="tonal" class="text-super-xs font-weight-semibold flex-shrink-0">PSI</VChip>
             <VIcon
               v-if="(isPharmacy || isRestaurant || isMiniMarket) && item.requires_cold_chain"
               icon="tabler-snowflake"
               size="14"
-              color="info"
-              class="flex-shrink-0"
-              :title="isRestaurant ? 'Refrigerado / Congelado' : (isMiniMarket ? 'Refrigerado / Nevera' : 'Cadena de Frío')"
+              class="text-medium-emphasis flex-shrink-0"
+              :title="isRestaurant ? 'Refrigerado / Congelado' : (isMiniMarket ? 'Refrigerado / Nevera' : 'Cadena de frío')"
             />
-            <VChip v-if="isPharmacy && item.allow_fractional_sale" color="secondary" size="x-small" label variant="tonal" class="text-super-xs flex-shrink-0">
+            <VChip v-if="isPharmacy && item.allow_fractional_sale" size="x-small" label variant="outlined" class="text-super-xs text-medium-emphasis flex-shrink-0">
               {{ item.fraction_unit_name || 'Fracc.' }}
             </VChip>
           </div>
 
           <h3
-            class="product-mobile-title font-weight-black text-high-emphasis text-uppercase truncate-2-lines mb-1 text-body-2"
+            class="product-mobile-title text-high-emphasis truncate-2-lines mb-1"
             :class="{ 'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true) }"
           >
-            {{ item.name.toUpperCase() }}
-            <span v-if="item.iva == 1 || item.iva === true" class="text-xs text-disabled font-weight-regular"> (G)</span>
-            <span v-if="mode !== 'master' && isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-disabled font-weight-regular"> (COL)</span>
-            <span v-if="isPharmacy && (item.is_unified_group == 1 || item.is_unified_group === true)" class="text-xs text-info font-weight-bold"> (UNIF)</span>
+            {{ item.name }}
+            <span v-if="item.iva == 1 || item.iva === true" class="text-caption text-medium-emphasis font-weight-regular"> (G)</span>
+            <span v-if="mode !== 'master' && isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-caption text-medium-emphasis font-weight-regular"> (COL)</span>
+            <span v-if="isPharmacy && (item.is_unified_group == 1 || item.is_unified_group === true)" class="text-caption text-medium-emphasis font-weight-medium"> (UNIF)</span>
           </h3>
-          
-          <div v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation) || (showLocations && getProductLocations(item).length > 0) || (item.variants && item.variants.length > 0)" class="d-flex align-center flex-wrap gap-x-1 text-super-xs">
+
+          <div v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation) || (showLocations && getProductLocations(item).length > 0) || (item.variants && item.variants.length > 0)" class="d-flex align-center flex-wrap gap-1.5 text-caption">
             <span v-if="isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A'" class="text-medium-emphasis text-truncate" style="max-inline-size: 260px;">
               {{ item.active_ingredient }}
             </span>
@@ -165,9 +164,9 @@ const isLossSale = computed(() => {
               {{ item.presentation }} {{ item.unit_of_measure ? `(${item.unit_of_measure})` : '' }}
             </span>
             <template v-if="showLocations && getProductLocations(item).length > 0">
-              <span v-if="(isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A') || (isRestaurant && item.presentation)" class="text-disabled mx-1">|</span>
-              <span class="text-success font-weight-black text-uppercase">
-                📍 {{ getProductLocations(item).join(', ') }}
+              <span class="location-pill d-inline-flex align-center gap-1 flex-shrink-0">
+                <VIcon icon="tabler-map-pin" size="11" class="text-medium-emphasis" />
+                <span class="id-mono">{{ getProductLocations(item).join(', ') }}</span>
               </span>
             </template>
             <template v-if="item.variants && item.variants.length > 0">
@@ -490,9 +489,37 @@ const isLossSale = computed(() => {
 }
 
 .product-mobile-title {
-  font-size: 0.8125rem !important;
-  line-height: 1.25 !important;
+  font-size: 0.875rem !important;
+  font-weight: 600 !important;
+  line-height: 1.3 !important;
   letter-spacing: -0.01em;
+}
+
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lab-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+  background-color: rgba(var(--v-border-color), 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.35;
+}
+
+.location-pill {
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  padding: 0 5px;
+  border-radius: 4px;
+  line-height: 1.4;
 }
 
 .mobile-actions-bar {

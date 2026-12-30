@@ -162,14 +162,27 @@ export const useProductCatalogStore = defineStore('productCatalog', () => {
   /**
    * Búsqueda remota de laboratorios por nombre con límite configurable.
    */
-  const searchLaboratories = async (q, limit = 30) => {
+  const searchLaboratories = async (q, limit = 30, onlyWithStock = false) => {
     const term = String(q || '').trim()
-    if (!term) {
+    if (!term && !onlyWithStock) {
       return laboratories.value
     }
 
+    const params = { limit }
+    if (term) params.q = term
+    if (onlyWithStock) params.onlyWithStock = 1
+
+    const response = await axios.get('/laboratories', { params })
+
+    return normalizeList(response.data)
+  }
+
+  /**
+   * Obtiene únicamente laboratorios que tienen al menos 1 unidad en inventario.
+   */
+  const fetchLaboratoriesWithStock = async () => {
     const response = await axios.get('/laboratories', {
-      params: { q: term, limit },
+      params: { onlyWithStock: 1 },
     })
 
     return normalizeList(response.data)
@@ -204,6 +217,7 @@ export const useProductCatalogStore = defineStore('productCatalog', () => {
     refreshLaboratories,
     invalidate,
     searchLaboratories,
+    fetchLaboratoriesWithStock,
     searchGroups,
   }
 })

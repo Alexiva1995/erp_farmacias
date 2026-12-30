@@ -21,10 +21,12 @@ class ResourceController extends Controller
     {
         $search = trim((string) $request->query('q', ''));
         $limit = $request->has('limit') ? (int) $request->query('limit', 30) : null;
+        $onlyWithStock = filter_var($request->query('onlyWithStock', false), FILTER_VALIDATE_BOOLEAN);
 
         $laboratories = $this->resourceService->getLaboratories(
             $search !== '' ? $search : null,
-            $limit
+            $limit,
+            $onlyWithStock
         );
 
         return response()->json($laboratories);

@@ -405,14 +405,14 @@ defineExpose({
         </template>
 
         <template #item.id="{ item }">
-          <span v-if="isMasterMode" class="tabular-cell font-weight-medium text-medium-emphasis">
+          <span v-if="isMasterMode" class="id-mono text-medium-emphasis">
             {{ item.id }}
           </span>
           <a
             v-else
             :href="'/inventory/traceability?q=' + item.id"
             target="_blank"
-            class="text-decoration-none tabular-cell font-weight-medium text-medium-emphasis id-link"
+            class="text-decoration-none id-mono text-medium-emphasis id-link"
           >
             {{ item.id }}
           </a>
@@ -645,10 +645,10 @@ defineExpose({
             </VBtn>
             
             <div class="d-flex flex-column min-width-0 flex-grow-1">
-              <!-- Línea 1: Nombre principal + indicadores semánticos mínimos -->
-              <div class="d-flex align-center gap-1 min-width-0">
+              <!-- Línea 1: Nombre principal con alto contraste (domina la fila) -->
+              <div class="d-flex align-center gap-1.5 min-width-0">
                 <span
-                  class="text-body-2 font-weight-semibold text-high-emphasis text-truncate"
+                  class="product-row-title text-high-emphasis text-truncate"
                   :class="{
                     'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true),
                   }"
@@ -676,69 +676,45 @@ defineExpose({
                   {{ item.fraction_unit_name || 'Fracc.' }}
                 </VChip>
               </div>
-              <!-- Línea 2: Metadatos neutros separados por · -->
-              <div class="d-flex align-center text-caption text-medium-emphasis product-meta-line min-width-0">
+              <!-- Línea 2: Metadatos diferenciados por rol (sin sopa gris ni código de barras) -->
+              <div class="d-flex align-center flex-wrap gap-1.5 product-meta-line min-width-0 mt-0-5">
                 <span
-                  v-if="isPharmacy && item.active_ingredient"
-                  class="text-truncate"
-                  style="max-inline-size: 160px;"
+                  v-if="isPharmacy && item.active_ingredient && item.active_ingredient !== 'N/A'"
+                  class="text-caption text-medium-emphasis text-truncate"
+                  style="max-inline-size: 180px;"
                 >
                   {{ item.active_ingredient }}
                 </span>
                 <span
-                  v-if="isPharmacy && item.active_ingredient"
-                  class="mx-1 opacity-50"
-                >·</span>
-                <span
                   v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')"
-                  class="text-truncate"
-                  style="max-inline-size: 160px;"
+                  class="text-caption text-medium-emphasis text-truncate"
+                  style="max-inline-size: 180px;"
                 >
                   {{ item.presentation }} {{ (item.unit_of_measure && isFieldEnabled('unit_of_measure')) ? `(${item.unit_of_measure})` : '' }}
                 </span>
                 <span
-                  v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')"
-                  class="mx-1 opacity-50"
-                >·</span>
-                <span class="text-truncate" style="max-inline-size: 150px;">
+                  class="lab-badge text-truncate"
+                  style="max-inline-size: 160px;"
+                >
                   {{ (isMiniMarket || isSaasAdmin) ? (item.category?.name || 'Sin categoría') : (item.laboratory?.name || brandingStore.labels.noLabFallback) }}
                 </span>
                 <template v-if="showLocations && getProductLocations(item).length > 0">
-                  <span class="mx-1 opacity-50">·</span>
-                  <span class="text-truncate" style="max-inline-size: 140px;">
-                    {{ getProductLocations(item).join(', ') }}
-                  </span>
-                </template>
-                <template v-if="item.barcode">
-                  <span class="mx-1 opacity-50">·</span>
                   <span
-                    class="d-inline-flex align-center gap-1 cursor-pointer barcode-mono flex-shrink-0"
-                    title="Clic para copiar código de barras"
-                    @click.stop="copyBarcode(item)"
+                    class="location-pill d-inline-flex align-center gap-1 flex-shrink-0"
+                    :title="`Ubicación: ${getProductLocations(item).join(', ')}`"
                   >
-                    <span>{{ item.barcode }}</span>
-                    <VIcon
-                      :icon="copiedProductId === item.id ? 'tabler-check' : 'tabler-copy'"
-                      :color="copiedProductId === item.id ? 'success' : undefined"
-                      size="12"
-                    />
-                    <span
-                      v-if="item.alternate_barcodes && item.alternate_barcodes.length > 0"
-                      class="text-medium-emphasis"
-                    >
-                      +{{ item.alternate_barcodes.length }}
-                    </span>
+                    <VIcon icon="tabler-map-pin" size="11" class="text-medium-emphasis" />
+                    <span class="barcode-mono">{{ getProductLocations(item).join(', ') }}</span>
                   </span>
                 </template>
                 <template v-if="item.variants && item.variants.length > 0">
-                  <span class="mx-1 opacity-50">·</span>
                   <VMenu open-on-hover location="bottom start" offset="6px">
                     <template #activator="{ props: vMenuProps }">
                       <span
                         v-bind="vMenuProps"
-                        class="d-inline-flex align-center gap-1 cursor-pointer text-medium-emphasis flex-shrink-0"
+                        class="location-pill d-inline-flex align-center gap-1 cursor-pointer flex-shrink-0"
                       >
-                        <VIcon icon="tabler-palette" size="12" />
+                        <VIcon icon="tabler-palette" size="11" />
                         {{ item.variants.length }} {{ item.variants.length === 1 ? 'variante' : 'variantes' }}
                       </span>
                     </template>
@@ -1179,6 +1155,40 @@ defineExpose({
   white-space: nowrap;
 }
 
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.product-row-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.lab-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+  background-color: rgba(var(--v-border-color), 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.35;
+}
+
+.location-pill {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  padding: 0 5px;
+  border-radius: 4px;
+  line-height: 1.4;
+}
+
 .barcode-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   font-variant-numeric: tabular-nums;
@@ -1186,7 +1196,7 @@ defineExpose({
 }
 
 .product-meta-line {
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .id-link:hover {

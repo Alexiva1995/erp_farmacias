@@ -295,11 +295,25 @@ onMounted(() => {
 const canAdd = computed(() => props.showAddButton && canCreate.value && (props.mode === 'products' || props.mode === 'minimal'));
 const showExport = computed(() => props.mode === 'products' && canExport.value);
 
-// Búsqueda remota con debounce para Laboratorios y Grupos
+// Búsqueda remota con debounce para Laboratorios (solo con stock en modo productos) y Grupos
+const stockLaboratories = ref(null);
 const remoteLaboratories = ref(null);
 const isSearchingLabs = ref(false);
 const lastSelectedLabItem = ref(null);
 let labSearchTimer = null;
+
+const loadStockLaboratories = async () => {
+  if (props.mode !== "products" || isSaasAdmin.value) return;
+  try {
+    stockLaboratories.value = await catalogStore.fetchLaboratoriesWithStock();
+  } catch (error) {
+    console.error("Error cargando laboratorios con stock:", error);
+  }
+};
+
+onMounted(() => {
+  loadStockLaboratories();
+});
 
 const remoteGroups = ref(null);
 const isSearchingGroups = ref(false);
@@ -320,7 +334,10 @@ const mergeSelectedOption = (baseList, selectedId, fallbackList, cachedItem) => 
 };
 
 const laboratoryItems = computed(() => {
-  const base = remoteLaboratories.value !== null ? remoteLaboratories.value : props.laboratories;
+  const defaultList = props.mode === "products" && stockLaboratories.value !== null
+    ? stockLaboratories.value
+    : props.laboratories;
+  const base = remoteLaboratories.value !== null ? remoteLaboratories.value : defaultList;
   return mergeSelectedOption(base, props.selectedLaboratory, props.laboratories, lastSelectedLabItem.value);
 });
 
@@ -374,7 +391,8 @@ const handleLaboratorySearch = (val) => {
   labSearchTimer = setTimeout(async () => {
     isSearchingLabs.value = true;
     try {
-      remoteLaboratories.value = await catalogStore.searchLaboratories(term, 30);
+      const onlyWithStock = props.mode === "products";
+      remoteLaboratories.value = await catalogStore.searchLaboratories(term, 30, onlyWithStock);
     } catch (error) {
       console.error("Error buscando laboratorios:", error);
     } finally {

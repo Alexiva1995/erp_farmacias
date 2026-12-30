@@ -45,22 +45,49 @@ class ResourceService
         if ($conn) {
             Cache::forget("resources.laboratories.{$conn}");
         }
-        Cache::forget('resources.laboratories.' . self::cacheScope());
+        $scope = self::cacheScope();
+        Cache::forget('resources.laboratories.' . $scope);
+        Cache::forget('resources.laboratories.with_stock.' . $scope);
     }
 
     /**
-     * Obtiene una lista de todos los laboratorios con su grupo y conteo de productos, utilizando caché.
+     * Obtiene una lista de laboratorios con su grupo y conteo de productos, utilizando caché.
+     * Cuando $onlyWithStock es true, devuelve únicamente laboratorios con al menos 1 unidad en lotes.
      */
-    public function getLaboratories(?string $search = null, ?int $limit = null): Collection
+    public function getLaboratories(?string $search = null, ?int $limit = null, bool $onlyWithStock = false): Collection
     {
+        $applyStockFilter = static function ($query): void {
+            $query->whereHas('products', function ($productQuery): void {
+                $productQuery->whereHas('lots', function ($lotQuery): void {
+                    $lotQuery->where('quantity', '>', 0);
+                });
+            });
+        };
+
         if ($search !== null && trim($search) !== '') {
             $safeLimit = max(1, min($limit ?? 30, 100));
 
-            return Laboratory::withCount('products')
-                ->where('name', 'like', '%' . trim($search) . '%')
-                ->orderBy('name')
+            $query = Laboratory::withCount('products')
+                ->where('name', 'like', '%' . trim($search) . '%');
+
+            if ($onlyWithStock) {
+                $applyStockFilter($query);
+            }
+
+            return $query->orderBy('name')
                 ->limit($safeLimit)
                 ->get(['id', 'name', 'group_id']);
+        }
+
+        if ($onlyWithStock) {
+            // Caché corta (5 min) para reflejar cambios recientes de inventario
+            return Cache::remember('resources.laboratories.with_stock.' . self::cacheScope(), now()->addMinutes(5), function () use ($applyStockFilter) {
+                $query = Laboratory::withCount('products');
+                $applyStockFilter($query);
+
+                return $query->orderBy('name')
+                    ->get(['id', 'name', 'group_id']);
+            });
         }
 
         return Cache::remember('resources.laboratories.' . self::cacheScope(), now()->addDay(), function () {
