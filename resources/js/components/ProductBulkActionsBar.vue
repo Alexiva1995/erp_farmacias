@@ -142,25 +142,37 @@ const printShelfLabels = async (format) => {
 <template>
   <Transition name="fade-slide">
     <div v-if="selectedProducts.length > 0 && (canEdit || canDelete || canViewPrice)" class="bulk-actions-wrapper">
-      <VCard class="bulk-actions-bar px-4 py-2.5 d-flex flex-wrap align-center justify-space-between gap-2 rounded-xl elevation-10">
-        <div class="d-flex align-center gap-2">
-          <VChip color="primary" size="small" class="font-weight-black">{{ selectedProducts.length }}</VChip>
-          <span class="text-caption font-weight-black text-high-emphasis uppercase">Seleccionados</span>
+      <div class="bulk-actions-bar d-flex align-center">
+        <!-- Izquierda: contador compacto -->
+        <div class="d-flex align-center gap-2 flex-shrink-0 pe-3">
+          <VChip
+            color="primary"
+            variant="tonal"
+            size="small"
+            class="font-weight-semibold tabular-count"
+          >
+            {{ selectedProducts.length }}
+          </VChip>
+          <span class="dock-counter-label text-high-emphasis text-no-wrap">
+            seleccionados
+          </span>
         </div>
 
-        <div class="d-flex flex-wrap align-center gap-1.5">
+        <div class="dock-divider flex-shrink-0" />
+
+        <!-- Centro: acciones masivas unificadas -->
+        <div class="dock-actions-scroll d-flex align-center gap-1 px-2">
           <!-- Imprimir Habladores (PDF) -->
           <VMenu v-if="canViewPrice" v-model="isBulkLabelsMenuOpen" location="top center" offset="12px">
             <template #activator="{ props: menuProps }">
               <VBtn
                 v-bind="menuProps"
-                color="default"
-                variant="outlined"
-                class="rounded-lg font-weight-medium quiet-bulk-btn"
+                variant="text"
                 size="small"
-                prepend-icon="tabler-printer"
+                class="dock-action-btn text-none"
                 :loading="isProcessing"
               >
+                <VIcon icon="tabler-printer" size="16" class="me-1.5" />
                 Habladores
               </VBtn>
             </template>
@@ -175,17 +187,16 @@ const printShelfLabels = async (format) => {
             <template #activator="{ props: menuProps }">
               <VBtn
                 v-bind="menuProps"
-                color="secondary"
-                variant="outlined"
-                class="rounded-lg font-weight-bold"
+                variant="text"
                 size="small"
-                prepend-icon="tabler-category"
+                class="dock-action-btn text-none"
               >
+                <VIcon icon="tabler-category" size="16" class="me-1.5" />
                 Categoría
               </VBtn>
             </template>
-            <VCard class="rounded-xl border shadow-lg pa-3" min-width="240" max-height="300" style="overflow-y: auto;">
-              <div class="text-xs font-weight-bold text-high-emphasis mb-2">Seleccionar Categoría:</div>
+            <VCard class="rounded-lg border pa-3" min-width="240" max-height="300" style="overflow-y: auto;">
+              <div class="text-caption font-weight-semibold text-high-emphasis mb-2">Seleccionar categoría</div>
               <VList density="compact">
                 <VListItem
                   v-for="cat in categories"
@@ -203,16 +214,15 @@ const printShelfLabels = async (format) => {
             <template #activator="{ props: menuProps }">
               <VBtn
                 v-bind="menuProps"
-                color="secondary"
-                variant="outlined"
-                class="rounded-lg font-weight-bold"
+                variant="text"
                 size="small"
-                prepend-icon="tabler-flask"
+                class="dock-action-btn text-none"
               >
+                <VIcon icon="tabler-flask" size="16" class="me-1.5" />
                 {{ labels.laboratorySingular }}
               </VBtn>
             </template>
-            <VCard class="rounded-xl border shadow-lg pa-3" min-width="260">
+            <VCard class="rounded-lg border pa-3" min-width="260">
               <VTextField
                 v-model="labSearch"
                 placeholder="Buscar..."
@@ -238,16 +248,15 @@ const printShelfLabels = async (format) => {
             <template #activator="{ props: menuProps }">
               <VBtn
                 v-bind="menuProps"
-                color="secondary"
-                variant="outlined"
-                class="rounded-lg font-weight-bold"
+                variant="text"
                 size="small"
-                prepend-icon="tabler-hierarchy-2"
+                class="dock-action-btn text-none"
               >
+                <VIcon icon="tabler-hierarchy-2" size="16" class="me-1.5" />
                 Grupo
               </VBtn>
             </template>
-            <VCard class="rounded-xl border shadow-lg pa-3" min-width="260">
+            <VCard class="rounded-lg border pa-3" min-width="260">
               <VTextField
                 v-model="groupSearch"
                 placeholder="Buscar grupo..."
@@ -279,12 +288,11 @@ const printShelfLabels = async (format) => {
             <template #activator="{ props: menuProps }">
               <VBtn
                 v-bind="menuProps"
-                color="warning"
-                variant="tonal"
-                class="rounded-lg font-weight-bold"
+                variant="text"
                 size="small"
-                prepend-icon="tabler-power"
+                class="dock-action-btn text-none"
               >
+                <VIcon icon="tabler-power" size="16" class="me-1.5" />
                 E-commerce
               </VBtn>
             </template>
@@ -294,117 +302,73 @@ const printShelfLabels = async (format) => {
             </VList>
           </VMenu>
 
-          <!-- Reglas Farmacia -->
-          <VMenu v-if="canEdit && isPharmacy" v-model="isBulkPharmacyMenuOpen" location="top center" offset="12px">
+          <!-- Reglas agrupadas en menú Más (baja frecuencia) -->
+          <VMenu v-if="canEdit && (isPharmacy || isRestaurant || isMiniMarket)" v-model="isBulkPharmacyMenuOpen" location="top center" offset="12px">
             <template #activator="{ props: menuProps }">
               <VBtn
                 v-bind="menuProps"
-                color="default"
-                variant="outlined"
-                class="rounded-lg font-weight-medium quiet-bulk-btn"
+                variant="text"
                 size="small"
-                prepend-icon="tabler-snowflake"
+                class="dock-action-btn text-none"
               >
-                Reglas
+                <VIcon icon="tabler-dots" size="16" class="me-1" />
+                Más
               </VBtn>
             </template>
             <VList density="compact" class="rounded-lg">
-              <VListItem prepend-icon="tabler-snowflake" title="Activar cadena de frío" @click="executeBulkAction('set-cold-chain', true)" />
-              <VListItem prepend-icon="tabler-snowflake-off" title="Quitar cadena de frío" @click="executeBulkAction('set-cold-chain', false)" />
-              <VDivider class="my-1" />
-              <VListItem prepend-icon="tabler-discount-off" title="Excluir de promos" @click="executeBulkAction('set-exclude-promotions', true)" />
-              <VListItem prepend-icon="tabler-discount" title="Permitir en promos" @click="executeBulkAction('set-exclude-promotions', false)" />
-            </VList>
-          </VMenu>
-
-          <!-- Reglas Restaurante -->
-          <template v-if="canEdit && isRestaurant">
-            <VMenu v-model="isBulkRestaurantTypeMenuOpen" location="top center" offset="12px">
-              <template #activator="{ props: menuProps }">
-                <VBtn
-                  v-bind="menuProps"
-                  color="default"
-                  variant="outlined"
-                  class="rounded-lg font-weight-medium quiet-bulk-btn"
-                  size="small"
-                  prepend-icon="tabler-tags"
-                >
-                  Tipo de ítem
-                </VBtn>
+              <template v-if="isPharmacy">
+                <VListItem prepend-icon="tabler-snowflake" title="Activar cadena de frío" @click="executeBulkAction('set-cold-chain', true)" />
+                <VListItem prepend-icon="tabler-snowflake-off" title="Quitar cadena de frío" @click="executeBulkAction('set-cold-chain', false)" />
+                <VDivider class="my-1" />
+                <VListItem prepend-icon="tabler-discount-off" title="Excluir de promos" @click="executeBulkAction('set-exclude-promotions', true)" />
+                <VListItem prepend-icon="tabler-discount" title="Permitir en promos" @click="executeBulkAction('set-exclude-promotions', false)" />
               </template>
-              <VList density="compact" class="rounded-lg">
+              <template v-else-if="isRestaurant">
                 <VListItem prepend-icon="tabler-chef-hat" title="Marcar como insumo (no PVP)" @click="executeBulkAction('set-no-pvp', true)" />
                 <VListItem prepend-icon="tabler-currency-dollar" title="Marcar como PVP" @click="executeBulkAction('set-no-pvp', false)" />
-              </VList>
-            </VMenu>
-
-            <VMenu v-model="isBulkColdChainMenuOpen" location="top center" offset="12px">
-              <template #activator="{ props: menuProps }">
-                <VBtn
-                  v-bind="menuProps"
-                  color="default"
-                  variant="outlined"
-                  class="rounded-lg font-weight-medium quiet-bulk-btn"
-                  size="small"
-                  prepend-icon="tabler-snowflake"
-                >
-                  Refrigerado
-                </VBtn>
-              </template>
-              <VList density="compact" class="rounded-lg">
+                <VDivider class="my-1" />
                 <VListItem prepend-icon="tabler-snowflake" title="Refrigerado: sí" @click="executeBulkAction('set-cold-chain', true)" />
                 <VListItem prepend-icon="tabler-snowflake-off" title="Refrigerado: no" @click="executeBulkAction('set-cold-chain', false)" />
-              </VList>
-            </VMenu>
-          </template>
-
-          <!-- Reglas Minimarket -->
-          <VMenu v-if="canEdit && isMiniMarket" v-model="isBulkColdChainMenuOpen" location="top center" offset="12px">
-            <template #activator="{ props: menuProps }">
-              <VBtn
-                v-bind="menuProps"
-                color="default"
-                variant="outlined"
-                class="rounded-lg font-weight-medium quiet-bulk-btn"
-                size="small"
-                prepend-icon="tabler-snowflake"
-              >
-                Refrigerado / nevera
-              </VBtn>
-            </template>
-            <VList density="compact" class="rounded-lg">
-              <VListItem prepend-icon="tabler-snowflake" title="Refrigerado / nevera: sí" @click="executeBulkAction('set-cold-chain', true)" />
-              <VListItem prepend-icon="tabler-snowflake-off" title="Refrigerado / nevera: no" @click="executeBulkAction('set-cold-chain', false)" />
+              </template>
+              <template v-else-if="isMiniMarket">
+                <VListItem prepend-icon="tabler-snowflake" title="Refrigerado / nevera: sí" @click="executeBulkAction('set-cold-chain', true)" />
+                <VListItem prepend-icon="tabler-snowflake-off" title="Refrigerado / nevera: no" @click="executeBulkAction('set-cold-chain', false)" />
+              </template>
             </VList>
           </VMenu>
+        </div>
 
-          <VDivider v-if="canDelete" vertical class="mx-1 border-opacity-20" />
+        <div class="dock-divider flex-shrink-0" />
 
-          <!-- Eliminar Masivo -->
+        <!-- Derecha: acción destructiva + limpiar selección -->
+        <div class="d-flex align-center gap-1.5 flex-shrink-0 ps-2">
           <VBtn
             v-if="canDelete"
             color="error"
             variant="tonal"
-            class="rounded-lg font-weight-semibold"
             size="small"
-            prepend-icon="tabler-trash"
+            class="rounded-lg font-weight-semibold text-none"
             @click="emit('delete-selected')"
           >
+            <VIcon icon="tabler-trash" size="16" class="me-1" />
             Eliminar
           </VBtn>
 
-          <VDivider vertical class="mx-1 border-opacity-20" />
-
-          <!-- Deseleccionar Todo -->
           <VBtn
             icon="tabler-x"
             variant="text"
-            density="compact"
-            color="secondary"
+            size="small"
+            density="comfortable"
+            class="dock-close-btn"
             @click="emit('clear-selection')"
-          />
+          >
+            <VIcon icon="tabler-x" size="18" />
+            <VTooltip activator="parent" location="top">
+              Limpiar selección
+            </VTooltip>
+          </VBtn>
         </div>
-      </VCard>
+      </div>
     </div>
   </Transition>
 </template>
@@ -413,44 +377,68 @@ const printShelfLabels = async (format) => {
 .bulk-actions-wrapper {
   position: fixed;
   bottom: 20px;
-  right: 24px;
-  left: auto;
-  z-index: 1000;
-  width: auto;
-  max-width: calc(100vw - 296px);
-  padding: 0;
-}
-
-@media (max-width: 1279px) {
-  .bulk-actions-wrapper {
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    width: 100%;
-    max-width: 96vw;
-    padding: 0 12px;
-  }
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2000;
+  max-width: calc(100vw - 32px);
 }
 
 .bulk-actions-bar {
-  background: rgba(var(--v-theme-surface), 0.96) !important;
-  backdrop-filter: blur(12px) saturate(190%);
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 14px;
+  padding: 8px 12px 8px 14px;
+  box-shadow: 0 12px 32px rgba(var(--v-shadow-key-umbra-color), 0.16), 0 2px 6px rgba(var(--v-shadow-key-umbra-color), 0.08);
+  max-width: 100%;
 }
 
-.quiet-bulk-btn {
-  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+.dock-actions-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dock-actions-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.tabular-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-counter-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dock-divider {
+  inline-size: 1px;
+  block-size: 22px;
+  background-color: rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.dock-action-btn {
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+  font-weight: 500;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.dock-action-btn:hover {
+  background-color: rgba(var(--v-theme-on-surface), 0.06) !important;
+}
+
+.dock-close-btn {
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
 }
 
 .fade-slide-enter-active,
 .fade-slide-leave-active {
-  transition: all 0.3s ease;
+  transition: opacity 0.22s ease, transform 0.22s ease;
 }
 
 .fade-slide-enter-from,
 .fade-slide-leave-to {
   opacity: 0;
-  transform: translate(-50%, 30px);
+  transform: translate(-50%, 24px);
 }
 </style>
