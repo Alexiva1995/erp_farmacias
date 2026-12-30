@@ -21,6 +21,7 @@ const loading = ref(false)
 const deleting = ref(false)
 const deletingId = ref(null)
 const selectedIds = ref([])
+const isSelectionMode = ref(false)
 const analysis = ref(null)
 const hasPendingRefresh = ref(false)
 
@@ -61,6 +62,7 @@ const headers = [
 const runAnalysis = async () => {
   loading.value = true
   selectedIds.value = []
+  isSelectionMode.value = false
   try {
     const { data } = await axios.post('/master-catalog/laboratories/long/analyze', {
       min_length: Number(minLength.value) || 30,
@@ -120,6 +122,20 @@ const deleteSingle = async item => {
   }
 }
 
+const cancelSelectionMode = () => {
+  isSelectionMode.value = false
+  selectedIds.value = []
+}
+
+const handleBulkDeleteClick = () => {
+  if (!isSelectionMode.value) {
+    isSelectionMode.value = true
+    return
+  }
+
+  deleteSelected()
+}
+
 const deleteSelected = async () => {
   if (!selectedIds.value.length) return
 
@@ -144,6 +160,9 @@ const deleteSelected = async () => {
     })
     toast.success(data?.message || 'Laboratorios eliminados y productos desvinculados.')
     removeDeletedLocally(data?.data?.deleted_ids || selectedIds.value)
+    if (selectedIds.value.length === 0) {
+      isSelectionMode.value = false
+    }
   } catch (error) {
     console.error('Error al eliminar laboratorios seleccionados:', error)
     toast.error(error.response?.data?.message || 'Error al eliminar los laboratorios seleccionados.')
@@ -307,7 +326,7 @@ watch(dialogVisible, isOpen => {
           :items="filteredItems"
           :loading="loading"
           item-value="id"
-          show-select
+          :show-select="isSelectionMode"
           density="compact"
           :items-per-page="15"
           class="elevation-0 border rounded"
@@ -424,16 +443,31 @@ watch(dialogVisible, isOpen => {
         >
           Cerrar
         </VBtn>
-        <VBtn
-          color="error"
-          variant="flat"
-          prepend-icon="tabler-trash"
-          :loading="deleting"
-          :disabled="selectedIds.length === 0 || deleting || loading"
-          @click="deleteSelected"
-        >
-          Eliminar seleccionados ({{ selectedIds.length }}) y desvincular productos
-        </VBtn>
+        <div class="d-flex align-center flex-wrap ga-2">
+          <VBtn
+            v-if="isSelectionMode"
+            variant="text"
+            color="secondary"
+            :disabled="deleting"
+            @click="cancelSelectionMode"
+          >
+            Cancelar selección
+          </VBtn>
+          <VBtn
+            color="error"
+            :variant="isSelectionMode ? 'flat' : 'outlined'"
+            prepend-icon="tabler-trash"
+            :loading="deleting"
+            :disabled="deleting || loading || filteredItems.length === 0 || (isSelectionMode && selectedIds.length === 0)"
+            @click="handleBulkDeleteClick"
+          >
+            {{
+              isSelectionMode
+                ? `Eliminar seleccionados (${selectedIds.length}) y desvincular productos`
+                : 'Eliminar seleccionados'
+            }}
+          </VBtn>
+        </div>
       </VCardActions>
     </VCard>
   </VDialog>
