@@ -71,9 +71,9 @@ const expirationColorClass = computed(() => {
   const exp = new Date(raw);
   if (Number.isNaN(exp.getTime())) return "text-medium-emphasis";
   const diffDays = Math.ceil((exp.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-  if (diffDays <= 60) return "text-error font-weight-black";
-  if (diffDays <= 180) return "text-warning font-weight-bold";
-  return "text-success font-weight-medium";
+  if (diffDays <= 60) return "text-error font-weight-semibold";
+  if (diffDays <= 180) return "text-warning font-weight-medium";
+  return "text-medium-emphasis";
 });
 
 const isLowReorder = computed(() => {
@@ -286,18 +286,18 @@ const isLossSale = computed(() => {
         </div>
 
         <div v-if="showExpirations" class="d-flex align-center gap-1">
-          <span class="text-super-xs text-disabled text-uppercase font-weight-bold">Exp:</span>
-          <span class="text-super-xs" :class="expirationColorClass">{{ nextExpirationDate(item) }}</span>
+          <span class="text-super-xs text-medium-emphasis font-weight-medium">Exp:</span>
+          <span class="text-super-xs tabular-cell" :class="expirationColorClass">{{ nextExpirationDate(item) }}</span>
         </div>
 
         <div v-if="canViewCost" class="d-flex align-center gap-1">
-          <span class="text-super-xs text-disabled text-uppercase font-weight-bold">Costo:</span>
-          <span class="text-xs font-weight-medium">{{ formatPriceWithCurrency(item.unit_cost) }}</span>
+          <span class="text-super-xs text-medium-emphasis font-weight-medium">Costo:</span>
+          <span class="text-xs font-weight-medium tabular-cell">{{ formatPriceWithCurrency(item.unit_cost) }}</span>
         </div>
 
         <div v-if="canViewPrice" class="d-flex align-center gap-1.5 text-right">
           <template v-if="item.no_pvp">
-            <VChip size="x-small" color="secondary" variant="tonal" density="compact" class="font-weight-bold">
+            <VChip size="x-small" variant="outlined" density="compact" class="font-weight-medium text-medium-emphasis">
               Insumo
             </VChip>
           </template>
@@ -309,10 +309,10 @@ const isLossSale = computed(() => {
               size="14"
               title="Venta a pérdida: P.V.P ≤ Costo"
             />
-            <span class="text-super-xs text-disabled text-uppercase font-weight-bold letter-spacing-1">
+            <span class="text-super-xs text-medium-emphasis font-weight-medium">
               {{ item.iva == 1 ? 'P.V.P (IVA):' : 'P.V.P:' }}
             </span>
-            <span class="text-xs font-weight-black text-primary">
+            <span class="text-xs font-weight-semibold text-high-emphasis tabular-cell">
               {{ formatPriceWithCurrency(calculateSalePriceWithIva(item).price, calculateSalePriceWithIva(item).isAlreadyConverted) }}
             </span>
           </template>
@@ -322,116 +322,135 @@ const isLossSale = computed(() => {
 
     <!-- Acciones Rectangulares perfectamente centradas -->
     <div class="d-flex align-center border-t border-opacity-10 mobile-actions-bar">
+      <!-- Acciones limpias: 1 acción principal + menú contextual -->
       <template v-if="mode === 'products'">
-        <VBtn 
-          v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false && !item.no_pvp"
-          :color="item.is_active !== false && item.is_active !== 0 ? 'success' : 'error'" 
-          variant="text" 
-          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
+        <VBtn
+          color="default"
+          variant="text"
+          class="flex-grow-1 rounded-0 mobile-action-btn text-medium-emphasis"
           height="38"
-          @click="emit('toggle-active', item)"
-        >
-          <VIcon icon="tabler-power" size="18" />
-        </VBtn>
-        <VDivider v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false && !item.no_pvp" vertical class="border-opacity-10" />
-        <VBtn 
-          color="primary" 
-          variant="text" 
-          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
-          height="38"
+          prepend-icon="tabler-chart-histogram"
           @click="emit('view-stats', item)"
         >
-          <VIcon icon="tabler-eye" size="18" />
+          Analítica
         </VBtn>
-        <VDivider v-if="canEdit || canEditPrice" vertical class="border-opacity-10" />
-        <VBtn 
+        <VDivider vertical class="border-opacity-10" />
+        <VBtn
           v-if="canEdit || canEditPrice"
-          color="warning" 
-          variant="text" 
-          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
+          color="default"
+          variant="text"
+          class="flex-grow-1 rounded-0 mobile-action-btn text-medium-emphasis"
           height="38"
+          prepend-icon="tabler-edit"
           @click="emit('edit', item)"
         >
-          <VIcon icon="tabler-edit" size="18" />
+          Editar
         </VBtn>
-        <VDivider v-if="onlyDeleted && canDelete" vertical class="border-opacity-10" />
-        <VBtn 
-          v-if="onlyDeleted && canDelete"
-          color="success" 
-          variant="text" 
-          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
-          height="38"
-          @click="emit('restore', item.id)"
-        >
-          <VIcon icon="tabler-rotate-clockwise" size="18" />
-        </VBtn>
-        <VDivider v-if="canMerge && brandingStore.settings.enable_merge" vertical class="border-opacity-10" />
-        <VBtn 
-          v-if="canMerge && brandingStore.settings.enable_merge" 
-          color="info" 
-          variant="text" 
-          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
-          height="38"
-          @click="emit('merge', item)"
-        >
-          <VIcon icon="tabler-package" size="18" />
-        </VBtn>
-        <VDivider v-if="canDelete" vertical class="border-opacity-10" />
-        <VBtn 
-          v-if="canDelete" 
-          color="error" 
-          variant="text" 
-          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
-          height="38"
-          @click="emit('delete', item.id)"
-        >
-          <VIcon icon="tabler-trash" size="18" />
-        </VBtn>
+        <VDivider v-if="canEdit || canEditPrice" vertical class="border-opacity-10" />
+        <VMenu location="top end">
+          <template #activator="{ props: menuProps }">
+            <VBtn
+              v-bind="menuProps"
+              color="default"
+              variant="text"
+              class="rounded-0 mobile-action-btn text-medium-emphasis px-4"
+              height="38"
+            >
+              <VIcon icon="tabler-dots-vertical" size="18" />
+            </VBtn>
+          </template>
+          <VList density="compact" min-width="200">
+            <VListItem
+              v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false && !item.no_pvp"
+              prepend-icon="tabler-power"
+              :title="item.is_active !== false && item.is_active !== 0 ? 'Ocultar en e-commerce' : 'Activar en e-commerce'"
+              @click="emit('toggle-active', item)"
+            />
+            <VListItem
+              v-if="onlyDeleted && canDelete"
+              prepend-icon="tabler-rotate-clockwise"
+              title="Restaurar"
+              @click="emit('restore', item.id)"
+            />
+            <VListItem
+              v-if="canMerge && brandingStore.settings.enable_merge"
+              prepend-icon="tabler-git-merge"
+              title="Fusionar producto"
+              @click="emit('merge', item)"
+            />
+            <template v-if="canDelete">
+              <VDivider class="my-1" />
+              <VListItem
+                class="text-error"
+                @click="emit('delete', item.id)"
+              >
+                <template #prepend>
+                  <VIcon icon="tabler-trash" size="18" color="error" />
+                </template>
+                <VListItemTitle>Eliminar</VListItemTitle>
+              </VListItem>
+            </template>
+          </VList>
+        </VMenu>
       </template>
 
       <template v-else-if="mode === 'master'">
         <VBtn
-          color="primary"
+          color="default"
           variant="text"
-          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center"
+          class="flex-grow-1 rounded-0 mobile-action-btn text-medium-emphasis"
           height="38"
+          prepend-icon="tabler-chart-histogram"
           @click="emit('view-stats', item)"
         >
-          <VIcon icon="tabler-eye" size="18" />
+          Analítica
         </VBtn>
-        <VDivider v-if="canEdit || canEditPrice" vertical class="border-opacity-10" />
-        <VBtn 
+        <VDivider vertical class="border-opacity-10" />
+        <VBtn
           v-if="canEdit || canEditPrice"
-          color="warning" 
-          variant="text" 
-          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
+          color="default"
+          variant="text"
+          class="flex-grow-1 rounded-0 mobile-action-btn text-medium-emphasis"
           height="38"
+          prepend-icon="tabler-edit"
           @click="emit('edit', item)"
         >
-          <VIcon icon="tabler-edit" size="18" />
+          Editar
         </VBtn>
-        <VDivider v-if="canMerge" vertical class="border-opacity-10" />
-        <VBtn 
-          v-if="canMerge" 
-          color="info" 
-          variant="text" 
-          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
-          height="38"
-          @click="emit('merge', item)"
-        >
-          <VIcon icon="tabler-git-merge" size="18" />
-        </VBtn>
-        <VDivider v-if="canDelete" vertical class="border-opacity-10" />
-        <VBtn 
-          v-if="canDelete" 
-          color="error" 
-          variant="text" 
-          class="flex-grow-1 rounded-0 mobile-action-btn d-flex align-center justify-center" 
-          height="38"
-          @click="emit('delete', item.id)"
-        >
-          <VIcon icon="tabler-trash" size="18" />
-        </VBtn>
+        <VDivider v-if="canEdit || canEditPrice" vertical class="border-opacity-10" />
+        <VMenu location="top end">
+          <template #activator="{ props: menuProps }">
+            <VBtn
+              v-bind="menuProps"
+              color="default"
+              variant="text"
+              class="rounded-0 mobile-action-btn text-medium-emphasis px-4"
+              height="38"
+            >
+              <VIcon icon="tabler-dots-vertical" size="18" />
+            </VBtn>
+          </template>
+          <VList density="compact" min-width="190">
+            <VListItem
+              v-if="canMerge"
+              prepend-icon="tabler-git-merge"
+              title="Fusionar productos"
+              @click="emit('merge', item)"
+            />
+            <template v-if="canDelete">
+              <VDivider class="my-1" />
+              <VListItem
+                class="text-error"
+                @click="emit('delete', item.id)"
+              >
+                <template #prepend>
+                  <VIcon icon="tabler-trash" size="18" color="error" />
+                </template>
+                <VListItemTitle>Eliminar del Master</VListItemTitle>
+              </VListItem>
+            </template>
+          </VList>
+        </VMenu>
       </template>
 
       <template v-else-if="mode === 'inventory'">
@@ -530,6 +549,11 @@ const isLossSale = computed(() => {
 
 .text-xs {
   font-size: 0.75rem !important;
+}
+
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .gap-1 { gap: 4px !important; }

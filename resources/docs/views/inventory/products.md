@@ -63,9 +63,9 @@ La paginación permite navegar por páginas y ajustar la cantidad de registros p
 
 ## 4. Crear y editar productos
 
-- **Crear nuevo producto:** usa el botón de añadir producto (visible solo si el usuario tiene permiso de creación). Si realizaste una búsqueda sin resultados, también puedes crear directamente desde el término buscado: si el término contiene solo dígitos (4 o más), se precarga como código de barras; de lo contrario, se precarga como nombre.
-- **Editar producto:** desde la fila del producto abre el diálogo de edición.
-- **Validación de duplicados:** si el diálogo detecta un producto existente, permite abrir directamente ese registro para editarlo.
+- **Crear nuevo producto:** usa el botón primario sólido `+ Añadir` (visible solo si el usuario tiene permiso de creación). Se abre un panel lateral derecho (*Side-Drawer*) amplio con cabecera y pie de acciones fijos (`Cancelar` y `Guardar producto` / `Guardar cambios`). Si realizaste una búsqueda sin resultados, también puedes crear directamente desde el término buscado: si el término contiene solo dígitos (4 o más), se precarga como código de barras; de lo contrario, se precarga como nombre.
+- **Editar producto:** desde el menú contextual (`⋮`) de la fila del producto abre el panel lateral de edición.
+- **Validación de duplicados:** si el panel detecta un producto existente, permite abrir directamente ese registro para editarlo.
 - **Crear laboratorio/marca desde el formulario:** al registrar un nuevo laboratorio desde el diálogo, se agrega automáticamente a la lista de filtros.
 - **Errores de validación:** si faltan datos obligatorios o algún valor es inválido, el sistema muestra el mensaje de error correspondiente debajo del campo y en una notificación emergente.
 
@@ -73,25 +73,27 @@ La paginación permite navegar por páginas y ajustar la cantidad de registros p
 
 ## 5. Acciones sobre productos en la tabla
 
-Según los permisos del usuario y la configuración del negocio:
-- **Copiar código de barras:** clic sobre el código para copiarlo al portapapeles.
+La columna **Acciones** deja visible el acceso directo **Ver analítica** y agrupa las acciones secundarias/destructivas dentro del menú contextual (`⋮`):
+- **Copiar código de barras:** clic sobre el código en la segunda línea de la celda del producto para copiarlo al portapapeles.
 - **Ver vista previa de foto:** si la visualización de fotos está activa y el producto tiene imagen.
 - **Indicadores visuales:**
-  - Color de fecha de vencimiento: rojo (60 días o menos), amarillo (entre 61 y 180 días), verde (más de 180 días).
+  - Color de fecha de vencimiento: rojo (60 días o menos), ámbar (entre 61 y 180 días), neutro (más de 180 días).
   - Indicador de **bajo reorden** cuando el stock actual es igual o menor al punto de reorden configurado.
   - Indicador de venta a pérdida cuando el usuario puede ver costo y precio y el precio de venta es menor o igual al costo (salvo productos marcados sin PVP).
-- **Ver estadísticas:** abre el diálogo de estadísticas del producto.
-- **Fusionar productos:** disponible si el usuario tiene permiso de fusión.
-- **Eliminar (papelera / borrado suave):** solicita confirmación antes de enviar el producto a la papelera y advierte si todavía tiene stock positivo.
-- **Restaurar producto eliminado:** al filtrar por tipo `Eliminados`, puedes restaurar un registro para que vuelva a estar activo en el catálogo.
+- **Ver analítica (Side-Drawer):** abre el panel lateral derecho amplio (`75%–85%` en escritorio, `100%` en móvil) con cabecera y pestañas fijas, navegación rápida anterior/siguiente (`‹` / `›`), banner de hallazgos (*micro-insight*), 4 pestañas principales (`Resumen y ventas`, `Competencia (Grupo)`, `Lotes, reglas y códigos`, `Historial de precios`, más `Recetas / platos` en restaurante), acceso directo `Configurar reglas →` si las reglas de stock están vacías y botón rápido `Pedir` en la droguería ganadora (lleva al comparador de proveedores).
+- **Editar producto:** disponible en el menú `⋮`.
+- **Ocultar / activar en e-commerce:** disponible en el menú `⋮` si el usuario tiene permiso de edición.
+- **Fusionar productos:** disponible en el menú `⋮` si el usuario tiene permiso de fusión.
+- **Eliminar (papelera / borrado suave):** al final del menú `⋮`, separado por divisor; solicita confirmación antes de enviar el producto a la papelera y advierte si todavía tiene stock positivo.
+- **Restaurar producto eliminado:** al filtrar por tipo `Eliminados`, aparece en el menú `⋮` para restaurar un registro al catálogo activo.
 
 ---
 
-## 6. Acciones masivas
+## 6. Acciones masivas y barra superior
 
-Al seleccionar uno o varios productos con las casillas de la tabla:
-- **Habilitar / Inhabilitar seleccionados:** alterna el estado activo de los registros marcados tras confirmación (requiere permiso de edición).
-- **Eliminar seleccionados:** envía los productos marcados a la papelera tras confirmación, advirtiendo cuántos tienen stock positivo y el total de unidades (requiere permiso de eliminación).
+En la barra superior, los controles secundarios (`Ordenar`, `Filtros`, `Exportar`, `Acciones` y `Limpiar`) se agrupan separados del botón primario sólido de creación:
+- **Menú `Acciones` (barra superior):** contiene el cambio de densidad de tabla (`Compacta` / `Cómoda`), sincronización desde Master en Demo, `Habilitar / inhabilitar seleccionados` y `Eliminar seleccionados` (separado en rojo).
+- **Barra flotante de selección:** al marcar uno o varios productos con las casillas de la tabla, permite imprimir habladores, cambiar categoría/laboratorio/grupo, ajustar e-commerce o reglas y eliminar masivamente.
 
 ---
 

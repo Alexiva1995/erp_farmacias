@@ -170,7 +170,7 @@ onBeforeUnmount(() => {
                   type="color"
                   :value="/^#[0-9A-Fa-f]{6}$/.test(variant.color_hex) ? variant.color_hex : '#000000'"
                   @input="variant.color_hex = $event.target.value"
-                  style="width: 36px; height: 36px; border: 1px solid #ccc; border-radius: 8px; cursor: pointer; padding: 0; background: none;"
+                  style="width: 36px; height: 36px; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: 8px; cursor: pointer; padding: 0; background: none;"
                 />
                 <AppTextField
                   v-model="variant.color_hex"
@@ -197,9 +197,10 @@ onBeforeUnmount(() => {
                 :color="(variant.stock || 0) > 0 ? 'success' : 'error'"
                 variant="tonal"
                 size="small"
-                class="font-weight-black w-100 justify-center"
+                class="font-weight-semibold w-100 justify-center"
+                style="font-variant-numeric: tabular-nums; white-space: nowrap;"
               >
-                {{ variant.stock ?? 0 }} u.
+                {{ variant.stock ?? 0 }} uds.
               </VChip>
               <AppTextField
                 v-else
@@ -234,8 +235,8 @@ onBeforeUnmount(() => {
               <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">Foto de la Variante</span>
               <div class="d-flex align-center gap-2">
                 <div
-                  class="variant-photo-preview border rounded-lg d-flex align-center justify-center overflow-hidden position-relative"
-                  style="width: 42px; height: 42px; min-width: 42px; background: #f8fafc;"
+                  class="variant-photo-preview border rounded-lg d-flex align-center justify-center overflow-hidden position-relative bg-background"
+                  style="width: 42px; height: 42px; min-width: 42px;"
                 >
                   <img
                     v-if="variant.preview_url || variant.photo_url || variant.image_url"

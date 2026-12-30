@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from "vue";
+import AppKpiCard from "@/components/AppKpiCard.vue";
 import { useProductFormatting } from "@/composables/useProductFormatting";
 import { useProductPermissions } from "@/composables/useProductPermissions";
 
@@ -27,10 +28,10 @@ const cards = computed(() => {
   const list = [
     {
       key: "active_skus",
-      title: "SKUs Activos",
+      title: "SKUs activos",
       value: props.kpis?.active_skus ?? 0,
       icon: "tabler-packages",
-      color: "primary",
+      accentColor: "",
       clickable: true,
     },
     {
@@ -38,7 +39,7 @@ const cards = computed(() => {
       title: "Agotados",
       value: props.kpis?.out_of_stock ?? 0,
       icon: "tabler-package-off",
-      color: "error",
+      accentColor: Number(props.kpis?.out_of_stock ?? 0) > 0 ? "error" : "",
       clickable: true,
     },
   ];
@@ -46,10 +47,10 @@ const cards = computed(() => {
   if (showExpirations.value) {
     list.push({
       key: "expiring_soon",
-      title: "Por Vencer (<60d)",
+      title: "Por vencer (<60d)",
       value: props.kpis?.expiring_soon ?? 0,
       icon: "tabler-calendar-exclamation",
-      color: "warning",
+      accentColor: Number(props.kpis?.expiring_soon ?? 0) > 0 ? "warning" : "",
       clickable: true,
     });
   }
@@ -57,10 +58,10 @@ const cards = computed(() => {
   if (showStock.value) {
     list.push({
       key: "low_reorder",
-      title: "Bajo Reorden",
+      title: "Bajo reorden",
       value: props.kpis?.low_reorder ?? 0,
       icon: "tabler-alert-circle",
-      color: "info",
+      accentColor: Number(props.kpis?.low_reorder ?? 0) > 0 ? "warning" : "",
       clickable: true,
     });
   }
@@ -68,10 +69,10 @@ const cards = computed(() => {
   if (canViewCost.value && props.kpis?.inventory_value !== null && props.kpis?.inventory_value !== undefined) {
     list.push({
       key: "inventory_value",
-      title: "Valor Inventario",
+      title: "Valor de inventario",
       value: formatPriceWithCurrency(props.kpis.inventory_value),
       icon: "tabler-currency-dollar",
-      color: "success",
+      accentColor: "success",
       clickable: false,
     });
   }
@@ -89,28 +90,17 @@ const cards = computed(() => {
       sm="4"
       md
     >
-      <VCard
-        :variant="activeKey === card.key ? 'tonal' : 'flat'"
-        :color="activeKey === card.key ? card.color : undefined"
-        class="rounded-lg border shadow-sm pa-3 h-100 transition-all"
-        :class="{ 'cursor-pointer': card.clickable }"
+      <AppKpiCard
+        :label="card.title"
+        :value="card.value"
+        :icon="card.icon"
+        :accent-color="card.accentColor"
+        :loading="loading"
+        :clickable="card.clickable"
+        :active="activeKey === card.key"
+        compact
         @click="card.clickable && emit('select', card.key)"
-      >
-        <div class="d-flex align-center justify-space-between gap-2">
-          <div class="d-flex flex-column">
-            <span class="text-caption text-medium-emphasis font-weight-bold text-uppercase">
-              {{ card.title }}
-            </span>
-            <VSkeletonLoader v-if="loading" type="text" width="60" class="mt-1" />
-            <span v-else class="text-h6 font-weight-black text-high-emphasis mt-0.5">
-              {{ card.value }}
-            </span>
-          </div>
-          <VAvatar :color="card.color" variant="tonal" size="36" rounded="lg">
-            <VIcon :icon="card.icon" size="20" />
-          </VAvatar>
-        </div>
-      </VCard>
+      />
     </VCol>
   </VRow>
 </template>

@@ -19,6 +19,9 @@ const { xs, smAndDown } = useDisplay();
 const brandingStore = useBrandingStore();
 const { canEdit, canEditPrice } = useProductPermissions();
 
+// Ancho adaptativo del Side-Drawer de edición (75% desktop, 100% móvil)
+const editDrawerWidth = computed(() => (smAndDown.value ? "100%" : "75%"));
+
 const props = defineProps({
   modelValue: { type: Boolean, required: true },
   product: { type: Object, default: () => ({}) },
@@ -859,83 +862,77 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <VDialog
+  <VNavigationDrawer
     :model-value="props.modelValue"
-    max-width="1160px"
-    persistent
-    @update:model-value="closeDialog"
-    :scrollable="true"
-    content-class="d-flex"
-    :fullscreen="xs"
+    location="right"
+    temporary
+    scrim
+    :width="editDrawerWidth"
+    class="product-edit-drawer bg-surface"
+    @update:model-value="(val) => { if (!val) closeDialog() }"
   >
-    <VCard
+    <div
       v-if="formData"
-      :class="[xs ? 'rounded-0 d-flex flex-column h-100' : 'detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface d-flex flex-column']"
-      :style="xs ? undefined : 'max-block-size: 92vh;'"
+      class="d-flex flex-column h-100 bg-surface"
     >
-      <!-- Cabecera Premium -->
-      <VCardTitle class="pa-0 flex-shrink-0">
-        <div :class="[xs ? 'pa-2' : 'py-3 px-5', 'header-gradient d-flex align-center shadow-sm']">
-          <VAvatar
-            color="white"
-            variant="flat"
-            :size="xs ? 34 : 40"
-            class="me-3 elevation-1 rounded-lg"
-          >
-            <VIcon
-              :icon="isNewProduct ? 'tabler-circle-plus' : 'tabler-pencil'"
-              :size="xs ? 20 : 24"
-              class="modal-avatar-icon"
-            />
-          </VAvatar>
-          <div class="d-flex flex-column leading-none">
-            <h2 class="text-h6 font-weight-black text-white leading-tight mb-0 uppercase">
-              {{ isNewProduct ? (props.isMaster ? "Añadir Producto al Master" : `Añadir Nuevo ${brandingStore.labels.productSingular}`) : (props.isMaster ? "Editar Ficha Maestra" : `Editar ${brandingStore.labels.productSingular}`) }}
-            </h2>
-            <div class="d-flex align-center gap-2 mt-1">
-              <span
-                class="text-white opacity-75 uppercase font-weight-bold"
-                style="font-size: 0.6rem; letter-spacing: 0.05em;"
-              >
-                {{ props.isMaster ? "Catálogo Maestro Global (tovaerp_master)" : `${isNewProduct ? "Registro Maestro" : "Gestión de Ficha"} de ${brandingStore.labels.productSingular}` }}
-              </span>
-            </div>
-          </div>
-
-          <VChip
-            v-if="assignedGroupName && !xs"
-            class="ml-4 font-weight-black rounded-lg"
-            color="white"
-            variant="tonal"
-            size="small"
-          >
-            GRUPO: {{ assignedGroupName }}
-          </VChip>
-
-          <VSpacer />
-          <VBtn
-            v-if="isNewProduct && !props.isMaster && barcodeGateCompleted && !xs"
-            variant="tonal"
-            color="white"
-            size="small"
-            class="rounded-lg me-2 font-weight-bold text-none"
-            @click="reopenBarcodeGate"
-          >
-            <VIcon icon="tabler-scan" size="16" class="me-1" />
-            Escanear otro
-          </VBtn>
-          <VBtn
-            icon="tabler-x"
-            variant="tonal"
-            color="white"
-            size="small"
-            class="rounded-lg"
-            @click="closeDialog"
+      <!-- Cabecera neutra fija (sticky) -->
+      <div class="drawer-sticky-header py-3 px-4 px-sm-5 bg-surface border-b d-flex align-center flex-shrink-0 gap-3">
+        <VAvatar
+          color="primary"
+          variant="tonal"
+          :size="xs ? 34 : 38"
+          rounded="lg"
+          class="flex-shrink-0"
+        >
+          <VIcon
+            :icon="isNewProduct ? 'tabler-plus' : 'tabler-pencil'"
+            :size="xs ? 18 : 20"
           />
-        </div>
-      </VCardTitle>
+        </VAvatar>
 
-      <VCardText :class="['pa-0 bg-light d-flex flex-column flex-grow-1 overflow-hidden', xs ? 'overflow-y-auto' : 'justify-start']">
+        <div class="d-flex flex-column min-width-0 flex-grow-1">
+          <div class="d-flex align-center flex-wrap gap-2">
+            <h2 class="text-subtitle-1 font-weight-semibold text-high-emphasis mb-0 text-truncate">
+              {{ isNewProduct ? (props.isMaster ? "Nuevo producto (Master)" : `Nuevo ${brandingStore.labels.productSingular.toLowerCase()}`) : (props.isMaster ? "Editar ficha maestra" : `Editar ${brandingStore.labels.productSingular.toLowerCase()}`) }}
+            </h2>
+            <VChip
+              v-if="assignedGroupName && !xs"
+              variant="outlined"
+              size="x-small"
+              class="font-weight-medium text-medium-emphasis"
+            >
+              Grupo: {{ assignedGroupName }}
+            </VChip>
+          </div>
+          <span class="text-caption text-medium-emphasis text-truncate">
+            <span v-if="!isNewProduct && formData.id" class="barcode-mono me-1">#{{ formData.id }} ·</span>
+            {{ props.isMaster ? "Catálogo maestro global" : `${isNewProduct ? "Registro" : "Actualización"} de ficha de ${brandingStore.labels.productSingular.toLowerCase()}` }}
+          </span>
+        </div>
+
+        <VBtn
+          v-if="isNewProduct && !props.isMaster && barcodeGateCompleted && !xs"
+          variant="outlined"
+          color="default"
+          size="small"
+          class="quiet-btn text-none flex-shrink-0"
+          prepend-icon="tabler-scan"
+          @click="reopenBarcodeGate"
+        >
+          Escanear otro
+        </VBtn>
+
+        <VBtn
+          icon="tabler-x"
+          variant="text"
+          color="default"
+          size="small"
+          class="text-medium-emphasis flex-shrink-0"
+          @click="closeDialog"
+        />
+      </div>
+
+      <div :class="['pa-0 bg-light d-flex flex-column flex-grow-1 overflow-hidden', xs ? 'overflow-y-auto' : 'justify-start']">
         <!-- Paso inicial: escaneo de código de barras antes de abrir el formulario -->
         <ProductBarcodeGate
           v-if="showBarcodeGate"
@@ -1162,48 +1159,35 @@ onBeforeUnmount(() => {
             </VWindowItem>
           </VWindow>
         </template>
-      </VCardText>
+      </div>
 
-      <VDivider />
-
-      <!-- Acciones de Modal -->
-      <VCardActions :class="[xs ? 'pa-2' : 'py-3 px-5', 'bg-surface border-t flex-shrink-0']">
-        <div class="d-flex w-100 gap-3 flex-row">
-          <div style="flex: 1 1 0;">
-            <VBtn
-              color="secondary"
-              variant="outlined"
-              :height="44"
-              block
-              class="font-weight-black rounded-lg text-button uppercase"
-              @click="closeDialog"
-            >
-              Cancelar
-            </VBtn>
-          </div>
-          <div v-if="!showBarcodeGate" style="flex: 1 1 0;">
-            <VBtn
-              color="primary"
-              variant="flat"
-              :height="44"
-              block
-              class="font-weight-black rounded-lg shadow-primary text-button uppercase"
-              :loading="props.isSaving || isSubmitting"
-              :disabled="props.isSaving || isSubmitting || (!canEdit && !canEditPrice)"
-              @click="submitForm()"
-            >
-              <VIcon
-                :icon="isNewProduct ? 'tabler-circle-check' : 'tabler-device-floppy'"
-                size="18"
-                class="me-2"
-              />
-              {{ isNewProduct ? "Crear" : "Guardar" }}
-            </VBtn>
-          </div>
-        </div>
-      </VCardActions>
-    </VCard>
-  </VDialog>
+      <!-- Footer de acciones fijo (sticky) -->
+      <div class="py-3 px-4 px-sm-5 bg-surface border-t d-flex align-center justify-end gap-2 flex-shrink-0">
+        <VBtn
+          color="default"
+          variant="outlined"
+          height="40"
+          class="quiet-btn font-weight-medium text-none px-5"
+          @click="closeDialog"
+        >
+          Cancelar
+        </VBtn>
+        <VBtn
+          v-if="!showBarcodeGate"
+          color="primary"
+          variant="flat"
+          height="40"
+          class="font-weight-semibold text-none px-5"
+          :prepend-icon="isNewProduct ? 'tabler-check' : 'tabler-device-floppy'"
+          :loading="props.isSaving || isSubmitting"
+          :disabled="props.isSaving || isSubmitting || (!canEdit && !canEditPrice)"
+          @click="submitForm()"
+        >
+          {{ isNewProduct ? "Guardar producto" : "Guardar cambios" }}
+        </VBtn>
+      </div>
+    </div>
+  </VNavigationDrawer>
 
   <!-- Diálogo Desacoplado para crear Laboratorio / Marca -->
   <ProductCreateLaboratoryDialog
@@ -1226,41 +1210,37 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.header-gradient {
-  background: linear-gradient(135deg, rgb(var(--v-theme-secondary)) 0%, rgb(var(--v-theme-primary)) 100%) !important;
+.product-edit-drawer {
+  z-index: 2010 !important;
+  box-shadow: -8px 0 32px rgba(var(--v-shadow-key-umbra-color), 0.14) !important;
 }
 
-.detail-dialog-card {
-  border-radius: 12px !important;
+.drawer-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 
-.modal-avatar-icon {
-  color: #7A0099 !important;
+.bg-light {
+  background-color: rgb(var(--v-theme-background)) !important;
 }
 
-.shadow-primary {
-  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.39) !important;
+.quiet-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
 }
 
-.letter-spacing-1 {
-  letter-spacing: 1px !important;
-}
-
-.leading-none {
-  line-height: 1 !important;
+.barcode-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .border-t {
-  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 
-.text-button {
-  font-size: 0.875rem !important;
-  letter-spacing: 1px !important;
-}
-
-.uppercase {
-  text-transform: uppercase;
+.product-edit-drawer :deep(input[type="number"]) {
+  font-variant-numeric: tabular-nums;
 }
 
 .product-edit-window :deep(.v-window__container) {

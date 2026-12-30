@@ -154,9 +154,9 @@ const printShelfLabels = async (format) => {
             <template #activator="{ props: menuProps }">
               <VBtn
                 v-bind="menuProps"
-                color="primary"
-                variant="tonal"
-                class="rounded-lg font-weight-bold"
+                color="default"
+                variant="outlined"
+                class="rounded-lg font-weight-medium quiet-bulk-btn"
                 size="small"
                 prepend-icon="tabler-printer"
                 :loading="isProcessing"
@@ -299,9 +299,9 @@ const printShelfLabels = async (format) => {
             <template #activator="{ props: menuProps }">
               <VBtn
                 v-bind="menuProps"
-                color="info"
-                variant="tonal"
-                class="rounded-lg font-weight-bold"
+                color="default"
+                variant="outlined"
+                class="rounded-lg font-weight-medium quiet-bulk-btn"
                 size="small"
                 prepend-icon="tabler-snowflake"
               >
@@ -309,11 +309,11 @@ const printShelfLabels = async (format) => {
               </VBtn>
             </template>
             <VList density="compact" class="rounded-lg">
-              <VListItem prepend-icon="tabler-snowflake" title="Activar Cadena de Frío" @click="executeBulkAction('set-cold-chain', true)" />
-              <VListItem prepend-icon="tabler-snowflake-off" title="Quitar Cadena de Frío" @click="executeBulkAction('set-cold-chain', false)" />
+              <VListItem prepend-icon="tabler-snowflake" title="Activar cadena de frío" @click="executeBulkAction('set-cold-chain', true)" />
+              <VListItem prepend-icon="tabler-snowflake-off" title="Quitar cadena de frío" @click="executeBulkAction('set-cold-chain', false)" />
               <VDivider class="my-1" />
-              <VListItem prepend-icon="tabler-discount-off" title="Excluir de Promos" @click="executeBulkAction('set-exclude-promotions', true)" />
-              <VListItem prepend-icon="tabler-discount" title="Permitir en Promos" @click="executeBulkAction('set-exclude-promotions', false)" />
+              <VListItem prepend-icon="tabler-discount-off" title="Excluir de promos" @click="executeBulkAction('set-exclude-promotions', true)" />
+              <VListItem prepend-icon="tabler-discount" title="Permitir en promos" @click="executeBulkAction('set-exclude-promotions', false)" />
             </VList>
           </VMenu>
 
@@ -323,9 +323,9 @@ const printShelfLabels = async (format) => {
               <template #activator="{ props: menuProps }">
                 <VBtn
                   v-bind="menuProps"
-                  color="primary"
-                  variant="tonal"
-                  class="rounded-lg font-weight-bold"
+                  color="default"
+                  variant="outlined"
+                  class="rounded-lg font-weight-medium quiet-bulk-btn"
                   size="small"
                   prepend-icon="tabler-tags"
                 >
@@ -333,7 +333,7 @@ const printShelfLabels = async (format) => {
                 </VBtn>
               </template>
               <VList density="compact" class="rounded-lg">
-                <VListItem prepend-icon="tabler-chef-hat" title="Marcar como Insumo (NO PVP)" @click="executeBulkAction('set-no-pvp', true)" />
+                <VListItem prepend-icon="tabler-chef-hat" title="Marcar como insumo (no PVP)" @click="executeBulkAction('set-no-pvp', true)" />
                 <VListItem prepend-icon="tabler-currency-dollar" title="Marcar como PVP" @click="executeBulkAction('set-no-pvp', false)" />
               </VList>
             </VMenu>
@@ -342,9 +342,9 @@ const printShelfLabels = async (format) => {
               <template #activator="{ props: menuProps }">
                 <VBtn
                   v-bind="menuProps"
-                  color="info"
-                  variant="tonal"
-                  class="rounded-lg font-weight-bold"
+                  color="default"
+                  variant="outlined"
+                  class="rounded-lg font-weight-medium quiet-bulk-btn"
                   size="small"
                   prepend-icon="tabler-snowflake"
                 >
@@ -352,8 +352,8 @@ const printShelfLabels = async (format) => {
                 </VBtn>
               </template>
               <VList density="compact" class="rounded-lg">
-                <VListItem prepend-icon="tabler-snowflake" title="Refrigerado: Sí" @click="executeBulkAction('set-cold-chain', true)" />
-                <VListItem prepend-icon="tabler-snowflake-off" title="Refrigerado: No" @click="executeBulkAction('set-cold-chain', false)" />
+                <VListItem prepend-icon="tabler-snowflake" title="Refrigerado: sí" @click="executeBulkAction('set-cold-chain', true)" />
+                <VListItem prepend-icon="tabler-snowflake-off" title="Refrigerado: no" @click="executeBulkAction('set-cold-chain', false)" />
               </VList>
             </VMenu>
           </template>
@@ -363,26 +363,29 @@ const printShelfLabels = async (format) => {
             <template #activator="{ props: menuProps }">
               <VBtn
                 v-bind="menuProps"
-                color="info"
-                variant="tonal"
-                class="rounded-lg font-weight-bold"
+                color="default"
+                variant="outlined"
+                class="rounded-lg font-weight-medium quiet-bulk-btn"
                 size="small"
                 prepend-icon="tabler-snowflake"
               >
-                Refrigerado / Nevera
+                Refrigerado / nevera
               </VBtn>
             </template>
             <VList density="compact" class="rounded-lg">
-              <VListItem prepend-icon="tabler-snowflake" title="Refrigerado / Nevera: Sí" @click="executeBulkAction('set-cold-chain', true)" />
-              <VListItem prepend-icon="tabler-snowflake-off" title="Refrigerado / Nevera: No" @click="executeBulkAction('set-cold-chain', false)" />
+              <VListItem prepend-icon="tabler-snowflake" title="Refrigerado / nevera: sí" @click="executeBulkAction('set-cold-chain', true)" />
+              <VListItem prepend-icon="tabler-snowflake-off" title="Refrigerado / nevera: no" @click="executeBulkAction('set-cold-chain', false)" />
             </VList>
           </VMenu>
+
+          <VDivider v-if="canDelete" vertical class="mx-1 border-opacity-20" />
 
           <!-- Eliminar Masivo -->
           <VBtn
             v-if="canDelete"
             color="error"
-            class="rounded-lg font-weight-bold"
+            variant="tonal"
+            class="rounded-lg font-weight-semibold"
             size="small"
             prepend-icon="tabler-trash"
             @click="emit('delete-selected')"
@@ -430,9 +433,14 @@ const printShelfLabels = async (format) => {
 }
 
 .bulk-actions-bar {
-  background: rgba(var(--v-theme-surface), 0.92) !important;
+  background: rgba(var(--v-theme-surface), 0.96) !important;
   backdrop-filter: blur(12px) saturate(190%);
-  border: 1px solid rgba(var(--v-border-color), 0.24) !important;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+}
+
+.quiet-bulk-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
 }
 
 .fade-slide-enter-active,

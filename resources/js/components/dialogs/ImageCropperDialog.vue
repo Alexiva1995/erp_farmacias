@@ -98,25 +98,23 @@ const closeDialog = () => emit('update:modelValue', false);
     scrollable
     transition="scale-transition"
   >
-    <VCard class="cropper-card">
-      <!-- Header Premium -->
-      <VCardTitle class="pa-0">
-        <div class="header-gradient pa-4 d-flex align-center">
-          <VAvatar color="white" variant="flat" size="32" class="me-3 rounded">
-            <VIcon icon="tabler-crop" color="primary" size="20" />
-          </VAvatar>
-          <span class="text-subtitle-1 font-weight-black text-white">RECORTAR FOTOGRAFÍA</span>
-          <VSpacer />
-          <VBtn icon="tabler-x" variant="tonal" color="white" size="small" @click="closeDialog" />
-        </div>
-      </VCardTitle>
+    <VCard class="cropper-card rounded-lg border overflow-hidden bg-surface">
+      <!-- Cabecera neutra -->
+      <div class="px-5 py-3 bg-surface border-b d-flex align-center gap-3">
+        <VAvatar color="primary" variant="tonal" size="34" rounded="lg">
+          <VIcon icon="tabler-crop" size="18" />
+        </VAvatar>
+        <span class="text-subtitle-1 font-weight-semibold text-high-emphasis">Recortar fotografía</span>
+        <VSpacer />
+        <VBtn icon="tabler-x" variant="text" color="default" size="small" class="text-medium-emphasis" @click="closeDialog" />
+      </div>
 
-      <VCardText class="pa-4 bg-light">
-        <div class="cropper-container rounded-lg border overflow-hidden shadow-inner">
-          <img 
-            ref="imageElement" 
-            :src="props.imageSource" 
-            class="max-width-100" 
+      <VCardText class="pa-4 bg-background">
+        <div class="cropper-container rounded-lg border overflow-hidden">
+          <img
+            ref="imageElement"
+            :src="props.imageSource"
+            class="max-width-100"
             style="display: block; max-width: 100%;"
           />
         </div>
@@ -126,71 +124,57 @@ const closeDialog = () => emit('update:modelValue', false);
           <VChip
             v-for="r in ratios"
             :key="r.value"
-            :color="ratioMode === r.value ? 'primary' : 'default'"
+            :color="ratioMode === r.value ? 'primary' : undefined"
+            :variant="ratioMode === r.value ? 'tonal' : 'outlined'"
             size="small"
             density="comfortable"
-            class="font-weight-bold cursor-pointer"
+            class="font-weight-medium cursor-pointer"
             @click="ratioMode = r.value"
           >{{ r.label }}</VChip>
         </div>
 
         <!-- Controles de transformación -->
         <div class="d-flex justify-center gap-2 mt-3 flex-wrap">
-          <VBtn icon="tabler-zoom-in"              variant="tonal" color="primary"   size="small" @click="zoomIn"      title="Acercar" />
-          <VBtn icon="tabler-zoom-out"             variant="tonal" color="primary"   size="small" @click="zoomOut"     title="Alejar" />
-          <VBtn icon="tabler-rotate-2"             variant="tonal" color="secondary" size="small" @click="rotateLeft"  title="Rotar izquierda" />
-          <VBtn icon="tabler-rotate-clockwise"     variant="tonal" color="secondary" size="small" @click="rotateRight" title="Rotar derecha" />
-          <VBtn icon="tabler-refresh"              variant="tonal" color="warning"   size="small" @click="reset"       title="Restablecer" />
+          <VBtn icon="tabler-zoom-in" variant="outlined" color="default" size="small" class="quiet-btn" @click="zoomIn" title="Acercar" />
+          <VBtn icon="tabler-zoom-out" variant="outlined" color="default" size="small" class="quiet-btn" @click="zoomOut" title="Alejar" />
+          <VBtn icon="tabler-rotate-2" variant="outlined" color="default" size="small" class="quiet-btn" @click="rotateLeft" title="Rotar izquierda" />
+          <VBtn icon="tabler-rotate-clockwise" variant="outlined" color="default" size="small" class="quiet-btn" @click="rotateRight" title="Rotar derecha" />
+          <VBtn icon="tabler-refresh" variant="outlined" color="default" size="small" class="quiet-btn" @click="reset" title="Restablecer" />
         </div>
 
-        <div class="text-center mt-3 text-caption text-disabled font-weight-bold uppercase letter-spacing-1">
+        <div class="text-center mt-3 text-caption text-medium-emphasis">
           Arrastra para mover · Ajusta las esquinas para recortar
         </div>
       </VCardText>
 
-      <VCardActions class="pa-4 bg-white border-t">
-        <VRow no-gutters>
-          <VCol cols="6" class="pe-2">
-            <VBtn
-              block
-              variant="outlined"
-              color="secondary"
-              height="44"
-              class="font-weight-black rounded-lg"
-              @click="closeDialog"
-            >
-              CANCELAR
-            </VBtn>
-          </VCol>
-          <VCol cols="6" class="ps-2">
-            <VBtn
-              block
-              color="primary"
-              height="44"
-              class="font-weight-black rounded-lg shadow-primary"
-              :loading="loading"
-              @click="handleConfirm"
-            >
-              CONFIRMAR RECORTE
-            </VBtn>
-          </VCol>
-        </VRow>
-      </VCardActions>
+      <div class="px-5 py-3 bg-surface border-t d-flex justify-end gap-2">
+        <VBtn
+          variant="outlined"
+          color="default"
+          height="38"
+          class="quiet-btn font-weight-medium text-none px-4"
+          @click="closeDialog"
+        >
+          Cancelar
+        </VBtn>
+        <VBtn
+          color="primary"
+          variant="flat"
+          height="38"
+          class="font-weight-semibold text-none px-5"
+          :loading="loading"
+          @click="handleConfirm"
+        >
+          Aplicar recorte
+        </VBtn>
+      </div>
     </VCard>
   </VDialog>
 </template>
 
 <style scoped>
-.header-gradient {
-  background: var(--brand-gradient) !important;
-}
-
-.cropper-card {
-  border-radius: 8px !important;
-}
-
 .cropper-container {
-  background-color: #000;
+  background-color: rgba(var(--v-theme-on-surface), 0.92);
   min-height: 300px;
   max-height: 400px;
   display: flex;
@@ -198,29 +182,23 @@ const closeDialog = () => emit('update:modelValue', false);
   justify-content: center;
 }
 
-.bg-light { background-color: #f8fafc !important; }
-
-.shadow-primary {
-  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.3) !important;
-}
-
-.letter-spacing-1 {
-  letter-spacing: 1px !important;
+.quiet-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
 }
 
 .border-t {
-  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 
 /* Personalización de Cropper.js */
 :deep(.cropper-view-box),
 :deep(.cropper-face) {
-  border-radius: 8px; /* O 50% para ver preview circular */
+  border-radius: 8px;
 }
 
-/* Si el usuario prefiere ver el área de recorte como círculo */
 :deep(.cropper-view-box) {
   outline: 0;
-  box-shadow: 0 0 0 1px #39f;
+  box-shadow: 0 0 0 1px rgb(var(--v-theme-primary));
 }
 </style>

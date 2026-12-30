@@ -453,6 +453,40 @@ const handleViewStats = product => {
   isStatsDialogVisible.value = true;
 };
 
+const selectedStatsIndex = computed(() => {
+  if (!selectedProductForStats.value?.id) return -1;
+  return products.value.findIndex((p) => Number(p.id) === Number(selectedProductForStats.value.id));
+});
+
+const hasPrevStatsProduct = computed(() => selectedStatsIndex.value > 0);
+const hasNextStatsProduct = computed(
+  () => selectedStatsIndex.value >= 0 && selectedStatsIndex.value < products.value.length - 1,
+);
+
+const handlePrevStatsProduct = () => {
+  if (!hasPrevStatsProduct.value) return;
+  selectedProductForStats.value = products.value[selectedStatsIndex.value - 1];
+};
+
+const handleNextStatsProduct = () => {
+  if (!hasNextStatsProduct.value) return;
+  selectedProductForStats.value = products.value[selectedStatsIndex.value + 1];
+};
+
+const handleEditFromStats = (product) => {
+  isStatsDialogVisible.value = false;
+  handleEditProduct(product);
+};
+
+const handleCreateOrderOffer = ({ product }) => {
+  if (!product?.id) return;
+  isStatsDialogVisible.value = false;
+  router.push({
+    path: "/suppliers/product-comparator",
+    query: { q: String(product.id) },
+  }).catch(() => {});
+};
+
 const handleDeleteProduct = async id => {
   const singularLower = brandingStore.labels.productSingular.toLowerCase();
   const target = products.value.find((p) => p.id === id);
@@ -828,6 +862,12 @@ const handleSort = sortOptions => {
       v-model="isStatsDialogVisible"
       :product="selectedProductForStats"
       :is-master="isMasterMode"
+      :has-prev="hasPrevStatsProduct"
+      :has-next="hasNextStatsProduct"
+      @prev-product="handlePrevStatsProduct"
+      @next-product="handleNextStatsProduct"
+      @edit-product="handleEditFromStats"
+      @create-order-offer="handleCreateOrderOffer"
     />
   </div>
 </template>

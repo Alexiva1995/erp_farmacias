@@ -37,6 +37,9 @@ const props = defineProps({
   searchCols:   { type: [Number, String], default: 12 },
   searchMdCols: { type: [Number, String], default: 4 },
   searchLgCols: { type: [Number, String], default: 4 },
+
+  // Estilo Quiet UI (opt-in para no alterar otras vistas del ERP)
+  quietToolbar: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -130,7 +133,132 @@ const handleClear = () => {
         <VSpacer />
 
         <!-- ── Grupo de botones de acción ─────────────────────────────── -->
-        <div class="d-flex align-center justify-center justify-sm-end flex-wrap w-100 w-sm-auto gap-1">
+        <div
+          v-if="quietToolbar"
+          class="d-flex align-center justify-center justify-sm-end flex-wrap w-100 w-sm-auto gap-2"
+        >
+          <!-- Ordenar -->
+          <VMenu v-if="showSort && sortOptions.length > 0">
+            <template #activator="{ props: menuProps }">
+              <VBtn
+                v-bind="menuProps"
+                variant="outlined"
+                color="default"
+                size="small"
+                height="36"
+                class="quiet-toolbar-btn"
+                :prepend-icon="selectedSortIcon"
+              >
+                Ordenar
+              </VBtn>
+            </template>
+            <VList density="compact">
+              <VListItem
+                v-for="(opt, i) in sortOptions"
+                :key="i"
+                :active="isOptionActive(opt)"
+                color="primary"
+                @click="handleSortClick(opt)"
+              >
+                <template #prepend>
+                  <VIcon :icon="opt.icon" size="18" />
+                </template>
+                <VListItemTitle>{{ opt.title }}</VListItemTitle>
+              </VListItem>
+            </VList>
+          </VMenu>
+
+          <!-- Toggle filtros avanzados -->
+          <VBtn
+            v-if="showAdvanced"
+            variant="outlined"
+            :color="isPanelVisible || hasBadge ? 'primary' : 'default'"
+            size="small"
+            height="36"
+            class="quiet-toolbar-btn"
+            :prepend-icon="isPanelVisible ? 'tabler-filter-off' : 'tabler-filter'"
+            @click="togglePanel"
+          >
+            Filtros
+            <VBadge v-if="hasBadge" color="primary" dot inline class="ms-1" />
+          </VBtn>
+
+          <!-- Exportar -->
+          <VMenu v-if="showExport">
+            <template #activator="{ props: menuProps }">
+              <VBtn
+                v-bind="menuProps"
+                variant="outlined"
+                color="default"
+                size="small"
+                height="36"
+                class="quiet-toolbar-btn"
+                prepend-icon="tabler-file-export"
+                :loading="exportLoading"
+              >
+                Exportar
+              </VBtn>
+            </template>
+            <VList density="compact">
+              <VListItem @click="emit('export', 'xlsx')">
+                <template #prepend>
+                  <VIcon icon="tabler-file-type-xls" size="18" />
+                </template>
+                <VListItemTitle>Excel (.xlsx)</VListItemTitle>
+              </VListItem>
+              <VListItem @click="emit('export', 'pdf')">
+                <template #prepend>
+                  <VIcon icon="tabler-file-type-pdf" size="18" />
+                </template>
+                <VListItemTitle>PDF</VListItemTitle>
+              </VListItem>
+            </VList>
+          </VMenu>
+
+          <!-- Acciones secundarias agrupadas (slot) -->
+          <slot name="prepend-actions" />
+
+          <!-- Limpiar filtros -->
+          <VBtn
+            variant="text"
+            color="default"
+            size="small"
+            height="36"
+            class="text-medium-emphasis"
+            prepend-icon="tabler-eraser"
+            @click="handleClear"
+          >
+            Limpiar
+          </VBtn>
+
+          <slot name="actions-extra" />
+
+          <VDivider
+            v-if="showAdd"
+            vertical
+            class="mx-1 my-1 d-none d-sm-block"
+          />
+
+          <!-- Acción primaria única -->
+          <VBtn
+            v-if="showAdd"
+            color="primary"
+            variant="flat"
+            size="small"
+            height="36"
+            class="font-weight-semibold px-4"
+            prepend-icon="tabler-plus"
+            :loading="addLoading"
+            @click="emit('add')"
+          >
+            {{ addButtonText }}
+          </VBtn>
+        </div>
+
+        <div
+          v-else
+          class="d-flex align-center justify-center justify-sm-end flex-wrap w-100 w-sm-auto gap-1"
+        >
 
           <!-- Ordenar Por -->
           <VMenu v-if="showSort && sortOptions.length > 0">
@@ -271,6 +399,12 @@ const handleClear = () => {
 
 .gap-1 { gap: 4px !important; }
 .gap-2 { gap: 8px !important; }
+
+.quiet-toolbar-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+  font-weight: 500;
+}
 
 @media (max-width: 600px) {
   :deep(.v-field__input) {

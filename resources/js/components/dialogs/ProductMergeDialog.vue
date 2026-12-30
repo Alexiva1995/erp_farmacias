@@ -252,94 +252,75 @@ const handleMerge = async () => {
       max-width="550px"
       :fullscreen="$vuetify.display.xs"
     >
-      <VCard class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface">
-        <!-- Cabecera Premium Step 1 -->
-        <VCardTitle class="pa-0">
-          <div class="header-gradient pa-4 d-flex align-center shadow-sm">
-            <VAvatar
-              color="white"
-              variant="flat"
-              size="40"
-              class="me-3 elevation-1"
-            >
-              <VIcon
-                icon="tabler-search"
-                size="24"
-                color="primary"
-              />
-            </VAvatar>
-            <div class="d-flex flex-column leading-none text-white">
-              <h2 class="text-h6 font-weight-black leading-tight mb-0 uppercase">
-                Fusionar Producto
-              </h2>
-              <span class="text-super-xs opacity-75 font-weight-bold uppercase letter-spacing-1">
-                Localizar Registro para Fusión
-              </span>
-            </div>
-            <VSpacer />
-            <VBtn
-              icon="tabler-x"
-              variant="tonal"
-              color="white"
-              size="small"
-              class="rounded-lg"
-              @click="closeModal"
-            />
+      <VCard class="detail-dialog-card rounded-lg border overflow-hidden bg-surface">
+        <!-- Cabecera neutra Paso 1 -->
+        <div class="px-5 py-3 bg-surface border-b d-flex align-center gap-3">
+          <VAvatar
+            color="primary"
+            variant="tonal"
+            size="36"
+            rounded="lg"
+          >
+            <VIcon icon="tabler-git-merge" size="18" />
+          </VAvatar>
+          <div class="d-flex flex-column min-width-0">
+            <h2 class="text-subtitle-1 font-weight-semibold text-high-emphasis mb-0">
+              Fusionar producto
+            </h2>
+            <span class="text-caption text-medium-emphasis">
+              Localizar registro para consolidar
+            </span>
           </div>
-        </VCardTitle>
+          <VSpacer />
+          <VBtn
+            icon="tabler-x"
+            variant="text"
+            color="default"
+            size="small"
+            class="text-medium-emphasis"
+            @click="closeModal"
+          />
+        </div>
 
-        <VCardText class="pa-6 bg-light">
-          <div class="d-flex flex-column gap-3 mb-4">
-            <div class="d-flex align-center gap-2">
-              <div class="header-indicator primary shadow-sm" />
-              <span class="text-subtitle-2 font-weight-black text-high-emphasis uppercase letter-spacing-1">Ingresar Identificador</span>
-            </div>
-            <VCard variant="flat" class="pa-5 bg-surface rounded-xl border shadow-sm">
-              <span class="text-super-xs font-weight-black text-disabled uppercase mb-2 d-block">ID del producto a buscar</span>
-              <VTextField
-                v-model="inputId"
-                placeholder="EJ: 123456"
-                variant="outlined"
-                type="number"
-                autofocus
-                density="comfortable"
-                class="rounded-lg font-weight-black"
-                :loading="loadingProduct"
-                @keyup.enter="handleSubmit"
-              />
-            </VCard>
-          </div>
+        <VCardText class="pa-5 bg-light">
+          <span class="text-caption font-weight-medium text-medium-emphasis mb-2 d-block">
+            ID del producto a buscar
+          </span>
+          <VTextField
+            v-model="inputId"
+            placeholder="Ej. 123456"
+            variant="outlined"
+            type="number"
+            autofocus
+            density="compact"
+            hide-details
+            class="rounded-lg tabular-input"
+            :loading="loadingProduct"
+            @keyup.enter="handleSubmit"
+          />
         </VCardText>
 
-        <VCardActions class="pa-4 bg-surface border-t px-6">
-          <VRow dense class="w-100 ma-0">
-            <VCol cols="6">
-              <VBtn
-                variant="outlined"
-                color="secondary"
-                height="44"
-                block
-                class="font-weight-black rounded-lg text-button uppercase"
-                @click="closeModal"
-              >
-                Cancelar
-              </VBtn>
-            </VCol>
-            <VCol cols="6">
-              <VBtn
-                color="primary"
-                variant="flat"
-                height="44"
-                block
-                class="font-weight-black rounded-lg shadow-primary text-button uppercase"
-                :loading="loadingProduct"
-                @click="handleSubmit"
-              >
-                Buscar
-              </VBtn>
-            </VCol>
-          </VRow>
-        </VCardActions>
+        <div class="px-5 py-3 bg-surface border-t d-flex justify-end gap-2">
+          <VBtn
+            variant="outlined"
+            color="default"
+            height="38"
+            class="quiet-btn text-none px-4"
+            @click="closeModal"
+          >
+            Cancelar
+          </VBtn>
+          <VBtn
+            color="primary"
+            variant="flat"
+            height="38"
+            class="font-weight-semibold text-none px-5"
+            :loading="loadingProduct"
+            @click="handleSubmit"
+          >
+            Buscar
+          </VBtn>
+        </div>
       </VCard>
     </VDialog>
 
@@ -351,41 +332,35 @@ const handleMerge = async () => {
       scrollable
       :fullscreen="$vuetify.display.xs"
     >
-      <VCard v-if="props.selectedProduct && productToMerge" class="detail-dialog-card rounded-xl border-0 shadow-xl overflow-hidden bg-surface">
-        <!-- Cabecera Premium Step 2 -->
-        <VCardTitle class="pa-0">
-          <div class="header-gradient pa-4 d-flex align-center shadow-sm">
-            <VAvatar
-              color="white"
-              variant="flat"
-              size="40"
-              class="me-3 elevation-1"
-            >
-              <VIcon
-                icon="tabler-package"
-                size="24"
-                color="primary"
-              />
-            </VAvatar>
-            <div class="d-flex flex-column leading-none text-white">
-              <h2 class="text-h6 font-weight-black leading-tight mb-0 uppercase">
-                Confirmar Fusión de Productos
-              </h2>
-              <span class="text-super-xs opacity-75 font-weight-bold uppercase letter-spacing-1">
-                Consolidación de Registros Maestros
-              </span>
-            </div>
-            <VSpacer />
-            <VBtn
-              icon="tabler-x"
-              variant="tonal"
-              color="white"
-              size="small"
-              class="rounded-lg"
-              @click="closeProductModal"
-            />
+      <VCard v-if="props.selectedProduct && productToMerge" class="detail-dialog-card rounded-lg border overflow-hidden bg-surface">
+        <!-- Cabecera neutra Paso 2 (destructiva/advertencia) -->
+        <div class="px-5 py-3 bg-surface border-b d-flex align-center gap-3">
+          <VAvatar
+            color="warning"
+            variant="tonal"
+            size="36"
+            rounded="lg"
+          >
+            <VIcon icon="tabler-git-merge" size="18" />
+          </VAvatar>
+          <div class="d-flex flex-column min-width-0">
+            <h2 class="text-subtitle-1 font-weight-semibold text-high-emphasis mb-0">
+              Confirmar fusión de productos
+            </h2>
+            <span class="text-caption text-medium-emphasis">
+              El registro no seleccionado se eliminará y su historial se consolidará en el registro base.
+            </span>
           </div>
-        </VCardTitle>
+          <VSpacer />
+          <VBtn
+            icon="tabler-x"
+            variant="text"
+            color="default"
+            size="small"
+            class="text-medium-emphasis"
+            @click="closeProductModal"
+          />
+        </div>
 
         <VCardText class="pa-0 bg-light">
           <VContainer fluid class="pa-6">
@@ -558,15 +533,16 @@ const handleMerge = async () => {
             </VCol>
             <VCol cols="6">
               <VBtn
-                color="primary"
+                color="error"
                 variant="flat"
-                height="44"
+                height="40"
                 block
-                class="font-weight-black rounded-lg shadow-primary text-button uppercase"
+                class="font-weight-semibold rounded-lg text-none"
+                prepend-icon="tabler-git-merge"
                 :loading="isMerging"
                 @click="handleMerge"
               >
-                Confirmar Fusión
+                Confirmar fusión
               </VBtn>
             </VCol>
           </VRow>
@@ -577,16 +553,21 @@ const handleMerge = async () => {
 </template>
 
 <style scoped>
-.header-gradient {
-  background: linear-gradient(
-    135deg,
-    rgb(var(--v-theme-primary)) 0%,
-    rgb(var(--v-theme-gradient-end)) 100%
-  );
+.bg-light {
+  background-color: rgb(var(--v-theme-background)) !important;
+}
+
+.quiet-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+}
+
+.tabular-input :deep(input) {
+  font-variant-numeric: tabular-nums;
 }
 
 .bg-primary-light {
-  background-color: rgba(var(--v-theme-primary), 0.03) !important;
+  background-color: rgba(var(--v-theme-primary), 0.04) !important;
 }
 
 .border-dashed {
@@ -598,7 +579,7 @@ const handleMerge = async () => {
 }
 
 .header-indicator {
-  border-radius: 8px !important;
+  border-radius: 4px !important;
   block-size: 16px;
   inline-size: 4px;
 }
@@ -611,17 +592,13 @@ const handleMerge = async () => {
   background-color: rgb(var(--v-theme-secondary));
 }
 
-.shadow-primary {
-  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.39) !important;
-}
-
 .text-super-xs {
   font-size: 0.65rem !important;
   line-height: normal;
 }
 
 .letter-spacing-1 {
-  letter-spacing: 1px !important;
+  letter-spacing: 0.05em !important;
 }
 
 .leading-none {
@@ -629,7 +606,7 @@ const handleMerge = async () => {
 }
 
 .border-t {
-  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)) !important;
 }
 
 .scale-90 {
@@ -637,17 +614,12 @@ const handleMerge = async () => {
   transform-origin: left center;
 }
 
-.text-button {
-  font-size: 0.875rem !important;
-  letter-spacing: 1px !important;
-}
-
 .uppercase {
   text-transform: uppercase;
 }
 
 .transition-all {
-  transition: all 0.25s ease-in-out;
+  transition: all 0.2s ease-in-out;
 }
 
 .min-height-44 {

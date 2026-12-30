@@ -42,9 +42,9 @@ const getExpirationColorClass = (item) => {
   const exp = new Date(raw);
   if (Number.isNaN(exp.getTime())) return "text-medium-emphasis";
   const diffDays = Math.ceil((exp.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-  if (diffDays <= 60) return "text-error font-weight-black";
-  if (diffDays <= 180) return "text-warning font-weight-bold";
-  return "text-success font-weight-medium";
+  if (diffDays <= 60) return "text-error font-weight-semibold";
+  if (diffDays <= 180) return "text-warning font-weight-medium";
+  return "text-medium-emphasis";
 };
 
 const isLowReorder = (item) => {
@@ -238,7 +238,7 @@ const headers = computed(() => {
     key: "id",
     sortable: true,
     visible: true,
-    cellClass: "font-weight-black text-primary d-none d-sm-table-cell",
+    cellClass: "tabular-cell text-medium-emphasis d-none d-sm-table-cell",
     headerClass: "d-none d-sm-table-cell",
   },
   {
@@ -255,9 +255,9 @@ const headers = computed(() => {
     cellClass: "d-none d-md-table-cell",
     headerClass: "d-none d-md-table-cell",
   },
-  { title: "Exp.", key: "next_expiration", sortable: true, visible: showExpirations.value },
+  { title: "Exp.", key: "next_expiration", sortable: true, align: "end", visible: showExpirations.value },
   {
-    title: "STOCK",
+    title: "Stock",
     key: "stock_calculado",
     sortable: true,
     align: "end",
@@ -267,6 +267,7 @@ const headers = computed(() => {
     title: "Costo",
     key: "unit_cost",
     sortable: true,
+    align: "end",
     visible: props.mode !== "inventory" && canViewCost.value,
     cellClass: "d-none d-lg-table-cell",
     headerClass: "d-none d-lg-table-cell",
@@ -275,14 +276,16 @@ const headers = computed(() => {
     title: "P.V.P",
     key: "sale_price",
     sortable: true,
+    align: "end",
     visible: props.mode !== "inventory" && canViewPrice.value,
   },
   {
     title: "Acciones",
     key: "actions",
     sortable: false,
-    align: "center",
+    align: "end",
     visible: true,
+    width: "96px",
   },
   ];
 });
@@ -402,14 +405,14 @@ defineExpose({
         </template>
 
         <template #item.id="{ item }">
-          <span v-if="isMasterMode" class="font-weight-black text-primary">
+          <span v-if="isMasterMode" class="tabular-cell font-weight-medium text-medium-emphasis">
             {{ item.id }}
           </span>
           <a
             v-else
             :href="'/inventory/traceability?q=' + item.id"
             target="_blank"
-            class="text-decoration-none font-weight-black text-primary"
+            class="text-decoration-none tabular-cell font-weight-medium text-medium-emphasis id-link"
           >
             {{ item.id }}
           </a>
@@ -642,91 +645,106 @@ defineExpose({
             </VBtn>
             
             <div class="d-flex flex-column min-width-0 flex-grow-1">
-              <div class="d-flex align-center gap-1">
+              <!-- Línea 1: Nombre principal + indicadores semánticos mínimos -->
+              <div class="d-flex align-center gap-1 min-width-0">
                 <span
-                  class="text-sm font-weight-black text-high-emphasis text-uppercase text-wrap"
-                  :class="{ 
-                    'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true)
+                  class="text-body-2 font-weight-semibold text-high-emphasis text-truncate"
+                  :class="{
+                    'text-warning': isPharmacy && (item.psychotropic == 1 || item.psychotropic === true),
                   }"
                   :title="item.name"
                 >
-                  {{ item.name?.toUpperCase() || "—" }}
-                  <span v-if="item.iva == 1 || item.iva === true" class="text-xs text-disabled font-weight-regular"> (G)</span>
-                  <span v-if="!isMasterMode && isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-xs text-disabled font-weight-regular"> (COL)</span>
-                  <span v-if="isPharmacy && (item.is_unified_group == 1 || item.is_unified_group === true)" class="text-xs text-info font-weight-bold"> (UNIF)</span>
+                  {{ item.name || "—" }}
+                  <span v-if="item.iva == 1 || item.iva === true" class="text-caption text-medium-emphasis font-weight-regular"> (G)</span>
+                  <span v-if="!isMasterMode && isPharmacy && (item.is_colombian_origin == 1 || item.is_colombian_origin === true)" class="text-caption text-medium-emphasis font-weight-regular"> (COL)</span>
+                  <span v-if="isPharmacy && (item.is_unified_group == 1 || item.is_unified_group === true)" class="text-caption text-medium-emphasis font-weight-medium"> (UNIF)</span>
                 </span>
                 <VIcon
                   v-if="(isPharmacy || isRestaurant || isMiniMarket) && item.requires_cold_chain"
                   icon="tabler-snowflake"
                   size="14"
-                  color="info"
-                  class="flex-shrink-0"
-                  :title="isRestaurant ? 'Refrigerado / Congelado' : (isMiniMarket ? 'Refrigerado / Nevera' : 'Cadena de Frío')"
+                  class="text-medium-emphasis flex-shrink-0"
+                  :title="isRestaurant ? 'Refrigerado / Congelado' : (isMiniMarket ? 'Refrigerado / Nevera' : 'Cadena de frío')"
                 />
                 <VChip
                   v-if="isPharmacy && item.allow_fractional_sale"
                   size="x-small"
-                  color="secondary"
-                  variant="tonal"
+                  variant="outlined"
                   density="compact"
-                  class="font-weight-bold flex-shrink-0 px-1"
+                  class="font-weight-medium text-medium-emphasis flex-shrink-0 px-1"
                 >
                   {{ item.fraction_unit_name || 'Fracc.' }}
                 </VChip>
               </div>
-              <div class="d-flex align-center flex-wrap gap-1 text-super-xs mt-0-5">
-                <span v-if="isPharmacy" class="text-disabled font-weight-normal truncate" style="max-inline-size: 140px;">{{ item.active_ingredient || '—' }}</span>
-                <span v-if="isPharmacy" class="text-disabled mx-1">|</span>
-                <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled font-weight-normal truncate" style="max-inline-size: 160px;">
+              <!-- Línea 2: Metadatos neutros separados por · -->
+              <div class="d-flex align-center text-caption text-medium-emphasis product-meta-line min-width-0">
+                <span
+                  v-if="isPharmacy && item.active_ingredient"
+                  class="text-truncate"
+                  style="max-inline-size: 160px;"
+                >
+                  {{ item.active_ingredient }}
+                </span>
+                <span
+                  v-if="isPharmacy && item.active_ingredient"
+                  class="mx-1 opacity-50"
+                >·</span>
+                <span
+                  v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')"
+                  class="text-truncate"
+                  style="max-inline-size: 160px;"
+                >
                   {{ item.presentation }} {{ (item.unit_of_measure && isFieldEnabled('unit_of_measure')) ? `(${item.unit_of_measure})` : '' }}
                 </span>
-                <span v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')" class="text-disabled mx-1">|</span>
-                <span class="text-primary font-weight-black text-uppercase truncate" style="max-inline-size: 120px;">
-                  {{ (isMiniMarket || isSaasAdmin) ? (item.category?.name || 'SIN CATEGORÍA') : (item.laboratory?.name || brandingStore.labels.noLabFallback) }}
+                <span
+                  v-if="isRestaurant && item.presentation && isFieldEnabled('presentation')"
+                  class="mx-1 opacity-50"
+                >·</span>
+                <span class="text-truncate" style="max-inline-size: 150px;">
+                  {{ (isMiniMarket || isSaasAdmin) ? (item.category?.name || 'Sin categoría') : (item.laboratory?.name || brandingStore.labels.noLabFallback) }}
                 </span>
+                <template v-if="showLocations && getProductLocations(item).length > 0">
+                  <span class="mx-1 opacity-50">·</span>
+                  <span class="text-truncate" style="max-inline-size: 140px;">
+                    {{ getProductLocations(item).join(', ') }}
+                  </span>
+                </template>
                 <template v-if="item.barcode">
-                  <span class="text-disabled mx-1">|</span>
+                  <span class="mx-1 opacity-50">·</span>
                   <span
-                    class="d-inline-flex align-center gap-1 cursor-pointer text-medium-emphasis font-weight-medium"
+                    class="d-inline-flex align-center gap-1 cursor-pointer barcode-mono flex-shrink-0"
                     title="Clic para copiar código de barras"
                     @click.stop="copyBarcode(item)"
                   >
+                    <span>{{ item.barcode }}</span>
                     <VIcon
                       :icon="copiedProductId === item.id ? 'tabler-check' : 'tabler-copy'"
-                      :color="copiedProductId === item.id ? 'success' : 'secondary'"
+                      :color="copiedProductId === item.id ? 'success' : undefined"
                       size="12"
                     />
-                    <span>{{ item.barcode }}</span>
-                    <VChip
+                    <span
                       v-if="item.alternate_barcodes && item.alternate_barcodes.length > 0"
-                      size="x-small"
-                      color="primary"
-                      variant="tonal"
-                      density="compact"
-                      class="px-1 font-weight-bold"
+                      class="text-medium-emphasis"
                     >
                       +{{ item.alternate_barcodes.length }}
-                    </VChip>
-                  </span>
-                </template>
-                <template v-if="showLocations && getProductLocations(item).length > 0">
-                  <span class="text-disabled mx-1">|</span>
-                  <span class="text-success font-weight-black text-uppercase">
-                    📍 {{ getProductLocations(item).join(', ') }}
+                    </span>
                   </span>
                 </template>
                 <template v-if="item.variants && item.variants.length > 0">
-                  <span class="text-disabled mx-1">|</span>
+                  <span class="mx-1 opacity-50">·</span>
                   <VMenu open-on-hover location="bottom start" offset="6px">
                     <template #activator="{ props: vMenuProps }">
-                      <VChip v-bind="vMenuProps" size="x-small" variant="tonal" color="primary" class="font-weight-black px-1.5 cursor-pointer" density="compact">
-                        <VIcon icon="tabler-palette" size="12" class="me-1" />
+                      <span
+                        v-bind="vMenuProps"
+                        class="d-inline-flex align-center gap-1 cursor-pointer text-medium-emphasis flex-shrink-0"
+                      >
+                        <VIcon icon="tabler-palette" size="12" />
                         {{ item.variants.length }} {{ item.variants.length === 1 ? 'variante' : 'variantes' }}
-                      </VChip>
+                      </span>
                     </template>
-                    <VCard min-width="220" max-width="300" class="pa-2 rounded-lg border shadow-md">
-                      <div class="text-caption font-weight-bold text-disabled text-uppercase px-2 py-1 border-b mb-1">
-                        Stock por Variante
+                    <VCard min-width="220" max-width="300" class="pa-2 rounded-lg border">
+                      <div class="text-caption font-weight-semibold text-medium-emphasis px-2 py-1 border-b mb-1">
+                        Stock por variante
                       </div>
                       <div v-for="v in item.variants" :key="v.id" class="d-flex align-center justify-space-between px-2 py-1 text-caption">
                         <div class="d-flex align-center gap-2 text-truncate">
@@ -744,8 +762,8 @@ defineExpose({
                           />
                           <span class="font-weight-medium text-truncate">{{ v.attribute_value }}</span>
                         </div>
-                        <VChip size="x-small" :color="(v.stock || 0) > 0 ? 'success' : 'error'" variant="tonal" class="font-weight-black">
-                          {{ v.stock ?? 0 }} u.
+                        <VChip size="x-small" :color="(v.stock || 0) > 0 ? 'success' : 'error'" variant="tonal" class="font-weight-semibold tabular-cell">
+                          {{ v.stock ?? 0 }} uds.
                         </VChip>
                       </div>
                     </VCard>
@@ -838,23 +856,23 @@ defineExpose({
         </template>
 
         <template #item.next_expiration="{ item }">
-          <span class="text-xs" :class="getExpirationColorClass(item)">{{ nextExpirationDate(item) }}</span>
+          <span class="text-xs tabular-cell" :class="getExpirationColorClass(item)">{{ nextExpirationDate(item) }}</span>
         </template>
 
         <template #item.unit_cost="{ item }">
-          <div class="d-flex flex-column">
-            <span class="text-sm font-weight-medium text-high-emphasis">
+          <div class="d-flex flex-column align-end">
+            <span class="text-sm font-weight-medium text-high-emphasis tabular-cell">
               {{ formatPriceWithCurrency(item.unit_cost) }}
             </span>
             <span
               v-if="isRestaurant && item.presentation && Number(item.presentation) > 1"
-              class="text-super-xs text-disabled font-weight-medium"
+              class="text-super-xs text-medium-emphasis tabular-cell"
             >
               x paq ({{ item.presentation }} {{ item.unit_of_measure || '' }})
             </span>
             <span
               v-else-if="isRestaurant && item.unit_of_measure"
-              class="text-super-xs text-disabled font-weight-medium"
+              class="text-super-xs text-medium-emphasis"
             >
               x {{ item.unit_of_measure }}
             </span>
@@ -863,122 +881,170 @@ defineExpose({
 
         <template #item.sale_price="{ item }">
           <div v-if="item.no_pvp" class="d-flex justify-end">
-            <VChip size="x-small" color="secondary" variant="tonal" class="font-weight-bold">
+            <VChip size="x-small" variant="outlined" class="font-weight-medium text-medium-emphasis">
               Insumo
             </VChip>
           </div>
-          <div v-else class="d-flex flex-column text-end">
+          <div v-else class="d-flex flex-column align-end text-end">
             <div class="d-flex align-center justify-end gap-1">
               <VIcon
                 v-if="isLossSale(item)"
                 icon="tabler-alert-triangle"
                 color="error"
-                size="15"
+                size="14"
                 title="Venta a pérdida: P.V.P ≤ Costo"
               />
-              <span class="text-sm font-weight-black text-primary">{{
+              <span class="text-sm font-weight-semibold text-high-emphasis tabular-cell">{{
                 formatPriceWithCurrency(calculateSalePriceWithIva(item).price, calculateSalePriceWithIva(item).isAlreadyConverted)
               }}</span>
             </div>
-            <span v-if="item.iva == 1" class="text-super-xs text-success"
-              >IVA INC.</span
-            >
+            <span v-if="item.iva == 1" class="text-super-xs text-medium-emphasis tabular-cell">
+              IVA inc.
+            </span>
           </div>
         </template>
 
         <template #item.actions="{ item }">
-          <div class="d-flex justify-center gap-1">
+          <div class="d-flex justify-end align-center gap-1">
             <template v-if="mode === 'products'">
-              <IconBtn
-                v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false && !item.no_pvp"
-                @click="toggleActiveProduct(item)"
-                :color="item.is_active !== false && item.is_active !== 0 ? 'success' : 'error'"
+              <VBtn
+                icon
+                variant="text"
+                color="default"
                 size="small"
+                class="text-medium-emphasis"
+                @click="emit('view-stats', item)"
               >
-                <VIcon icon="tabler-power" size="18" />
-                <VTooltip activator="parent">
-                  {{ item.is_active !== false && item.is_active !== 0 ? 'Habilitado (Visible en e-commerce)' : 'Inhabilitado (Oculto en e-commerce)' }}
-                </VTooltip>
-              </IconBtn>
-              <IconBtn @click="emit('view-stats', item)" color="primary" size="small">
-                <VIcon icon="tabler-eye" size="18" />
-                <VTooltip activator="parent">Ver Estadísticas</VTooltip>
-              </IconBtn>
-              <IconBtn v-if="canEdit || canEditPrice" @click="emit('edit-product', item)" color="warning" size="small">
-                <VIcon icon="tabler-edit" size="18" />
-                <VTooltip activator="parent">Editar</VTooltip>
-              </IconBtn>
-              <IconBtn
-                v-if="props.onlyDeleted && canDelete"
-                @click="emit('restore-product', item.id)"
-                color="success"
-                size="small"
-              >
-                <VIcon icon="tabler-rotate-clockwise" size="18" />
-                <VTooltip activator="parent">Restaurar</VTooltip>
-              </IconBtn>
-              <IconBtn
-                v-if="canMerge && brandingStore.settings.enable_merge"
-                color="info"
-                size="small"
-                @click="openMergeModal(item)"
-              >
-                <VIcon icon="tabler-package" size="18" />
-                <VTooltip activator="parent">Fusionar</VTooltip>
-              </IconBtn>
-              <IconBtn
-                v-if="canDelete"
-                @click="emit('delete-product', item.id)"
-                color="error"
-                size="small"
-              >
-                <VIcon icon="tabler-trash" size="18" />
-                <VTooltip activator="parent">Eliminar</VTooltip>
-              </IconBtn>
+                <VIcon icon="tabler-chart-histogram" size="18" />
+                <VTooltip activator="parent" location="top">Ver analítica</VTooltip>
+              </VBtn>
+
+              <VMenu location="bottom end" offset="4">
+                <template #activator="{ props: menuProps }">
+                  <VBtn
+                    v-bind="menuProps"
+                    icon
+                    variant="text"
+                    color="default"
+                    size="small"
+                    class="text-medium-emphasis"
+                  >
+                    <VIcon icon="tabler-dots-vertical" size="18" />
+                    <VTooltip activator="parent" location="top">Más acciones</VTooltip>
+                  </VBtn>
+                </template>
+                <VList density="compact" min-width="200">
+                  <VListItem
+                    v-if="canEdit || canEditPrice"
+                    prepend-icon="tabler-edit"
+                    title="Editar producto"
+                    @click="emit('edit-product', item)"
+                  />
+                  <VListItem
+                    v-if="canEdit && brandingStore.settings.enable_ecommerce_toggle !== false && !item.no_pvp"
+                    prepend-icon="tabler-power"
+                    :title="item.is_active !== false && item.is_active !== 0 ? 'Ocultar en e-commerce' : 'Activar en e-commerce'"
+                    @click="toggleActiveProduct(item)"
+                  />
+                  <VListItem
+                    v-if="canMerge && brandingStore.settings.enable_merge"
+                    prepend-icon="tabler-git-merge"
+                    title="Fusionar producto"
+                    @click="openMergeModal(item)"
+                  />
+                  <VListItem
+                    v-if="props.onlyDeleted && canDelete"
+                    prepend-icon="tabler-rotate-clockwise"
+                    title="Restaurar"
+                    @click="emit('restore-product', item.id)"
+                  />
+                  <template v-if="canDelete">
+                    <VDivider class="my-1" />
+                    <VListItem
+                      class="text-error"
+                      @click="emit('delete-product', item.id)"
+                    >
+                      <template #prepend>
+                        <VIcon icon="tabler-trash" size="18" color="error" />
+                      </template>
+                      <VListItemTitle>Eliminar</VListItemTitle>
+                    </VListItem>
+                  </template>
+                </VList>
+              </VMenu>
             </template>
 
             <template v-else-if="mode === 'master'">
-              <IconBtn @click="emit('view-stats', item)" color="primary" size="small">
-                <VIcon icon="tabler-eye" size="18" />
-                <VTooltip activator="parent">Ver Estadísticas Globales (Todas las Farmacias)</VTooltip>
-              </IconBtn>
-              <IconBtn v-if="canEdit || canEditPrice" @click="emit('edit-product', item)" color="warning" size="small">
-                <VIcon icon="tabler-edit" size="18" />
-                <VTooltip activator="parent">Editar Ficha Maestra</VTooltip>
-              </IconBtn>
-              <IconBtn
-                v-if="canMerge"
-                color="info"
+              <VBtn
+                icon
+                variant="text"
+                color="default"
                 size="small"
-                @click="openMergeModal(item)"
+                class="text-medium-emphasis"
+                @click="emit('view-stats', item)"
               >
-                <VIcon icon="tabler-git-merge" size="18" />
-                <VTooltip activator="parent">Fusionar Productos</VTooltip>
-              </IconBtn>
-              <IconBtn
-                v-if="canDelete"
-                color="error"
-                size="small"
-                @click="emit('delete-product', item.id)"
-              >
-                <VIcon icon="tabler-trash" size="18" />
-                <VTooltip activator="parent">Eliminar del Master</VTooltip>
-              </IconBtn>
+                <VIcon icon="tabler-chart-histogram" size="18" />
+                <VTooltip activator="parent" location="top">Ver analítica global</VTooltip>
+              </VBtn>
+
+              <VMenu location="bottom end" offset="4">
+                <template #activator="{ props: menuProps }">
+                  <VBtn
+                    v-bind="menuProps"
+                    icon
+                    variant="text"
+                    color="default"
+                    size="small"
+                    class="text-medium-emphasis"
+                  >
+                    <VIcon icon="tabler-dots-vertical" size="18" />
+                  </VBtn>
+                </template>
+                <VList density="compact" min-width="190">
+                  <VListItem
+                    v-if="canEdit || canEditPrice"
+                    prepend-icon="tabler-edit"
+                    title="Editar ficha maestra"
+                    @click="emit('edit-product', item)"
+                  />
+                  <VListItem
+                    v-if="canMerge"
+                    prepend-icon="tabler-git-merge"
+                    title="Fusionar productos"
+                    @click="openMergeModal(item)"
+                  />
+                  <template v-if="canDelete">
+                    <VDivider class="my-1" />
+                    <VListItem
+                      class="text-error"
+                      @click="emit('delete-product', item.id)"
+                    >
+                      <template #prepend>
+                        <VIcon icon="tabler-trash" size="18" color="error" />
+                      </template>
+                      <VListItemTitle>Eliminar del Master</VListItemTitle>
+                    </VListItem>
+                  </template>
+                </VList>
+              </VMenu>
             </template>
 
             <template v-else-if="mode === 'inventory'">
-              <IconBtn 
-                @click="emit('count-product', item)" 
+              <VBtn
+                icon
+                @click="emit('count-product', item)"
                 color="primary"
+                variant="tonal"
                 size="small"
               >
                 <VIcon icon="tabler-clipboard-check" size="18" />
                 <VTooltip activator="parent" location="top">Contar producto</VTooltip>
-              </IconBtn>
+              </VBtn>
             </template>
 
             <template v-else-if="mode === 'add-to-invoice'">
-              <IconBtn
+              <VBtn
+                icon
                 variant="tonal"
                 color="success"
                 size="small"
@@ -986,7 +1052,7 @@ defineExpose({
               >
                 <VIcon icon="tabler-plus" size="18" />
                 <VTooltip activator="parent" location="top">Añadir a la factura</VTooltip>
-              </IconBtn>
+              </VBtn>
             </template>
           </div>
         </template>
@@ -1054,17 +1120,18 @@ defineExpose({
       v-model="previewPhoto.show"
       max-width="500"
     >
-      <v-card>
-        <v-card-title class="d-flex align-center justify-space-between text-subtitle-1">
+      <v-card class="bg-surface rounded-lg overflow-hidden">
+        <v-card-title class="d-flex align-center justify-space-between px-4 py-3 border-b text-subtitle-2 font-weight-semibold">
           <span class="text-truncate">{{ previewPhoto.name }}</span>
           <v-btn
             icon="tabler-x"
             variant="text"
             size="small"
+            class="text-medium-emphasis"
             @click="previewPhoto.show = false"
           />
         </v-card-title>
-        <v-card-text class="bg-white pa-4 d-flex justify-center">
+        <v-card-text class="bg-background pa-4 d-flex justify-center">
           <v-img
             :src="previewPhoto.url"
             :alt="previewPhoto.name"
@@ -1105,6 +1172,25 @@ defineExpose({
 
 .text-xs {
   font-size: 0.75rem !important;
+}
+
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.barcode-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.product-meta-line {
+  line-height: 1.3;
+}
+
+.id-link:hover {
+  color: rgb(var(--v-theme-primary)) !important;
 }
 
 .gap-1 { gap: 4px !important; }

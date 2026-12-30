@@ -427,8 +427,9 @@ onBeforeUnmount(() => {
     :sort-options="sortOptions"
     :show-export="showExport"
     :show-add="canAdd"
+    :quiet-toolbar="true"
     :add-button-text="props.addButtonText || labels.addProduct"
-    :search-placeholder="isPharmacy ? 'ID, Producto, C. Activo, Barcode...' : `ID, ${labels.productSingular}...`"
+    :search-placeholder="isPharmacy ? 'ID, producto, p. activo, código...' : `ID, ${labels.productSingular.toLowerCase()}...`"
     class="py-1"
     @update:search="emit('update:searchQuery', $event)"
     @clear="emit('clear')"
@@ -441,7 +442,7 @@ onBeforeUnmount(() => {
         <AppTextField
           ref="searchInputRef"
           :model-value="props.searchQuery"
-          :placeholder="isPharmacy ? 'ID, Producto, C. Activo, Barcode...' : `ID, ${labels.productSingular}...`"
+          :placeholder="isPharmacy ? 'ID, producto, p. activo, código...' : `ID, ${labels.productSingular.toLowerCase()}...`"
           prepend-inner-icon="tabler-search"
           clearable
           density="compact"
@@ -454,9 +455,8 @@ onBeforeUnmount(() => {
           <template #append-inner>
             <VChip
               size="x-small"
-              variant="tonal"
-              color="secondary"
-              class="d-none d-md-inline-flex font-weight-bold px-1.5"
+              variant="outlined"
+              class="d-none d-md-inline-flex font-weight-medium text-medium-emphasis px-1.5"
               title="Presiona / o F2 para buscar"
             >
               /
@@ -478,99 +478,105 @@ onBeforeUnmount(() => {
     </template>
 
     <template #prepend-actions>
-      <!-- Botones redondos del Catálogo Maestro (Estado de Normalización y Homologación) -->
+      <!-- Controles discretos del Catálogo Maestro -->
       <VBtn
         v-if="props.mode === 'master'"
-        icon
-        variant="tonal"
-        color="primary"
-        size="38"
-        rounded="circle"
+        variant="outlined"
+        color="default"
+        size="small"
+        height="36"
+        class="quiet-action-btn"
+        prepend-icon="tabler-adjustments-check"
         @click="emit('open-normalization')"
       >
-        <VIcon icon="tabler-adjustments-check" />
-        <VTooltip activator="parent" location="top">Estado de Normalización</VTooltip>
+        Normalización
       </VBtn>
 
       <VBtn
         v-if="props.mode === 'master'"
-        icon
-        variant="tonal"
-        color="primary"
-        size="38"
-        rounded="circle"
+        variant="outlined"
+        color="default"
+        size="small"
+        height="36"
+        class="quiet-action-btn"
+        prepend-icon="tabler-refresh"
         :loading="props.isHomologating"
         :disabled="props.isHomologating"
         @click="emit('consolidate-homologate')"
       >
-        <VIcon icon="tabler-refresh" />
+        Homologar
         <VTooltip activator="parent" location="top">{{ props.homologationTooltip }}</VTooltip>
       </VBtn>
 
-      <!-- Toggle Densidad Tabla -->
-      <VBtn
-        v-if="props.mode === 'products'"
-        icon
-        variant="tonal"
-        color="grey-700"
-        size="38"
-        rounded="circle"
-        class="d-none d-md-inline-flex"
-        @click="toggleDensity"
-      >
-        <VIcon :icon="props.tableDensity === 'compact' ? 'tabler-layout-rows' : 'tabler-spacing-vertical'" />
-        <VTooltip activator="parent" location="top">
-          Densidad: {{ props.tableDensity === 'compact' ? 'Compacta' : 'Cómoda' }}
-        </VTooltip>
-      </VBtn>
+      <!-- Menú unificado de herramientas y acciones masivas -->
+      <VMenu v-if="props.mode === 'products' || canDelete">
+        <template #activator="{ props: menuProps }">
+          <VBtn
+            v-bind="menuProps"
+            variant="outlined"
+            color="default"
+            size="small"
+            height="36"
+            class="quiet-action-btn"
+            prepend-icon="tabler-dots-vertical"
+          >
+            Acciones
+          </VBtn>
+        </template>
+        <VList density="compact" min-width="240">
+          <VListItem
+            v-if="props.mode === 'products'"
+            class="d-none d-md-flex"
+            @click="toggleDensity"
+          >
+            <template #prepend>
+              <VIcon :icon="props.tableDensity === 'compact' ? 'tabler-layout-rows' : 'tabler-spacing-vertical'" size="18" />
+            </template>
+            <VListItemTitle>
+              Densidad: {{ props.tableDensity === 'compact' ? 'Compacta' : 'Cómoda' }}
+            </VListItemTitle>
+          </VListItem>
 
-      <!-- Botón Sincronizar Catálogo Master (Solo Demo) -->
-      <VBtn
-        v-if="props.isDemoTenant && props.mode !== 'master'"
-        icon
-        variant="tonal"
-        color="primary"
-        size="38"
-        rounded="circle"
-        :loading="props.isSyncingDemo"
-        :disabled="props.isSyncingDemo"
-        @click="emit('sync-demo-master')"
-      >
-        <VIcon icon="tabler-database-import" />
-        <VTooltip activator="parent" location="top">Actualizar Productos desde Master (Demo)</VTooltip>
-      </VBtn>
+          <VListItem
+            v-if="props.isDemoTenant && props.mode !== 'master'"
+            :disabled="props.isSyncingDemo"
+            @click="emit('sync-demo-master')"
+          >
+            <template #prepend>
+              <VIcon icon="tabler-database-import" size="18" />
+            </template>
+            <VListItemTitle>Actualizar desde Master (Demo)</VListItemTitle>
+          </VListItem>
 
-      <VBtn
-        v-if="props.mode !== 'master' && canEdit && brandingStore.settings.enable_bulk_toggle_active !== false"
-        icon
-        variant="tonal"
-        color="warning"
-        size="38"
-        rounded="circle"
-        @click="emit('bulk-toggle-active')"
-      >
-        <VIcon icon="tabler-power" />
-        <VTooltip activator="parent" location="top">Inhabilitar / Habilitar Seleccionados</VTooltip>
-      </VBtn>
+          <VListItem
+            v-if="props.mode !== 'master' && canEdit && brandingStore.settings.enable_bulk_toggle_active !== false"
+            @click="emit('bulk-toggle-active')"
+          >
+            <template #prepend>
+              <VIcon icon="tabler-power" size="18" />
+            </template>
+            <VListItemTitle>Habilitar / inhabilitar seleccionados</VListItemTitle>
+          </VListItem>
 
-      <!-- Botón Eliminar Seleccionados (Soft Delete) -->
-      <VBtn
-        v-if="canDelete"
-        icon
-        variant="tonal"
-        color="error"
-        size="38"
-        rounded="circle"
-        @click="emit('bulk-delete')"
-      >
-        <VIcon icon="tabler-trash" />
-        <VTooltip activator="parent" location="top">Eliminar Seleccionados</VTooltip>
-      </VBtn>
+          <template v-if="canDelete">
+            <VDivider class="my-1" />
+            <VListItem
+              class="text-error"
+              @click="emit('bulk-delete')"
+            >
+              <template #prepend>
+                <VIcon icon="tabler-trash" size="18" color="error" />
+              </template>
+              <VListItemTitle>Eliminar seleccionados</VListItemTitle>
+            </VListItem>
+          </template>
+        </VList>
+      </VMenu>
     </template>
 
     <template #advanced-filters>
       <VCol cols="12" class="pb-1">
-        <span class="text-caption font-weight-black text-primary uppercase">1. Clasificación</span>
+        <span class="text-caption font-weight-semibold text-medium-emphasis">1. Clasificación</span>
       </VCol>
 
       <!-- Laboratorio / Marca -->
@@ -661,7 +667,7 @@ onBeforeUnmount(() => {
       </VCol>
 
       <VCol cols="12" class="pt-2 pb-1">
-        <span class="text-caption font-weight-black text-primary uppercase">2. Reglas y Estado</span>
+        <span class="text-caption font-weight-semibold text-medium-emphasis">2. Reglas y estado</span>
       </VCol>
 
       <!-- Tipo de Producto Unificado -->
@@ -726,8 +732,8 @@ onBeforeUnmount(() => {
       <VCol v-if="props.mode === 'products' && isPharmacy" cols="12" sm="6" md="2" class="d-flex align-center">
         <VCheckbox
           :model-value="props.isChronic"
-          label="Solo Crónicos"
-          color="purple"
+          label="Solo crónicos"
+          color="primary"
           density="compact"
           hide-details
           @update:model-value="emit('update:isChronic', Boolean($event))"
@@ -736,7 +742,7 @@ onBeforeUnmount(() => {
 
       <template v-if="brandingStore.settings?.enable_expirations !== false && brandingStore.settings?.enable_lots !== false">
         <VCol cols="12" class="pt-2 pb-1">
-          <span class="text-caption font-weight-black text-primary uppercase">3. Fechas de Vencimiento</span>
+          <span class="text-caption font-weight-semibold text-medium-emphasis">3. Fechas de vencimiento</span>
         </VCol>
 
         <!-- Fecha Inicial -->
@@ -774,21 +780,23 @@ onBeforeUnmount(() => {
   <div v-if="props.mode === 'products' && showStockFilter" class="d-flex flex-wrap align-center gap-2 mb-3">
     <VChip
       size="small"
-      :variant="props.lowReorder ? 'flat' : 'tonal'"
-      :color="props.lowReorder ? 'info' : 'secondary'"
-      class="font-weight-bold cursor-pointer"
+      :variant="props.lowReorder ? 'tonal' : 'outlined'"
+      :color="props.lowReorder ? 'warning' : undefined"
+      class="font-weight-medium cursor-pointer"
+      :class="{ 'text-medium-emphasis': !props.lowReorder }"
       @click="emit('update:lowReorder', !props.lowReorder)"
     >
       <VIcon icon="tabler-alert-circle" size="15" class="me-1" />
-      Bajo Reorden
+      Bajo reorden
     </VChip>
 
     <VChip
       v-if="isPharmacy"
       size="small"
-      :variant="props.isPsychotropic ? 'flat' : 'tonal'"
-      :color="props.isPsychotropic ? 'warning' : 'secondary'"
-      class="font-weight-bold cursor-pointer"
+      :variant="props.isPsychotropic ? 'tonal' : 'outlined'"
+      :color="props.isPsychotropic ? 'warning' : undefined"
+      class="font-weight-medium cursor-pointer"
+      :class="{ 'text-medium-emphasis': !props.isPsychotropic }"
       @click="emit('update:isPsychotropic', !props.isPsychotropic)"
     >
       <VIcon icon="tabler-pill" size="15" class="me-1" />
@@ -798,21 +806,23 @@ onBeforeUnmount(() => {
     <VChip
       v-if="isPharmacy || isRestaurant || isMiniMarket"
       size="small"
-      :variant="props.requiresColdChain ? 'flat' : 'tonal'"
-      :color="props.requiresColdChain ? 'info' : 'secondary'"
-      class="font-weight-bold cursor-pointer"
+      :variant="props.requiresColdChain ? 'tonal' : 'outlined'"
+      :color="props.requiresColdChain ? 'primary' : undefined"
+      class="font-weight-medium cursor-pointer"
+      :class="{ 'text-medium-emphasis': !props.requiresColdChain }"
       @click="emit('update:requiresColdChain', !props.requiresColdChain)"
     >
       <VIcon icon="tabler-snowflake" size="15" class="me-1" />
-      {{ isPharmacy ? 'Cadena de Frío' : 'Refrigerado' }}
+      {{ isPharmacy ? 'Cadena de frío' : 'Refrigerado' }}
     </VChip>
 
     <VChip
       v-if="(isPharmacy || isMiniMarket) && brandingStore.settings.enable_expirations !== false && brandingStore.settings.enable_lots !== false"
       size="small"
-      :variant="isExpiringSoonActive ? 'flat' : 'tonal'"
-      :color="isExpiringSoonActive ? 'warning' : 'secondary'"
-      class="font-weight-bold cursor-pointer"
+      :variant="isExpiringSoonActive ? 'tonal' : 'outlined'"
+      :color="isExpiringSoonActive ? 'warning' : undefined"
+      class="font-weight-medium cursor-pointer"
+      :class="{ 'text-medium-emphasis': !isExpiringSoonActive }"
       @click="toggleExpiringSoon"
     >
       <VIcon icon="tabler-calendar-time" size="15" class="me-1" />
@@ -821,20 +831,22 @@ onBeforeUnmount(() => {
 
     <VChip
       size="small"
-      :variant="props.stockStatusFilter === false ? 'flat' : 'tonal'"
-      :color="props.stockStatusFilter === false ? 'error' : 'secondary'"
-      class="font-weight-bold cursor-pointer"
+      :variant="props.stockStatusFilter === false ? 'tonal' : 'outlined'"
+      :color="props.stockStatusFilter === false ? 'error' : undefined"
+      class="font-weight-medium cursor-pointer"
+      :class="{ 'text-medium-emphasis': props.stockStatusFilter !== false }"
       @click="emit('update:stockStatusFilter', props.stockStatusFilter === false ? null : false)"
     >
       <VIcon icon="tabler-package-off" size="15" class="me-1" />
-      Sin Stock
+      Sin stock
     </VChip>
 
     <VChip
       size="small"
-      :variant="Number(props.noSalesDays) === 90 ? 'flat' : 'tonal'"
-      :color="Number(props.noSalesDays) === 90 ? 'warning' : 'secondary'"
-      class="font-weight-bold cursor-pointer"
+      :variant="Number(props.noSalesDays) === 90 ? 'tonal' : 'outlined'"
+      :color="Number(props.noSalesDays) === 90 ? 'warning' : undefined"
+      class="font-weight-medium cursor-pointer"
+      :class="{ 'text-medium-emphasis': Number(props.noSalesDays) !== 90 }"
       @click="emit('update:noSalesDays', Number(props.noSalesDays) === 90 ? null : 90)"
     >
       <VIcon icon="tabler-clock-pause" size="15" class="me-1" />
@@ -843,3 +855,11 @@ onBeforeUnmount(() => {
   </div>
   </div>
 </template>
+
+<style scoped>
+.quiet-action-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+  font-weight: 500;
+}
+</style>
