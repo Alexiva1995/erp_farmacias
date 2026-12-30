@@ -64,33 +64,76 @@ const headers = computed(() => {
       title: "ID",
       key: "product_id",
       sortable: false,
-      width: "68px",
-      cellClass: "tabular-cell text-medium-emphasis",
+      width: "1%",
+      cellProps: { class: "col-compact tabular-cell text-medium-emphasis" },
+      headerProps: { class: "col-compact" },
     },
     {
       title: "Producto",
       key: "product.name",
       sortable: true,
-      width: "35%",
+      cellProps: { class: "col-product" },
+      headerProps: { class: "col-product" },
     },
     {
       title: "Lote",
       key: "lot_number",
       sortable: true,
+      width: "1%",
+      cellProps: { class: "col-compact" },
+      headerProps: { class: "col-compact" },
     },
   ];
 
   if (shouldShowLocation.value) {
-    baseHeaders.push({ title: "Ubicación", key: "location", sortable: true });
+    baseHeaders.push({
+      title: "Ubicación",
+      key: "location",
+      sortable: true,
+      width: "1%",
+      cellProps: { class: "col-compact" },
+      headerProps: { class: "col-compact" },
+    });
   }
 
   if (showExpirations.value) {
-    baseHeaders.push({ title: "Exp. (FEFO)", key: "expiration_date", sortable: true, align: "end" });
+    baseHeaders.push({
+      title: "Exp. (FEFO)",
+      key: "expiration_date",
+      sortable: true,
+      align: "end",
+      width: "1%",
+      cellProps: { class: "col-compact" },
+      headerProps: { class: "col-compact" },
+    });
   }
 
-  baseHeaders.push({ title: "Estado", key: "status", sortable: true });
-  baseHeaders.push({ title: "Stock", key: "quantity", sortable: true, align: "end" });
-  baseHeaders.push({ title: "Acciones", key: "actions", sortable: false, align: "end", width: "92px" });
+  baseHeaders.push({
+    title: "Estado",
+    key: "status",
+    sortable: true,
+    width: "1%",
+    cellProps: { class: "col-compact" },
+    headerProps: { class: "col-compact" },
+  });
+  baseHeaders.push({
+    title: "Stock",
+    key: "quantity",
+    sortable: true,
+    align: "end",
+    width: "1%",
+    cellProps: { class: "col-compact" },
+    headerProps: { class: "col-compact" },
+  });
+  baseHeaders.push({
+    title: "Acciones",
+    key: "actions",
+    sortable: false,
+    align: "end",
+    width: "1%",
+    cellProps: { class: "col-compact col-actions-sticky" },
+    headerProps: { class: "col-compact col-actions-sticky" },
+  });
 
   return baseHeaders;
 });
@@ -192,7 +235,7 @@ const isColdChainProduct = (item) =>
 <template>
   <VCard class="rounded-lg border shadow-sm overflow-hidden bg-surface">
     <!-- Tabla Escritorio -->
-    <div class="d-none d-sm-block">
+    <div class="d-none d-sm-block lots-table-wrapper">
       <VDataTableServer
         :items-per-page="props.itemsPerPage"
         :page="props.page"
@@ -804,6 +847,52 @@ const isColdChainProduct = (item) =>
   font-size: 0.75rem !important;
   font-weight: 700 !important;
   text-transform: uppercase;
+}
+
+.lots-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+}
+
+:deep(.lots-table-desktop .v-table__wrapper) {
+  overflow-x: auto;
+}
+
+:deep(.lots-table-desktop table) {
+  width: 100% !important;
+  table-layout: auto;
+}
+
+:deep(.lots-table-desktop th),
+:deep(.lots-table-desktop td) {
+  padding-inline: 10px !important;
+}
+
+:deep(.lots-table-desktop th.col-compact),
+:deep(.lots-table-desktop td.col-compact) {
+  width: 1%;
+  white-space: nowrap !important;
+}
+
+:deep(.lots-table-desktop th.col-product),
+:deep(.lots-table-desktop td.col-product) {
+  min-width: 220px;
+  max-width: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+:deep(.lots-table-desktop th.col-actions-sticky),
+:deep(.lots-table-desktop td.col-actions-sticky) {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background-color: rgb(var(--v-theme-surface)) !important;
+  padding-inline: 8px 12px !important;
+}
+
+:deep(.lots-table-desktop th.col-actions-sticky) {
+  z-index: 3;
 }
 
 /* Respetar densidad seleccionada sobre los estilos globales de tablas */
