@@ -545,7 +545,8 @@ Reglas estrictas:
 1. NO inventes dosis que no estén en el nombre o presentación.
 2. NO incluyas marcas comerciales ni nombres de laboratorio dentro de active_ingredient ni de suggested_group_name.
 3. Si el producto es una inyección/inyectable (AMP, AMPOLLA, SOL. INY., INYECTABLE, I.M., I.V., VIAL), la forma y el suggested_group_name DEBEN incluir obligatoriamente "AMP".
-4. Responde únicamente con el arreglo JSON según el esquema indicado.
+4. Si el producto NO es inyectable (cápsula, tableta, comprimido, jarabe, crema, etc.), NUNCA sugieras un grupo que contenga "AMP", "AMPOLLA", "INY", "INJ" ni "VIAL".
+5. Responde únicamente con el arreglo JSON según el esquema indicado.
 
 Productos a analizar:
 {$json}

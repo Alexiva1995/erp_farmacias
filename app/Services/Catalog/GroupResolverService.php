@@ -232,7 +232,8 @@ class GroupResolverService
         }
 
         // 3. Coincidencia por productos hermanos en Master con el mismo principio activo y group_id asignado
-        // Si el producto es inyectable, exigir que el grupo hermano contenga marcador AMP/INY/INJ/AMPOLLA
+        // Se filtra por palabra completa en PHP para exigir coincidencia de inyectable (AMP/INY/INJ/VIAL)
+        // sin descartar falsos positivos como SHAMPOO.
         if (
             mb_strlen($baseKey, 'UTF-8') >= 4
             && Schema::connection($connection)->hasTable('products')
@@ -246,34 +247,24 @@ class GroupResolverService
                 ->whereRaw('UPPER(TRIM(p.active_ingredient)) = ?', [$baseKey])
                 ->selectRaw('p.group_id, g.name as group_name, COUNT(*) as total')
                 ->groupBy('p.group_id', 'g.name')
-                ->orderByDesc('total');
-
-            if ($targetIsInjectable) {
-                $siblingQuery->where(function ($q): void {
-                    $q->whereRaw("UPPER(g.name) LIKE '%AMP%'")
-                        ->orWhereRaw("UPPER(g.name) LIKE '%INY%'")
-                        ->orWhereRaw("UPPER(g.name) LIKE '%INJ%'")
-                        ->orWhereRaw("UPPER(g.name) LIKE '%VIAL%'");
-                });
-            } else {
-                $siblingQuery->whereRaw("UPPER(g.name) NOT LIKE '%AMP%'")
-                    ->whereRaw("UPPER(g.name) NOT LIKE '%INY%'")
-                    ->whereRaw("UPPER(g.name) NOT LIKE '%INJ%'")
-                    ->whereRaw("UPPER(g.name) NOT LIKE '%VIAL%'");
-            }
+                ->orderByDesc('total')
+                ->limit(20);
 
             if ($excludeProductId !== null && $excludeProductId > 0) {
                 $siblingQuery->where('p.id', '!=', $excludeProductId);
             }
 
-            $sibling = $siblingQuery->first();
-            if ($sibling) {
-                return [
-                    'group_id' => (int) $sibling->group_id,
-                    'group_name' => (string) $sibling->group_name,
-                    'suggested_name' => $suggestedName ?? (string) $sibling->group_name,
-                    'match_type' => 'sibling_product',
-                ];
+            $siblingCandidates = $siblingQuery->get();
+            foreach ($siblingCandidates as $candidate) {
+                $candidateName = (string) $candidate->group_name;
+                if ($targetIsInjectable === $this->groupHasInjectableMarker($candidateName)) {
+                    return [
+                        'group_id' => (int) $candidate->group_id,
+                        'group_name' => $candidateName,
+                        'suggested_name' => $suggestedName ?? $candidateName,
+                        'match_type' => 'sibling_product',
+                    ];
+                }
             }
         }
 
