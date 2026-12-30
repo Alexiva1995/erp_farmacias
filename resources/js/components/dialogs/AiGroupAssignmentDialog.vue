@@ -322,34 +322,20 @@ const toggleCreateMode = (productId) => {
                   />
                 </td>
 
-                <!-- Producto: 2 líneas compactas en línea -->
-                <td class="py-2 px-2 col-product">
-                  <div class="d-flex flex-column min-width-0">
-                    <div class="d-flex align-center gap-1.5 min-width-0">
-                      <span class="id-mono text-medium-emphasis flex-shrink-0">#{{ item.product_id }}</span>
-                      <span class="product-row-title text-high-emphasis text-truncate">
+                <!-- Producto: 1 sola línea limpia (nombre completo en tooltip) -->
+                <td class="py-1.5 px-2 col-product">
+                  <div class="d-flex align-center min-width-0">
+                    <span class="product-row-title text-high-emphasis text-truncate">
+                      {{ item.product_name }}
+                      <VTooltip activator="parent" location="top start" max-width="460">
                         {{ item.product_name }}
-                        <VTooltip activator="parent" location="top start" max-width="420">
-                          {{ item.product_name }}
-                        </VTooltip>
-                      </span>
-                    </div>
-                    <div class="d-flex align-center flex-nowrap gap-1.5 mt-0-5 min-width-0">
-                      <span class="lab-badge text-truncate" style="max-inline-size: 130px;">
-                        {{ item.laboratory_name || "S/L" }}
-                      </span>
-                      <span
-                        v-if="item.change_request_id"
-                        class="request-chip id-mono text-medium-emphasis flex-shrink-0"
-                      >
-                        Solicitud #{{ item.change_request_id }}
-                      </span>
-                    </div>
+                      </VTooltip>
+                    </span>
                   </div>
                 </td>
 
                 <!-- Principio activo -->
-                <td class="py-2 px-2 col-ingredient">
+                <td class="py-1.5 px-2 col-ingredient">
                   <VTextField
                     v-if="draftRows[item.product_id]"
                     v-model="draftRows[item.product_id].active_ingredient"
@@ -361,59 +347,53 @@ const toggleCreateMode = (productId) => {
                   />
                 </td>
 
-                <!-- Grupo a asignar -->
-                <td class="py-2 px-2 col-group">
-                  <div v-if="draftRows[item.product_id]" class="d-flex flex-column">
-                    <div class="d-flex align-center gap-1.5">
-                      <div class="flex-grow-1 min-width-0">
-                        <VTextField
-                          v-if="draftRows[item.product_id].creating_group"
-                          v-model="draftRows[item.product_id].new_group_name"
-                          density="compact"
-                          variant="outlined"
-                          hide-details
-                          placeholder="Nombre del nuevo grupo"
-                          :disabled="props.submitting"
-                        />
-                        <VAutocomplete
-                          v-else
-                          v-model="draftRows[item.product_id].group_id"
-                          :items="props.groups"
-                          item-title="name"
-                          item-value="id"
-                          density="compact"
-                          variant="outlined"
-                          hide-details
-                          clearable
-                          placeholder="Seleccionar grupo existente..."
-                          no-data-text="No se encontraron grupos coincidentes"
-                          :disabled="props.submitting"
-                        />
-                      </div>
-                      <VBtn
-                        icon
+                <!-- Grupo a asignar: 1 sola línea limpia -->
+                <td class="py-1.5 px-2 col-group">
+                  <div v-if="draftRows[item.product_id]" class="d-flex align-center gap-1.5">
+                    <div class="flex-grow-1 min-width-0">
+                      <VTextField
+                        v-if="draftRows[item.product_id].creating_group"
+                        v-model="draftRows[item.product_id].new_group_name"
+                        density="compact"
                         variant="outlined"
-                        color="default"
-                        size="small"
-                        class="text-medium-emphasis toggle-create-btn flex-shrink-0"
+                        hide-details
+                        placeholder="Nombre del nuevo grupo"
                         :disabled="props.submitting"
-                        @click="toggleCreateMode(item.product_id)"
-                      >
-                        <VIcon :icon="draftRows[item.product_id].creating_group ? 'tabler-list' : 'tabler-plus'" size="16" />
-                        <VTooltip activator="parent">
-                          {{ draftRows[item.product_id].creating_group ? "Elegir grupo existente" : "Crear nuevo grupo" }}
-                        </VTooltip>
-                      </VBtn>
+                      />
+                      <VAutocomplete
+                        v-else
+                        v-model="draftRows[item.product_id].group_id"
+                        :items="props.groups"
+                        item-title="name"
+                        item-value="id"
+                        density="compact"
+                        variant="outlined"
+                        hide-details
+                        clearable
+                        placeholder="Seleccionar grupo existente..."
+                        no-data-text="No se encontraron grupos coincidentes"
+                        :disabled="props.submitting"
+                      />
                     </div>
-                    <div class="match-note text-medium-emphasis mt-0-5 text-truncate">
-                      {{ getMatchLabel(item.match_type) }}
-                      <span v-if="draftRows[item.product_id].creating_group"> · Se creará al aprobar</span>
-                    </div>
+                    <VBtn
+                      icon
+                      variant="outlined"
+                      color="default"
+                      size="small"
+                      class="text-medium-emphasis toggle-create-btn flex-shrink-0"
+                      :disabled="props.submitting"
+                      @click="toggleCreateMode(item.product_id)"
+                    >
+                      <VIcon :icon="draftRows[item.product_id].creating_group ? 'tabler-list' : 'tabler-plus'" size="16" />
+                      <VTooltip activator="parent">
+                        {{ draftRows[item.product_id].creating_group ? "Elegir grupo existente" : "Crear nuevo grupo" }}
+                      </VTooltip>
+                    </VBtn>
                   </div>
                 </td>
 
                 <!-- Confianza -->
-                <td class="py-2 px-2 col-confidence">
+                <td class="py-1.5 px-2 col-confidence">
                   <VChip
                     :color="getConfidenceMeta(item.confidence).color"
                     :variant="getConfidenceMeta(item.confidence).variant"
@@ -426,7 +406,7 @@ const toggleCreateMode = (productId) => {
                 </td>
 
                 <!-- Acción -->
-                <td class="py-2 px-2 col-action text-end">
+                <td class="py-1.5 px-2 col-action text-end">
                   <VBtn
                     size="small"
                     color="success"
@@ -641,7 +621,7 @@ const toggleCreateMode = (productId) => {
 }
 
 :deep(.ai-proposals-table .col-product) {
-  inline-size: 27%;
+  inline-size: 30%;
 }
 
 :deep(.ai-proposals-table .col-ingredient) {
