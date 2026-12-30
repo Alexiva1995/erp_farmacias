@@ -509,9 +509,9 @@ const getMergedLots = (lots) => {
           </div>
         </template>
 
-        <!-- Acciones con ícono neutro + menú contextual -->
+        <!-- Acciones con ícono neutro -->
         <template #item.actions="{ item }">
-          <div v-if="canEdit" class="d-flex justify-end align-center gap-1">
+          <div v-if="canEdit" class="d-flex justify-end align-center">
             <IconBtn
               size="small"
               class="text-medium-emphasis"
@@ -522,21 +522,6 @@ const getMergedLots = (lots) => {
                 {{ Number(item.stock_calculado || 0) === 0 ? "Crear lote" : "Ajustar lotes" }}
               </VTooltip>
             </IconBtn>
-            <VMenu location="bottom end">
-              <template #activator="{ props: menuProps }">
-                <IconBtn v-bind="menuProps" size="small" class="text-medium-emphasis" @click.stop>
-                  <VIcon icon="tabler-dots-vertical" size="17" />
-                </IconBtn>
-              </template>
-              <VList density="compact" min-width="170">
-                <VListItem
-                  prepend-icon="tabler-route"
-                  title="Ver trazabilidad"
-                  :href="'/inventory/traceability?q=' + item.id"
-                  target="_blank"
-                />
-              </VList>
-            </VMenu>
           </div>
         </template>
       </VDataTableServer>

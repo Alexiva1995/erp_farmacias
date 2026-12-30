@@ -75,7 +75,7 @@ Densidad (`compact` / `comfortable`) guardada en `localStorage` (`product_lots_t
 - **Nuevo lote** (`canCreate || canEdit`): botón primario sólido que carga proveedores (`GET /product-lots/available-suppliers`) y abre el side-drawer `ProductLotDialog.vue`.
 
 ### Acciones por fila
-- **En Vista Agrupada (`Por producto`):** `Ajustar lotes` / `Crear lote` (`tabler-adjustments-horizontal`, `canEdit`) + menú contextual `⋮` con acceso a trazabilidad.
+- **En Vista Agrupada (`Por producto`):** `Ajustar lotes` / `Crear lote` (`tabler-adjustments-horizontal`, `canEdit`). La trazabilidad se abre haciendo clic directo en el `ID`.
   - Si `stock_calculado <= 0` y `blocked_stock <= 0`, abre `ProductLotDialog.vue` con el producto preseleccionado.
   - En caso contrario, abre `LotDistributionModal.vue`.
 - **En Vista FEFO (`Por lote`):**
