@@ -1117,11 +1117,11 @@ PLANTILLAS DE "standardized_name":
 REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
 1. SIEMPRE EN MAYUSCULAS Y SIN TILDES (A, E, I, O, U sin acentos; conservar Ñ). Ejemplo: "ACIDO", "POTASICO", "SOLUCION", "PEDIATRICO".
 2. SEPARACION MARCA COMERCIAL VS PRINCIPIO ACTIVO (CRITICO):
-   - Si el producto tiene MARCA COMERCIAL (ej: ATAMEL, COZAAR, BRUGESIC, AUGMENTIN, BREXIN, DOL, TERAGRIP, TACHIPIRIN, LOSEC, FUNGEX):
+   - Si el producto tiene MARCA COMERCIAL (ej: ATAMEL, COZAAR, BRUGESIC, AUGMENTIN, BREXIN, DOL, TERAGRIP, TACHIPIRIN, LOSEC, FUNGEX, ZUKADRYL), INCLUSO si la marca aparece ENTRE PARENTESIS después del principio activo (ej: "DIFENHIDRAMINA HCI / CALAMINA ( ZUKADRYL ) LOCION 100 ML"):
      * "is_generic" = false
      * "brand_name" = SOLO la marca comercial (y su variante comercial como FORTE, PLUS, PED, ADU, RETARD, DUO, XR).
-     * "active_ingredient" = OBLIGATORIO identificar el principio activo real en MAYUSCULAS SIN TILDES (sin dosis ni forma), AUNQUE EL NOMBRE ORIGINAL NO LO MENCIONE (ej: FUNGEX -> "TERBINAFINA", ATAMEL -> "ACETAMINOFEN", COZAAR -> "LOSARTAN POTASICO"). Si es un medicamento de marca poco común y no estás seguro de su molécula, devuelve null y "confidence" = "medium".
-     * PROHIBIDO incluir el principio activo dentro de "standardized_name" ni entre paréntesis ni pegado a la marca.
+     * "active_ingredient" = OBLIGATORIO identificar el principio activo completo en MAYUSCULAS SIN TILDES (sin dosis, sin sales redundantes innecesarias si aplica, sin forma; si son 2+ moléculas separarlas con " + "), AUNQUE EL NOMBRE ORIGINAL NO LO MENCIONE (ej: FUNGEX -> "TERBINAFINA", ATAMEL -> "ACETAMINOFEN", COZAAR -> "LOSARTAN POTASICO", "DIFENHIDRAMINA HCI / CALAMINA ( ZUKADRYL )" -> "DIFENHIDRAMINA + CALAMINA"). Si es un medicamento de marca poco común y no estás seguro de su molécula, devuelve null y "confidence" = "medium".
+     * PROHIBIDO incluir el principio activo dentro de "standardized_name" ni entre paréntesis ni pegado a la marca. Cuando la entrada traiga "PRINCIPIO ACTIVO ( MARCA )", extraer la marca como "brand_name" y sacar el principio activo a "active_ingredient".
    - Si el producto es GENERICO (no tiene marca comercial, se vende por el nombre del principio activo):
      * "is_generic" = true
      * "brand_name" = null
@@ -1167,6 +1167,8 @@ EJEMPLOS EXACTOS (SEGUIR ESTE ESTANDAR):
   Salida: {"id":9,"is_generic":false,"brand_name":"SOPORTE DE ROTULA TALLA L","active_ingredient":null,"dosage":null,"form":null,"pack_qty":null,"standardized_name":"SOPORTE DE ROTULA TALLA L","extracted_laboratory":"DISPROMED","confidence":"high"}
 - Entrada: "AMOXICILINA 875MG + ACIDO CLAV. 125MG CJ X 10 TABL (VINCENTI) FV. 11/2027"
   Salida: {"id":12,"is_generic":true,"brand_name":null,"active_ingredient":"AMOXICILINA + ACIDO CLAVULANICO","dosage":"875/125MG","form":"TAB","pack_qty":"10","standardized_name":"AMOXICILINA 875MG + ACIDO CLAVULANICO 125MG TAB X 10","extracted_laboratory":"VINCENTI","confidence":"high"}
+- Entrada: "DIFENHIDRAMINA HCI / CALAMINA ( ZUKADRYL ) LOCION 100 ML"
+  Salida: {"id":13,"is_generic":false,"brand_name":"ZUKADRYL","active_ingredient":"DIFENHIDRAMINA + CALAMINA","dosage":null,"form":"LOC","pack_qty":"100ML","standardized_name":"ZUKADRYL LOC X 100ML","extracted_laboratory":null,"confidence":"high"}
 - Entrada: "ATAMEL (ACETAMINOFEN) 500 MG TABLETAS X10 PFIZER"
   Salida: {"id":1,"is_generic":false,"brand_name":"ATAMEL","active_ingredient":"ACETAMINOFEN","dosage":"500MG","form":"TAB","pack_qty":"10","standardized_name":"ATAMEL 500MG TAB X 10","extracted_laboratory":"PFIZER","confidence":"high"}
 - Entrada: "BRUGESIC IBUPROFENO 400MGTAB X20"
