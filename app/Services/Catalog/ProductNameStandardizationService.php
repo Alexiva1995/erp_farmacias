@@ -1126,6 +1126,7 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
      * "is_generic" = true
      * "brand_name" = null
      * "active_ingredient" = principio activo limpio en MAYUSCULAS SIN TILDES (separando combinaciones con " + ").
+     * La presencia de siglas de liberación prolongada o variante (LP, XR, SR, ER, CR, MR, RETARD, AP) NO significa que se deba borrar, omitir ni vaciar el nombre/principio activo del producto en "standardized_name" ni tratarlo como marca separada; conservar siempre el principio activo + la sigla en "standardized_name" (ej: "METFORMINA LAT500 LP 30TA" -> "is_generic": true, "brand_name": null, "active_ingredient": "METFORMINA", "standardized_name": "METFORMINA 500MG LP TAB X 30").
      * En "standardized_name", si es de 1 molécula: "[PRINCIPIO] [DOSIS] [FORMA] X [CANTIDAD]".
      * En "standardized_name", si es COMBINADO (2+ principios activos con dosis), usar SIEMPRE el formato emparejado con " + ": "[PRINCIPIO 1] [DOSIS 1] + [PRINCIPIO 2] [DOSIS 2] [FORMA] X [CANTIDAD]" (ej: "AMOXICILINA 875MG + ACIDO CLAVULANICO 125MG TAB X 10", NUNCA "AMOXICILINA / ACIDO CLAVULANICO 875/125MG TAB X 10").
    - Si es misceláneo, cosmético, higiene o insumo médico sin principio activo farmacológico:
@@ -1299,6 +1300,19 @@ PROMPT;
                 $final = preg_replace('/(\s+X\s+\d)/u', ' PED$1', $final, 1) ?? ($final . ' PED');
             } else {
                 $final = trim($final . ' PED');
+            }
+        }
+
+        // Restaurar LP (liberación prolongada) si el nombre original lo contenía como token independiente y la IA lo omitió
+        if (
+            $origUpper !== ''
+            && preg_match('/\bLP\b/u', $origUpper) === 1
+            && preg_match('/\bLP\b/u', $final) !== 1
+        ) {
+            if (preg_match('/\s+X\s+\d/u', $final) === 1) {
+                $final = preg_replace('/(\s+X\s+\d)/u', ' LP$1', $final, 1) ?? ($final . ' LP');
+            } else {
+                $final = trim($final . ' LP');
             }
         }
 

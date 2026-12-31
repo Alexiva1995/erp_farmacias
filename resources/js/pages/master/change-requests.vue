@@ -12,6 +12,7 @@ const items = ref([])
 const selectedIds = ref([])
 const laboratories = ref([])
 const groups = ref([])
+const origins = ref([])
 const tenants = ref([])
 const copiedId = ref(null)
 let copyTimer = null
@@ -196,13 +197,18 @@ const formatFieldValue = (item, key, value) => {
   }
   if (key === 'origin_id') {
     const label = item?.origin_labels?.[String(value)]
+      || origins.value.find(o => o.id === Number(value))?.name
     return label || `#${value}`
   }
   return value
 }
 
 const extraEditedKeys = computed(() =>
-  Object.keys(approveDrawer.editedChanges || {}).filter(key => !coreFields.includes(key))
+  Object.keys(approveDrawer.editedChanges || {}).filter(key => !coreFields.includes(key) && key !== 'origin_id')
+)
+
+const hasOriginFieldInDrawer = computed(() =>
+  Object.prototype.hasOwnProperty.call(approveDrawer.editedChanges || {}, 'origin_id')
 )
 
 const selectedProductTenant = computed(() =>
@@ -285,9 +291,10 @@ const clearSelection = () => {
 
 const fetchCatalogLookups = async () => {
   try {
-    const [labsRes, groupsRes, tenantsRes] = await Promise.all([
+    const [labsRes, groupsRes, originsRes, tenantsRes] = await Promise.all([
       axios.get('/master-catalog/laboratories/all'),
       axios.get('/master-catalog/change-requests/groups/all'),
+      axios.get('/master-catalog/change-requests/origins/all'),
       axios.get('/master-catalog/change-requests/tenants/all'),
     ])
     const rawLabs = labsRes?.data?.data ?? labsRes?.data ?? []
@@ -298,6 +305,11 @@ const fetchCatalogLookups = async () => {
     const rawGroups = groupsRes?.data?.data ?? groupsRes?.data ?? []
     groups.value = Array.isArray(rawGroups)
       ? rawGroups.map(g => ({ id: Number(g.id), name: String(g.name) }))
+      : []
+
+    const rawOrigins = originsRes?.data?.data ?? originsRes?.data ?? []
+    origins.value = Array.isArray(rawOrigins)
+      ? rawOrigins.map(o => ({ id: Number(o.id), name: String(o.name) }))
       : []
 
     const rawTenants = tenantsRes?.data?.data ?? tenantsRes?.data ?? []
@@ -387,6 +399,9 @@ const openApproveDrawer = item => {
     active_ingredient: proposed.active_ingredient ?? current.active_ingredient ?? '',
     laboratory_id: proposed.laboratory_id ?? current.laboratory_id ?? null,
     group_id: resolvedGroupId,
+    ...(Object.prototype.hasOwnProperty.call(proposed, 'origin_id')
+      ? { origin_id: proposed.origin_id !== null && proposed.origin_id !== '' ? Number(proposed.origin_id) : null }
+      : {}),
   }
   approveDrawer.show = true
 }
@@ -1271,6 +1286,32 @@ onUnmounted(() => {
                 autocomplete="off"
                 :menu-props="{ zIndex: 2600, maxHeight: 300 }"
                 no-data-text="No se encontraron grupos."
+                clearable
+                density="compact"
+                variant="outlined"
+                hide-details
+              />
+            </v-col>
+
+            <v-col
+              v-if="hasOriginFieldInDrawer"
+              cols="12"
+              md="6"
+            >
+              <div class="d-flex align-center justify-space-between mb-1">
+                <span class="text-caption text-medium-emphasis text-truncate">
+                  Actual: <strong class="text-high-emphasis">{{ approveDrawer.item?.current_product?.origin_name || 'Sin origen' }}</strong>
+                </span>
+              </div>
+              <v-autocomplete
+                v-model="approveDrawer.editedChanges.origin_id"
+                :items="origins"
+                item-title="name"
+                item-value="id"
+                label="Origen"
+                autocomplete="off"
+                :menu-props="{ zIndex: 2600, maxHeight: 300 }"
+                no-data-text="No se encontraron orígenes."
                 clearable
                 density="compact"
                 variant="outlined"

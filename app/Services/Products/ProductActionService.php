@@ -972,7 +972,27 @@ class ProductActionService
                     }
                     $updateData[$masterField] = $data[$masterField];
                 } elseif ((string) ($data[$masterField] ?? '') !== (string) ($previousMasterSnapshot[$masterField] ?? '')) {
-                    $proposedMasterChanges[$masterField] = $data[$masterField];
+                    $proposedValue = $data[$masterField];
+                    // Homologar origin_id del tenant al ID equivalente en master_catalog por nombre
+                    if (
+                        $masterField === 'origin_id'
+                        && !empty($proposedValue)
+                        && is_numeric($proposedValue)
+                        && \Illuminate\Support\Facades\Schema::hasTable('origins')
+                        && \Illuminate\Support\Facades\Schema::connection('master_catalog')->hasTable('origins')
+                    ) {
+                        $tenantOriginName = DB::table('origins')->where('id', (int) $proposedValue)->value('name');
+                        if ($tenantOriginName !== null && trim((string) $tenantOriginName) !== '') {
+                            $masterOriginId = DB::connection('master_catalog')
+                                ->table('origins')
+                                ->whereRaw('UPPER(TRIM(name)) = ?', [mb_strtoupper(trim((string) $tenantOriginName))])
+                                ->value('id');
+                            if ($masterOriginId !== null) {
+                                $proposedValue = (int) $masterOriginId;
+                            }
+                        }
+                    }
+                    $proposedMasterChanges[$masterField] = $proposedValue;
                 }
             }
 

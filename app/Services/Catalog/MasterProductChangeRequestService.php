@@ -255,7 +255,27 @@ class MasterProductChangeRequestService
                 ->toArray();
         }
 
-        // Fallback: resolver orígenes faltantes desde la BD de cada tenant solicitante (1 consulta por tenant en la página)
+        // Nivel 2: completar orígenes faltantes desde la BD central (mysql)
+        $centralConn = (string) config('tenancy.database.central_connection', 'mysql');
+        $missingGlobalOriginIds = array_values(array_filter(
+            array_keys($originIds),
+            static fn (int $oid): bool => !isset($originMap[$oid])
+        ));
+        if (!empty($missingGlobalOriginIds) && $centralConn !== $conn && Schema::connection($centralConn)->hasTable('origins')) {
+            $centralOrigins = DB::connection($centralConn)
+                ->table('origins')
+                ->whereIn('id', $missingGlobalOriginIds)
+                ->pluck('name', 'id')
+                ->map(static fn ($name): string => (string) $name)
+                ->toArray();
+            foreach ($centralOrigins as $cid => $cname) {
+                if (!isset($originMap[(int) $cid])) {
+                    $originMap[(int) $cid] = $cname;
+                }
+            }
+        }
+
+        // Nivel 3: resolver orígenes aún faltantes desde la BD de cada tenant solicitante (1 consulta por tenant en la página)
         $missingOriginsByTenant = [];
         foreach ($paginator->items() as $item) {
             $reqTenantId = trim((string) ($item->tenant_id ?? ''));
@@ -274,30 +294,35 @@ class MasterProductChangeRequestService
 
         $tenantOriginMaps = [];
         if (!empty($missingOriginsByTenant)) {
-            $centralConn = (string) config('tenancy.database.central_connection', 'mysql');
-            $baseConfig = config("database.connections.{$conn}");
-            if (is_array($baseConfig) && Schema::connection($centralConn)->hasTable('tenants')) {
+            $centralBaseConfig = config("database.connections.{$centralConn}") ?: config("database.connections.{$conn}");
+            if (is_array($centralBaseConfig) && Schema::connection($centralConn)->hasTable('tenants')) {
                 $tenantsById = Tenant::on($centralConn)
                     ->select(['id', 'data'])
                     ->whereIn('id', array_keys($missingOriginsByTenant))
                     ->get()
                     ->keyBy('id');
 
+                $dbPrefix = (string) config('tenancy.database.prefix', 'tenant');
+                $dbSuffix = (string) config('tenancy.database.suffix', '');
                 $tempConn = 'master_tenant_origin_lookup';
+
                 foreach ($missingOriginsByTenant as $reqTenantId => $oidSet) {
                     $tenant = $tenantsById->get($reqTenantId);
-                    if (!$tenant) {
-                        continue;
+                    $dbName = '';
+                    if ($tenant) {
+                        $dbName = trim((string) ($tenant->tenancy_db_name ?? $tenant->getAttribute('tenancy_db_name') ?? ''));
+                        if ($dbName === '' && method_exists($tenant, 'database')) {
+                            $dbName = trim((string) $tenant->database()->getName());
+                        }
                     }
-                    $dbName = trim((string) ($tenant->tenancy_db_name ?? $tenant->getAttribute('tenancy_db_name') ?? ''));
-                    if ($dbName === '' && method_exists($tenant, 'database')) {
-                        $dbName = trim((string) $tenant->database()->getName());
+                    if ($dbName === '') {
+                        $dbName = $dbPrefix . $reqTenantId . $dbSuffix;
                     }
                     if ($dbName === '' || preg_match('/^[a-zA-Z0-9_]+$/', $dbName) !== 1) {
                         continue;
                     }
 
-                    config(["database.connections.{$tempConn}" => array_merge($baseConfig, ['database' => $dbName])]);
+                    config(["database.connections.{$tempConn}" => array_merge($centralBaseConfig, ['database' => $dbName])]);
                     DB::purge($tempConn);
                     try {
                         if (Schema::connection($tempConn)->hasTable('origins')) {
@@ -309,7 +334,7 @@ class MasterProductChangeRequestService
                                 ->toArray();
                         }
                     } catch (\Throwable $e) {
-                        Log::warning("MasterProductChangeRequestService: no se pudieron leer origins del tenant '{$reqTenantId}': " . $e->getMessage());
+                        Log::warning("MasterProductChangeRequestService: no se pudieron leer origins del tenant '{$reqTenantId}' (bd '{$dbName}'): " . $e->getMessage());
                     } finally {
                         DB::purge($tempConn);
                     }
@@ -471,6 +496,28 @@ class MasterProductChangeRequestService
         if (array_key_exists('active_ingredient', $finalChanges) && $finalChanges['active_ingredient'] !== null) {
             $cleanIng = app(ProductNameStandardizationService::class)->normalizeActiveIngredient((string) $finalChanges['active_ingredient']);
             $finalChanges['active_ingredient'] = $cleanIng;
+        }
+
+        // Homologar origin_id si proviene de un tenant y no existe en master_catalog.origins
+        if (!empty($finalChanges['origin_id']) && is_numeric($finalChanges['origin_id']) && Schema::connection($conn)->hasTable('origins')) {
+            $originId = (int) $finalChanges['origin_id'];
+            $existsInMaster = DB::connection($conn)->table('origins')->where('id', $originId)->exists();
+            if (!$existsInMaster) {
+                $originName = $this->resolveOriginNameFallback($originId, $changeRequest->tenant_id, $conn);
+                if ($originName !== null && trim($originName) !== '') {
+                    $cleanOriginName = mb_strtoupper(trim($originName));
+                    $existingByName = DB::connection($conn)->table('origins')
+                        ->whereRaw('UPPER(TRIM(name)) = ?', [$cleanOriginName])
+                        ->value('id');
+                    $finalChanges['origin_id'] = $existingByName
+                        ? (int) $existingByName
+                        : (int) DB::connection($conn)->table('origins')->insertGetId([
+                            'name' => $cleanOriginName,
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                }
+            }
         }
 
         if (empty($finalChanges)) {
@@ -755,6 +802,109 @@ class MasterProductChangeRequestService
             '=',
             'master_product_change_requests.barcode'
         );
+    }
+
+    /**
+     * Lista todos los orígenes (id, name) desde master_catalog con fallback a la BD central.
+     *
+     * @return array<int, array{id: int, name: string}>
+     */
+    public function listAllOrigins(): array
+    {
+        $conn = $this->getMasterConnection();
+        $rows = [];
+
+        if (Schema::connection($conn)->hasTable('origins')) {
+            $rows = DB::connection($conn)
+                ->table('origins')
+                ->select(['id', 'name'])
+                ->whereNotNull('name')
+                ->whereRaw("TRIM(name) != ''")
+                ->orderBy('name')
+                ->get()
+                ->map(static fn ($row): array => [
+                    'id' => (int) $row->id,
+                    'name' => (string) $row->name,
+                ])
+                ->toArray();
+        }
+
+        if (empty($rows)) {
+            $centralConn = (string) config('tenancy.database.central_connection', 'mysql');
+            if ($centralConn !== $conn && Schema::connection($centralConn)->hasTable('origins')) {
+                $rows = DB::connection($centralConn)
+                    ->table('origins')
+                    ->select(['id', 'name'])
+                    ->whereNotNull('name')
+                    ->whereRaw("TRIM(name) != ''")
+                    ->orderBy('name')
+                    ->get()
+                    ->map(static fn ($row): array => [
+                        'id' => (int) $row->id,
+                        'name' => (string) $row->name,
+                    ])
+                    ->toArray();
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Resuelve el nombre de un origin_id desde la BD central o desde la BD del tenant solicitante.
+     */
+    protected function resolveOriginNameFallback(int $originId, ?string $tenantId, string $masterConn): ?string
+    {
+        $centralConn = (string) config('tenancy.database.central_connection', 'mysql');
+        if ($centralConn !== $masterConn && Schema::connection($centralConn)->hasTable('origins')) {
+            $name = DB::connection($centralConn)->table('origins')->where('id', $originId)->value('name');
+            if ($name !== null && trim((string) $name) !== '') {
+                return (string) $name;
+            }
+        }
+
+        $cleanTenantId = trim((string) ($tenantId ?? ''));
+        if ($cleanTenantId === '' || $cleanTenantId === ProductNameStandardizationService::NORMALIZER_TENANT_ID) {
+            return null;
+        }
+
+        $centralBaseConfig = config("database.connections.{$centralConn}") ?: config("database.connections.{$masterConn}");
+        if (!is_array($centralBaseConfig) || !Schema::connection($centralConn)->hasTable('tenants')) {
+            return null;
+        }
+
+        $tenant = Tenant::on($centralConn)->select(['id', 'data'])->where('id', $cleanTenantId)->first();
+        $dbName = '';
+        if ($tenant) {
+            $dbName = trim((string) ($tenant->tenancy_db_name ?? $tenant->getAttribute('tenancy_db_name') ?? ''));
+            if ($dbName === '' && method_exists($tenant, 'database')) {
+                $dbName = trim((string) $tenant->database()->getName());
+            }
+        }
+        if ($dbName === '') {
+            $dbName = (string) config('tenancy.database.prefix', 'tenant')
+                . $cleanTenantId
+                . (string) config('tenancy.database.suffix', '');
+        }
+        if ($dbName === '' || preg_match('/^[a-zA-Z0-9_]+$/', $dbName) !== 1) {
+            return null;
+        }
+
+        $tempConn = 'master_tenant_origin_approve_lookup';
+        config(["database.connections.{$tempConn}" => array_merge($centralBaseConfig, ['database' => $dbName])]);
+        DB::purge($tempConn);
+        try {
+            if (!Schema::connection($tempConn)->hasTable('origins')) {
+                return null;
+            }
+            $name = DB::connection($tempConn)->table('origins')->where('id', $originId)->value('name');
+            return ($name !== null && trim((string) $name) !== '') ? (string) $name : null;
+        } catch (\Throwable $e) {
+            Log::warning("resolveOriginNameFallback: error leyendo origins en tenant '{$cleanTenantId}': " . $e->getMessage());
+            return null;
+        } finally {
+            DB::purge($tempConn);
+        }
     }
 
     /**

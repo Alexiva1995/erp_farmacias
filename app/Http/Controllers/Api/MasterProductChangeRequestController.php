@@ -198,6 +198,21 @@ class MasterProductChangeRequestController extends Controller
     }
 
     /**
+     * Lista todos los orígenes del catálogo maestro (id, name).
+     */
+    public function originsAll(): JsonResponse
+    {
+        try {
+            return response()->json([
+                'success' => true,
+                'data' => $this->changeRequestService->listAllOrigins(),
+            ]);
+        } catch (RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 503);
+        }
+    }
+
+    /**
      * Lista todos los tenants no maestros disponibles para filtrar por productos activos.
      */
     public function tenantsAll(): JsonResponse
