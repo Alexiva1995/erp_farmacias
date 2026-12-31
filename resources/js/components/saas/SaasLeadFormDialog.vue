@@ -48,6 +48,44 @@ const emit = defineEmits(['update:modelValue', 'saved'])
 const isSaving = ref(false)
 const errors = reactive({})
 
+// Etiquetas legibles de respaldo para evitar valores crudos como "sin_contactar"
+const statusLabelMap = {
+  sin_contactar: 'Sin contactar',
+  contactado: 'Contactado',
+  en_seguimiento: 'En seguimiento',
+  demo_agendada: 'Demo agendada',
+  cliente: 'Cliente',
+  descartado: 'Descartado',
+}
+
+const normalizedStatusOptions = computed(() => {
+  if (props.statusOptions.length > 0) {
+    return props.statusOptions.map(item => {
+      if (typeof item === 'string') {
+        return { title: statusLabelMap[item] || item, value: item }
+      }
+
+      return {
+        title: statusLabelMap[item.value] || item.title || item.value,
+        value: item.value,
+      }
+    })
+  }
+
+  return Object.entries(statusLabelMap).map(([value, title]) => ({ title, value }))
+})
+
+const normalizedChannelOptions = computed(() => {
+  if (props.channelOptions.length > 0) return props.channelOptions
+
+  return [
+    { title: 'Referido', value: 'referred' },
+    { title: 'WhatsApp', value: 'whatsapp' },
+    { title: 'Ads', value: 'ads' },
+    { title: 'Visita', value: 'visit' },
+  ]
+})
+
 const emptyForm = () => ({
   pharmacy_name: '',
   owner_name: '',
@@ -72,8 +110,12 @@ const emptyForm = () => ({
 const form = reactive(emptyForm())
 
 const isEditMode = computed(() => Boolean(props.lead?.id))
-const dialogTitle = computed(() => (isEditMode.value ? 'Editar lead' : 'Nuevo lead'))
-const dialogSubtitle = computed(() => (isEditMode.value ? 'Actualización de prospecto comercial' : 'Registro de prospecto comercial'))
+const drawerTitle = computed(() => (isEditMode.value ? 'Editar lead' : 'Nuevo lead'))
+const drawerSubtitle = computed(() => (
+  isEditMode.value
+    ? 'Actualiza los datos de contacto y seguimiento comercial.'
+    : 'Registra un nuevo prospecto comercial.'
+))
 
 const clearErrors = () => {
   Object.keys(errors).forEach(key => {
@@ -96,7 +138,6 @@ watch(
       resetForm()
     }
   },
-  { immediate: true },
 )
 
 // Autocompleta el estado de Venezuela cuando se escribe o selecciona una ciudad conocida
@@ -110,7 +151,7 @@ watch(
   },
 )
 
-const closeDialog = () => {
+const closeDrawer = () => {
   emit('update:modelValue', false)
 }
 
@@ -133,7 +174,7 @@ const handleSubmit = async () => {
 
     toast.success(response.data?.message || 'Guardado correctamente.')
     emit('saved', response.data?.data)
-    closeDialog()
+    closeDrawer()
   } catch (error) {
     const status = error?.response?.status
     if (status === 422 && error?.response?.data?.errors) {
@@ -152,59 +193,69 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <VDialog
+  <VNavigationDrawer
     :model-value="modelValue"
-    max-width="760"
-    persistent
-    scrollable
+    location="end"
+    temporary
+    :width="740"
+    :scrim="true"
+    class="bg-surface"
+    :style="{ zIndex: 2400, maxWidth: '100vw' }"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard class="detail-dialog-card overflow-hidden border-0 elevation-12">
-      <VCardTitle class="pa-0">
-        <div class="header-gradient pa-3 d-flex align-center">
+    <div class="d-flex flex-column h-100 bg-surface">
+      <!-- Cabecera neutra sticky -->
+      <div class="lead-drawer-header d-flex align-center justify-space-between gap-3 px-5 py-4 bg-surface">
+        <div class="d-flex align-center gap-3 min-width-0">
           <VAvatar
-            color="white"
-            variant="flat"
-            size="40"
-            class="me-3 elevation-2"
+            variant="tonal"
+            color="primary"
+            size="36"
+            rounded="lg"
+            class="flex-shrink-0"
           >
             <VIcon
               :icon="isEditMode ? 'tabler-edit' : 'tabler-user-plus'"
-              color="primary"
-              size="22"
+              size="18"
             />
           </VAvatar>
-          <div>
-            <h2 class="text-subtitle-2 font-weight-black text-white mb-0">
-              {{ dialogTitle }}
+          <div class="min-width-0">
+            <h2 class="text-subtitle-1 font-weight-semibold text-high-emphasis text-truncate mb-0">
+              {{ drawerTitle }}
             </h2>
-            <span class="text-super-xs text-white opacity-75 font-weight-bold text-uppercase">
-              {{ dialogSubtitle }}
-            </span>
+            <p class="text-caption text-medium-emphasis text-truncate mb-0">
+              {{ drawerSubtitle }}
+            </p>
           </div>
-          <VSpacer />
-          <VBtn
-            icon="tabler-x"
-            variant="tonal"
-            color="white"
-            size="x-small"
-            :disabled="isSaving"
-            @click="closeDialog"
-          />
         </div>
-      </VCardTitle>
 
-      <VDivider />
+        <VBtn
+          icon="tabler-x"
+          variant="text"
+          size="small"
+          color="default"
+          class="text-medium-emphasis flex-shrink-0"
+          :disabled="isSaving"
+          aria-label="Cerrar panel"
+          @click="closeDrawer"
+        />
+      </div>
 
+      <!-- Cuerpo desplazable -->
       <VForm
-        class="d-flex flex-column overflow-hidden"
+        class="flex-grow-1 overflow-y-auto px-5 py-4"
         @submit.prevent="handleSubmit"
       >
-        <VCardText class="pa-4">
+        <!-- Sección: Datos del negocio -->
+        <div class="mb-5">
+          <h3 class="text-body-2 font-weight-semibold text-high-emphasis mb-3">
+            Datos del negocio
+          </h3>
           <VRow dense>
             <VCol
               cols="12"
-              sm="6"
+              md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.pharmacy_name"
@@ -218,7 +269,8 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              sm="6"
+              md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.owner_name"
@@ -231,7 +283,8 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              sm="4"
+              md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.phone"
@@ -246,7 +299,8 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              sm="4"
+              md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.phone_secondary"
@@ -259,7 +313,8 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              sm="4"
+              md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.whatsapp"
@@ -274,12 +329,12 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              sm="6"
-              md="4"
+              md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.email"
-                label="Correo"
+                label="Correo electrónico"
                 type="email"
                 variant="outlined"
                 density="compact"
@@ -289,8 +344,8 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              sm="6"
-              md="3"
+              md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.rif"
@@ -303,23 +358,33 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              sm="6"
-              md="5"
+              md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.chain"
-                label="Grupo / Cadena"
+                label="Grupo o cadena"
                 placeholder="Ej. Grupo Farmas..."
                 variant="outlined"
                 density="compact"
                 :error-messages="errors.chain"
               />
             </VCol>
+          </VRow>
+        </div>
 
+        <VDivider class="mb-5" />
+
+        <!-- Sección: Ubicación -->
+        <div class="mb-5">
+          <h3 class="text-body-2 font-weight-semibold text-high-emphasis mb-3">
+            Ubicación
+          </h3>
+          <VRow dense>
             <VCol
               cols="12"
-              sm="6"
               md="6"
+              class="mb-2"
             >
               <VCombobox
                 v-model="form.city"
@@ -335,8 +400,8 @@ const handleSubmit = async () => {
 
             <VCol
               cols="12"
-              sm="6"
               md="6"
+              class="mb-2"
             >
               <VAutocomplete
                 v-model="form.state_name"
@@ -354,10 +419,11 @@ const handleSubmit = async () => {
             <VCol
               cols="12"
               md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.address"
-                label="Dirección / zona"
+                label="Dirección o zona"
                 variant="outlined"
                 density="compact"
                 :error-messages="errors.address"
@@ -367,10 +433,11 @@ const handleSubmit = async () => {
             <VCol
               cols="12"
               md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.google_maps_url"
-                label="Link de Google Maps"
+                label="Enlace de Google Maps"
                 placeholder="https://www.google.com/maps/place/..."
                 type="url"
                 variant="outlined"
@@ -379,14 +446,25 @@ const handleSubmit = async () => {
                 :error-messages="errors.google_maps_url"
               />
             </VCol>
+          </VRow>
+        </div>
 
+        <VDivider class="mb-5" />
+
+        <!-- Sección: Seguimiento comercial -->
+        <div>
+          <h3 class="text-body-2 font-weight-semibold text-high-emphasis mb-3">
+            Seguimiento comercial
+          </h3>
+          <VRow dense>
             <VCol
-              cols="6"
-              md="3"
+              cols="12"
+              md="6"
+              class="mb-2"
             >
               <VSelect
                 v-model="form.status"
-                :items="statusOptions"
+                :items="normalizedStatusOptions"
                 item-title="title"
                 item-value="value"
                 label="Estado comercial"
@@ -397,8 +475,9 @@ const handleSubmit = async () => {
             </VCol>
 
             <VCol
-              cols="6"
-              md="3"
+              cols="12"
+              md="6"
+              class="mb-2"
             >
               <VSelect
                 v-model="form.priority"
@@ -413,12 +492,13 @@ const handleSubmit = async () => {
             </VCol>
 
             <VCol
-              cols="6"
-              md="3"
+              cols="12"
+              md="6"
+              class="mb-2"
             >
               <VSelect
                 v-model="form.channel"
-                :items="channelOptions"
+                :items="normalizedChannelOptions"
                 item-title="title"
                 item-value="value"
                 label="Canal"
@@ -429,8 +509,9 @@ const handleSubmit = async () => {
             </VCol>
 
             <VCol
-              cols="6"
-              md="3"
+              cols="12"
+              md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.next_follow_up_at"
@@ -446,6 +527,7 @@ const handleSubmit = async () => {
               v-if="isAdmin"
               cols="12"
               md="6"
+              class="mb-2"
             >
               <VAutocomplete
                 v-model="form.seller_id"
@@ -461,93 +543,63 @@ const handleSubmit = async () => {
               />
             </VCol>
 
-            <VCol
-              cols="12"
-              :md="isAdmin ? 6 : 12"
-            >
+            <VCol cols="12">
               <VTextarea
                 v-model="form.notes"
                 label="Notas"
                 placeholder="Detalles de la conversación, requerimientos, ubicación..."
                 variant="outlined"
                 density="compact"
-                rows="2"
+                rows="3"
                 auto-grow
                 hide-details="auto"
                 :error-messages="errors.notes"
               />
             </VCol>
           </VRow>
-        </VCardText>
-
-        <VDivider />
-
-        <VCardActions class="pa-3 border-t">
-          <VRow
-            dense
-            class="w-100 ma-0"
-          >
-            <VCol
-              cols="6"
-              class="pa-1"
-            >
-              <VBtn
-                color="secondary"
-                variant="outlined"
-                size="large"
-                height="46"
-                block
-                class="font-weight-black rounded-lg text-button text-uppercase"
-                :disabled="isSaving"
-                @click="closeDialog"
-              >
-                Cancelar
-              </VBtn>
-            </VCol>
-            <VCol
-              cols="6"
-              class="pa-1"
-            >
-              <VBtn
-                color="primary"
-                variant="flat"
-                size="large"
-                height="46"
-                block
-                class="font-weight-black rounded-lg shadow-primary text-button text-uppercase"
-                type="submit"
-                :loading="isSaving"
-                :disabled="isSaving"
-              >
-                {{ isEditMode ? 'Guardar cambios' : 'Registrar' }}
-              </VBtn>
-            </VCol>
-          </VRow>
-        </VCardActions>
+        </div>
       </VForm>
-    </VCard>
-  </VDialog>
+
+      <!-- Footer sticky -->
+      <div class="lead-drawer-footer d-flex align-center justify-end gap-2 px-5 py-3 bg-surface">
+        <VBtn
+          variant="outlined"
+          color="default"
+          height="38"
+          class="text-none text-body-2 font-weight-medium"
+          :disabled="isSaving"
+          @click="closeDrawer"
+        >
+          Cancelar
+        </VBtn>
+        <VBtn
+          color="primary"
+          variant="flat"
+          height="38"
+          class="text-none text-body-2 font-weight-medium"
+          :loading="isSaving"
+          :disabled="isSaving"
+          @click="handleSubmit"
+        >
+          {{ isEditMode ? 'Guardar cambios' : 'Registrar lead' }}
+        </VBtn>
+      </div>
+    </div>
+  </VNavigationDrawer>
 </template>
 
 <style scoped>
-.header-gradient {
-  background: var(--brand-gradient) !important;
+.lead-drawer-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  border-block-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
-.detail-dialog-card {
-  border-radius: 12px !important;
-}
-
-.shadow-primary {
-  box-shadow: 0 4px 14px 0 rgba(var(--v-theme-primary), 0.39) !important;
-}
-
-.text-super-xs {
-  font-size: 0.65rem !important;
-  line-height: normal;
-}
-
-.border-t {
-  border-block-start: 1px solid rgba(var(--v-border-color), 0.08) !important;
+.lead-drawer-footer {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 2;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 </style>

@@ -1,7 +1,8 @@
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
 import axios from '@axios'
-import { toast, confirmDialog } from '@/plugins/sweetalert'
+import { toast } from '@/plugins/sweetalert'
+import RoadmapConfirmDialog from './RoadmapConfirmDialog.vue'
 
 const props = defineProps({
   modelValue: {
@@ -29,6 +30,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'saved', 'deleted'])
 
 const isSaving = ref(false)
+const isDeleteConfirmOpen = ref(false)
 const errors = reactive({})
 
 const statusOptions = [
@@ -48,7 +50,12 @@ const form = reactive({
 })
 
 const isCreateMode = computed(() => !props.task?.id)
-const drawerTitle = computed(() => (isCreateMode.value ? 'Nueva tarea' : 'Seguimiento de tarea'))
+const drawerTitle = computed(() => (isCreateMode.value ? 'Nueva tarea' : 'Editar tarea'))
+const drawerSubtitle = computed(() => (
+  isCreateMode.value
+    ? 'Agrega una nueva acción a esta fase de la hoja de ruta.'
+    : 'Actualiza el estado, fechas y notas de seguimiento.'
+))
 const fieldsDisabled = computed(() => !props.isAdmin && !isCreateMode.value)
 
 const resetForm = () => {
@@ -78,9 +85,9 @@ watch(
   ([isOpen]) => {
     if (isOpen) {
       resetForm()
+      isDeleteConfirmOpen.value = false
     }
   },
-  { immediate: true },
 )
 
 const closeDrawer = () => {
@@ -136,21 +143,14 @@ const handleSave = async () => {
   }
 }
 
-const handleDelete = async () => {
+const confirmDelete = async () => {
   if (!props.task?.id) return
-
-  const confirmed = await confirmDialog({
-    title: 'Eliminar tarea',
-    text: '¿Seguro que deseas eliminar esta tarea de la hoja de ruta?',
-    confirmButtonText: 'Eliminar',
-  })
-
-  if (!confirmed) return
 
   isSaving.value = true
   try {
     await axios.delete(`/central/saas/roadmaps/tasks/${props.task.id}`)
     toast.success('Tarea eliminada.')
+    isDeleteConfirmOpen.value = false
     emit('deleted', props.task.id)
     closeDrawer()
   } catch (error) {
@@ -166,30 +166,62 @@ const handleDelete = async () => {
     :model-value="modelValue"
     location="end"
     temporary
-    width="440"
+    :width="560"
+    :scrim="true"
+    class="roadmap-drawer bg-surface"
+    :style="{ zIndex: 2400, maxWidth: '100vw' }"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <div class="d-flex flex-column h-100">
-      <div class="d-flex align-center justify-space-between pa-4">
-        <span class="text-h6">{{ drawerTitle }}</span>
+    <div class="d-flex flex-column h-100 bg-surface">
+      <!-- Cabecera neutra sticky -->
+      <div class="roadmap-drawer-header d-flex align-center justify-space-between gap-3 px-5 py-4 bg-surface">
+        <div class="d-flex align-center gap-3 min-width-0">
+          <VAvatar
+            variant="tonal"
+            color="primary"
+            size="36"
+            rounded="lg"
+            class="flex-shrink-0"
+          >
+            <VIcon
+              :icon="isCreateMode ? 'tabler-plus' : 'tabler-checklist'"
+              size="18"
+            />
+          </VAvatar>
+          <div class="min-width-0">
+            <h2 class="text-subtitle-1 font-weight-semibold text-high-emphasis text-truncate mb-0">
+              {{ drawerTitle }}
+            </h2>
+            <p class="text-caption text-medium-emphasis text-truncate mb-0">
+              {{ drawerSubtitle }}
+            </p>
+          </div>
+        </div>
+
         <VBtn
           icon="tabler-x"
           variant="text"
           size="small"
+          color="default"
+          class="text-medium-emphasis flex-shrink-0"
           :disabled="isSaving"
+          aria-label="Cerrar panel"
           @click="closeDrawer"
         />
       </div>
 
-      <VDivider />
-
-      <div class="pa-4 flex-grow-1 overflow-y-auto">
+      <!-- Cuerpo desplazable -->
+      <div class="flex-grow-1 overflow-y-auto px-5 py-4">
         <VForm @submit.prevent="handleSave">
-          <VRow>
-            <VCol cols="12">
+          <VRow dense>
+            <VCol
+              cols="12"
+              class="mb-2"
+            >
               <VTextField
                 v-model="form.title"
                 label="Tarea"
+                placeholder="Ej. Llamar a 5 farmacias referidas"
                 variant="outlined"
                 density="compact"
                 :disabled="fieldsDisabled"
@@ -200,11 +232,12 @@ const handleDelete = async () => {
             <VCol
               cols="12"
               md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.day_label"
-                label="Día / etiqueta"
-                placeholder="Ej. Viernes 2 Ene"
+                label="Día o etiqueta"
+                placeholder="Ej. Viernes 2 ene"
                 variant="outlined"
                 density="compact"
                 :disabled="fieldsDisabled"
@@ -215,6 +248,7 @@ const handleDelete = async () => {
             <VCol
               cols="12"
               md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.scheduled_date"
@@ -227,7 +261,11 @@ const handleDelete = async () => {
               />
             </VCol>
 
-            <VCol cols="12">
+            <VCol
+              cols="12"
+              md="6"
+              class="mb-2"
+            >
               <VSelect
                 v-model="form.status"
                 :items="statusOptions"
@@ -241,10 +279,13 @@ const handleDelete = async () => {
               />
             </VCol>
 
-            <VCol cols="12">
+            <VCol
+              cols="12"
+              class="mb-2"
+            >
               <VTextarea
                 v-model="form.details"
-                label="Detalles / sub-ítems / guion"
+                label="Detalles, sub-ítems o guion"
                 variant="outlined"
                 density="compact"
                 rows="3"
@@ -254,7 +295,10 @@ const handleDelete = async () => {
               />
             </VCol>
 
-            <VCol cols="12">
+            <VCol
+              cols="12"
+              class="mb-2"
+            >
               <VTextarea
                 v-model="form.notes"
                 label="Notas de seguimiento"
@@ -277,31 +321,36 @@ const handleDelete = async () => {
                 variant="tonal"
                 density="compact"
               >
-                Completada {{ task.completed_by_name ? `por ${task.completed_by_name}` : '' }} el {{ new Date(task.completed_at).toLocaleString() }}
+                Completada {{ task.completed_by_name ? `por ${task.completed_by_name}` : '' }} el {{ new Date(task.completed_at).toLocaleString('es-VE') }}
               </VAlert>
             </VCol>
           </VRow>
         </VForm>
       </div>
 
-      <VDivider />
+      <!-- Footer sticky -->
+      <div class="roadmap-drawer-footer d-flex align-center justify-space-between gap-2 px-5 py-3 bg-surface">
+        <div>
+          <VBtn
+            v-if="isAdmin && !isCreateMode"
+            variant="text"
+            color="error"
+            height="38"
+            class="text-none text-body-2 font-weight-medium"
+            prepend-icon="tabler-trash"
+            :disabled="isSaving"
+            @click="isDeleteConfirmOpen = true"
+          >
+            Eliminar
+          </VBtn>
+        </div>
 
-      <div class="pa-4 d-flex align-center justify-space-between ga-2">
-        <VBtn
-          v-if="isAdmin && !isCreateMode"
-          variant="text"
-          color="error"
-          prepend-icon="tabler-trash"
-          :disabled="isSaving"
-          @click="handleDelete"
-        >
-          Eliminar
-        </VBtn>
-        <div v-else />
-
-        <div class="d-flex ga-2">
+        <div class="d-flex align-center gap-2">
           <VBtn
             variant="outlined"
+            color="default"
+            height="38"
+            class="text-none text-body-2 font-weight-medium"
             :disabled="isSaving"
             @click="closeDrawer"
           >
@@ -310,14 +359,42 @@ const handleDelete = async () => {
           <VBtn
             v-if="canEditTasks || isAdmin"
             color="primary"
+            variant="flat"
+            height="38"
+            class="text-none text-body-2 font-weight-medium"
             :loading="isSaving"
             :disabled="isSaving"
             @click="handleSave"
           >
-            Guardar
+            Guardar tarea
           </VBtn>
         </div>
       </div>
     </div>
   </VNavigationDrawer>
+
+  <RoadmapConfirmDialog
+    v-model="isDeleteConfirmOpen"
+    title="Eliminar tarea"
+    message="¿Seguro que deseas eliminar esta tarea de la hoja de ruta? Esta acción no se puede deshacer."
+    confirm-text="Eliminar tarea"
+    :loading="isSaving"
+    @confirm="confirmDelete"
+  />
 </template>
+
+<style scoped>
+.roadmap-drawer-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  border-block-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.roadmap-drawer-footer {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 2;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+</style>

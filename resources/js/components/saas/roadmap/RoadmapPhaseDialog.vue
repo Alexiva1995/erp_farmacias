@@ -24,12 +24,11 @@ const isSaving = ref(false)
 const errors = reactive({})
 
 const colorOptions = [
-  { title: 'Primario', value: 'primary' },
-  { title: 'Info', value: 'info' },
+  { title: 'Primario (Tova)', value: 'primary' },
+  { title: 'Éxito (Completada)', value: 'success' },
   { title: 'Advertencia', value: 'warning' },
-  { title: 'Secundario', value: 'secondary' },
-  { title: 'Éxito', value: 'success' },
   { title: 'Error', value: 'error' },
+  { title: 'Neutro', value: 'secondary' },
 ]
 
 const form = reactive({
@@ -43,6 +42,11 @@ const form = reactive({
 
 const isEditMode = computed(() => Boolean(props.phase?.id))
 const dialogTitle = computed(() => (isEditMode.value ? 'Editar fase' : 'Nueva fase'))
+const dialogSubtitle = computed(() => (
+  isEditMode.value
+    ? 'Actualiza el nombre, rango de fechas y meta de esta fase.'
+    : 'Define una etapa para agrupar tareas dentro de la hoja de ruta.'
+))
 
 const resetForm = () => {
   Object.keys(errors).forEach(key => {
@@ -73,7 +77,6 @@ watch(
       resetForm()
     }
   },
-  { immediate: true },
 )
 
 const closeDialog = () => {
@@ -122,32 +125,64 @@ const handleSubmit = async () => {
 <template>
   <VDialog
     :model-value="modelValue"
-    max-width="580"
+    max-width="560"
     persistent
+    scrollable
+    :z-index="2400"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard>
-      <VCardTitle class="d-flex align-center justify-space-between pa-4">
-        <span class="text-h6">{{ dialogTitle }}</span>
+    <VCard
+      elevation="0"
+      class="roadmap-phase-card bg-surface rounded-lg overflow-hidden"
+    >
+      <!-- Cabecera neutra sticky -->
+      <div class="roadmap-phase-header d-flex align-center justify-space-between gap-3 px-5 py-4 bg-surface">
+        <div class="d-flex align-center gap-3 min-width-0">
+          <VAvatar
+            variant="tonal"
+            color="primary"
+            size="36"
+            rounded="lg"
+            class="flex-shrink-0"
+          >
+            <VIcon
+              :icon="isEditMode ? 'tabler-edit' : 'tabler-flag-plus'"
+              size="18"
+            />
+          </VAvatar>
+          <div class="min-width-0">
+            <h2 class="text-subtitle-1 font-weight-semibold text-high-emphasis text-truncate mb-0">
+              {{ dialogTitle }}
+            </h2>
+            <p class="text-caption text-medium-emphasis text-truncate mb-0">
+              {{ dialogSubtitle }}
+            </p>
+          </div>
+        </div>
+
         <VBtn
           icon="tabler-x"
           variant="text"
           size="small"
+          color="default"
+          class="text-medium-emphasis flex-shrink-0"
           :disabled="isSaving"
+          aria-label="Cerrar"
           @click="closeDialog"
         />
-      </VCardTitle>
-
-      <VDivider />
+      </div>
 
       <VForm @submit.prevent="handleSubmit">
-        <VCardText class="pa-4">
-          <VRow>
-            <VCol cols="12">
+        <VCardText class="px-5 py-4">
+          <VRow dense>
+            <VCol
+              cols="12"
+              class="mb-2"
+            >
               <VTextField
                 v-model="form.title"
                 label="Nombre de la fase"
-                placeholder="Ej. Fase 1: Lanzamiento y Tracción"
+                placeholder="Ej. Fase 1: Lanzamiento y tracción"
                 variant="outlined"
                 density="compact"
                 :error-messages="errors.title"
@@ -157,6 +192,7 @@ const handleSubmit = async () => {
             <VCol
               cols="12"
               md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.date_range_label"
@@ -171,13 +207,14 @@ const handleSubmit = async () => {
             <VCol
               cols="12"
               md="6"
+              class="mb-2"
             >
               <VSelect
                 v-model="form.color"
                 :items="colorOptions"
                 item-title="title"
                 item-value="value"
-                label="Color"
+                label="Referencia semántica"
                 variant="outlined"
                 density="compact"
                 :error-messages="errors.color"
@@ -187,10 +224,11 @@ const handleSubmit = async () => {
             <VCol
               cols="12"
               md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.start_date"
-                label="Inicio"
+                label="Fecha inicio"
                 type="date"
                 variant="outlined"
                 density="compact"
@@ -201,10 +239,11 @@ const handleSubmit = async () => {
             <VCol
               cols="12"
               md="6"
+              class="mb-2"
             >
               <VTextField
                 v-model="form.end_date"
-                label="Fin"
+                label="Fecha fin"
                 type="date"
                 variant="outlined"
                 density="compact"
@@ -216,7 +255,7 @@ const handleSubmit = async () => {
               <VTextField
                 v-model="form.goal"
                 label="Meta de la fase"
-                placeholder="Ej. 10 visitas físicas, 4–6 demos, 2 farmacias instaladas."
+                placeholder="Ej. 10 visitas físicas, 4 a 6 demos, 2 farmacias instaladas"
                 variant="outlined"
                 density="compact"
                 :error-messages="errors.goal"
@@ -225,11 +264,13 @@ const handleSubmit = async () => {
           </VRow>
         </VCardText>
 
-        <VDivider />
-
-        <VCardActions class="pa-4 justify-end ga-2">
+        <!-- Footer sticky -->
+        <div class="roadmap-phase-footer d-flex align-center justify-end gap-2 px-5 py-3 bg-surface">
           <VBtn
             variant="outlined"
+            color="default"
+            height="38"
+            class="text-none text-body-2 font-weight-medium"
             :disabled="isSaving"
             @click="closeDialog"
           >
@@ -237,14 +278,37 @@ const handleSubmit = async () => {
           </VBtn>
           <VBtn
             color="primary"
+            variant="flat"
             type="submit"
+            height="38"
+            class="text-none text-body-2 font-weight-medium"
             :loading="isSaving"
             :disabled="isSaving"
           >
             {{ isEditMode ? 'Guardar cambios' : 'Crear fase' }}
           </VBtn>
-        </VCardActions>
+        </div>
       </VForm>
     </VCard>
   </VDialog>
 </template>
+
+<style scoped>
+.roadmap-phase-card {
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.roadmap-phase-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  border-block-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.roadmap-phase-footer {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 2;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+</style>

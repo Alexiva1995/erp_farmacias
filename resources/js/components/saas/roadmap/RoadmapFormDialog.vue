@@ -41,7 +41,12 @@ const form = reactive({
 })
 
 const isEditMode = computed(() => Boolean(props.roadmap?.id))
-const dialogTitle = computed(() => (isEditMode.value ? 'Editar hoja de ruta' : 'Nueva hoja de ruta'))
+const drawerTitle = computed(() => (isEditMode.value ? 'Editar hoja de ruta' : 'Nueva hoja de ruta'))
+const drawerSubtitle = computed(() => (
+  isEditMode.value
+    ? 'Actualiza el contexto, fechas, meta global y propietario.'
+    : 'Configura un nuevo plan de ejecución comercial por fases.'
+))
 
 const clearErrors = () => {
   Object.keys(errors).forEach(key => {
@@ -79,10 +84,9 @@ watch(
       resetForm()
     }
   },
-  { immediate: true },
 )
 
-const closeDialog = () => {
+const closeDrawer = () => {
   emit('update:modelValue', false)
 }
 
@@ -111,7 +115,7 @@ const handleSubmit = async () => {
 
     toast.success(response.data?.message || 'Guardado correctamente.')
     emit('saved', response.data?.data)
-    closeDialog()
+    closeDrawer()
   } catch (error) {
     if (error?.response?.status === 422 && error?.response?.data?.errors) {
       const serverErrors = error.response.data.errors
@@ -129,167 +133,230 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <VDialog
+  <VNavigationDrawer
     :model-value="modelValue"
-    max-width="680"
-    persistent
+    location="end"
+    temporary
+    :width="700"
+    :scrim="true"
+    class="bg-surface"
+    :style="{ zIndex: 2400, maxWidth: '100vw' }"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard>
-      <VCardTitle class="d-flex align-center justify-space-between pa-4">
-        <span class="text-h6">{{ dialogTitle }}</span>
+    <div class="d-flex flex-column h-100 bg-surface">
+      <!-- Cabecera neutra sticky -->
+      <div class="roadmap-form-header d-flex align-center justify-space-between gap-3 px-5 py-4 bg-surface">
+        <div class="d-flex align-center gap-3 min-width-0">
+          <VAvatar
+            variant="tonal"
+            color="primary"
+            size="36"
+            rounded="lg"
+            class="flex-shrink-0"
+          >
+            <VIcon
+              :icon="isEditMode ? 'tabler-edit' : 'tabler-route'"
+              size="18"
+            />
+          </VAvatar>
+          <div class="min-width-0">
+            <h2 class="text-subtitle-1 font-weight-semibold text-high-emphasis text-truncate mb-0">
+              {{ drawerTitle }}
+            </h2>
+            <p class="text-caption text-medium-emphasis text-truncate mb-0">
+              {{ drawerSubtitle }}
+            </p>
+          </div>
+        </div>
+
         <VBtn
           icon="tabler-x"
           variant="text"
           size="small"
+          color="default"
+          class="text-medium-emphasis flex-shrink-0"
           :disabled="isSaving"
-          @click="closeDialog"
+          aria-label="Cerrar panel"
+          @click="closeDrawer"
         />
-      </VCardTitle>
+      </div>
 
-      <VDivider />
-
-      <VForm @submit.prevent="handleSubmit">
-        <VCardText class="pa-4">
-          <VRow>
-            <VCol cols="12">
-              <VTextField
-                v-model="form.title"
-                label="Título de la hoja de ruta"
-                placeholder="Ej. Plan Comercial Febrero 2027"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.title"
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <VTextarea
-                v-model="form.description"
-                label="Descripción / contexto"
-                variant="outlined"
-                density="compact"
-                rows="2"
-                auto-grow
-                :error-messages="errors.description"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="4"
-            >
-              <VTextField
-                v-model="form.start_date"
-                label="Fecha inicio"
-                type="date"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.start_date"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="4"
-            >
-              <VTextField
-                v-model="form.end_date"
-                label="Fecha fin"
-                type="date"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.end_date"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="4"
-            >
-              <VSelect
-                v-model="form.status"
-                :items="statusOptions"
-                item-title="title"
-                item-value="value"
-                label="Estado"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.status"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <VTextField
-                v-model="form.global_goal"
-                label="Meta global"
-                placeholder="Ej. 6 a 10 farmacias nuevas activas"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.global_goal"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <VSelect
-                v-model="form.owner_user_id"
-                :items="assignableUsers"
-                item-title="name"
-                item-value="id"
-                label="Usuario propietario"
-                variant="outlined"
-                density="compact"
-                clearable
-                :error-messages="errors.owner_user_id"
-              />
-            </VCol>
-
-            <VCol
-              v-if="!isEditMode"
-              cols="12"
-            >
-              <VSelect
-                v-model="form.assigned_user_ids"
-                :items="assignableUsers"
-                item-title="name"
-                item-value="id"
-                label="Usuarios que podrán ver esta hoja de ruta"
-                variant="outlined"
-                density="compact"
-                multiple
-                chips
-                closable-chips
-              />
-            </VCol>
-          </VRow>
-        </VCardText>
-
-        <VDivider />
-
-        <VCardActions class="pa-4 justify-end ga-2">
-          <VBtn
-            variant="outlined"
-            :disabled="isSaving"
-            @click="closeDialog"
+      <!-- Cuerpo desplazable -->
+      <VForm
+        id="roadmap-form"
+        class="flex-grow-1 overflow-y-auto px-5 py-4"
+        @submit.prevent="handleSubmit"
+      >
+        <VRow dense>
+          <VCol
+            cols="12"
+            class="mb-2"
           >
-            Cancelar
-          </VBtn>
-          <VBtn
-            color="primary"
-            type="submit"
-            :loading="isSaving"
-            :disabled="isSaving"
+            <VTextField
+              v-model="form.title"
+              label="Título de la hoja de ruta"
+              placeholder="Ej. Plan comercial febrero 2027"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.title"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            class="mb-2"
           >
-            {{ isEditMode ? 'Guardar cambios' : 'Crear hoja de ruta' }}
-          </VBtn>
-        </VCardActions>
+            <VTextarea
+              v-model="form.description"
+              label="Descripción y contexto"
+              placeholder="Resume el enfoque, público objetivo y entregables principales..."
+              variant="outlined"
+              density="compact"
+              rows="2"
+              auto-grow
+              :error-messages="errors.description"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            md="6"
+            class="mb-2"
+          >
+            <VTextField
+              v-model="form.start_date"
+              label="Fecha inicio"
+              type="date"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.start_date"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            md="6"
+            class="mb-2"
+          >
+            <VTextField
+              v-model="form.end_date"
+              label="Fecha fin"
+              type="date"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.end_date"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            md="6"
+            class="mb-2"
+          >
+            <VSelect
+              v-model="form.status"
+              :items="statusOptions"
+              item-title="title"
+              item-value="value"
+              label="Estado"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.status"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            md="6"
+            class="mb-2"
+          >
+            <VSelect
+              v-model="form.owner_user_id"
+              :items="assignableUsers"
+              item-title="name"
+              item-value="id"
+              label="Usuario propietario"
+              variant="outlined"
+              density="compact"
+              clearable
+              :error-messages="errors.owner_user_id"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            class="mb-2"
+          >
+            <VTextField
+              v-model="form.global_goal"
+              label="Meta global"
+              placeholder="Ej. 6 a 10 farmacias nuevas activas"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.global_goal"
+            />
+          </VCol>
+
+          <VCol
+            v-if="!isEditMode"
+            cols="12"
+          >
+            <VSelect
+              v-model="form.assigned_user_ids"
+              :items="assignableUsers"
+              item-title="name"
+              item-value="id"
+              label="Usuarios con acceso a esta hoja de ruta"
+              variant="outlined"
+              density="compact"
+              multiple
+              chips
+              closable-chips
+            />
+          </VCol>
+        </VRow>
       </VForm>
-    </VCard>
-  </VDialog>
+
+      <!-- Footer sticky -->
+      <div class="roadmap-form-footer d-flex align-center justify-end gap-2 px-5 py-3 bg-surface">
+        <VBtn
+          variant="outlined"
+          color="default"
+          height="38"
+          class="text-none text-body-2 font-weight-medium"
+          :disabled="isSaving"
+          @click="closeDrawer"
+        >
+          Cancelar
+        </VBtn>
+        <VBtn
+          color="primary"
+          variant="flat"
+          height="38"
+          class="text-none text-body-2 font-weight-medium"
+          :loading="isSaving"
+          :disabled="isSaving"
+          @click="handleSubmit"
+        >
+          {{ isEditMode ? 'Guardar cambios' : 'Crear hoja de ruta' }}
+        </VBtn>
+      </div>
+    </div>
+  </VNavigationDrawer>
 </template>
+
+<style scoped>
+.roadmap-form-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  border-block-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.roadmap-form-footer {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 2;
+  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+</style>
