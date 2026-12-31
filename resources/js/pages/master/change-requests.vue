@@ -1222,6 +1222,9 @@ onUnmounted(() => {
                 item-title="name"
                 item-value="id"
                 label="Laboratorio"
+                autocomplete="off"
+                :menu-props="{ zIndex: 2600, maxHeight: 300 }"
+                no-data-text="No se encontraron laboratorios."
                 clearable
                 density="compact"
                 variant="outlined"
@@ -1265,6 +1268,9 @@ onUnmounted(() => {
                 item-title="name"
                 item-value="id"
                 label="Grupo de equivalencia"
+                autocomplete="off"
+                :menu-props="{ zIndex: 2600, maxHeight: 300 }"
+                no-data-text="No se encontraron grupos."
                 clearable
                 density="compact"
                 variant="outlined"
