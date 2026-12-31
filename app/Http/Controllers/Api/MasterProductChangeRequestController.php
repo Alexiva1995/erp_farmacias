@@ -74,8 +74,18 @@ class MasterProductChangeRequestController extends Controller
                 $request->validated('new_group_name')
             );
 
+            $autoApprovedSiblings = (int) ($updated->getAttribute('auto_approved_siblings') ?? 0);
+            $message = 'Solicitud aprobada y propagación controlada programada.';
+            if ($autoApprovedSiblings > 0) {
+                $label = $autoApprovedSiblings === 1 ? 'otra solicitud pendiente' : "otras {$autoApprovedSiblings} solicitudes pendientes";
+                $message .= " Se aprobó automáticamente {$label} del mismo producto.";
+            }
+
             return response()->json([
-                'message' => 'Solicitud aprobada y propagación controlada programada.',
+                'message' => $message,
+                'meta' => [
+                    'auto_approved_siblings' => $autoApprovedSiblings,
+                ],
                 'data' => new MasterProductChangeRequestResource($updated),
             ]);
         } catch (InvalidArgumentException $e) {

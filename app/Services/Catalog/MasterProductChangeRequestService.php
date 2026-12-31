@@ -554,13 +554,27 @@ class MasterProductChangeRequestService
         }
 
         $updatePayload['updated_at'] = now();
+        $barcode = trim((string) ($changeRequest->barcode ?? ''));
+        $autoApprovedCount = 0;
 
-        DB::connection($conn)->transaction(function () use ($conn, $masterProductId, $updatePayload, $changeRequest, $finalChanges, $reviewNotes, $reviewerId, $reviewerName) {
+        DB::connection($conn)->transaction(function () use (
+            $conn,
+            $masterProductId,
+            $updatePayload,
+            $changeRequest,
+            $finalChanges,
+            $reviewNotes,
+            $reviewerId,
+            $reviewerName,
+            $barcode,
+            &$autoApprovedCount
+        ) {
             DB::connection($conn)
                 ->table('products')
                 ->where('id', $masterProductId)
                 ->update($updatePayload);
 
+            $now = now();
             $changeRequest->update([
                 'master_product_id' => $masterProductId,
                 'proposed_changes' => $finalChanges,
@@ -568,14 +582,40 @@ class MasterProductChangeRequestService
                 'reviewed_by_user_id' => $reviewerId,
                 'reviewed_by_name' => $reviewerName,
                 'review_notes' => $reviewNotes !== null ? trim($reviewNotes) : null,
-                'reviewed_at' => now(),
+                'reviewed_at' => $now,
+            ]);
+
+            // Aprobar automáticamente otras solicitudes pendientes del mismo producto (mismo master_product_id o barcode)
+            // sin re-aplicar valores antiguos para no sobrescribir la ficha recién aprobada.
+            $siblingQuery = MasterProductChangeRequest::on($conn)
+                ->where('status', MasterChangeRequestStatusEnum::Pending->value)
+                ->where('id', '!=', $changeRequest->id)
+                ->where(function ($sub) use ($masterProductId, $barcode): void {
+                    $sub->where('master_product_id', $masterProductId);
+                    if ($barcode !== '') {
+                        $sub->orWhere('barcode', $barcode);
+                    }
+                });
+
+            $siblingNote = "Aprobada automáticamente junto con la solicitud #{$changeRequest->id}.";
+            $autoApprovedCount = $siblingQuery->update([
+                'master_product_id' => $masterProductId,
+                'status' => MasterChangeRequestStatusEnum::Approved->value,
+                'reviewed_by_user_id' => $reviewerId,
+                'reviewed_by_name' => $reviewerName,
+                'review_notes' => $siblingNote,
+                'reviewed_at' => $now,
+                'updated_at' => $now,
             ]);
         });
 
         // Disparar réplica controlada (encolada) hacia los tenants vinculados
         app(MasterCatalogService::class)->propagateProductToTenants($masterProductId, $updatePayload);
 
-        return $changeRequest->fresh();
+        $fresh = $changeRequest->fresh();
+        $fresh->setAttribute('auto_approved_siblings', $autoApprovedCount);
+
+        return $fresh;
     }
 
     /**
@@ -617,12 +657,20 @@ class MasterProductChangeRequestService
         ?int $reviewerId,
         ?string $reviewerName
     ): array {
+        $conn = $this->getMasterConnection();
         $processed = 0;
         $failed = 0;
         $errors = [];
 
         foreach ($ids as $id) {
             try {
+                $status = MasterProductChangeRequest::on($conn)->where('id', (int) $id)->value('status');
+                // Si ya fue aprobada en cascada junto con otra solicitud del mismo producto en este lote, omitir sin error
+                if ($status === MasterChangeRequestStatusEnum::Approved->value) {
+                    $processed++;
+                    continue;
+                }
+
                 $this->approveRequest((int) $id, null, $reviewNotes, $reviewerId, $reviewerName);
                 $processed++;
             } catch (\Throwable $e) {

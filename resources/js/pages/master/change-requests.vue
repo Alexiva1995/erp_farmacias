@@ -439,8 +439,8 @@ const submitApprove = async () => {
       body.new_group_name = approveDrawer.newGroupName.trim()
     }
 
-    await axios.post(`/master-catalog/change-requests/${approveDrawer.item.id}/approve`, body)
-    showToast('Solicitud aprobada y propagación encolada.')
+    const { data } = await axios.post(`/master-catalog/change-requests/${approveDrawer.item.id}/approve`, body)
+    showToast(data?.message || 'Solicitud aprobada y propagación encolada.')
     if (body.new_laboratory_name || body.new_group_name) {
       await fetchCatalogLookups()
     }

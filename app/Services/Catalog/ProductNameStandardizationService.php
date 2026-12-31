@@ -94,7 +94,8 @@ class ProductNameStandardizationService
         $text = preg_replace('/\bPED\.?(?=\s|$|[),.;:\-\/])/u', 'PED', $text) ?? $text;
         $text = preg_replace('/\bINFANTIL(?:ES)?\.?(?=\s|$|[),.;:\-\/])/u', 'PED', $text) ?? $text;
         $text = preg_replace('/\bINF\.?(?=\s|$|[),.;:\-\/])/u', 'PED', $text) ?? $text;
-        $text = preg_replace('/\bNIN[OA]S?(?=\s|$|[),.;:\-\/])/u', 'PED', $text) ?? $text;
+        // Proteger "PARA NIÑOS" / "DE NIÑOS" (ej. ACEITE PARA NIÑOS) para no convertirlo en "PARA PED"
+        $text = preg_replace('/(?<!\bPARA\s)(?<!\bDE\s)\bNI[NÑ][OA]S?(?=\s|$|[),.;:\-\/])/u', 'PED', $text) ?? $text;
 
         // Limpiar espacios internos en paréntesis: "( BREXIN )" -> "(BREXIN)"
         $text = preg_replace('/\(\s+/u', '(', $text) ?? $text;
@@ -1138,7 +1139,7 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Separar siempre dosis y forma con un espacio: "500MG TAB", NUNCA "500MGTAB".
    - Separador de cantidad siempre "X " con espacio: "X 10", "X 30", "X 60ML", "X 15G".
    - Expandir preposiciones abreviadas: "C/" -> "CON " (ej: C/BOLSA -> CON BOLSA, C/ORIFICIO -> CON ORIFICIO) y "S/" -> "SIN " (ej: S/AZUCAR -> SIN AZUCAR). No expandir C/U, S/N, S/A, S/L ni fracciones con números.
-   - Estandarizar público/edad SIEMPRE a "ADU" (ADULTO, ADULTOS, AD., ADU., ADUL.) y "PED" (PEDIATRICO, PEDIATRICA, PED., INFANTIL, NIÑO, NIÑOS). PROHIBIDO omitir "PED" si aparece en el nombre original (ej: "PEDIACORT 3MG JBE PED X 60ML" debe conservar "PED"). Excepción: no alterar "VITAMINA AD".
+   - Estandarizar público/edad SIEMPRE a "ADU" (ADULTO, ADULTOS, AD., ADU., ADUL.) y "PED" (PEDIATRICO, PEDIATRICA, PED., INFANTIL, NIÑO, NIÑOS). PROHIBIDO omitir "PED" si aparece en el nombre original (ej: "PEDIACORT 3MG JBE PED X 60ML" debe conservar "PED"). Excepciones: no alterar "VITAMINA AD", ni convertir "PARA NIÑOS" / "DE NIÑOS" en "PARA PED" / "DE PED" (ej: "ACEITE PARA NIÑOS X 220ML" se conserva como "ACEITE PARA NIÑOS X 220ML").
    - Cuando la presentación sea vaginal (VAGINAL, VAGINALES, VAG.), conservar SIEMPRE "VAG" junto a la forma (ej: "CAP VAG", "TAB VAG", "CREM VAG", "GEL VAG").
    - Cuando la presentación sea tópica (TOPICO, TOPICA, TOPICOS, TOPICAS, TOP.), conservar SIEMPRE "TOP" junto a la forma (ej: "SOL TOP", "CREM TOP", "UNG TOP", "GEL TOP").
    - Todo lo referente a inyectable, inyectado, ampolla o ampolleta (INYECTABLE, INYECTADO, INJ, INY, AMPOLLA, AMPOLLETA) se estandariza SIEMPRE a "AMP".
@@ -1291,10 +1292,12 @@ PROMPT;
         }
 
         // Restaurar PED si el nombre original indica uso pediátrico/infantil y la IA lo omitió
+        // Excluir frases naturales como "PARA NIÑOS" / "DE NIÑOS" (ej. ACEITE PARA NIÑOS X 220ML)
         if (
             $origUpper !== ''
-            && preg_match('/\b(?:PEDIATRIC[OA]S?|PED|INFANTIL(?:ES)?|INF|NIN[OA]S?)\.?(?=\s|$|[),.;:\-\/])/u', $origUpper) === 1
+            && preg_match('/\b(?:PEDIATRIC[OA]S?|PED|INFANTIL(?:ES)?|INF)\.?(?=\s|$|[),.;:\-\/])|(?<!\bPARA\s)(?<!\bDE\s)\bNI[NÑ][OA]S?(?=\s|$|[),.;:\-\/])/u', $origUpper) === 1
             && preg_match('/\bPED\b/u', $final) !== 1
+            && preg_match('/\b(?:PARA|DE)\s+NI[NÑ][OA]S?\b/u', $origUpper) !== 1
         ) {
             if (preg_match('/\s+X\s+\d/u', $final) === 1) {
                 $final = preg_replace('/(\s+X\s+\d)/u', ' PED$1', $final, 1) ?? ($final . ' PED');
