@@ -7,6 +7,7 @@ const loading = ref(false)
 const submitting = ref(false)
 const bulkSubmitting = ref(false)
 const regenerating = ref(false)
+const reanalyzingSingle = ref(false)
 const items = ref([])
 const selectedIds = ref([])
 const laboratories = ref([])
@@ -72,7 +73,7 @@ const fieldLabels = {
   laboratory_id: 'Laboratorio',
   group_id: 'Grupo de equivalencia',
   category_id: 'Categoría (ID)',
-  origin_id: 'Origen (ID)',
+  origin_id: 'Origen',
   presentation: 'Presentación',
   unit_of_measure: 'Unidad de medida',
   photo_url: 'URL de imagen',
@@ -191,6 +192,10 @@ const formatFieldValue = (item, key, value) => {
   if (key === 'group_id') {
     const label = item?.group_labels?.[String(value)]
       || groups.value.find(g => g.id === Number(value))?.name
+    return label || `#${value}`
+  }
+  if (key === 'origin_id') {
+    const label = item?.origin_labels?.[String(value)]
     return label || `#${value}`
   }
   return value
@@ -518,6 +523,31 @@ const runRegenerate = async (ids = []) => {
     showToast(error?.response?.data?.message || 'Error al regenerar solicitudes.', 'error')
   } finally {
     regenerating.value = false
+  }
+}
+
+const reanalyzeCurrentRequest = async () => {
+  const targetId = approveDrawer.item?.id
+  if (!targetId || reanalyzingSingle.value || submitting.value) return
+
+  reanalyzingSingle.value = true
+  try {
+    const { data } = await axios.post('/master-catalog/change-requests/regenerate', {
+      ids: [targetId],
+      use_ai: true,
+    })
+    await fetchRequests()
+    const refreshed = items.value.find(row => row.id === targetId)
+    if (refreshed) {
+      openApproveDrawer(refreshed)
+      showToast('Propuesta actualizada con IA.')
+    } else {
+      showToast(data?.message || 'Solicitud reanalizada.')
+    }
+  } catch (error) {
+    showToast(error?.response?.data?.message || 'Error al reanalizar la solicitud con IA.', 'error')
+  } finally {
+    reanalyzingSingle.value = false
   }
 }
 
@@ -1272,24 +1302,40 @@ onUnmounted(() => {
         </div>
 
         <!-- Footer fijo -->
-        <div class="drawer-footer d-flex align-center justify-end gap-2 px-5 py-3 border-t bg-surface flex-shrink-0">
+        <div class="drawer-footer d-flex align-center justify-space-between flex-wrap gap-2 px-5 py-3 border-t bg-surface flex-shrink-0">
           <v-btn
             variant="outlined"
             class="text-none footer-action-btn header-neutral-btn"
-            :disabled="submitting"
-            @click="closeApproveDrawer"
+            :loading="reanalyzingSingle"
+            :disabled="submitting || reanalyzingSingle || approveDrawer.item?.status !== 'pending'"
+            @click="reanalyzeCurrentRequest"
           >
-            Cancelar
+            <v-icon
+              icon="tabler-sparkles"
+              size="16"
+              class="me-1.5 text-primary"
+            />
+            Reanalizar con IA
           </v-btn>
-          <v-btn
-            color="primary"
-            class="text-none footer-action-btn"
-            :loading="submitting"
-            :disabled="submitting"
-            @click="submitApprove"
-          >
-            Confirmar aprobación
-          </v-btn>
+          <div class="d-flex align-center gap-2">
+            <v-btn
+              variant="outlined"
+              class="text-none footer-action-btn header-neutral-btn"
+              :disabled="submitting || reanalyzingSingle"
+              @click="closeApproveDrawer"
+            >
+              Cancelar
+            </v-btn>
+            <v-btn
+              color="primary"
+              class="text-none footer-action-btn"
+              :loading="submitting"
+              :disabled="submitting || reanalyzingSingle"
+              @click="submitApprove"
+            >
+              Confirmar aprobación
+            </v-btn>
+          </div>
         </div>
       </div>
     </v-navigation-drawer>

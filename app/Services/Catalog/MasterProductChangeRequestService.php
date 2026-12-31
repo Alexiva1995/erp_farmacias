@@ -182,10 +182,11 @@ class MasterProductChangeRequestService
 
         $paginator = $query->paginate(max(1, min($perPage, 100)));
 
-        // Precargar ficha actual del producto maestro y nombres legibles de laboratorios y grupos (evita N+1)
+        // Precargar ficha actual del producto maestro y nombres legibles de laboratorios, grupos y orígenes (evita N+1)
         $masterProductIds = [];
         $labIds = [];
         $groupIds = [];
+        $originIds = [];
         foreach ($paginator->items() as $item) {
             if (!empty($item->master_product_id)) {
                 $masterProductIds[(int) $item->master_product_id] = true;
@@ -197,6 +198,9 @@ class MasterProductChangeRequestService
                 if (is_array($bag) && !empty($bag['group_id']) && is_numeric($bag['group_id'])) {
                     $groupIds[(int) $bag['group_id']] = true;
                 }
+                if (is_array($bag) && !empty($bag['origin_id']) && is_numeric($bag['origin_id'])) {
+                    $originIds[(int) $bag['origin_id']] = true;
+                }
             }
         }
 
@@ -205,7 +209,7 @@ class MasterProductChangeRequestService
             $prodRows = DB::connection($conn)
                 ->table('products')
                 ->whereIn('id', array_keys($masterProductIds))
-                ->get(['id', 'name', 'active_ingredient', 'laboratory_id', 'group_id']);
+                ->get(['id', 'name', 'active_ingredient', 'laboratory_id', 'group_id', 'origin_id']);
 
             foreach ($prodRows as $pr) {
                 $currentProducts[(int) $pr->id] = $pr;
@@ -214,6 +218,9 @@ class MasterProductChangeRequestService
                 }
                 if (!empty($pr->group_id)) {
                     $groupIds[(int) $pr->group_id] = true;
+                }
+                if (!empty($pr->origin_id)) {
+                    $originIds[(int) $pr->origin_id] = true;
                 }
             }
         }
@@ -238,12 +245,23 @@ class MasterProductChangeRequestService
                 ->toArray();
         }
 
+        $originMap = [];
+        if (!empty($originIds) && Schema::connection($conn)->hasTable('origins')) {
+            $originMap = DB::connection($conn)
+                ->table('origins')
+                ->whereIn('id', array_keys($originIds))
+                ->pluck('name', 'id')
+                ->map(static fn ($name): string => (string) $name)
+                ->toArray();
+        }
+
         $groupResolver = app(GroupResolverService::class);
         $groupResolver->loadFromConnection($conn);
 
         foreach ($paginator->items() as $item) {
             $itemLabels = [];
             $itemGroupLabels = [];
+            $itemOriginLabels = [];
             foreach ([$item->previous_values ?? [], $item->proposed_changes ?? []] as $bag) {
                 if (is_array($bag) && !empty($bag['laboratory_id']) && is_numeric($bag['laboratory_id'])) {
                     $id = (int) $bag['laboratory_id'];
@@ -257,6 +275,12 @@ class MasterProductChangeRequestService
                         $itemGroupLabels[(string) $id] = $groupMap[$id];
                     }
                 }
+                if (is_array($bag) && !empty($bag['origin_id']) && is_numeric($bag['origin_id'])) {
+                    $id = (int) $bag['origin_id'];
+                    if (isset($originMap[$id])) {
+                        $itemOriginLabels[(string) $id] = $originMap[$id];
+                    }
+                }
             }
 
             $currentProd = !empty($item->master_product_id) ? ($currentProducts[(int) $item->master_product_id] ?? null) : null;
@@ -264,11 +288,15 @@ class MasterProductChangeRequestService
             if ($currentProd !== null) {
                 $cLabId = $currentProd->laboratory_id !== null ? (int) $currentProd->laboratory_id : null;
                 $cGroupId = $currentProd->group_id !== null ? (int) $currentProd->group_id : null;
+                $cOriginId = $currentProd->origin_id !== null ? (int) $currentProd->origin_id : null;
                 if ($cLabId !== null && isset($labMap[$cLabId])) {
                     $itemLabels[(string) $cLabId] = $labMap[$cLabId];
                 }
                 if ($cGroupId !== null && isset($groupMap[$cGroupId])) {
                     $itemGroupLabels[(string) $cGroupId] = $groupMap[$cGroupId];
+                }
+                if ($cOriginId !== null && isset($originMap[$cOriginId])) {
+                    $itemOriginLabels[(string) $cOriginId] = $originMap[$cOriginId];
                 }
                 $currentProductData = [
                     'id' => (int) $currentProd->id,
@@ -278,6 +306,8 @@ class MasterProductChangeRequestService
                     'laboratory_name' => $cLabId !== null ? ($labMap[$cLabId] ?? null) : null,
                     'group_id' => $cGroupId,
                     'group_name' => $cGroupId !== null ? ($groupMap[$cGroupId] ?? null) : null,
+                    'origin_id' => $cOriginId,
+                    'origin_name' => $cOriginId !== null ? ($originMap[$cOriginId] ?? null) : null,
                 ];
             }
 
@@ -306,6 +336,7 @@ class MasterProductChangeRequestService
 
             $item->setAttribute('laboratory_labels', $itemLabels);
             $item->setAttribute('group_labels', $itemGroupLabels);
+            $item->setAttribute('origin_labels', $itemOriginLabels);
             $item->setAttribute('current_product', $currentProductData);
             $item->setAttribute('suggested_group_id', $suggestedGroupId);
             $item->setAttribute('suggested_group_name', $suggestedGroupName);
