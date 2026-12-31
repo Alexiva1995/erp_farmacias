@@ -1,6 +1,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import axios from '@/plugins/axios'
+import AppFilterBase from '@/components/AppFilterBase.vue'
 
 const loading = ref(false)
 const submitting = ref(false)
@@ -13,6 +14,7 @@ const groups = ref([])
 const tenants = ref([])
 const copiedId = ref(null)
 let copyTimer = null
+let searchDebounceTimer = null
 
 const filters = reactive({
   status: 'pending',
@@ -76,13 +78,6 @@ const fieldLabels = {
   photo_url: 'URL de imagen',
 }
 
-const statusOptions = [
-  { title: 'Pendientes', value: 'pending' },
-  { title: 'Aprobadas', value: 'approved' },
-  { title: 'Rechazadas', value: 'rejected' },
-  { title: 'Todas', value: 'all' },
-]
-
 const originOptions = [
   { title: 'Todos los orígenes', value: 'all' },
   { title: 'Normalizador automático', value: 'normalizer' },
@@ -107,14 +102,6 @@ const headers = [
   {
     title: 'Tenant',
     key: 'tenant_id',
-    sortable: false,
-    width: '1%',
-    cellProps: { class: 'col-compact-fit' },
-    headerProps: { class: 'col-compact-fit' },
-  },
-  {
-    title: 'Barcode / Ref',
-    key: 'barcode',
     sortable: false,
     width: '1%',
     cellProps: { class: 'col-compact-fit' },
@@ -216,6 +203,49 @@ const extraEditedKeys = computed(() =>
 const selectedProductTenant = computed(() =>
   tenants.value.find(t => t.id === filters.productTenantId) || null
 )
+
+const hasAdvancedFilters = computed(() =>
+  Boolean(
+    filters.origin !== 'all'
+    || filters.quality !== 'all'
+    || filters.productTenantId
+  )
+)
+
+const handleSearchInput = value => {
+  filters.q = value ?? ''
+  clearTimeout(searchDebounceTimer)
+  searchDebounceTimer = setTimeout(() => {
+    filters.page = 1
+    fetchRequests()
+  }, 350)
+}
+
+const setStatusChip = value => {
+  filters.status = value
+  onSearch()
+}
+
+const toggleOriginNormalizer = () => {
+  filters.origin = filters.origin === 'normalizer' ? 'all' : 'normalizer'
+  onSearch()
+}
+
+const toggleQualityAlerts = () => {
+  filters.quality = filters.quality === 'alerts' ? 'all' : 'alerts'
+  onSearch()
+}
+
+const clearAllFilters = () => {
+  clearTimeout(searchDebounceTimer)
+  filters.status = 'pending'
+  filters.origin = 'all'
+  filters.quality = 'all'
+  filters.productTenantId = null
+  filters.q = ''
+  filters.page = 1
+  fetchRequests()
+}
 
 const pendingSelectedIds = computed(() =>
   items.value
@@ -498,183 +528,244 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearTimeout(copyTimer)
+  clearTimeout(searchDebounceTimer)
 })
 </script>
 
 <template>
   <div>
+    <!-- Barra de herramientas independiente (paridad exacta con AppFilterBase / ProductFilters.vue) -->
+    <AppFilterBase
+      :search="filters.q"
+      :has-advanced-filters="hasAdvancedFilters"
+      :show-sort="false"
+      :show-export="false"
+      :show-add="false"
+      :show-advanced="true"
+      :quiet-toolbar="true"
+      :search-lg-cols="4"
+      :search-md-cols="5"
+      search-placeholder="Buscar por barcode, tenant o motivo..."
+      @update:search="handleSearchInput"
+      @clear="clearAllFilters"
+    >
+      <template #prepend-actions>
+        <v-btn
+          variant="outlined"
+          color="default"
+          size="small"
+          height="36"
+          rounded="pill"
+          class="quiet-action-btn text-none"
+          prepend-icon="tabler-refresh"
+          :loading="loading"
+          @click="fetchRequests"
+        >
+          Actualizar
+        </v-btn>
+      </template>
+
+      <template #actions-extra>
+        <v-divider
+          vertical
+          class="mx-1 my-1 d-none d-sm-block"
+        />
+        <v-btn
+          color="primary"
+          variant="flat"
+          size="small"
+          height="36"
+          rounded="pill"
+          class="font-weight-semibold px-4 text-none"
+          prepend-icon="tabler-sparkles"
+          :loading="regenerating"
+          :disabled="regenerating || loading"
+          @click="runRegenerate(pendingSelectedIds)"
+        >
+          {{ pendingSelectedIds.length > 0 ? `Regenerar (${pendingSelectedIds.length})` : 'Regenerar pendientes' }}
+        </v-btn>
+      </template>
+
+      <template #advanced-filters>
+        <v-col
+          cols="12"
+          sm="6"
+          md="3"
+        >
+          <v-select
+            v-model="filters.origin"
+            :items="originOptions"
+            label="Origen"
+            density="compact"
+            variant="outlined"
+            hide-details
+            @update:model-value="onSearch"
+          />
+        </v-col>
+        <v-col
+          cols="12"
+          sm="6"
+          md="4"
+        >
+          <v-select
+            v-model="filters.quality"
+            :items="qualityOptions"
+            label="Calidad"
+            density="compact"
+            variant="outlined"
+            hide-details
+            @update:model-value="onSearch"
+          />
+        </v-col>
+        <v-col
+          cols="12"
+          md="5"
+        >
+          <v-autocomplete
+            v-model="filters.productTenantId"
+            :items="tenants"
+            item-title="label"
+            item-value="id"
+            label="Productos activos en tenant"
+            placeholder="Todos los tenants"
+            density="compact"
+            variant="outlined"
+            clearable
+            hide-details
+            no-data-text="No se encontraron tenants."
+            @update:model-value="onSearch"
+          />
+        </v-col>
+      </template>
+    </AppFilterBase>
+
+    <!-- Fila de chips de filtro rápido (paridad exacta con ProductFilters.vue) -->
+    <div class="d-flex flex-wrap align-center gap-2 mb-3">
+      <v-chip
+        size="small"
+        :variant="filters.status === 'pending' ? 'tonal' : 'outlined'"
+        :color="filters.status === 'pending' ? 'warning' : undefined"
+        class="font-weight-medium cursor-pointer"
+        :class="{ 'text-medium-emphasis': filters.status !== 'pending' }"
+        @click="setStatusChip('pending')"
+      >
+        <v-icon
+          icon="tabler-clock"
+          size="15"
+          class="me-1"
+        />
+        Pendientes
+      </v-chip>
+
+      <v-chip
+        size="small"
+        :variant="filters.status === 'approved' ? 'tonal' : 'outlined'"
+        :color="filters.status === 'approved' ? 'success' : undefined"
+        class="font-weight-medium cursor-pointer"
+        :class="{ 'text-medium-emphasis': filters.status !== 'approved' }"
+        @click="setStatusChip('approved')"
+      >
+        <v-icon
+          icon="tabler-circle-check"
+          size="15"
+          class="me-1"
+        />
+        Aprobadas
+      </v-chip>
+
+      <v-chip
+        size="small"
+        :variant="filters.status === 'rejected' ? 'tonal' : 'outlined'"
+        :color="filters.status === 'rejected' ? 'error' : undefined"
+        class="font-weight-medium cursor-pointer"
+        :class="{ 'text-medium-emphasis': filters.status !== 'rejected' }"
+        @click="setStatusChip('rejected')"
+      >
+        <v-icon
+          icon="tabler-circle-x"
+          size="15"
+          class="me-1"
+        />
+        Rechazadas
+      </v-chip>
+
+      <v-chip
+        size="small"
+        :variant="filters.status === 'all' ? 'tonal' : 'outlined'"
+        :color="filters.status === 'all' ? 'primary' : undefined"
+        class="font-weight-medium cursor-pointer"
+        :class="{ 'text-medium-emphasis': filters.status !== 'all' }"
+        @click="setStatusChip('all')"
+      >
+        <v-icon
+          icon="tabler-list"
+          size="15"
+          class="me-1"
+        />
+        Todas
+      </v-chip>
+
+      <v-divider
+        vertical
+        class="mx-1"
+        style="height: 18px;"
+      />
+
+      <v-chip
+        size="small"
+        :variant="filters.origin === 'normalizer' ? 'tonal' : 'outlined'"
+        :color="filters.origin === 'normalizer' ? 'primary' : undefined"
+        class="font-weight-medium cursor-pointer"
+        :class="{ 'text-medium-emphasis': filters.origin !== 'normalizer' }"
+        @click="toggleOriginNormalizer"
+      >
+        <v-icon
+          icon="tabler-sparkles"
+          size="15"
+          class="me-1"
+        />
+        Normalizador
+      </v-chip>
+
+      <v-chip
+        size="small"
+        :variant="filters.quality === 'alerts' ? 'tonal' : 'outlined'"
+        :color="filters.quality === 'alerts' ? 'warning' : undefined"
+        class="font-weight-medium cursor-pointer"
+        :class="{ 'text-medium-emphasis': filters.quality !== 'alerts' }"
+        @click="toggleQualityAlerts"
+      >
+        <v-icon
+          icon="tabler-alert-triangle"
+          size="15"
+          class="me-1"
+        />
+        Con alertas
+      </v-chip>
+
+      <v-chip
+        v-if="selectedProductTenant"
+        size="small"
+        variant="tonal"
+        color="primary"
+        closable
+        class="font-weight-medium"
+        @click:close="clearProductTenantFilter"
+      >
+        <v-icon
+          icon="tabler-building-store"
+          size="15"
+          class="me-1"
+        />
+        Activos en: {{ selectedProductTenant.company_name }}
+      </v-chip>
+    </div>
+
+    <!-- Tarjeta independiente de tabla (paridad exacta con ProductTable.vue) -->
     <v-card
       elevation="0"
       class="border rounded-lg bg-surface overflow-hidden"
     >
-      <!-- Cabecera neutra Quiet UI -->
-      <div class="d-flex align-center justify-space-between flex-wrap gap-3 px-5 py-4 border-b bg-surface">
-        <div>
-          <h1 class="text-h6 font-weight-semibold text-high-emphasis mb-0">
-            Solicitudes de cambio al Catálogo Maestro
-          </h1>
-          <div class="text-caption text-medium-emphasis mt-1">
-            Revisión y aprobación de cambios propuestos sobre nombres y ficha maestra.
-          </div>
-        </div>
-        <div class="d-flex align-center gap-2 flex-wrap">
-          <v-btn
-            variant="outlined"
-            rounded="pill"
-            size="small"
-            class="text-none header-neutral-btn"
-            :loading="regenerating"
-            :disabled="regenerating || loading"
-            @click="runRegenerate(pendingSelectedIds)"
-          >
-            <v-icon
-              icon="tabler-sparkles"
-              size="16"
-              class="me-1.5 text-primary"
-            />
-            {{ pendingSelectedIds.length > 0 ? `Regenerar (${pendingSelectedIds.length})` : 'Regenerar pendientes' }}
-          </v-btn>
-          <v-btn
-            variant="outlined"
-            rounded="pill"
-            size="small"
-            class="text-none header-neutral-btn"
-            prepend-icon="tabler-refresh"
-            :loading="loading"
-            @click="fetchRequests"
-          >
-            Actualizar
-          </v-btn>
-        </div>
-      </div>
-
-      <!-- Barra de filtros compacta -->
-      <div class="px-5 py-3 border-b bg-surface">
-        <v-row
-          dense
-          align="center"
-        >
-          <v-col
-            cols="12"
-            md="4"
-            lg="3"
-          >
-            <v-text-field
-              v-model="filters.q"
-              placeholder="Buscar por barcode, tenant o motivo..."
-              prepend-inner-icon="tabler-search"
-              density="compact"
-              variant="outlined"
-              clearable
-              hide-details
-              @keyup.enter="onSearch"
-              @click:clear="onSearch"
-            />
-          </v-col>
-          <v-col
-            cols="6"
-            sm="4"
-            md="2"
-          >
-            <v-select
-              v-model="filters.status"
-              :items="statusOptions"
-              label="Estado"
-              density="compact"
-              variant="outlined"
-              hide-details
-              @update:model-value="onSearch"
-            />
-          </v-col>
-          <v-col
-            cols="6"
-            sm="4"
-            md="2"
-          >
-            <v-select
-              v-model="filters.origin"
-              :items="originOptions"
-              label="Origen"
-              density="compact"
-              variant="outlined"
-              hide-details
-              @update:model-value="onSearch"
-            />
-          </v-col>
-          <v-col
-            cols="6"
-            sm="4"
-            md="2"
-          >
-            <v-select
-              v-model="filters.quality"
-              :items="qualityOptions"
-              label="Calidad"
-              density="compact"
-              variant="outlined"
-              hide-details
-              @update:model-value="onSearch"
-            />
-          </v-col>
-          <v-col
-            cols="6"
-            sm="8"
-            md="2"
-            lg="2"
-          >
-            <v-autocomplete
-              v-model="filters.productTenantId"
-              :items="tenants"
-              item-title="label"
-              item-value="id"
-              label="Activos en tenant"
-              placeholder="Todos"
-              density="compact"
-              variant="outlined"
-              clearable
-              hide-details
-              no-data-text="No se encontraron tenants."
-              @update:model-value="onSearch"
-            />
-          </v-col>
-          <v-col
-            cols="12"
-            sm="4"
-            md="auto"
-            lg="1"
-            class="d-flex justify-end"
-          >
-            <v-btn
-              variant="tonal"
-              size="small"
-              class="text-none filter-apply-btn px-4"
-              :loading="loading"
-              @click="onSearch"
-            >
-              Filtrar
-            </v-btn>
-          </v-col>
-        </v-row>
-
-        <div
-          v-if="selectedProductTenant"
-          class="d-flex align-center justify-space-between flex-wrap gap-2 mt-3 px-3 py-2 rounded-lg border bg-background"
-        >
-          <span class="text-caption text-medium-emphasis">
-            Mostrando solo solicitudes de productos activos (no borrados ni en cuarentena) en
-            <strong class="text-high-emphasis">{{ selectedProductTenant.label }}</strong>.
-          </span>
-          <v-btn
-            variant="text"
-            size="x-small"
-            class="text-none"
-            @click="clearProductTenantFilter"
-          >
-            Quitar filtro
-          </v-btn>
-        </div>
-      </div>
-
       <!-- Tabla fluida con paridad visual respecto a ProductTable.vue -->
       <v-skeleton-loader
         v-if="loading && items.length === 0"
@@ -697,7 +788,7 @@ onUnmounted(() => {
       >
         <template #item.id="{ item }">
           <span class="id-mono text-medium-emphasis">
-            #{{ item.id }}
+            {{ item.id }}
           </span>
         </template>
 
@@ -705,39 +796,6 @@ onUnmounted(() => {
           <span class="tenant-pill text-no-wrap">
             {{ item.tenant_id || 'Central' }}
           </span>
-        </template>
-
-        <template #item.barcode="{ item }">
-          <div class="d-flex flex-column py-1">
-            <div class="d-flex align-center gap-1">
-              <span class="barcode-mono font-weight-medium text-high-emphasis">
-                {{ item.barcode || 'Sin barcode' }}
-              </span>
-              <v-btn
-                v-if="item.barcode"
-                icon
-                variant="text"
-                size="x-small"
-                density="compact"
-                class="copy-btn text-medium-emphasis"
-                @click="copyBarcode(item)"
-              >
-                <v-icon
-                  :icon="copiedId === item.id ? 'tabler-check' : 'tabler-copy'"
-                  size="13"
-                />
-                <v-tooltip
-                  activator="parent"
-                  location="top"
-                >
-                  {{ copiedId === item.id ? 'Copiado' : 'Copiar código' }}
-                </v-tooltip>
-              </v-btn>
-            </div>
-            <span class="ref-subline text-medium-emphasis tabular-cell">
-              Master ID: {{ item.master_product_id || 'Pendiente' }}
-            </span>
-          </div>
         </template>
 
         <template #item.proposed_changes="{ item }">
@@ -758,18 +816,47 @@ onUnmounted(() => {
                 {{ formatFieldValue(item, key, value) }}
               </span>
             </div>
-            <div
-              v-if="item.reason"
-              class="reason-line text-medium-emphasis text-truncate"
-            >
-              {{ item.reason }}
-              <v-tooltip
-                activator="parent"
-                location="bottom"
-                max-width="460"
+            <div class="d-flex align-center flex-wrap gap-2">
+              <div
+                v-if="item.barcode"
+                class="d-inline-flex align-center gap-1"
+              >
+                <span class="ref-subline barcode-mono text-medium-emphasis">
+                  {{ item.barcode }}
+                </span>
+                <v-btn
+                  icon
+                  variant="text"
+                  size="x-small"
+                  density="compact"
+                  class="copy-btn text-medium-emphasis"
+                  @click="copyBarcode(item)"
+                >
+                  <v-icon
+                    :icon="copiedId === item.id ? 'tabler-check' : 'tabler-copy'"
+                    size="12"
+                  />
+                  <v-tooltip
+                    activator="parent"
+                    location="top"
+                  >
+                    {{ copiedId === item.id ? 'Copiado' : 'Copiar código' }}
+                  </v-tooltip>
+                </v-btn>
+              </div>
+              <div
+                v-if="item.reason"
+                class="reason-line text-medium-emphasis text-truncate"
               >
                 {{ item.reason }}
-              </v-tooltip>
+                <v-tooltip
+                  activator="parent"
+                  location="bottom"
+                  max-width="460"
+                >
+                  {{ item.reason }}
+                </v-tooltip>
+              </div>
             </div>
           </div>
         </template>
@@ -802,32 +889,67 @@ onUnmounted(() => {
             class="d-flex align-center justify-end gap-1"
           >
             <v-btn
-              variant="tonal"
-              size="small"
-              class="text-none action-review-btn"
-              @click="openApproveDrawer(item)"
-            >
-              Revisar
-            </v-btn>
-            <v-btn
               icon
               variant="text"
+              color="default"
               size="small"
-              density="comfortable"
-              class="action-reject-btn"
-              @click="openRejectDialog(item)"
+              class="text-medium-emphasis"
+              @click="openApproveDrawer(item)"
             >
               <v-icon
-                icon="tabler-x"
-                size="17"
+                icon="tabler-edit"
+                size="18"
               />
               <v-tooltip
                 activator="parent"
                 location="top"
               >
-                Rechazar solicitud
+                Revisar / aprobar
               </v-tooltip>
             </v-btn>
+
+            <v-menu
+              location="bottom end"
+              offset="4"
+            >
+              <template #activator="{ props: menuProps }">
+                <v-btn
+                  v-bind="menuProps"
+                  icon
+                  variant="text"
+                  color="default"
+                  size="small"
+                  class="text-medium-emphasis"
+                >
+                  <v-icon
+                    icon="tabler-dots-vertical"
+                    size="18"
+                  />
+                  <v-tooltip
+                    activator="parent"
+                    location="top"
+                  >
+                    Más acciones
+                  </v-tooltip>
+                </v-btn>
+              </template>
+              <v-list
+                density="compact"
+                min-width="190"
+              >
+                <v-list-item
+                  prepend-icon="tabler-git-pull-request"
+                  title="Revisar y aprobar"
+                  @click="openApproveDrawer(item)"
+                />
+                <v-list-item
+                  prepend-icon="tabler-x"
+                  title="Rechazar solicitud"
+                  class="text-error"
+                  @click="openRejectDialog(item)"
+                />
+              </v-list>
+            </v-menu>
           </div>
           <div
             v-else
@@ -1308,14 +1430,11 @@ onUnmounted(() => {
 .mt-0-5 { margin-top: 2px !important; }
 .min-w-0 { min-width: 0; }
 
+.quiet-action-btn,
 .header-neutral-btn {
   border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
-}
-
-.filter-apply-btn {
-  min-height: 38px;
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+  font-weight: 500;
 }
 
 .tabular-cell {
@@ -1404,22 +1523,6 @@ onUnmounted(() => {
   max-width: 520px;
 }
 
-/* Acciones de baja fricción visual */
-.action-review-btn {
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
-  font-weight: 500;
-}
-
-.action-reject-btn {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
-
-.action-reject-btn:hover {
-  color: rgb(var(--v-theme-error)) !important;
-  background-color: rgba(var(--v-theme-error), 0.1) !important;
-}
-
 /* Paridad fluida con ProductTable.vue */
 :deep(.change-requests-table-desktop) {
   inline-size: 100%;
@@ -1467,7 +1570,7 @@ onUnmounted(() => {
 }
 
 :deep(.change-requests-table-desktop td) {
-  padding-block: 10px !important;
+  padding-block: 14px !important;
   padding-inline: 10px !important;
   vertical-align: middle;
 }
