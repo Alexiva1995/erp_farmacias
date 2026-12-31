@@ -296,7 +296,7 @@ const handleDuplicate = async () => {
                 color="default"
                 height="38"
                 block
-                class="text-none text-body-2 font-weight-medium"
+                class="text-none font-weight-medium"
                 prepend-icon="tabler-copy"
                 :loading="isDuplicating"
                 :disabled="isDuplicating || !duplicateUserId"
@@ -315,7 +315,7 @@ const handleDuplicate = async () => {
           variant="outlined"
           color="default"
           height="38"
-          class="text-none text-body-2 font-weight-medium"
+          class="text-none font-weight-medium"
           :disabled="isSaving || isDuplicating"
           @click="closeDrawer"
         >
@@ -325,7 +325,7 @@ const handleDuplicate = async () => {
           color="primary"
           variant="flat"
           height="38"
-          class="text-none text-body-2 font-weight-medium"
+          class="text-none font-weight-medium"
           :loading="isSaving"
           :disabled="isSaving || isDuplicating"
           @click="handleSaveAssignments"

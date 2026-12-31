@@ -90,7 +90,7 @@ const confirm = () => {
           variant="outlined"
           color="default"
           height="38"
-          class="text-none text-body-2 font-weight-medium"
+          class="text-none font-weight-medium"
           :disabled="loading"
           @click="close"
         >
@@ -100,7 +100,7 @@ const confirm = () => {
           color="error"
           variant="flat"
           height="38"
-          class="text-none text-body-2 font-weight-medium"
+          class="text-none font-weight-medium"
           :loading="loading"
           :disabled="loading"
           @click="confirm"

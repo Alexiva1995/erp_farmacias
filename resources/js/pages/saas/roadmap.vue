@@ -558,13 +558,12 @@ onMounted(async () => {
             density="compact"
             variant="outlined"
             color="primary"
-            rounded="pill"
             class="roadmap-view-toggle"
           >
             <VBtn
               value="timeline"
               size="small"
-              class="text-none text-body-2 font-weight-medium px-3"
+              class="text-none font-weight-medium px-3"
               prepend-icon="tabler-timeline"
             >
               Línea de tiempo
@@ -572,7 +571,7 @@ onMounted(async () => {
             <VBtn
               value="kanban"
               size="small"
-              class="text-none text-body-2 font-weight-medium px-3"
+              class="text-none font-weight-medium px-3"
               prepend-icon="tabler-layout-kanban"
             >
               Kanban
@@ -582,9 +581,9 @@ onMounted(async () => {
           <VBtn
             variant="outlined"
             color="default"
-            rounded="pill"
+            size="small"
             height="36"
-            class="text-none text-body-2 font-weight-medium"
+            class="quiet-toolbar-btn text-none"
             prepend-icon="tabler-user-plus"
             @click="isLeadDialogOpen = true"
           >
@@ -595,9 +594,9 @@ onMounted(async () => {
             v-if="isAdmin"
             color="primary"
             variant="flat"
-            rounded="pill"
+            size="small"
             height="36"
-            class="text-none text-body-2 font-weight-medium"
+            class="text-none font-weight-semibold px-4"
             prepend-icon="tabler-plus"
             @click="openCreateRoadmap"
           >
@@ -615,7 +614,9 @@ onMounted(async () => {
                 variant="outlined"
                 color="default"
                 size="small"
-                rounded="pill"
+                height="36"
+                width="36"
+                class="quiet-toolbar-btn"
                 aria-label="Más acciones de la hoja de ruta"
               />
             </template>
@@ -729,8 +730,9 @@ onMounted(async () => {
         v-if="isAdmin"
         color="primary"
         variant="flat"
-        rounded="pill"
-        class="text-none text-body-2 font-weight-medium"
+        size="small"
+        height="36"
+        class="text-none font-weight-semibold px-4"
         prepend-icon="tabler-plus"
         @click="openCreateRoadmap"
       >
@@ -1108,8 +1110,9 @@ onMounted(async () => {
         <VBtn
           color="primary"
           variant="flat"
-          rounded="pill"
-          class="text-none text-body-2 font-weight-medium"
+          size="small"
+          height="36"
+          class="text-none font-weight-semibold px-4"
           prepend-icon="tabler-plus"
           @click="openCreatePhase"
         >
@@ -1191,6 +1194,17 @@ onMounted(async () => {
 .roadmap-search {
   min-inline-size: 220px;
   max-inline-size: 320px;
+}
+
+.quiet-toolbar-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity)) !important;
+  font-weight: 500;
+}
+
+.roadmap-view-toggle {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity)) !important;
+  block-size: 36px !important;
 }
 
 .roadmap-context {

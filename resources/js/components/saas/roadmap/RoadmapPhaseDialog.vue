@@ -270,7 +270,7 @@ const handleSubmit = async () => {
             variant="outlined"
             color="default"
             height="38"
-            class="text-none text-body-2 font-weight-medium"
+            class="text-none font-weight-medium"
             :disabled="isSaving"
             @click="closeDialog"
           >
@@ -281,7 +281,7 @@ const handleSubmit = async () => {
             variant="flat"
             type="submit"
             height="38"
-            class="text-none text-body-2 font-weight-medium"
+            class="text-none font-weight-medium"
             :loading="isSaving"
             :disabled="isSaving"
           >
