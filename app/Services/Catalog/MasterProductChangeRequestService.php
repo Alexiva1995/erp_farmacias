@@ -255,6 +255,68 @@ class MasterProductChangeRequestService
                 ->toArray();
         }
 
+        // Fallback: resolver orígenes faltantes desde la BD de cada tenant solicitante (1 consulta por tenant en la página)
+        $missingOriginsByTenant = [];
+        foreach ($paginator->items() as $item) {
+            $reqTenantId = trim((string) ($item->tenant_id ?? ''));
+            if ($reqTenantId === '' || $reqTenantId === ProductNameStandardizationService::NORMALIZER_TENANT_ID) {
+                continue;
+            }
+            foreach ([$item->previous_values ?? [], $item->proposed_changes ?? []] as $bag) {
+                if (is_array($bag) && !empty($bag['origin_id']) && is_numeric($bag['origin_id'])) {
+                    $oid = (int) $bag['origin_id'];
+                    if (!isset($originMap[$oid])) {
+                        $missingOriginsByTenant[$reqTenantId][$oid] = true;
+                    }
+                }
+            }
+        }
+
+        $tenantOriginMaps = [];
+        if (!empty($missingOriginsByTenant)) {
+            $centralConn = (string) config('tenancy.database.central_connection', 'mysql');
+            $baseConfig = config("database.connections.{$conn}");
+            if (is_array($baseConfig) && Schema::connection($centralConn)->hasTable('tenants')) {
+                $tenantsById = Tenant::on($centralConn)
+                    ->select(['id', 'data'])
+                    ->whereIn('id', array_keys($missingOriginsByTenant))
+                    ->get()
+                    ->keyBy('id');
+
+                $tempConn = 'master_tenant_origin_lookup';
+                foreach ($missingOriginsByTenant as $reqTenantId => $oidSet) {
+                    $tenant = $tenantsById->get($reqTenantId);
+                    if (!$tenant) {
+                        continue;
+                    }
+                    $dbName = trim((string) ($tenant->tenancy_db_name ?? $tenant->getAttribute('tenancy_db_name') ?? ''));
+                    if ($dbName === '' && method_exists($tenant, 'database')) {
+                        $dbName = trim((string) $tenant->database()->getName());
+                    }
+                    if ($dbName === '' || preg_match('/^[a-zA-Z0-9_]+$/', $dbName) !== 1) {
+                        continue;
+                    }
+
+                    config(["database.connections.{$tempConn}" => array_merge($baseConfig, ['database' => $dbName])]);
+                    DB::purge($tempConn);
+                    try {
+                        if (Schema::connection($tempConn)->hasTable('origins')) {
+                            $tenantOriginMaps[$reqTenantId] = DB::connection($tempConn)
+                                ->table('origins')
+                                ->whereIn('id', array_keys($oidSet))
+                                ->pluck('name', 'id')
+                                ->map(static fn ($name): string => (string) $name)
+                                ->toArray();
+                        }
+                    } catch (\Throwable $e) {
+                        Log::warning("MasterProductChangeRequestService: no se pudieron leer origins del tenant '{$reqTenantId}': " . $e->getMessage());
+                    } finally {
+                        DB::purge($tempConn);
+                    }
+                }
+            }
+        }
+
         $groupResolver = app(GroupResolverService::class);
         $groupResolver->loadFromConnection($conn);
 
@@ -262,6 +324,7 @@ class MasterProductChangeRequestService
             $itemLabels = [];
             $itemGroupLabels = [];
             $itemOriginLabels = [];
+            $reqTenantId = trim((string) ($item->tenant_id ?? ''));
             foreach ([$item->previous_values ?? [], $item->proposed_changes ?? []] as $bag) {
                 if (is_array($bag) && !empty($bag['laboratory_id']) && is_numeric($bag['laboratory_id'])) {
                     $id = (int) $bag['laboratory_id'];
@@ -279,6 +342,8 @@ class MasterProductChangeRequestService
                     $id = (int) $bag['origin_id'];
                     if (isset($originMap[$id])) {
                         $itemOriginLabels[(string) $id] = $originMap[$id];
+                    } elseif ($reqTenantId !== '' && isset($tenantOriginMaps[$reqTenantId][$id])) {
+                        $itemOriginLabels[(string) $id] = $tenantOriginMaps[$reqTenantId][$id];
                     }
                 }
             }
