@@ -179,10 +179,14 @@ class ProductNameStandardizationService
 
         // Aplicar glosario cerrado de formas farmacéuticas (ALLOWED_FORMS)
         $formReplacements = [
-            '/\bCOMPRIMIDOS?\s+(?:RECUBIERTOS?|MASTICABLES?|EFERVESCENTES?|DISPERSABLES?|DE\s+LIBERACION\s+PROLONGADA)\b/u' => 'COMP',
+            '/\bCOMPRIMIDOS?\s+(?:RECUBIERTOS?|EFERVESCENTES?|DISPERSABLES?|DE\s+LIBERACION\s+PROLONGADA)\b/u' => 'COMP',
+            '/\bCOMPRIMIDOS?\s+MASTICABLES?\b/u' => 'COMP MAST',
             '/\bCOMPRIMIDOS?\b/u' => 'COMP',
-            '/\bTABLETAS?\s+(?:RECUBIERTAS?|MASTICABLES?|EFERVESCENTES?|DISPERSABLES?)\b/u' => 'TAB',
+            '/\bTABLETAS?\s+(?:RECUBIERTAS?|EFERVESCENTES?|DISPERSABLES?)\b/u' => 'TAB',
+            '/\bTABLETAS?\s+MASTICABLES?\b/u' => 'TAB MAST',
             '/\b(?:TABLETAS?|TABL\.?)\b/u' => 'TAB',
+            '/\bMASTICABLES?\.?(?=\s|$|[),.;:\-\/])/u' => 'MAST',
+            '/\bMAST\.(?=\s|$|[),.;:\-\/])/u' => 'MAST',
             '/\bACIDO\s+CLAV\.?(?=\s|$|[),.;:\-\/])/u' => 'ACIDO CLAVULANICO',
             '/\bCAPSULAS?\s+(?:BLANDAS?|DURAS?|DE\s+LIBERACION\s+PROLONGADA)\b/u' => 'CAP',
             '/\bCAPSULAS?\b/u' => 'CAP',
@@ -1142,6 +1146,7 @@ REGLAS OBLIGATORIAS (CUMPLIMIENTO ESTRICTO):
    - Estandarizar público/edad SIEMPRE a "ADU" (ADULTO, ADULTOS, AD., ADU., ADUL.) y "PED" (PEDIATRICO, PEDIATRICA, PED., INFANTIL, NIÑO, NIÑOS). PROHIBIDO omitir "PED" si aparece en el nombre original (ej: "PEDIACORT 3MG JBE PED X 60ML" debe conservar "PED"). Excepciones: no alterar "VITAMINA AD", ni convertir "PARA NIÑOS" / "DE NIÑOS" en "PARA PED" / "DE PED" (ej: "ACEITE PARA NIÑOS X 220ML" se conserva como "ACEITE PARA NIÑOS X 220ML").
    - Cuando la presentación sea vaginal (VAGINAL, VAGINALES, VAG.), conservar SIEMPRE "VAG" junto a la forma (ej: "CAP VAG", "TAB VAG", "CREM VAG", "GEL VAG").
    - Cuando la presentación sea tópica (TOPICO, TOPICA, TOPICOS, TOPICAS, TOP.), conservar SIEMPRE "TOP" junto a la forma (ej: "SOL TOP", "CREM TOP", "UNG TOP", "GEL TOP").
+   - Cuando la presentación sea masticable (MASTICABLE, MASTICABLES, MAST.), conservar SIEMPRE "MAST" junto a la forma (ej: "TAB MAST", "COMP MAST", "ALBENDAZOL 200MG TAB MAST X 2").
    - Todo lo referente a inyectable, inyectado, ampolla o ampolleta (INYECTABLE, INYECTADO, INJ, INY, AMPOLLA, AMPOLLETA) se estandariza SIEMPRE a "AMP".
    - Expandir abreviaturas de desodorante (DESOD, DESOD., DESODOR, DESODOR., DESODORANT) siempre a "DESODORANTE".
    - Expandir abreviaturas de cepillo dental (CEPILLO/DENT, CEPILLO DENT, CEP/DENT) siempre a "CEPILLO DENTAL".
@@ -1316,6 +1321,19 @@ PROMPT;
                 $final = preg_replace('/(\s+X\s+\d)/u', ' LP$1', $final, 1) ?? ($final . ' LP');
             } else {
                 $final = trim($final . ' LP');
+            }
+        }
+
+        // Restaurar MAST si el nombre original indica presentación masticable (MASTICABLE, MASTICABLES, MAST.) y la IA lo omitió
+        if (
+            $origUpper !== ''
+            && preg_match('/\b(?:MASTICABLES?|MAST)\.?(?=\s|$|[),.;:\-\/])/u', $origUpper) === 1
+            && preg_match('/\bMAST\b/u', $final) !== 1
+        ) {
+            if (preg_match('/\s+X\s+\d/u', $final) === 1) {
+                $final = preg_replace('/(\s+X\s+\d)/u', ' MAST$1', $final, 1) ?? ($final . ' MAST');
+            } else {
+                $final = trim($final . ' MAST');
             }
         }
 
