@@ -55,6 +55,7 @@ const form = reactive({
 const statusOptions = [
   { title: 'Todos', value: 'all' },
   { title: 'Sin contactar', value: 'sin_contactar' },
+  { title: 'Visitado', value: 'visitado' },
   { title: 'Contactado', value: 'contactado' },
   { title: 'En seguimiento', value: 'en_seguimiento' },
   { title: 'Demo agendada', value: 'demo_agendada' },

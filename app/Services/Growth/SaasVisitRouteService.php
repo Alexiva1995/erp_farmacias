@@ -312,6 +312,22 @@ class SaasVisitRouteService
 
             $stop->save();
 
+            // Si la parada tiene lead vinculado y estaba sin contactar, pasarlo a Visitado
+            if ($stop->lead_id !== null) {
+                $lead = SaasLead::query()->find($stop->lead_id);
+                if ($lead !== null) {
+                    $currentStatus = $lead->status instanceof SaasLeadStatusEnum
+                        ? $lead->status->value
+                        : (string) $lead->status;
+
+                    if ($currentStatus === SaasLeadStatusEnum::SIN_CONTACTAR->value) {
+                        $lead->status = SaasLeadStatusEnum::VISITADO->value;
+                    }
+                    $lead->last_contact_at = $visitedAt;
+                    $lead->save();
+                }
+            }
+
             // Actualizar estado general de la ruta según progreso de paradas
             $pendingCount = $route->stops()->where('status', SaasVisitRouteStopStatusEnum::PENDING->value)->count();
             $visitedCount = $route->stops()->where('status', SaasVisitRouteStopStatusEnum::VISITED->value)->count();

@@ -82,12 +82,39 @@ const sellerFilterOptions = computed(() => [
 const statusOptions = [
   { title: 'Todos los estados', value: 'all' },
   { title: 'Sin contactar', value: 'sin_contactar' },
+  { title: 'Visitado', value: 'visitado' },
   { title: 'Contactado', value: 'contactado' },
   { title: 'En seguimiento', value: 'en_seguimiento' },
   { title: 'Demo agendada', value: 'demo_agendada' },
   { title: 'Cliente', value: 'cliente' },
   { title: 'Descartado', value: 'descartado' },
 ]
+
+// Mapa de token semántico de Vuetify por estado (sin hex quemados)
+const resolveStatusPinColor = status => {
+  const colors = themeColors.value
+  const map = {
+    sin_contactar: colors['grey-600'],
+    visitado: colors.primary,
+    contactado: colors.secondary,
+    en_seguimiento: colors.warning,
+    demo_agendada: colors.info,
+    cliente: colors.success,
+    descartado: colors.error,
+  }
+
+  return map[status] || colors['grey-500'] || colors['on-surface']
+}
+
+const mapLegendItems = computed(() => [
+  { label: 'Sin contactar', color: resolveStatusPinColor('sin_contactar') },
+  { label: 'Visitado', color: resolveStatusPinColor('visitado') },
+  { label: 'Contactado', color: resolveStatusPinColor('contactado') },
+  { label: 'En seguimiento', color: resolveStatusPinColor('en_seguimiento') },
+  { label: 'Demo agendada', color: resolveStatusPinColor('demo_agendada') },
+  { label: 'Cliente', color: resolveStatusPinColor('cliente') },
+  { label: 'Descartado', color: resolveStatusPinColor('descartado') },
+])
 
 // Pestaña 3: Rutas planificadas y ruta activa
 const savedRoutes = ref([])
@@ -360,7 +387,7 @@ const renderMarkersAndPolyline = (fitToBounds = false) => {
   const warningColor = themeColors.value.warning
   const surfaceColor = themeColors.value.surface
   const onSurfaceColor = themeColors.value['on-surface']
-  const neutralPinColor = themeColors.value['grey-600'] || onSurfaceColor
+  const neutralPinColor = themeColors.value['grey-400'] || onSurfaceColor
 
   const stopPlaceIds = new Set(activeRoute.stops.map(s => s.google_place_id).filter(Boolean))
   const stopLeadIds = new Set(activeRoute.stops.map(s => s.lead_id).filter(Boolean))
@@ -374,7 +401,7 @@ const renderMarkersAndPolyline = (fitToBounds = false) => {
 
     const position = { lat: Number(place.latitude), lng: Number(place.longitude) }
     const pinColor = place.already_lead
-      ? (place.is_protected ? warningColor : successColor)
+      ? resolveStatusPinColor(place.lead_status)
       : neutralPinColor
 
     const marker = new maps.Marker({
@@ -414,7 +441,7 @@ const renderMarkersAndPolyline = (fitToBounds = false) => {
       icon: {
         path: maps.SymbolPath.CIRCLE,
         scale: 7,
-        fillColor: lead.is_protected ? warningColor : successColor,
+        fillColor: resolveStatusPinColor(lead.status),
         fillOpacity: 0.95,
         strokeColor: surfaceColor,
         strokeWeight: 2,
@@ -1679,6 +1706,24 @@ onUnmounted(() => {
             </VBtn>
           </div>
 
+          <!-- Leyenda compacta de colores por estado -->
+          <div
+            v-if="mapConfig.enabled && isMapReady"
+            class="map-legend d-flex flex-wrap align-center gap-3 px-3 py-2 rounded-lg border bg-surface"
+          >
+            <span
+              v-for="item in mapLegendItems"
+              :key="item.label"
+              class="d-inline-flex align-center gap-1 text-caption text-medium-emphasis"
+            >
+              <span
+                class="legend-dot"
+                :style="{ backgroundColor: item.color }"
+              />
+              {{ item.label }}
+            </span>
+          </div>
+
           <!-- Popover limpio de pin seleccionado -->
           <VCard
             v-if="selectedPin"
@@ -1848,6 +1893,22 @@ onUnmounted(() => {
   width: 36px;
   height: 36px;
   min-width: 36px;
+}
+
+.map-legend {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  max-width: calc(100% - 76px);
+  z-index: 2;
+}
+
+.legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
 }
 
 .map-placeholder {

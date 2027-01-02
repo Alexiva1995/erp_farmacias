@@ -7,6 +7,7 @@ namespace App\Enums;
 enum SaasLeadStatusEnum: string
 {
     case SIN_CONTACTAR = 'sin_contactar';
+    case VISITADO = 'visitado';
     case CONTACTADO = 'contactado';
     case EN_SEGUIMIENTO = 'en_seguimiento';
     case DEMO_AGENDADA = 'demo_agendada';
@@ -20,6 +21,7 @@ enum SaasLeadStatusEnum: string
     {
         return match ($this) {
             self::SIN_CONTACTAR => 'Sin contactar',
+            self::VISITADO => 'Visitado',
             self::CONTACTADO => 'Contactado',
             self::EN_SEGUIMIENTO => 'En seguimiento',
             self::DEMO_AGENDADA => 'Demo agendada',
@@ -35,6 +37,7 @@ enum SaasLeadStatusEnum: string
     {
         return match ($this) {
             self::SIN_CONTACTAR => 'default',
+            self::VISITADO => 'primary',
             self::CONTACTADO => 'secondary',
             self::EN_SEGUIMIENTO => 'warning',
             self::DEMO_AGENDADA => 'info',

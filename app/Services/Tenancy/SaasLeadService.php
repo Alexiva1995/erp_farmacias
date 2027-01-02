@@ -628,6 +628,7 @@ class SaasLeadService implements SaasLeadServiceInterface
         return match ($normalized) {
             'sin_contactar' => SaasLeadStatusEnum::SIN_CONTACTAR->value,
             'contactado', 'contacted' => SaasLeadStatusEnum::CONTACTADO->value,
+            'visitado', 'visited' => SaasLeadStatusEnum::VISITADO->value,
             'en_seguimiento', 'seguimiento', 'installed', 'instalado' => SaasLeadStatusEnum::EN_SEGUIMIENTO->value,
             'demo_agendada', 'demo', 'demostracion', 'demostración' => SaasLeadStatusEnum::DEMO_AGENDADA->value,
             'cliente', 'paying', 'pagando', 'activo' => SaasLeadStatusEnum::CLIENTE->value,
