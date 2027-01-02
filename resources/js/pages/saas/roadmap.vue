@@ -196,6 +196,26 @@ const flatFilteredTasks = computed(() => {
   return result
 })
 
+const activePhase = computed(() => {
+  const phases = currentRoadmap.value?.phases || []
+  if (!summary.active_phase_title) return null
+
+  return phases.find(
+    p => String(p.title).trim() === String(summary.active_phase_title).trim(),
+  ) || null
+})
+
+const activePhaseDateSubtitle = computed(() => {
+  const phase = activePhase.value
+  if (phase?.date_range_label) return phase.date_range_label
+  if (phase?.start_date && phase?.end_date) return `${phase.start_date} al ${phase.end_date}`
+  if (currentRoadmap.value?.start_date && currentRoadmap.value?.end_date) {
+    return `${currentRoadmap.value.start_date} al ${currentRoadmap.value.end_date}`
+  }
+
+  return 'Sin rango definido'
+})
+
 const planKpiCards = computed(() => [
   {
     key: 'progress',
@@ -204,6 +224,7 @@ const planKpiCards = computed(() => [
     subtitle: `${summary.done_tasks}/${summary.total_tasks} tareas`,
     icon: 'tabler-chart-pie',
     accentColor: '',
+    isText: false,
   },
   {
     key: 'due',
@@ -212,16 +233,16 @@ const planKpiCards = computed(() => [
     subtitle: `${summary.in_progress_tasks} en curso`,
     icon: 'tabler-calendar-exclamation',
     accentColor: summary.due_tasks > 0 ? 'error' : '',
+    isText: false,
   },
   {
     key: 'phase',
     label: 'Fase actual',
     value: summary.active_phase_title || 'Sin fase',
-    subtitle: currentRoadmap.value?.start_date && currentRoadmap.value?.end_date
-      ? `${currentRoadmap.value.start_date} al ${currentRoadmap.value.end_date}`
-      : 'Sin rango definido',
+    subtitle: activePhaseDateSubtitle.value,
     icon: 'tabler-flag',
     accentColor: '',
+    isText: true,
   },
   {
     key: 'goal',
@@ -230,6 +251,7 @@ const planKpiCards = computed(() => [
     subtitle: currentRoadmap.value?.owner?.name ? `Resp.: ${currentRoadmap.value.owner.name}` : 'Sin responsable',
     icon: 'tabler-target',
     accentColor: '',
+    isText: true,
   },
 ])
 
@@ -766,6 +788,7 @@ onMounted(async () => {
           md="3"
         >
           <AppKpiCard
+            v-if="!card.isText"
             :label="card.label"
             :value="card.value"
             :subtitle="card.subtitle"
@@ -774,6 +797,37 @@ onMounted(async () => {
             :loading="isLoadingDetail && !currentRoadmap"
             compact
           />
+          <div
+            v-else
+            class="roadmap-kpi-text bg-surface rounded-lg pa-3 h-100 d-flex align-start justify-space-between ga-2"
+            :title="card.value"
+          >
+            <div class="d-flex flex-column min-width-0 flex-grow-1 overflow-hidden">
+              <span class="text-caption text-medium-emphasis font-weight-medium text-truncate">
+                {{ card.label }}
+              </span>
+              <span class="roadmap-kpi-text-value text-body-2 font-weight-bold text-high-emphasis mt-1">
+                {{ card.value }}
+              </span>
+              <span
+                v-if="card.subtitle"
+                class="text-caption text-medium-emphasis text-truncate mt-1"
+              >
+                {{ card.subtitle }}
+              </span>
+            </div>
+            <VAvatar
+              size="30"
+              rounded="lg"
+              class="flex-shrink-0 roadmap-kpi-text-icon"
+            >
+              <VIcon
+                :icon="card.icon"
+                size="16"
+                class="text-medium-emphasis"
+              />
+            </VAvatar>
+          </div>
         </VCol>
       </VRow>
 
@@ -1190,11 +1244,29 @@ onMounted(async () => {
 
 <style scoped>
 .roadmap-topbar,
+.roadmap-kpi-text,
 .roadmap-funnel-strip,
 .roadmap-filter-bar,
 .roadmap-empty,
 .phase-card {
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.roadmap-kpi-text {
+  border-radius: 12px !important;
+}
+
+.roadmap-kpi-text-value {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.roadmap-kpi-text-icon {
+  background-color: rgba(var(--v-border-color), 0.06);
 }
 
 .roadmap-selector {
