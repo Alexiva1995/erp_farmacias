@@ -743,6 +743,20 @@ class SupplierQueryService
                             // Actualizar cabecera con datos frescos del archivo
                             $invoiceModel->update($invoiceData);
                         } else {
+                            // Evitar error 1062 si el número de factura ya existe bajo otro proveedor (índice único global)
+                            $conflictingSupplierId = Invoice::where('invoice_number', $invoiceNumber)
+                                ->where('supplier_id', '!=', $supplier->id)
+                                ->value('supplier_id');
+
+                            if ($conflictingSupplierId !== null) {
+                                Log::warning('Factura omitida: número ya registrado en otro proveedor', [
+                                    'supplier_id' => $supplier->id,
+                                    'existing_supplier_id' => $conflictingSupplierId,
+                                    'invoice_number' => $invoiceNumber,
+                                ]);
+                                return;
+                            }
+
                             $invoiceData['status'] = $invoice['status'] ?? 'pending';
                             $invoiceData['status_payment'] = intval($header['status_payment'] ?? 0);
                             $invoiceData['uploaded_by'] = $userId;

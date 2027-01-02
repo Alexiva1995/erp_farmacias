@@ -872,6 +872,9 @@ class OrderActionService
                 'available_stock' => $e->getAvailableStock(),
             ]);
             throw $e;
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            DB::rollBack();
+            throw $e;
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error('Error al agregar o actualizar ítems de la orden: ' . $e->getMessage(), [

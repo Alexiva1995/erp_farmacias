@@ -12,6 +12,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class UpdateAllSuppliersJob implements ShouldQueue
 {
@@ -110,7 +111,7 @@ class UpdateAllSuppliersJob implements ShouldQueue
 
                 $status->update([
                     "status" => "failed",
-                    "message" => "Error en actualización masiva: " . $e->getMessage(),
+                    "message" => Str::limit("Error en actualización masiva: " . $e->getMessage(), 250),
                 ]);
             }
         }
