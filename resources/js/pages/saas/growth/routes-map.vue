@@ -1087,85 +1087,144 @@ const sortStopsNearestNeighbor = stops => {
   return ordered
 }
 
+// Agrupa farmacias en clústeres geográficos compactos de tamaño máximo `chunkSize`
+// tomando como semilla la farmacia más alejada del centroide restante
+// y ordenando cada clúster internamente por vecino más cercano
+const clusterStopsByProximity = (stops, chunkSize = 10) => {
+  const remaining = [...stops]
+  const clusters = []
+
+  while (remaining.length > 0) {
+    if (remaining.length <= chunkSize) {
+      clusters.push(sortStopsNearestNeighbor(remaining))
+      break
+    }
+
+    // Calcular centroide actual de las paradas pendientes
+    const avgLat = remaining.reduce((sum, s) => sum + s.latitude, 0) / remaining.length
+    const avgLng = remaining.reduce((sum, s) => sum + s.longitude, 0) / remaining.length
+    const centroid = { latitude: avgLat, longitude: avgLng }
+
+    // Semilla: el punto más alejado del centroide (evita dejar extremos sueltos al final)
+    let seedIdx = 0
+    let maxDist = -1
+    for (let i = 0; i < remaining.length; i++) {
+      const dist = haversineKm(centroid, remaining[i])
+      if (dist > maxDist) {
+        maxDist = dist
+        seedIdx = i
+      }
+    }
+
+    const seed = remaining.splice(seedIdx, 1)[0]
+
+    // Seleccionar las (chunkSize - 1) farmacias más cercanas a la semilla
+    remaining.sort((a, b) => haversineKm(seed, a) - haversineKm(seed, b))
+    const neighbors = remaining.splice(0, chunkSize - 1)
+
+    clusters.push(sortStopsNearestNeighbor([seed, ...neighbors]))
+  }
+
+  return clusters
+}
+
+// Descarga todas las páginas de leads geolocalizados de una ciudad desde el backend
+const fetchAllGeolocatedLeadsForCity = async cityQuery => {
+  const all = []
+  let page = 1
+  let lastPage = 1
+
+  do {
+    const { data } = await axios.get('/central/saas/growth/maps/leads-pins', {
+      params: {
+        city: cityQuery || undefined,
+        only_geolocated: true,
+        page,
+        per_page: 200,
+      },
+    })
+    const items = Array.isArray(data?.data) ? data.data : []
+
+    all.push(...items)
+    lastPage = Number(data?.meta?.last_page ?? 1)
+    page += 1
+  } while (page <= lastPage)
+
+  return all
+}
+
 // Auto-genera y guarda rutas optimizadas de 10 en 10 para la ciudad seleccionada
 const autoGenerateRoutesByTen = async () => {
   const rawCity = (activeRoute.city || leadFilters.city || searchForm.city || '').trim()
-  const cityToken = (rawCity.split(',')[0] || '').trim().toLowerCase()
+  const cityToken = (rawCity.split(',')[0] || '').trim()
 
   const seenPlaceIds = new Set()
   const seenLeadIds = new Set()
   const pool = []
 
-  // 1. Priorizar leads geolocalizados que coincidan con la ciudad elegida
-  leadsPins.value.forEach(lead => {
-    if (lead.latitude == null || lead.longitude == null)
-      return
-
-    if (cityToken && !(lead.city || '').toLowerCase().includes(cityToken))
-      return
-
-    seenLeadIds.add(lead.id)
-    if (lead.google_place_id)
-      seenPlaceIds.add(lead.google_place_id)
-
-    pool.push({
-      lead_id: lead.id,
-      google_place_id: lead.google_place_id || null,
-      place_name: lead.pharmacy_name,
-      address: lead.address || null,
-      phone: lead.phone || null,
-      latitude: Number(lead.latitude),
-      longitude: Number(lead.longitude),
-      status: 'pending',
-    })
-  })
-
-  // 2. Sumar resultados visibles de Buscar en Maps sin duplicar
-  placesResults.value.forEach(place => {
-    if (place.latitude == null || place.longitude == null)
-      return
-    if (place.google_place_id && seenPlaceIds.has(place.google_place_id))
-      return
-    if (place.lead_id && seenLeadIds.has(place.lead_id))
-      return
-
-    if (place.google_place_id)
-      seenPlaceIds.add(place.google_place_id)
-    if (place.lead_id)
-      seenLeadIds.add(place.lead_id)
-
-    pool.push({
-      lead_id: place.lead_id || null,
-      google_place_id: place.google_place_id || null,
-      place_name: place.name,
-      address: place.address || null,
-      phone: place.phone || null,
-      latitude: Number(place.latitude),
-      longitude: Number(place.longitude),
-      status: 'pending',
-    })
-  })
-
-  if (!pool.length) {
-    toast.warning('No hay farmacias geolocalizadas en esta ciudad. Usa "Ubicar todas" en Leads en mapa o busca en Google Maps.')
-
-    return
-  }
-
-  // Ordenar globalmente por cercanía antes de partir en bloques de 10 para evitar cruces entre rutas
-  const globallyOrdered = sortStopsNearestNeighbor(pool)
-  const chunkSize = 10
-  const chunks = []
-  for (let i = 0; i < globallyOrdered.length; i += chunkSize) {
-    chunks.push(globallyOrdered.slice(i, i + chunkSize))
-  }
-
-  const cityLabel = (rawCity.split(',')[0] || 'Comercial').trim()
-  const plannedDate = activeRoute.planned_date || new Date().toISOString().slice(0, 10)
-
   isAutoGeneratingRoutes.value = true
-  const createdIds = []
   try {
+    // 1. Evaluar TODOS los leads geolocalizados de la ciudad en BD (no solo los 100 cargados)
+    const cityLeads = await fetchAllGeolocatedLeadsForCity(cityToken)
+
+    cityLeads.forEach(lead => {
+      if (lead.latitude == null || lead.longitude == null)
+        return
+
+      seenLeadIds.add(lead.id)
+      if (lead.google_place_id)
+        seenPlaceIds.add(lead.google_place_id)
+
+      pool.push({
+        lead_id: lead.id,
+        google_place_id: lead.google_place_id || null,
+        place_name: lead.pharmacy_name,
+        address: lead.address || null,
+        phone: lead.phone || null,
+        latitude: Number(lead.latitude),
+        longitude: Number(lead.longitude),
+        status: 'pending',
+      })
+    })
+
+    // 2. Sumar resultados visibles de Buscar en Maps sin duplicar
+    placesResults.value.forEach(place => {
+      if (place.latitude == null || place.longitude == null)
+        return
+      if (place.google_place_id && seenPlaceIds.has(place.google_place_id))
+        return
+      if (place.lead_id && seenLeadIds.has(place.lead_id))
+        return
+
+      if (place.google_place_id)
+        seenPlaceIds.add(place.google_place_id)
+      if (place.lead_id)
+        seenLeadIds.add(place.lead_id)
+
+      pool.push({
+        lead_id: place.lead_id || null,
+        google_place_id: place.google_place_id || null,
+        place_name: place.name,
+        address: place.address || null,
+        phone: place.phone || null,
+        latitude: Number(place.latitude),
+        longitude: Number(place.longitude),
+        status: 'pending',
+      })
+    })
+
+    if (!pool.length) {
+      toast.warning('No hay farmacias geolocalizadas en esta ciudad. Usa "Ubicar todas" en Leads en mapa o busca en Google Maps.')
+
+      return
+    }
+
+    // Agrupar por cercanía geográfica real en zonas compactas de 10 paradas
+    const chunks = clusterStopsByProximity(pool, 10)
+    const cityLabel = cityToken || 'Comercial'
+    const plannedDate = activeRoute.planned_date || new Date().toISOString().slice(0, 10)
+    const createdIds = []
+
     for (let idx = 0; idx < chunks.length; idx++) {
       const stops = chunks[idx].map((stop, stopIdx) => ({
         ...stop,
@@ -1191,7 +1250,7 @@ const autoGenerateRoutesByTen = async () => {
       await loadRouteById(createdIds[0])
     }
 
-    toast.success(`${createdIds.length} ${createdIds.length === 1 ? 'ruta generada y guardada' : 'rutas generadas y guardadas'} (${pool.length} farmacias).`)
+    toast.success(`${createdIds.length} ${createdIds.length === 1 ? 'ruta compacta generada' : 'rutas compactas generadas'} (${pool.length} farmacias evaluadas).`)
   } catch (error) {
     toast.error(error?.response?.data?.message || 'Error al auto-generar rutas.')
   } finally {
@@ -1782,7 +1841,7 @@ onUnmounted(() => {
                     :items="sellers"
                     item-title="name"
                     item-value="id"
-                    label="Vendedora (vacío = fundador)"
+                    label="Vendedora"
                     density="compact"
                     variant="outlined"
                     clearable
@@ -1828,21 +1887,22 @@ onUnmounted(() => {
                 <div
                   v-for="(stop, idx) in activeRoute.stops"
                   :key="stop.id || stop.google_place_id || idx"
-                  class="pa-2 rounded-lg border d-flex align-center justify-space-between gap-2"
+                  class="pa-2 rounded-lg border d-flex align-start justify-space-between gap-2"
                 >
-                  <div class="d-flex align-center gap-2 min-w-0">
+                  <div class="d-flex align-start gap-2 flex-grow-1 min-w-0">
                     <VAvatar
                       size="24"
+                      variant="flat"
                       :color="stop.status === 'visited' ? 'success' : 'primary'"
-                      class="text-caption font-weight-semibold tabular-nums flex-shrink-0"
+                      class="text-caption font-weight-semibold tabular-nums flex-shrink-0 mt-1 stop-order-avatar"
                     >
                       {{ idx + 1 }}
                     </VAvatar>
-                    <div class="min-w-0">
-                      <div class="text-body-2 font-weight-semibold text-truncate">
+                    <div class="flex-grow-1 min-w-0">
+                      <div class="text-body-2 font-weight-semibold stop-wrap-text">
                         {{ stop.place_name }}
                       </div>
-                      <div class="text-caption text-medium-emphasis text-truncate">
+                      <div class="text-caption text-medium-emphasis stop-wrap-text">
                         {{ stop.address || 'Sin dirección' }}
                       </div>
                     </div>
@@ -2260,6 +2320,16 @@ onUnmounted(() => {
   border-radius: 50%;
   display: inline-block;
   flex-shrink: 0;
+}
+
+.stop-order-avatar {
+  color: rgb(var(--v-theme-on-primary)) !important;
+}
+
+.stop-wrap-text {
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.3;
 }
 
 .map-placeholder {
