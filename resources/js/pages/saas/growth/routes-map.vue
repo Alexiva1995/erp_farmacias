@@ -1232,7 +1232,7 @@ const autoGenerateRoutesByTen = async () => {
       }))
 
       const { data } = await axios.post('/central/saas/growth/maps/routes', {
-        name: `Ruta ${cityLabel} #${idx + 1} - ${plannedDate}`,
+        name: `Ruta ${cityLabel} #${idx + 1}`,
         planned_date: plannedDate,
         seller_id: activeRoute.seller_id || null,
         city: cityLabel,
@@ -1255,6 +1255,50 @@ const autoGenerateRoutesByTen = async () => {
     toast.error(error?.response?.data?.message || 'Error al auto-generar rutas.')
   } finally {
     isAutoGeneratingRoutes.value = false
+  }
+}
+
+const deleteSavedRoute = async route => {
+  if (!route?.id)
+    return
+
+  if (!window.confirm(`¿Eliminar "${route.name}"?`))
+    return
+
+  try {
+    await axios.delete(`/central/saas/growth/maps/routes/${route.id}`)
+    if (activeRoute.id === route.id)
+      createNewRoute()
+
+    await fetchSavedRoutes()
+    toast.success('Ruta eliminada.')
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudo eliminar la ruta.')
+  }
+}
+
+const isDeletingAllRoutes = ref(false)
+const deleteAllSavedRoutes = async () => {
+  if (!savedRoutes.value.length)
+    return
+
+  if (!window.confirm(`¿Eliminar las ${savedRoutes.value.length} rutas guardadas? Podrás regenerarlas luego con Auto-generar.`))
+    return
+
+  isDeletingAllRoutes.value = true
+  try {
+    const ids = savedRoutes.value.map(r => r.id)
+    for (const id of ids) {
+      await axios.delete(`/central/saas/growth/maps/routes/${id}`)
+    }
+
+    createNewRoute()
+    await fetchSavedRoutes()
+    toast.success('Todas las rutas guardadas fueron eliminadas.')
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'No se pudieron eliminar todas las rutas.')
+  } finally {
+    isDeletingAllRoutes.value = false
   }
 }
 
@@ -2006,18 +2050,30 @@ onUnmounted(() => {
                 v-if="savedRoutes.length"
                 class="pt-2 border-t d-flex flex-column gap-2"
               >
-                <div class="d-flex align-center justify-space-between">
+                <div class="d-flex align-center justify-space-between gap-2">
                   <span class="text-caption font-weight-semibold text-medium-emphasis">
                     Rutas guardadas ({{ savedRoutes.length }})
                   </span>
-                  <VBtn
-                    variant="text"
-                    size="x-small"
-                    prepend-icon="tabler-copy"
-                    @click="copyAllRoutesLinks"
-                  >
-                    Copiar todos los links
-                  </VBtn>
+                  <div class="d-flex align-center gap-1">
+                    <VBtn
+                      variant="text"
+                      size="x-small"
+                      prepend-icon="tabler-copy"
+                      @click="copyAllRoutesLinks"
+                    >
+                      Copiar links
+                    </VBtn>
+                    <VBtn
+                      variant="text"
+                      size="x-small"
+                      color="error"
+                      prepend-icon="tabler-trash"
+                      :loading="isDeletingAllRoutes"
+                      @click="deleteAllSavedRoutes"
+                    >
+                      Eliminar todas
+                    </VBtn>
+                  </div>
                 </div>
 
                 <div
@@ -2053,6 +2109,14 @@ onUnmounted(() => {
                       title="Abrir en Google Maps"
                       :disabled="!route.google_maps_share_url"
                       @click="openInGoogleMaps(route.google_maps_share_url)"
+                    />
+                    <VBtn
+                      icon="tabler-trash"
+                      variant="text"
+                      size="x-small"
+                      color="error"
+                      title="Eliminar ruta"
+                      @click="deleteSavedRoute(route)"
                     />
                   </div>
                 </div>
