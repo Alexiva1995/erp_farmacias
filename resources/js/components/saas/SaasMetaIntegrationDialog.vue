@@ -6,7 +6,7 @@ import { toast } from '@/plugins/sweetalert'
 const props = defineProps({
   modelValue: {
     type: Boolean,
-    required: true,
+    default: false,
   },
 })
 
@@ -182,35 +182,41 @@ watch(
 </script>
 
 <template>
-  <VDialog
+  <VNavigationDrawer
     v-model="isOpen"
-    max-width="760"
-    scrollable
+    location="right"
+    temporary
+    :width="760"
+    class="saas-meta-drawer bg-surface"
   >
-    <VCard class="bg-surface rounded-lg">
-      <VCardTitle class="pa-4 d-flex align-center justify-space-between">
-        <div class="d-flex align-center ga-2">
-          <VIcon icon="tabler-brand-meta" color="primary" size="22" />
+    <div class="d-flex flex-column h-100">
+      <!-- Cabecera fija neutra (sticky top) -->
+      <div class="saas-drawer-header pa-4 d-flex align-center justify-space-between bg-surface border-b">
+        <div class="d-flex align-center ga-3">
+          <VAvatar variant="tonal" size="36" rounded class="saas-avatar-neutral">
+            <VIcon icon="tabler-brand-meta" size="20" class="text-medium-emphasis" />
+          </VAvatar>
           <div>
-            <div class="text-subtitle-1 font-weight-bold">
-              Configurar Meta Ads &amp; MCP
-            </div>
-            <div class="text-caption text-medium-emphasis">
+            <h2 class="saas-drawer-title text-high-emphasis mb-0">
+              Configurar Meta Ads y MCP
+            </h2>
+            <p class="text-caption text-medium-emphasis mb-0">
               Credenciales encriptadas en base de datos · Modo estrictamente de solo lectura
-            </div>
+            </p>
           </div>
         </div>
         <VBtn
           icon="tabler-x"
           variant="text"
+          color="default"
           size="small"
+          aria-label="Cerrar panel"
           @click="isOpen = false"
         />
-      </VCardTitle>
+      </div>
 
-      <VDivider />
-
-      <VCardText class="pa-4">
+      <!-- Cuerpo desplazable -->
+      <div class="flex-grow-1 overflow-y-auto pa-5">
         <VAlert
           v-if="generalError"
           type="error"
@@ -229,54 +235,55 @@ watch(
 
         <VForm v-else @submit.prevent="saveConfig">
           <!-- Estado del último sync -->
-          <VCard variant="outlined" class="pa-3 mb-4 rounded-lg">
-            <div class="d-flex flex-wrap align-center justify-space-between ga-2">
-              <div class="d-flex align-center ga-2">
-                <VIcon icon="tabler-clock-check" size="18" color="primary" />
-                <span class="text-body-2 font-weight-medium">Última sincronización:</span>
-                <span class="text-body-2 text-medium-emphasis">{{ formattedLastSyncedAt }}</span>
-              </div>
-              <VChip
-                v-if="metaState.last_sync_status"
-                size="x-small"
-                variant="tonal"
-                :color="metaState.last_sync_status === 'ok' ? 'success' : 'error'"
-              >
-                {{ metaState.last_sync_status === 'ok' ? 'Exitosa' : 'Con error' }}
-              </VChip>
+          <div class="pa-3 mb-5 rounded-lg border d-flex flex-wrap align-center justify-space-between ga-2">
+            <div class="d-flex align-center ga-2">
+              <VIcon icon="tabler-clock-check" size="18" class="text-medium-emphasis" />
+              <span class="text-body-2 font-weight-medium text-high-emphasis">Última sincronización:</span>
+              <span class="text-body-2 text-medium-emphasis saas-tabular">{{ formattedLastSyncedAt }}</span>
             </div>
-            <VAlert
-              v-if="metaState.last_sync_error"
-              type="warning"
+            <VChip
+              v-if="metaState.last_sync_status"
+              size="x-small"
               variant="tonal"
-              density="compact"
-              class="mt-2"
+              :color="metaState.last_sync_status === 'ok' ? 'success' : 'error'"
+              class="font-weight-medium"
             >
-              {{ metaState.last_sync_error }}
-            </VAlert>
-          </VCard>
+              {{ metaState.last_sync_status === 'ok' ? 'Exitosa' : 'Con error' }}
+            </VChip>
+          </div>
+
+          <VAlert
+            v-if="metaState.last_sync_error"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mb-5"
+          >
+            {{ metaState.last_sync_error }}
+          </VAlert>
 
           <!-- Sección Meta Marketing API -->
-          <div class="d-flex align-center justify-space-between mb-2">
-            <div>
-              <div class="text-subtitle-2 font-weight-bold">
-                1. Meta Marketing API (Solo lectura · <code>ads_read</code>)
-              </div>
-              <div class="text-caption text-medium-emphasis">
-                Extrae gasto, impresiones, clics, reproducciones y conversaciones diarias por anuncio.
-              </div>
-            </div>
+          <div class="mb-3">
+            <h3 class="saas-section-title text-high-emphasis mb-1">
+              Meta Marketing API (solo lectura · <code class="font-monospace">ads_read</code>)
+            </h3>
+            <p class="text-caption text-medium-emphasis mb-0">
+              Extrae gasto, impresiones, clics, reproducciones y conversaciones diarias por anuncio.
+            </p>
+          </div>
+
+          <div class="pa-3 mb-4 rounded-lg border bg-surface">
             <VSwitch
               v-model="form.meta_ads_enabled"
               color="primary"
               inset
               hide-details
-              label="Activar Meta Ads"
+              label="Activar sincronización con Meta Ads"
             />
           </div>
 
           <VRow class="mb-2">
-            <VCol cols="12" md="5">
+            <VCol cols="12">
               <VTextField
                 v-model="form.name"
                 label="Nombre de la conexión"
@@ -286,44 +293,47 @@ watch(
                 :error-messages="fieldErrors.name"
               />
             </VCol>
-            <VCol cols="12" md="5">
+            <VCol cols="12" md="6">
               <VTextField
                 v-model="form.ad_account_id"
                 label="Ad Account ID"
                 placeholder="act_123456789012"
                 density="compact"
                 variant="outlined"
+                class="saas-tabular"
                 :error-messages="fieldErrors.ad_account_id"
               />
             </VCol>
-            <VCol cols="12" md="2">
+            <VCol cols="12" md="6">
               <VTextField
                 v-model="form.api_version"
-                label="API"
+                label="Versión de API"
                 placeholder="v21.0"
                 density="compact"
                 variant="outlined"
+                class="saas-tabular"
                 :error-messages="fieldErrors.api_version"
               />
             </VCol>
 
             <VCol cols="12">
               <div class="d-flex align-center justify-space-between mb-1 flex-wrap ga-2">
-                <span class="text-caption font-weight-medium">System User Token (Meta)</span>
+                <span class="text-caption font-weight-medium text-high-emphasis">System User Token (Meta)</span>
                 <VChip
                   v-if="metaState.has_access_token && !form.clear_access_token"
                   size="x-small"
                   color="success"
                   variant="tonal"
                   prepend-icon="tabler-lock"
+                  class="font-monospace"
                 >
                   Token guardado ••••{{ metaState.access_token_last4 }}
                 </VChip>
                 <VChip
                   v-else
                   size="x-small"
-                  color="secondary"
-                  variant="tonal"
+                  variant="flat"
+                  class="saas-chip-neutral"
                 >
                   Sin token guardado
                 </VChip>
@@ -351,24 +361,25 @@ watch(
             </VCol>
           </VRow>
 
-          <VDivider class="my-4" />
+          <VDivider class="my-5" />
 
           <!-- Sección Meta MCP -->
-          <div class="d-flex align-center justify-space-between mb-2">
-            <div>
-              <div class="text-subtitle-2 font-weight-bold">
-                2. Servidor Meta MCP (Opcional · Solo lectura)
-              </div>
-              <div class="text-caption text-medium-emphasis">
-                Puente JSON-RPC hacia un servidor MCP externo protegido con lista blanca y validación anti-SSRF.
-              </div>
-            </div>
+          <div class="mb-3">
+            <h3 class="saas-section-title text-high-emphasis mb-1">
+              Servidor Meta MCP (opcional · solo lectura)
+            </h3>
+            <p class="text-caption text-medium-emphasis mb-0">
+              Puente JSON-RPC hacia un servidor MCP externo protegido con lista blanca y validación anti-SSRF.
+            </p>
+          </div>
+
+          <div class="pa-3 mb-4 rounded-lg border bg-surface">
             <VSwitch
               v-model="form.mcp_enabled"
               color="primary"
               inset
               hide-details
-              label="Activar Meta MCP"
+              label="Activar cliente Meta MCP"
             />
           </div>
 
@@ -388,21 +399,22 @@ watch(
 
             <VCol cols="12">
               <div class="d-flex align-center justify-space-between mb-1 flex-wrap ga-2">
-                <span class="text-caption font-weight-medium">Auth Token MCP (Bearer)</span>
+                <span class="text-caption font-weight-medium text-high-emphasis">Auth Token MCP (Bearer)</span>
                 <VChip
                   v-if="metaState.has_mcp_auth_token && !form.clear_mcp_auth_token"
                   size="x-small"
                   color="success"
                   variant="tonal"
                   prepend-icon="tabler-lock"
+                  class="font-monospace"
                 >
                   Token guardado ••••{{ metaState.mcp_auth_token_last4 }}
                 </VChip>
                 <VChip
                   v-else
                   size="x-small"
-                  color="secondary"
-                  variant="tonal"
+                  variant="flat"
+                  class="saas-chip-neutral"
                 >
                   Sin token guardado
                 </VChip>
@@ -436,9 +448,9 @@ watch(
             :type="testResult.ok ? 'success' : 'error'"
             variant="tonal"
             density="compact"
-            class="mt-4"
+            class="mt-5"
           >
-            <div class="font-weight-bold mb-1">
+            <div class="font-weight-semibold mb-1">
               {{ testResult.message }}
             </div>
             <div v-if="testResult.meta_ads" class="text-caption">
@@ -458,16 +470,17 @@ watch(
             </div>
           </VAlert>
         </VForm>
-      </VCardText>
+      </div>
 
-      <VDivider />
-
-      <VCardActions class="pa-4 d-flex flex-wrap justify-space-between ga-2">
+      <!-- Footer fijo (sticky bottom) -->
+      <div class="saas-drawer-footer pa-4 border-t bg-surface d-flex flex-wrap align-center justify-space-between ga-2">
         <VBtn
           variant="outlined"
-          color="info"
+          color="default"
+          rounded="pill"
+          height="38"
           prepend-icon="tabler-plug-connected"
-          class="text-none"
+          class="text-none saas-neutral-btn"
           :loading="isTesting"
           :disabled="isLoading || isSaving || isTesting"
           @click="testConnection"
@@ -478,16 +491,20 @@ watch(
         <div class="d-flex align-center ga-2">
           <VBtn
             variant="text"
-            color="secondary"
+            color="default"
+            rounded="pill"
+            height="38"
             class="text-none"
             :disabled="isSaving"
             @click="isOpen = false"
           >
-            Cerrar
+            Cancelar
           </VBtn>
           <VBtn
             color="primary"
             variant="flat"
+            rounded="pill"
+            height="38"
             prepend-icon="tabler-device-floppy"
             class="text-none"
             :loading="isSaving"
@@ -497,7 +514,57 @@ watch(
             Guardar configuración
           </VBtn>
         </div>
-      </VCardActions>
-    </VCard>
-  </VDialog>
+      </div>
+    </div>
+  </VNavigationDrawer>
 </template>
+
+<style scoped>
+.saas-meta-drawer {
+  max-inline-size: 100vw;
+  z-index: 2400 !important;
+}
+
+.saas-drawer-header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.saas-drawer-footer {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 2;
+}
+
+.saas-drawer-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.saas-section-title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.saas-tabular {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.saas-neutral-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.saas-chip-neutral {
+  background-color: rgba(var(--v-theme-on-surface), 0.08);
+  color: rgba(var(--v-theme-on-surface), 0.85);
+}
+
+.saas-avatar-neutral {
+  background-color: rgba(var(--v-theme-on-surface), 0.06);
+}
+</style>

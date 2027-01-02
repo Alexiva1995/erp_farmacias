@@ -151,13 +151,13 @@ const mcpStatus = reactive({
 })
 
 const adHeaders = [
-  { title: 'Anuncio / Video', key: 'ad_name', sortable: false },
+  { title: 'Anuncio / video', key: 'ad_name', sortable: false },
   { title: 'Campaña', key: 'campaign_name', sortable: false },
   { title: 'Gasto', key: 'spend_usd', align: 'end', sortable: false },
   { title: 'Reproducciones', key: 'video_plays', align: 'end', sortable: false },
   { title: 'Clics / CTR', key: 'clicks', align: 'end', sortable: false },
   { title: 'Conversaciones', key: 'messaging_conversations_started', align: 'end', sortable: false },
-  { title: 'Costo / Conv. (CPL)', key: 'cost_per_conversation', align: 'end', sortable: false },
+  { title: 'Costo / conv. (CPL)', key: 'cost_per_conversation', align: 'end', sortable: false },
 ]
 
 const scorecardHeaders = [
@@ -288,38 +288,37 @@ onMounted(() => {
 </script>
 
 <template>
-  <VCard variant="outlined" class="rounded-lg bg-surface mt-5">
+  <VCard variant="outlined" elevation="0" class="rounded-lg bg-surface mt-5">
     <VCardTitle class="pa-4 d-flex flex-column flex-md-row align-start align-md-center justify-space-between ga-3">
       <div>
         <div class="d-flex align-center ga-2 flex-wrap">
-          <VIcon icon="tabler-brand-meta" size="20" color="primary" />
-          <h2 class="text-subtitle-1 font-weight-bold mb-0">
-            Growth &amp; Meta Ads (Solo lectura)
+          <VIcon icon="tabler-brand-meta" size="20" class="text-medium-emphasis" />
+          <h2 class="text-subtitle-1 font-weight-semibold text-high-emphasis mb-0">
+            Growth y Meta Ads (solo lectura)
           </h2>
           <VChip
             size="x-small"
-            :color="metaAdsEnabled ? 'success' : 'secondary'"
+            :color="metaAdsEnabled ? 'success' : undefined"
+            :class="['font-weight-medium', metaAdsEnabled ? '' : 'saas-chip-neutral']"
             variant="tonal"
-            class="font-weight-medium"
           >
-            {{ metaAdsEnabled ? 'API Conectada' : 'API Deshabilitada' }}
+            {{ metaAdsEnabled ? 'API conectada' : 'API deshabilitada' }}
           </VChip>
           <VChip
             v-if="mcpStatus.enabled"
             size="x-small"
-            color="info"
-            variant="tonal"
-            class="font-weight-medium"
+            variant="flat"
+            class="font-weight-medium saas-chip-neutral"
           >
-            MCP Activo
+            MCP activo
           </VChip>
         </div>
-        <p class="text-caption text-medium-emphasis mb-0 mt-1">
-          CPL y CAC real cruzando gasto de Meta Ads contra farmacias pagadas con origen <code>{{ sourceKey }}</code>.
-          <span v-if="activePeriodFrom && activePeriodTo" class="ms-2">
+        <p class="text-caption text-medium-emphasis mb-0 mt-1 saas-wrap-meta">
+          CPL y CAC real cruzando gasto de Meta Ads contra farmacias pagadas con origen <code class="font-monospace">{{ sourceKey }}</code>.
+          <span v-if="activePeriodFrom && activePeriodTo" class="ms-2 saas-tabular">
             · Rango: <strong>{{ activePeriodFrom }} → {{ activePeriodTo }}</strong>
           </span>
-          <span v-if="formattedLastSyncedAt" class="ms-2">
+          <span v-if="formattedLastSyncedAt" class="ms-2 saas-tabular">
             · Último sync: <strong>{{ formattedLastSyncedAt }}</strong>
           </span>
         </p>
@@ -328,20 +327,22 @@ onMounted(() => {
       <div class="d-flex align-center ga-2 flex-wrap">
         <VBtn
           variant="outlined"
-          color="primary"
+          color="default"
           size="small"
+          rounded="pill"
           prepend-icon="tabler-settings"
-          class="text-none"
+          class="text-none saas-neutral-btn"
           @click="isConfigDialogOpen = true"
         >
-          Configurar Meta Ads &amp; MCP
+          Configurar Meta Ads y MCP
         </VBtn>
         <VBtn
           variant="outlined"
-          color="secondary"
+          color="default"
           size="small"
+          rounded="pill"
           prepend-icon="tabler-refresh"
-          class="text-none"
+          class="text-none saas-neutral-btn"
           :loading="isLoading"
           @click="fetchGrowthMetrics"
         >
@@ -355,12 +356,13 @@ onMounted(() => {
           density="compact"
           variant="outlined"
           hide-details
-          style="min-width: 145px;"
+          class="saas-sync-days-select"
         />
         <VBtn
           color="primary"
           variant="flat"
           size="small"
+          rounded="pill"
           prepend-icon="tabler-cloud-download"
           class="text-none"
           :loading="isSyncing"
@@ -437,75 +439,75 @@ onMounted(() => {
       <!-- KPIs de Meta Ads -->
       <VRow v-else class="mb-4">
         <VCol cols="12" sm="6" lg="3">
-          <VCard variant="outlined" class="pa-3 rounded-lg h-100">
+          <VCard variant="outlined" elevation="0" class="pa-4 rounded-lg h-100 bg-surface">
             <div class="d-flex align-center justify-space-between mb-1">
               <span class="text-caption text-medium-emphasis">Gasto acumulado</span>
-              <VIcon icon="tabler-coin" size="16" color="primary" />
+              <VIcon icon="tabler-coin" size="16" class="text-medium-emphasis" />
             </div>
-            <div class="text-h5 font-weight-bold text-high-emphasis">
+            <div class="text-h5 font-weight-bold text-high-emphasis saas-tabular">
               {{ formatUsd(summary.spend_usd) }}
             </div>
-            <div class="text-caption text-medium-emphasis mt-1">
-              Promedio diario: <strong>{{ formatUsd(summary.avg_daily_spend_usd) }}</strong>
+            <div class="text-caption text-medium-emphasis mt-1 saas-tabular">
+              Promedio diario: <strong class="text-high-emphasis">{{ formatUsd(summary.avg_daily_spend_usd) }}</strong>
             </div>
           </VCard>
         </VCol>
 
         <VCol cols="12" sm="6" lg="3">
-          <VCard variant="outlined" class="pa-3 rounded-lg h-100">
+          <VCard variant="outlined" elevation="0" class="pa-4 rounded-lg h-100 bg-surface">
             <div class="d-flex align-center justify-space-between mb-1">
               <span class="text-caption text-medium-emphasis">CPL real (costo / conv.)</span>
-              <VIcon icon="tabler-message-circle-dollar" size="16" color="info" />
+              <VIcon icon="tabler-message-circle-dollar" size="16" class="text-medium-emphasis" />
             </div>
-            <div class="text-h5 font-weight-bold text-high-emphasis">
+            <div class="text-h5 font-weight-bold text-high-emphasis saas-tabular">
               {{ formatUsd(summary.cpl_usd) }}
             </div>
-            <div class="text-caption text-medium-emphasis mt-1">
-              Conversaciones: <strong>{{ formatNumber(summary.messaging_conversations_started) }}</strong>
+            <div class="text-caption text-medium-emphasis mt-1 saas-tabular">
+              Conversaciones: <strong class="text-high-emphasis">{{ formatNumber(summary.messaging_conversations_started) }}</strong>
             </div>
           </VCard>
         </VCol>
 
         <VCol cols="12" sm="6" lg="3">
-          <VCard variant="outlined" class="pa-3 rounded-lg h-100">
+          <VCard variant="outlined" elevation="0" class="pa-4 rounded-lg h-100 bg-surface">
             <div class="d-flex align-center justify-space-between mb-1">
               <span class="text-caption text-medium-emphasis">CAC real (Meta Ads)</span>
               <VIcon icon="tabler-target-arrow" size="16" color="success" />
             </div>
-            <div class="text-h5 font-weight-bold text-high-emphasis">
+            <div class="text-h5 font-weight-bold text-high-emphasis saas-tabular">
               {{ formatUsd(summary.cac_usd) }}
             </div>
-            <div class="text-caption text-medium-emphasis mt-1">
-              Farmacias pagadas: <strong>{{ formatNumber(summary.paid_pharmacies_count) }}</strong>
-              · Leads: <strong>{{ formatNumber(summary.leads_meta_ads_count) }}</strong>
+            <div class="text-caption text-medium-emphasis mt-1 saas-tabular">
+              Farmacias pagadas: <strong class="text-high-emphasis">{{ formatNumber(summary.paid_pharmacies_count) }}</strong>
+              · Leads: <strong class="text-high-emphasis">{{ formatNumber(summary.leads_meta_ads_count) }}</strong>
             </div>
           </VCard>
         </VCol>
 
         <VCol cols="12" sm="6" lg="3">
-          <VCard variant="outlined" class="pa-3 rounded-lg h-100">
+          <VCard variant="outlined" elevation="0" class="pa-4 rounded-lg h-100 bg-surface">
             <div class="d-flex align-center justify-space-between mb-1">
-              <span class="text-caption text-medium-emphasis">Rolling Forecast (cierre)</span>
+              <span class="text-caption text-medium-emphasis">Proyección de cierre</span>
               <VIcon icon="tabler-chart-line" size="16" color="warning" />
             </div>
-            <div class="text-h5 font-weight-bold text-high-emphasis">
+            <div class="text-h5 font-weight-bold text-high-emphasis saas-tabular">
               {{ formatUsd(rollingForecast.projected_spend_usd) }}
             </div>
-            <div class="text-caption text-medium-emphasis mt-1">
-              Proy. conv.: <strong>{{ formatNumber(rollingForecast.projected_conversations) }}</strong>
-              · Pagadas: <strong>{{ formatNumber(rollingForecast.projected_paid_pharmacies) }}</strong>
+            <div class="text-caption text-medium-emphasis mt-1 saas-tabular">
+              Proy. conv.: <strong class="text-high-emphasis">{{ formatNumber(rollingForecast.projected_conversations) }}</strong>
+              · Pagadas: <strong class="text-high-emphasis">{{ formatNumber(rollingForecast.projected_paid_pharmacies) }}</strong>
             </div>
           </VCard>
         </VCol>
       </VRow>
 
-      <!-- Scorecard Semanal -->
+      <!-- Scorecard semanal -->
       <VRow class="mb-4">
         <VCol cols="12">
-          <VCard variant="outlined" class="rounded-lg">
-            <VCardTitle class="pa-3 text-body-1 font-weight-bold d-flex align-center justify-space-between">
-              <span>Scorecard Semanal</span>
-              <span class="text-caption text-medium-emphasis">
+          <VCard variant="outlined" elevation="0" class="rounded-lg bg-surface">
+            <VCardTitle class="pa-3 text-body-1 font-weight-semibold d-flex flex-wrap align-center justify-space-between ga-2">
+              <span class="text-high-emphasis">Scorecard semanal</span>
+              <span class="text-caption text-medium-emphasis saas-tabular">
                 Días transcurridos: {{ rollingForecast.elapsed_days }} / {{ rollingForecast.days_in_period }}
                 (restan {{ rollingForecast.remaining_days }})
               </span>
@@ -519,23 +521,30 @@ onMounted(() => {
               :items-per-page="8"
               hide-default-footer
             >
+              <template #item.week="{ item }">
+                <span class="font-monospace text-caption text-medium-emphasis saas-tabular">{{ item.week }}</span>
+              </template>
               <template #item.range="{ item }">
-                <span class="text-caption text-medium-emphasis">{{ item.week_start }} → {{ item.week_end }}</span>
+                <span class="text-caption text-medium-emphasis saas-tabular">{{ item.week_start }} → {{ item.week_end }}</span>
               </template>
               <template #item.spend_usd="{ item }">
-                <span class="font-weight-medium">{{ formatUsd(item.spend_usd) }}</span>
+                <span class="font-weight-medium text-high-emphasis saas-tabular">{{ formatUsd(item.spend_usd) }}</span>
               </template>
               <template #item.messaging_conversations_started="{ item }">
-                <span>{{ formatNumber(item.messaging_conversations_started) }}</span>
+                <span class="saas-tabular">{{ formatNumber(item.messaging_conversations_started) }}</span>
               </template>
               <template #item.cpl_usd="{ item }">
                 <VChip
+                  v-if="item.messaging_conversations_started > 0"
                   size="x-small"
-                  variant="tonal"
-                  :color="item.messaging_conversations_started > 0 ? 'primary' : 'secondary'"
+                  variant="flat"
+                  class="font-weight-medium saas-chip-neutral saas-tabular"
                 >
                   {{ formatUsd(item.cpl_usd) }}
                 </VChip>
+                <span v-else class="text-caption text-medium-emphasis saas-tabular">
+                  {{ formatUsd(item.cpl_usd) }}
+                </span>
               </template>
               <template #no-data>
                 <div class="pa-4 text-center text-caption text-medium-emphasis">
@@ -547,10 +556,10 @@ onMounted(() => {
         </VCol>
       </VRow>
 
-      <!-- Tabla de rendimiento por Anuncio / Video -->
-      <VCard variant="outlined" class="rounded-lg">
-        <VCardTitle class="pa-3 text-body-1 font-weight-bold d-flex flex-wrap align-center justify-space-between ga-2">
-          <span>Rendimiento por Anuncio / Video</span>
+      <!-- Tabla de rendimiento por anuncio / video -->
+      <VCard variant="outlined" elevation="0" class="rounded-lg bg-surface">
+        <VCardTitle class="pa-3 text-body-1 font-weight-semibold d-flex flex-wrap align-center justify-space-between ga-2">
+          <span class="text-high-emphasis">Rendimiento por anuncio / video</span>
           <span class="text-caption text-medium-emphasis">
             Ordenado por mayor volumen de conversaciones y menor costo por conversación
           </span>
@@ -568,8 +577,8 @@ onMounted(() => {
           <template #item.ad_name="{ item }">
             <div class="d-flex align-center ga-2 py-1">
               <div class="d-flex flex-column">
-                <span class="font-weight-bold text-high-emphasis">{{ item.ad_name }}</span>
-                <span class="text-caption text-medium-emphasis">ID: {{ item.ad_id }}</span>
+                <span class="font-weight-semibold text-high-emphasis">{{ item.ad_name }}</span>
+                <span class="text-caption text-medium-emphasis font-monospace saas-tabular">ID: {{ item.ad_id }}</span>
               </div>
               <VChip
                 v-if="bestAdId && item.ad_id === bestAdId"
@@ -577,6 +586,7 @@ onMounted(() => {
                 color="success"
                 variant="tonal"
                 prepend-icon="tabler-trophy"
+                class="font-weight-medium"
               >
                 Mejor CPL
               </VChip>
@@ -585,73 +595,87 @@ onMounted(() => {
 
           <template #item.campaign_name="{ item }">
             <div class="d-flex flex-column py-1">
-              <span>{{ item.campaign_name || 'Sin campaña' }}</span>
+              <span class="text-high-emphasis">{{ item.campaign_name || 'Sin campaña' }}</span>
               <span v-if="item.adset_name" class="text-caption text-medium-emphasis">{{ item.adset_name }}</span>
             </div>
           </template>
 
           <template #item.spend_usd="{ item }">
-            <span class="font-weight-medium">{{ formatUsd(item.spend_usd) }}</span>
+            <span class="font-weight-medium text-high-emphasis saas-tabular">{{ formatUsd(item.spend_usd) }}</span>
           </template>
 
           <template #item.video_plays="{ item }">
-            <span>{{ formatNumber(item.video_plays) }}</span>
+            <span class="saas-tabular">{{ formatNumber(item.video_plays) }}</span>
           </template>
 
           <template #item.clicks="{ item }">
-            <div class="d-flex flex-column align-end">
-              <span>{{ formatNumber(item.clicks) }}</span>
+            <div class="d-flex flex-column align-end saas-tabular">
+              <span class="text-high-emphasis">{{ formatNumber(item.clicks) }}</span>
               <span class="text-caption text-medium-emphasis">{{ Number(item.ctr_percent || 0).toFixed(2) }}%</span>
             </div>
           </template>
 
           <template #item.messaging_conversations_started="{ item }">
-            <span class="font-weight-bold">{{ formatNumber(item.messaging_conversations_started) }}</span>
+            <span class="font-weight-semibold text-high-emphasis saas-tabular">{{ formatNumber(item.messaging_conversations_started) }}</span>
           </template>
 
           <template #item.cost_per_conversation="{ item }">
             <VChip
+              v-if="bestAdId && item.ad_id === bestAdId"
               size="small"
+              color="success"
               variant="tonal"
-              :color="item.ad_id === bestAdId ? 'success' : (item.messaging_conversations_started > 0 ? 'primary' : 'secondary')"
-              class="font-weight-bold"
+              class="font-weight-semibold saas-tabular"
             >
               {{ formatUsd(item.cost_per_conversation) }}
             </VChip>
+            <VChip
+              v-else-if="Number(item.messaging_conversations_started || 0) > 0"
+              size="small"
+              variant="flat"
+              class="font-weight-medium saas-chip-neutral saas-tabular"
+            >
+              {{ formatUsd(item.cost_per_conversation) }}
+            </VChip>
+            <span v-else class="text-caption text-medium-emphasis saas-tabular">
+              {{ formatUsd(item.cost_per_conversation) }}
+            </span>
           </template>
 
           <template #no-data>
             <div class="pa-8 text-center d-flex flex-column align-center">
-              <VAvatar color="primary" variant="tonal" size="44" class="mb-3">
-                <VIcon icon="tabler-ad-off" size="24" />
+              <VAvatar variant="tonal" size="44" class="mb-3 saas-avatar-neutral">
+                <VIcon icon="tabler-ad-off" size="24" class="text-medium-emphasis" />
               </VAvatar>
-              <div class="text-subtitle-2 font-weight-bold mb-1">
+              <div class="text-subtitle-2 font-weight-semibold text-high-emphasis mb-1">
                 Sin métricas de anuncios en este período
               </div>
               <p class="text-caption text-medium-emphasis mb-3">
-                Configura las credenciales de solo lectura en <strong>Configurar Meta Ads &amp; MCP</strong> y pulsa sincronizar para poblar el ranking por video.
+                Configura las credenciales de solo lectura en <strong>Configurar Meta Ads y MCP</strong> y pulsa sincronizar para poblar el ranking por video.
               </p>
               <div class="d-flex align-center ga-2 flex-wrap justify-center">
                 <VBtn
                   variant="outlined"
-                  color="secondary"
+                  color="default"
                   size="small"
+                  rounded="pill"
                   prepend-icon="tabler-settings"
-                  class="text-none"
+                  class="text-none saas-neutral-btn"
                   @click="isConfigDialogOpen = true"
                 >
-                  Configurar Meta Ads &amp; MCP
+                  Configurar Meta Ads y MCP
                 </VBtn>
                 <VBtn
                   color="primary"
-                  variant="outlined"
+                  variant="tonal"
                   size="small"
+                  rounded="pill"
                   prepend-icon="tabler-cloud-download"
                   class="text-none"
                   :loading="isSyncing"
                   @click="syncMetaAdsNow"
                 >
-                  Sincronizar Meta Ads ahora
+                  Sincronizar Meta Ads
                 </VBtn>
               </div>
             </div>
@@ -676,3 +700,32 @@ onMounted(() => {
     />
   </VCard>
 </template>
+
+<style scoped>
+.saas-tabular {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.saas-neutral-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.saas-chip-neutral {
+  background-color: rgba(var(--v-theme-on-surface), 0.08);
+  color: rgba(var(--v-theme-on-surface), 0.85);
+}
+
+.saas-avatar-neutral {
+  background-color: rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.saas-sync-days-select {
+  min-inline-size: 145px;
+}
+
+.saas-wrap-meta {
+  line-height: 1.5;
+}
+</style>

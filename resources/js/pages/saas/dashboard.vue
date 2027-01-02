@@ -230,34 +230,30 @@ onMounted(() => {
   <div v-else>
     <!-- Encabezado principal -->
     <div class="d-flex flex-column flex-md-row align-stretch align-md-center justify-space-between mb-5 ga-3">
-      <div class="d-flex align-center ga-2 flex-wrap">
-        <h1 class="text-h5 font-weight-bold text-high-emphasis mb-0">
+      <div>
+        <h1 class="text-h5 font-weight-semibold text-high-emphasis mb-0">
           Resumen SaaS
         </h1>
-        <VChip
-          v-if="isMasterContext"
-          size="x-small"
-          color="primary"
-          variant="tonal"
-          class="font-weight-medium"
-        >
-          Consola Central
-        </VChip>
+        <p class="text-caption text-medium-emphasis mb-0 mt-1">
+          Indicadores comerciales, salud de cartera y rendimiento de adquisición.
+        </p>
       </div>
 
       <div class="d-flex align-center flex-wrap ga-2 justify-start justify-md-end">
         <VBtn
           variant="outlined"
-          color="secondary"
+          color="default"
+          rounded="pill"
           prepend-icon="tabler-building-store"
-          class="text-none"
+          class="text-none saas-neutral-btn"
           :to="{ name: 'saas-clients' }"
         >
-          Ver Clientes
+          Ver clientes
         </VBtn>
         <VBtn
           color="primary"
           variant="flat"
+          rounded="pill"
           prepend-icon="tabler-refresh"
           class="text-none"
           :loading="isLoadingMetrics"
@@ -311,11 +307,12 @@ onMounted(() => {
           </VCol>
           <VCol cols="12" md="2" class="d-flex justify-end">
             <VBtn
-              variant="text"
-              color="secondary"
+              variant="outlined"
+              color="default"
               size="small"
+              rounded="pill"
               prepend-icon="tabler-filter-off"
-              class="text-none"
+              class="text-none saas-neutral-btn"
               @click="resetFilters"
             >
               Mes actual
@@ -334,34 +331,34 @@ onMounted(() => {
 
     <VRow v-else class="mb-5">
       <VCol cols="12" sm="6" lg="3">
-        <VCard variant="outlined" class="pa-4 rounded-lg h-100 bg-surface">
+        <VCard variant="outlined" elevation="0" class="pa-4 rounded-lg h-100 bg-surface">
           <div class="d-flex align-center justify-space-between mb-2">
             <span class="text-caption font-weight-medium text-medium-emphasis">
               MRR
             </span>
-            <VIcon icon="tabler-trending-up" size="18" color="primary" />
+            <VIcon icon="tabler-trending-up" size="18" class="text-medium-emphasis" />
           </div>
-          <div class="text-h4 font-weight-bold text-high-emphasis">
+          <div class="text-h4 font-weight-bold text-high-emphasis saas-tabular">
             {{ formatUsd(metrics.mrr_usd) }}
           </div>
-          <div class="text-caption text-medium-emphasis mt-1">
+          <div class="text-caption text-medium-emphasis mt-1 saas-tabular">
             ARR: <span class="font-weight-medium text-high-emphasis">{{ formatUsdWhole(metrics.arr_usd) }}/año</span>
           </div>
         </VCard>
       </VCol>
 
       <VCol cols="12" sm="6" lg="3">
-        <VCard variant="outlined" class="pa-4 rounded-lg h-100 bg-surface">
+        <VCard variant="outlined" elevation="0" class="pa-4 rounded-lg h-100 bg-surface">
           <div class="d-flex align-center justify-space-between mb-2">
             <span class="text-caption font-weight-medium text-medium-emphasis">
-              Cobrado en periodo
+              Cobrado en el periodo
             </span>
             <VIcon icon="tabler-cash" size="18" color="success" />
           </div>
-          <div class="text-h4 font-weight-bold text-high-emphasis">
+          <div class="text-h4 font-weight-bold text-high-emphasis saas-tabular">
             {{ formatUsd(metrics.collected_this_month_usd) }}
           </div>
-          <div class="text-caption text-medium-emphasis mt-1">
+          <div class="text-caption text-medium-emphasis mt-1 saas-tabular">
             Por aprobar:
             <span
               class="font-weight-medium"
@@ -374,25 +371,25 @@ onMounted(() => {
       </VCol>
 
       <VCol cols="12" sm="6" lg="3">
-        <VCard variant="outlined" class="pa-4 rounded-lg h-100 bg-surface">
+        <VCard variant="outlined" elevation="0" class="pa-4 rounded-lg h-100 bg-surface">
           <div class="d-flex align-center justify-space-between mb-2">
             <span class="text-caption font-weight-medium text-medium-emphasis">
               Licencias activas
             </span>
-            <VIcon icon="tabler-certificate" size="18" color="info" />
+            <VIcon icon="tabler-certificate" size="18" class="text-medium-emphasis" />
           </div>
-          <div class="text-h4 font-weight-bold text-high-emphasis">
+          <div class="text-h4 font-weight-bold text-high-emphasis saas-tabular">
             {{ metrics.active_count }}
             <span class="text-h6 text-medium-emphasis font-weight-regular">/ {{ metrics.total_subscriptions }}</span>
           </div>
-          <div class="text-caption text-medium-emphasis mt-1">
+          <div class="text-caption text-medium-emphasis mt-1 saas-tabular">
             En prueba: <span class="font-weight-medium text-high-emphasis">{{ metrics.trial_count }}</span>
           </div>
         </VCard>
       </VCol>
 
       <VCol cols="12" sm="6" lg="3">
-        <VCard variant="outlined" class="pa-4 rounded-lg h-100 bg-surface">
+        <VCard variant="outlined" elevation="0" class="pa-4 rounded-lg h-100 bg-surface">
           <div class="d-flex align-center justify-space-between mb-2">
             <span class="text-caption font-weight-medium text-medium-emphasis">
               Riesgo y mora
@@ -404,12 +401,12 @@ onMounted(() => {
             />
           </div>
           <div
-            class="text-h4 font-weight-bold"
+            class="text-h4 font-weight-bold saas-tabular"
             :class="atRiskSubscriptionsCount > 0 ? 'text-warning' : 'text-high-emphasis'"
           >
             {{ atRiskSubscriptionsCount }}
           </div>
-          <div class="text-caption text-medium-emphasis mt-1">
+          <div class="text-caption text-medium-emphasis mt-1 saas-tabular">
             En gracia: <span class="font-weight-medium text-high-emphasis">{{ metrics.grace_count }}</span>
             · Vencidas: <span class="font-weight-medium" :class="metrics.past_due_count > 0 ? 'text-error' : 'text-high-emphasis'">{{ metrics.past_due_count }}</span>
             · Suspendidas: <span class="font-weight-medium" :class="metrics.suspended_count > 0 ? 'text-error' : 'text-high-emphasis'">{{ metrics.suspended_count }}</span>
@@ -419,7 +416,7 @@ onMounted(() => {
     </VRow>
 
     <!-- Panel ejecutivo detallado -->
-    <VCard class="rounded-lg border shadow-sm overflow-hidden">
+    <VCard variant="outlined" elevation="0" class="rounded-lg bg-surface overflow-hidden">
       <SaasExecutiveDashboard
         :subscription-metrics="metrics"
         :portfolio-metrics="portfolioMetrics"
@@ -436,3 +433,15 @@ onMounted(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.saas-tabular {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.saas-neutral-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
+  color: rgb(var(--v-theme-on-surface));
+}
+</style>
