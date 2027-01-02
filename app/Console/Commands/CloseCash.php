@@ -34,8 +34,8 @@ class CloseCash extends Command
         $cashClosureService = app(\App\Services\CashClosure\CashClosureActionService::class);
 
         try {
-            $cashClosureService->closeDailyCashClosure();
-            $this->info('Cierre diario de caja ejecutado correctamente.');
+            $result = $cashClosureService->closePendingDailyClosures(true, false);
+            $this->info("Cierre diario ejecutado correctamente. Días consolidados: {$result['processed_count']}.");
         } catch (\Exception $e) {
             Log::error("Error al realizar el cierre de caja diario: {$e->getMessage()}");
             $this->error("Error en cierre diario: {$e->getMessage()}");

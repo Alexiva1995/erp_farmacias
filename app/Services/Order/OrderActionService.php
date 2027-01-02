@@ -2402,6 +2402,7 @@ class OrderActionService
             $hasExplicitChange = $isManualChange || $request->filled('change_currency_mode');
             $explicitMode = strtoupper((string) $request->input('change_currency_mode', ''));
             $allowUsdChangeDeduction = $isManualChange || in_array($explicitMode, ['USD', 'MIXED'], true);
+            $isCopEnabled = $this->isCopCurrencyEnabled();
 
             if ($hasExplicitChange) {
                 // Descuento exacto por cada moneda entregada sin restar de USD si el modo no es USD/MIXED/manual
@@ -2415,9 +2416,9 @@ class OrderActionService
                 if ($deliveredBs > 0) {
                     $current_cash->bs_cash -= $deliveredBs;
                 }
-                if ($deliveredCop > 0 && $orderCurrency !== 'COP') {
-                    // Solo en ventas no-COP se descuenta de cop_cash porque las ventas en COP ya acumulan el neto
-                    $current_cash->cop_cash -= $deliveredCop;
+                if ($deliveredCop > 0 && $orderCurrency !== 'COP' && $isCopEnabled) {
+                    // Registrar trazabilidad en cop_conversion sin llevar cop_cash a negativo si no hay efectivo COP en gaveta
+                    $current_cash->cop_cash = max(0.0, (float) $current_cash->cop_cash - $deliveredCop);
                     $current_cash->cop_conversion += $deliveredCop;
                 }
             } elseif ($moneyReturns > 0 || $changeAmountUSD > 0) {
@@ -2427,19 +2428,21 @@ class OrderActionService
                     $current_cash->bs_cash -= $moneyReturns;
                 } elseif ($orderCurrency === 'USD') {
                     $copChangeAmount = 0;
-                    if ($request->has('changeAmountInCop') && (float)$request->changeAmountInCop > 0) {
-                        $copChangeAmount = (float) $request->changeAmountInCop;
-                    } elseif ($moneyReturns > 100) {
-                        $copChangeAmount = $moneyReturns;
-                    } elseif ($changeAmountUSD > 0 && (float)($request->changeAmount ?? 0) > 0) {
-                        $resourceService = app(\App\Services\Resources\ResourceService::class);
-                        $copRate = (float) ($resourceService->getExchangeRate('COPC') ?: ($resourceService->getExchangeRate('COP') ?: 1));
-                        $copChangeAmount = floor(($changeAmountUSD * $copRate) / 100) * 100;
+                    if ($isCopEnabled) {
+                        if ($request->has('changeAmountInCop') && (float)$request->changeAmountInCop > 0) {
+                            $copChangeAmount = (float) $request->changeAmountInCop;
+                        } elseif ($moneyReturns > 100) {
+                            $copChangeAmount = $moneyReturns;
+                        } elseif ($changeAmountUSD > 0 && (float)($request->changeAmount ?? 0) > 0) {
+                            $resourceService = app(\App\Services\Resources\ResourceService::class);
+                            $copRate = (float) ($resourceService->getExchangeRate('COPC') ?: ($resourceService->getExchangeRate('COP') ?: 1));
+                            $copChangeAmount = floor(($changeAmountUSD * $copRate) / 100) * 100;
+                        }
                     }
 
-                    if ($copChangeAmount > 0) {
-                        // Vuelto otorgado en COP para un pago recibido en USD
-                        $current_cash->cop_cash -= $copChangeAmount;
+                    if ($copChangeAmount > 0 && $isCopEnabled) {
+                        // Vuelto otorgado en COP para un pago recibido en USD sin llevar cop_cash a negativo
+                        $current_cash->cop_cash = max(0.0, (float) $current_cash->cop_cash - $copChangeAmount);
                         $current_cash->cop_conversion += $copChangeAmount;
                         $current_cash->usd_conversion += $changeAmountUSD;
                     } else {
@@ -3586,5 +3589,40 @@ class OrderActionService
         $order->save();
 
         return $order->fresh(['client', 'details.product', 'details.dish']);
+    }
+
+    /**
+     * Determina si la moneda COP está habilitada en la configuración del TPV del tenant.
+     */
+    private function isCopCurrencyEnabled(): bool
+    {
+        $rawMethods = \App\Models\GeneralSetting::first()?->tpv_payment_methods;
+        if (empty($rawMethods)) {
+            return true;
+        }
+
+        $methods = is_string($rawMethods) ? json_decode($rawMethods, true) : $rawMethods;
+        if (!is_array($methods)) {
+            return true;
+        }
+
+        if (!array_key_exists('COP', $methods)) {
+            return false;
+        }
+
+        $copConfig = $methods['COP'];
+        if (!is_array($copConfig)) {
+            return false;
+        }
+
+        if (($copConfig['enabled'] ?? true) === false) {
+            return false;
+        }
+
+        if (isset($copConfig['methods']) && is_array($copConfig['methods']) && count($copConfig['methods']) === 0) {
+            return false;
+        }
+
+        return true;
     }
 }

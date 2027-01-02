@@ -359,11 +359,45 @@ const submitAssignDate = async () => {
 
 const fixingSellerCashId = ref(null);
 const fixingDailyCashId = ref(null);
+const generatingMissingDaily = ref(false);
+
+const handleGenerateMissingDailyClosures = async () => {
+  const confirmed = await confirmDialog({
+    title: "Generar cierres diarios faltantes",
+    text: "Se consolidarán todos los días anteriores que tengan cajas con ventas sin cierre diario asignado. Los turnos abiertos del día de hoy no se cerrarán.",
+    confirmButtonText: "Sí, generar",
+    cancelButtonText: "Cancelar",
+  });
+  if (!confirmed) return;
+
+  generatingMissingDaily.value = true;
+  try {
+    const response = await axios.post("/finances/cash-closure/daily/generate-missing", {
+      include_today: false,
+    });
+    const count = response?.data?.data?.processed_count ?? 0;
+    if (count > 0) {
+      toast.success(response?.data?.message || `Se consolidaron ${count} cierre(s) diario(s).`);
+      await Promise.all([
+        fetchDailyCashData(),
+        fetchSellerCashData(),
+        fetchMonthlyCashData(),
+        fetchSummaryData(),
+      ]);
+    } else {
+      toast.info(response?.data?.message || "No hay cierres diarios pendientes por generar.");
+    }
+  } catch (error) {
+    toast.error(error?.response?.data?.message || "No se pudieron generar los cierres diarios faltantes.");
+  } finally {
+    generatingMissingDaily.value = false;
+  }
+};
 
 const handleFixNegativeUsdSeller = async (item) => {
   const confirmed = await confirmDialog({
-    title: "Corregir USD negativo",
-    text: `¿Deseas recalcular el cierre #${item.id} para eliminar descuentos fantasma en USD?`,
+    title: "Corregir saldos negativos",
+    text: `¿Deseas recalcular el cierre #${item.id} para eliminar descuentos fantasma en USD/COP?`,
     confirmButtonText: "Sí, corregir",
     cancelButtonText: "Cancelar",
   });
@@ -374,9 +408,10 @@ const handleFixNegativeUsdSeller = async (item) => {
     const response = await axios.post(`/finances/cash-closure/${item.id}/fix-negative-usd`);
     const repair = response?.data?.repair;
     const afterUsd = repair?.after?.usd_delivered;
+    const afterCop = repair?.after?.cop_delivered;
     toast.success(
-      afterUsd !== undefined
-        ? `Cierre #${item.id} corregido. USD a entregar: ${Number(afterUsd).toFixed(2)}.`
+      afterUsd !== undefined && afterCop !== undefined
+        ? `Cierre #${item.id} corregido. USD: ${Number(afterUsd).toFixed(2)} | COP: ${Math.round(Number(afterCop))}.`
         : `Cierre #${item.id} corregido correctamente.`
     );
     await Promise.all([
@@ -393,8 +428,8 @@ const handleFixNegativeUsdSeller = async (item) => {
 
 const handleFixNegativeUsdDaily = async (daily) => {
   const confirmed = await confirmDialog({
-    title: "Corregir USD negativo del día",
-    text: `¿Deseas recalcular los cierres con USD negativo del cierre diario #${daily.id}?`,
+    title: "Corregir saldos negativos del día",
+    text: `¿Deseas recalcular los cierres con saldos negativos en USD/COP del cierre diario #${daily.id}?`,
     confirmButtonText: "Sí, corregir",
     cancelButtonText: "Cancelar",
   });
@@ -618,6 +653,7 @@ const closingDaily = async (daily) => {
             :loading-id="loadingRefId"
             :tpv-payment-methods="tpvPaymentMethods"
             :fixing-daily-id="fixingDailyCashId"
+            :generating-missing="generatingMissingDaily"
             :is-admin="authStore.isAdmin"
             @update:options="updateTableOptionsDailyCash"
             @view-cash="viewDailyCash"
@@ -626,6 +662,7 @@ const closingDaily = async (daily) => {
             @mismatch="mismatchDaily"
             @delete-daily="handleDeleteDailyClosure"
             @fix-negative-usd="handleFixNegativeUsdDaily"
+            @generate-missing="handleGenerateMissingDailyClosures"
             class="mb-2"
           />
         </VWindowItem>

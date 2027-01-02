@@ -1354,6 +1354,7 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
             Route::get('/download-pdf/{id}', [CashClosureController::class, 'downloadDirectPdf']);
             Route::patch('/{id}/closing-date', [CashClosureController::class, 'updateClosingDate']);
             Route::post('/{id}/fix-negative-usd', [CashClosureController::class, 'fixNegativeUsdClosing']);
+            Route::post('/daily/generate-missing', [CashClosureController::class, 'generateMissingDailyClosures']);
             Route::post('/daily/{id}/fix-negative-usd', [CashClosureController::class, 'fixNegativeUsdDailyClosure']);
             Route::delete('/daily/{id}', [CashClosureController::class, 'deleteDailyClosure']);
             Route::get('/{id}', [CashClosureController::class, 'show']);

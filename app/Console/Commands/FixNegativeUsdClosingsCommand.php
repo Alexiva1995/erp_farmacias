@@ -65,7 +65,10 @@ class FixNegativeUsdClosingsCommand extends Command
             $query->where(function ($q) {
                 $q->where('usd_cash', '<', 0)
                   ->orWhere('usd_delivered', '<', 0)
-                  ->orWhere('usd_cash_payment_credit', '<', 0);
+                  ->orWhere('usd_cash_payment_credit', '<', 0)
+                  ->orWhere('cop_cash', '<', 0)
+                  ->orWhere('cop_delivered', '<', 0)
+                  ->orWhere('cop_cash_payment_credit', '<', 0);
             });
 
             if (!$includeOpen) {
@@ -96,18 +99,20 @@ class FixNegativeUsdClosingsCommand extends Command
             $rows[] = [
                 '#' . $res['closing_id'],
                 $closing->status,
-                number_format($res['before']['usd_cash'], 2) . ' -> ' . number_format($res['after']['usd_cash'], 2),
                 number_format($res['before']['usd_delivered'], 2) . ' -> ' . number_format($res['after']['usd_delivered'], 2),
+                number_format($res['before']['cop_delivered'], 0) . ' -> ' . number_format($res['after']['cop_delivered'], 0),
                 (string) $res['fixed_orders'],
                 $res['changed'] ? 'Ajustado' : 'Sin cambios',
             ];
         }
 
-        // Verificar cierres diarios cuyos totales USD sigan negativos pese a no tener cajas individuales negativas
+        // Verificar cierres diarios cuyos totales USD o COP sigan negativos
         if (!$closingId) {
             $negativeDailies = DailyCashClosure::where(function ($q) {
                 $q->where('usd_cash', '<', 0)
-                  ->orWhere('usd_delivered', '<', 0);
+                  ->orWhere('usd_delivered', '<', 0)
+                  ->orWhere('cop_cash', '<', 0)
+                  ->orWhere('cop_delivered', '<', 0);
             })->get();
 
             foreach ($negativeDailies as $daily) {
@@ -116,7 +121,7 @@ class FixNegativeUsdClosingsCommand extends Command
         }
 
         $this->table(
-            ['Cierre', 'Estado', 'usd_cash', 'usd_delivered', 'Órdenes', 'Resultado'],
+            ['Cierre', 'Estado', 'usd_delivered', 'cop_delivered', 'Órdenes', 'Resultado'],
             $rows
         );
 

@@ -356,9 +356,12 @@ class CashClosureActionService
     }
 
 
-    public function closeDailyCashClosure()
+    public function closeDailyCashClosure(?Carbon $targetDate = null): ?DailyCashClosure
     {
-        $cashClosings = CashClosing::whereDate('closing_date', Carbon::today())
+        $date = $targetDate ? $targetDate->copy() : Carbon::today();
+        $isPastDate = $date->toDateString() < Carbon::today()->toDateString();
+
+        $cashClosings = CashClosing::whereDate('closing_date', $date->toDateString())
             ->where(function ($q) {
                 $q->where('total_sales', '>', 0.0)
                   ->orWhere('usd_delivered', '>', 0.0)
@@ -379,11 +382,36 @@ class CashClosureActionService
             ->get();
 
         if ($cashClosings->isEmpty()) {
-            return;
+            return null;
         }
 
         DB::beginTransaction();
         try {
+            $targetTimestamp = $isPastDate
+                ? Carbon::parse($date->toDateString() . ' 23:59:59')
+                : Carbon::now();
+
+            // Si ya existe un cierre diario para esa fecha, asociar las cajas pendientes y recalcular
+            $existingDaily = DailyCashClosure::whereDate('created_at', $date->toDateString())
+                ->orderByDesc('id')
+                ->first();
+
+            if ($existingDaily) {
+                foreach ($cashClosings as $cashClosing) {
+                    $cashClosing->update([
+                        'status' => CashClosing::CLOSED,
+                        'daily_closure_id' => $existingDaily->id,
+                        'closing_date' => $cashClosing->closing_date ?? $targetTimestamp,
+                    ]);
+
+                    $this->generateClosingTransactions($cashClosing);
+                }
+
+                $this->recalculateDailyClosureTotals($existingDaily);
+                DB::commit();
+                return $existingDaily->fresh();
+            }
+
             $dailyCashClosureInstance = new \App\Models\DailyCashClosure();
             $TotalCopPaymentInUsd = $dailyCashClosureInstance->getTotalCopPaymentInUsd($cashClosings);
             $TotalBsPaymentInUsd = $dailyCashClosureInstance->getTotalBsPaymentInUsd($cashClosings);
@@ -397,7 +425,7 @@ class CashClosureActionService
                 + (float) $cashClosings->sum('bs_mobile')
                 + (float) $cashClosings->sum('bs_biopago');
 
-            $dailyClosure = DailyCashClosure::create([
+            $dailyClosure = new DailyCashClosure([
                 'total_sales'          => $cashClosings->sum('total_sales'),
                 'total_usd'            => $cashClosings->sum('total_usd'),
                 'total_cop'            => $cashClosings->sum('total_cop'),
@@ -432,70 +460,103 @@ class CashClosureActionService
                 'total_delivery'       => $TotalCopDeliveryInUsd + $cashClosings->sum('usd_delivered') + $cashClosings->sum('usd_transfer') + $cashClosings->sum('usd_paypal') + $cashClosings->sum('usd_binance') + $TotalBsDeliveryInUsd,
             ]);
 
+            if ($isPastDate) {
+                $dailyClosure->timestamps = false;
+                $dailyClosure->created_at = $targetTimestamp;
+                $dailyClosure->updated_at = $targetTimestamp;
+            }
+            $dailyClosure->save();
+
             foreach ($cashClosings as $cashClosing) {
                 $cashClosing->update([
                     'status' => CashClosing::CLOSED,
                     'daily_closure_id' => $dailyClosure->id,
-                    'closing_date' => $cashClosing->closing_date ?? Carbon::now(),
+                    'closing_date' => $cashClosing->closing_date ?? $targetTimestamp,
                 ]);
 
                 $this->generateClosingTransactions($cashClosing);
             }
 
-
-
             DB::commit();
+            return $dailyClosure;
         } catch (\Exception $e) {
             DB::rollBack();
             throw new \Exception('Error al realizar el cierre de caja diario consolidado: ' . $e->getMessage());
         }
+    }
 
-        /* $cashClosings = CashClosing::where('seller_id', $seller->id)
-             ->whereDate('closing_date', Carbon::today())
-             ->where('total_sales', '>', 0.0)
-             ->get();
+    /**
+     * Consolida todas las fechas pendientes (días anteriores y opcionalmente hoy) con cajas sin cierre diario.
+     */
+    public function closePendingDailyClosures(bool $includeToday = true, bool $dryRun = false): array
+    {
+        // Completar closing_date faltante usando la última orden completada o created_at del cierre
+        if (!$dryRun) {
+            $missingDateClosings = CashClosing::whereNull('daily_closure_id')
+                ->whereNull('closing_date')
+                ->where(function ($q) {
+                    $q->where('total_sales', '>', 0.0)
+                      ->orWhere('total_usd', '>', 0.0)
+                      ->orWhere('total_cop', '>', 0.0)
+                      ->orWhere('total_bs', '>', 0.0);
+                })
+                ->get();
 
-         if ($cashClosings->isEmpty()) {
-             return;
-         }
-         DB::beginTransaction();
-         try {
+            foreach ($missingDateClosings as $box) {
+                $latestOrder = $box->orders()->where('status', Order::COMPLETED)->orderByDesc('created_at')->first();
+                $box->closing_date = $latestOrder?->created_at ?? $box->created_at ?? Carbon::now();
+                $box->save();
+            }
+        }
 
-             $dailyClosure = DailyCashClosure::create([
-                 'total_sales'  => $cashClosings->sum('total_sales'),
-                 'total_usd'     => $cashClosings->sum('total_usd') + $cashClosings->sum('usd_credit'),
-                 'total_cop'     => $cashClosings->sum('total_cop'),
-                 'total_bs'      => $cashClosings->sum('total_bs'),
-                 'bs_card'       => $cashClosings->sum('bs_card'),
-                 'bs_mobile'     => $cashClosings->sum('bs_mobile'),
-                 'usd_delivered' => $cashClosings->sum('usd_delivered'),
-                 'cop_delivered' => $cashClosings->sum('cop_delivered'),
-                 'bs_delivered'  => $cashClosings->sum('bs_delivered'),
-             ]);
+        $query = CashClosing::whereNull('daily_closure_id')
+            ->whereNotNull('closing_date')
+            ->where(function ($q) {
+                $q->where('total_sales', '>', 0.0)
+                  ->orWhere('usd_delivered', '>', 0.0)
+                  ->orWhere('cop_delivered', '>', 0.0)
+                  ->orWhere('bs_delivered', '>', 0.0)
+                  ->orWhere('usd_cash_payment_credit', '>', 0.0)
+                  ->orWhere('usd_transfer_payment_credit', '>', 0.0)
+                  ->orWhere('cop_cash_payment_credit', '>', 0.0)
+                  ->orWhere('bs_cash_payment_credit', '>', 0.0)
+                  ->orWhere('total_usd', '>', 0.0)
+                  ->orWhere('total_cop', '>', 0.0)
+                  ->orWhere('total_bs', '>', 0.0)
+                  ->orWhere('usd_third_party_cash', '>', 0.0)
+                  ->orWhere('cop_third_party_cash', '>', 0.0)
+                  ->orWhere('bs_third_party_cash', '>', 0.0);
+            });
 
-             foreach ($cashClosings as $cashClosing) {
+        if (!$includeToday) {
+            $query->whereDate('closing_date', '<', Carbon::today()->toDateString());
+        }
 
-                 if ($cashClosing->status === CashClosing::OPEN) {
-                     $cashClosing->update([
-                         'status' => CashClosing::CLOSED,
-                         'daily_closure_id' => $dailyClosure->id,
-                     ]);
-                 } else if (empty($cashClosing->daily_closure_id)) {
-                     $cashClosing->update(['daily_closure_id' => $dailyClosure->id]);
-                 }
-             }
+        $dates = $query->select(DB::raw('DATE(closing_date) as closing_day'))
+            ->groupBy('closing_day')
+            ->orderBy('closing_day', 'asc')
+            ->pluck('closing_day')
+            ->all();
 
-             CashClosing::create([
-                 'seller_id' => $seller->id,
-                 'status' => CashClosing::OPEN,
-                 'closing_date' => Carbon::now(),
-             ]);
+        $processedDates = [];
 
-             DB::commit();
-         } catch (\Exception $e) {
-             DB::rollBack();
-             throw new \Exception('Error al realizar el cierre de caja diario: ' . $e->getMessage());
-         }*/
+        if (!$dryRun) {
+            foreach ($dates as $day) {
+                $daily = $this->closeDailyCashClosure(Carbon::parse($day));
+                if ($daily) {
+                    $processedDates[] = [
+                        'date' => $day,
+                        'daily_closure_id' => $daily->id,
+                    ];
+                }
+            }
+        }
+
+        return [
+            'pending_dates' => $dates,
+            'processed_count' => $dryRun ? count($dates) : count($processedDates),
+            'processed' => $processedDates,
+        ];
     }
 
     public function getMonthlySalesSummaryData(): array
@@ -880,7 +941,7 @@ class CashClosureActionService
     }
 
     /**
-     * Corrige un cierre individual con saldo negativo en USD causado por vueltos duplicados o fantasma.
+     * Corrige un cierre individual con saldo negativo en USD o COP causado por vueltos duplicados o fantasma.
      */
     public function repairNegativeUsdClosing(int $cashClosingId, bool $dryRun = false): array
     {
@@ -892,6 +953,9 @@ class CashClosureActionService
                 'usd_cash' => round((float) $cashClosing->usd_cash, 2),
                 'usd_cash_payment_credit' => round((float) $cashClosing->usd_cash_payment_credit, 2),
                 'usd_delivered' => round((float) $cashClosing->usd_delivered, 2),
+                'cop_cash' => round((float) $cashClosing->cop_cash, 2),
+                'cop_cash_payment_credit' => round((float) $cashClosing->cop_cash_payment_credit, 2),
+                'cop_delivered' => round((float) $cashClosing->cop_delivered, 2),
                 'diff_usd' => round((float) ($cashClosing->diff_usd ?? 0), 2),
             ];
 
@@ -899,6 +963,7 @@ class CashClosureActionService
             $orders = $cashClosing->orders()->where('status', Order::COMPLETED)->get();
 
             $realUsdCash = 0.0;
+            $realCopCash = 0.0;
             $fixedOrdersCount = 0;
 
             foreach ($orders as $order) {
@@ -907,6 +972,7 @@ class CashClosureActionService
                     : (json_decode((string) ($order->payment_methods ?? '[]'), true) ?: []);
 
                 $orderCurrency = strtoupper((string) ($order->currency ?? 'USD'));
+                $orderTotal = (float) ($order->total_amount ?? 0);
                 $hasUsdCashPayment = false;
 
                 foreach ($payments as $payment) {
@@ -921,6 +987,16 @@ class CashClosureActionService
                     if ($method === 'cash_usd' || ($method === 'cash' && $payCurr === 'USD')) {
                         $realUsdCash += $amount;
                         $hasUsdCashPayment = true;
+                    } elseif ($method === 'cash_cop' || ($method === 'cash' && $payCurr === 'COP')) {
+                        // Regla 10: en ventas COP se suma el neto de la orden sin restar vueltos en COP
+                        if ($orderCurrency === 'COP') {
+                            $copPortion = (count($payments) === 1 || $amount >= $orderTotal)
+                                ? $orderTotal
+                                : min($amount, $orderTotal);
+                            $realCopCash += $copPortion;
+                        } else {
+                            $realCopCash += $amount;
+                        }
                     }
                 }
 
@@ -955,7 +1031,7 @@ class CashClosureActionService
                 }
             }
 
-            // Reconstruir abonos de crédito en efectivo USD para evitar negativos por vueltos en BS/COP
+            // Reconstruir abonos de crédito en efectivo USD/COP para evitar negativos por vueltos cruzados
             $creditPayments = $cashClosing->creditPayments()
                 ->where(function ($q) {
                     $q->whereNull('voided_at')
@@ -964,6 +1040,7 @@ class CashClosureActionService
                 ->get();
 
             $realUsdCashCredit = 0.0;
+            $realCopCashCredit = 0.0;
             foreach ($creditPayments as $cp) {
                 $cpMethods = is_array($cp->method_Payment)
                     ? $cp->method_Payment
@@ -976,6 +1053,8 @@ class CashClosureActionService
                     if ($method === 'cash_usd' && $amount > 0) {
                         $realUsdCashCredit += $amount;
                         $cpHasUsdCash = true;
+                    } elseif ($method === 'cash_cop' && $amount > 0) {
+                        $realCopCashCredit += $amount;
                     }
                 }
 
@@ -988,27 +1067,49 @@ class CashClosureActionService
                 }
             }
 
-            $newUsdCash = round($realUsdCash, 2);
-            $newUsdCashCredit = (float) $cashClosing->usd_cash_payment_credit < 0
+            $hadNegativeUsd = $before['usd_cash'] < 0 || $before['usd_delivered'] < 0 || $before['usd_cash_payment_credit'] < 0;
+            $hadNegativeCop = $before['cop_cash'] < 0 || $before['cop_delivered'] < 0 || $before['cop_cash_payment_credit'] < 0;
+
+            $newUsdCash = ($hadNegativeUsd || $fixedOrdersCount > 0)
+                ? round($realUsdCash, 2)
+                : $before['usd_cash'];
+            $newUsdCashCredit = $before['usd_cash_payment_credit'] < 0
                 ? max(0.0, round($realUsdCashCredit, 2))
-                : round((float) $cashClosing->usd_cash_payment_credit, 2);
+                : $before['usd_cash_payment_credit'];
+
+            $newCopCash = $hadNegativeCop
+                ? max(0.0, round($realCopCash, 2))
+                : $before['cop_cash'];
+            $newCopCashCredit = $before['cop_cash_payment_credit'] < 0
+                ? max(0.0, round($realCopCashCredit, 2))
+                : $before['cop_cash_payment_credit'];
 
             $newUsdDelivered = round($newUsdCash + $newUsdCashCredit + (float) ($cashClosing->usd_third_party_cash ?? 0), 2);
+            $newCopDelivered = round($newCopCash + $newCopCashCredit + (float) ($cashClosing->cop_spare ?? 0) + (float) ($cashClosing->cop_third_party_cash ?? 0), 2);
+
             $changed = abs($newUsdCash - $before['usd_cash']) >= 0.01
                 || abs($newUsdCashCredit - $before['usd_cash_payment_credit']) >= 0.01
                 || abs($newUsdDelivered - $before['usd_delivered']) >= 0.01
+                || abs($newCopCash - $before['cop_cash']) >= 0.01
+                || abs($newCopCashCredit - $before['cop_cash_payment_credit']) >= 0.01
+                || abs($newCopDelivered - $before['cop_delivered']) >= 0.01
                 || $fixedOrdersCount > 0;
 
             $after = [
                 'usd_cash' => $newUsdCash,
                 'usd_cash_payment_credit' => $newUsdCashCredit,
                 'usd_delivered' => $newUsdDelivered,
+                'cop_cash' => $newCopCash,
+                'cop_cash_payment_credit' => $newCopCashCredit,
+                'cop_delivered' => $newCopDelivered,
                 'diff_usd' => $before['diff_usd'],
             ];
 
             if (!$dryRun && $changed) {
                 $cashClosing->usd_cash = $newUsdCash;
                 $cashClosing->usd_cash_payment_credit = $newUsdCashCredit;
+                $cashClosing->cop_cash = $newCopCash;
+                $cashClosing->cop_cash_payment_credit = $newCopCashCredit;
 
                 // Recalcular diferencia USD en cierre ciego si existe declaración previa
                 if ($cashClosing->declared_usd !== null) {
@@ -1043,6 +1144,7 @@ class CashClosureActionService
                 }
 
                 $after['usd_delivered'] = round((float) $cashClosing->usd_delivered, 2);
+                $after['cop_delivered'] = round((float) $cashClosing->cop_delivered, 2);
             }
 
             return [
@@ -1058,7 +1160,7 @@ class CashClosureActionService
     }
 
     /**
-     * Corrige todos los cierres individuales asociados a un cierre diario que presenten USD negativo.
+     * Corrige todos los cierres individuales asociados a un cierre diario que presenten USD o COP negativo.
      */
     public function repairNegativeUsdDailyClosure(int $dailyClosureId, bool $dryRun = false): array
     {
@@ -1070,7 +1172,9 @@ class CashClosureActionService
             $fixedOrdersTotal = 0;
 
             foreach ($dailyClosure->cashClosings as $closing) {
-                if ((float) $closing->usd_cash < 0 || (float) $closing->usd_delivered < 0) {
+                $hasNegUsd = (float) $closing->usd_cash < 0 || (float) $closing->usd_delivered < 0 || (float) $closing->usd_cash_payment_credit < 0;
+                $hasNegCop = (float) $closing->cop_cash < 0 || (float) $closing->cop_delivered < 0 || (float) $closing->cop_cash_payment_credit < 0;
+                if ($hasNegUsd || $hasNegCop) {
                     $res = $this->repairNegativeUsdClosing((int) $closing->id, $dryRun);
                     $results[] = $res;
                     $fixedOrdersTotal += (int) $res['fixed_orders'];

@@ -66,10 +66,18 @@ $scheduleTenantAware('app:fix-negative-usd-closings --include-open', function ($
         ->withoutOverlapping()
         ->runInBackground()
         ->onFailure(function () {
-            \Log::error('[FixNegativeUsdClosings] Falló el saneamiento automático de cierres con USD negativo.');
+            \Log::error('[FixNegativeUsdClosings] Falló el saneamiento automático de cierres con saldos negativos.');
         });
 });
-$scheduleTenantAware('app:close-cash', fn ($event) => $event->dailyAt('23:59'));
+$scheduleTenantAware('app:close-cash', fn ($event) => $event->dailyAt('23:55')->withoutOverlapping());
+$scheduleTenantAware('app:fix-missing-daily-closures', function ($event) {
+    $event->dailyAt('00:15')
+        ->withoutOverlapping()
+        ->runInBackground()
+        ->onFailure(function () {
+            \Log::error('[FixMissingDailyClosures] Falló el respaldo nocturno de cierres diarios pendientes.');
+        });
+});
 
 // Tareas globales de catálogo maestro y SaaS central (siempre activas en master)
 Schedule::command('products:ai-categorize')

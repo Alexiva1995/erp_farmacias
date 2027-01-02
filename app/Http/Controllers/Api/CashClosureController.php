@@ -16,6 +16,7 @@ use App\Http\Requests\CashClosure\StoreThirdPartyCollectionRequest;
 use App\Http\Requests\CashClosure\UpdateBlindAmountsRequest;
 use App\Http\Requests\Finances\DeleteDailyClosureRequest;
 use App\Http\Requests\Finances\FixNegativeUsdClosureRequest;
+use App\Http\Requests\Finances\GenerateMissingDailyClosuresRequest;
 use App\Http\Requests\Finances\UpdateCashClosingDateRequest;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -523,6 +524,23 @@ class CashClosureController extends Controller
             'message' => 'Cierre diario corregido correctamente.',
             'repair' => $result,
             'data' => new DailyCashClosureResource($dailyClosure),
+        ]);
+    }
+
+    /**
+     * Genera los cierres diarios consolidados faltantes de días pendientes.
+     */
+    public function generateMissingDailyClosures(GenerateMissingDailyClosuresRequest $request)
+    {
+        $includeToday = (bool) $request->boolean('include_today', false);
+        $result = $this->cashClosureActionService->closePendingDailyClosures($includeToday, false);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $result['processed_count'] > 0
+                ? "Se consolidaron {$result['processed_count']} cierre(s) diario(s) faltante(s)."
+                : 'No había cierres diarios pendientes por consolidar.',
+            'data' => $result,
         ]);
     }
 }

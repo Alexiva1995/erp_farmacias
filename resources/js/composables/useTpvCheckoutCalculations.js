@@ -252,7 +252,31 @@ export function useTpvCheckoutCalculations(props, payments, brandingStore) {
     return roundToTwoDecimalPlaces(result)
   }
 
+  // Verifica si el tenant tiene COP habilitado en su configuración de métodos de pago del TPV
+  const isCopEnabled = computed(() => {
+    let rawMethods = brandingStore?.settings?.tpv_payment_methods
+    if (!rawMethods) return true
+    if (typeof rawMethods === 'string') {
+      try {
+        rawMethods = JSON.parse(rawMethods)
+      } catch {
+        return true
+      }
+    }
+    if (!rawMethods || typeof rawMethods !== 'object') return true
+    const copConfig = rawMethods.COP
+    if (!copConfig) return false
+    if (copConfig.enabled === false) return false
+    if (Array.isArray(copConfig.methods) && copConfig.methods.length === 0) return false
+    return true
+  })
+
   const changeAmountInCop = computed(() => {
+    // Si el tenant no opera con COP y la orden no está en COP, no forzar vuelto en pesos
+    if (props.selectedCurrency !== 'COP' && !isCopEnabled.value) {
+      return 0
+    }
+
     // Si la moneda del pedido es COP, el vuelto se calcula directamente en COP con la misma tasa
     if (props.selectedCurrency === 'COP') {
       const totalToPayCop = roundedTotalAmountToPay.value

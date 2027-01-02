@@ -552,9 +552,13 @@ const emit = defineEmits([
             <!-- MODO ESTÁNDAR (cuando enableCustomChangeCurrency está desactivado) -->
             <template v-else-if="!enableCustomChangeCurrency">
               <div class="change-card__amount">
-                {{ formatCurrency(changeAmountInCop, 'COP') }}
+                {{
+                  changeAmountInCop > 0
+                    ? formatCurrency(changeAmountInCop, 'COP')
+                    : formatCurrency(changeAmount, selectedCurrency)
+                }}
               </div>
-              <div v-if="selectedCurrency !== 'COP'" class="change-card__secondary">
+              <div v-if="changeAmountInCop > 0 && selectedCurrency !== 'COP'" class="change-card__secondary">
                 <span>Equivalente en {{ selectedCurrency }}:</span>
                 <strong>{{ formatCurrency(changeAmount, selectedCurrency) }}</strong>
               </div>

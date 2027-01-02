@@ -10,6 +10,7 @@ const props = defineProps({
   page: { type: Number, required: true },
   tpvPaymentMethods: { type: Object, default: () => ({ COP: [], USD: [], BS: [] }) },
   fixingDailyId: { type: [Number, String], default: null },
+  generatingMissing: { type: Boolean, default: false },
   isAdmin: { type: Boolean, default: false },
 });
 
@@ -21,6 +22,7 @@ const emit = defineEmits([
   "mismatch",
   "delete-daily",
   "fix-negative-usd",
+  "generate-missing",
 ]);
 
 const hasNegativeUsd = (item) => {
@@ -30,6 +32,19 @@ const hasNegativeUsd = (item) => {
   }
   return Array.isArray(item.cash_closings)
     && item.cash_closings.some(c => parseFloat(c?.usd_delivered || 0) < 0 || parseFloat(c?.usd_cash || 0) < 0);
+};
+
+const hasNegativeCop = (item) => {
+  if (!item) return false;
+  if (parseFloat(item.cop_delivered || 0) < 0 || parseFloat(item.cop_cash || 0) < 0) {
+    return true;
+  }
+  return Array.isArray(item.cash_closings)
+    && item.cash_closings.some(c => parseFloat(c?.cop_delivered || 0) < 0 || parseFloat(c?.cop_cash || 0) < 0);
+};
+
+const hasNegativeBalance = (item) => {
+  return hasNegativeUsd(item) || hasNegativeCop(item);
 };
 
 const { mobile } = useDisplay();
@@ -212,6 +227,20 @@ const hasMismatch = (item) => {
         <VCardSubtitle class="text-xs font-weight-medium text-disabled"
           >Consolidado de ventas por día con detalle de entregas</VCardSubtitle
         >
+        <template v-if="props.isAdmin" #append>
+          <VBtn
+            color="primary"
+            variant="outlined"
+            size="small"
+            prepend-icon="tabler-calendar-plus"
+            class="text-none"
+            :loading="props.generatingMissing"
+            :disabled="props.generatingMissing"
+            @click="emit('generate-missing')"
+          >
+            Generar cierres faltantes
+          </VBtn>
+        </template>
       </VCardItem>
 
       <VDataTableServer
@@ -296,7 +325,11 @@ const hasMismatch = (item) => {
         <!-- COP (entrega + popover) -->
         <template #item.cop_delivered="{ item }">
           <div class="d-flex align-center justify-end gap-1">
-            <span class="text-sm font-weight-bold text-success">{{ fmtCop(parseFloat(item.cop_delivered || 0) + parseFloat(item.cop_transfer || 0)) }}</span>
+            <span
+              class="text-sm font-weight-bold text-no-wrap"
+              :class="hasNegativeCop(item) ? 'text-error' : 'text-success'"
+              style="font-variant-numeric: tabular-nums;"
+            >{{ fmtCop(parseFloat(item.cop_delivered || 0) + parseFloat(item.cop_transfer || 0)) }}</span>
             <VMenu v-if="getPaymentDetail(item, 'COP').length > 0" open-on-hover close-on-content-click location="top">
               <template #activator="{ props: menuProps }">
                 <VIcon v-bind="menuProps" icon="tabler-info-circle" size="14" class="text-disabled cursor-pointer" />
@@ -385,7 +418,7 @@ const hasMismatch = (item) => {
                 />
               </template>
             </VTooltip>
-            <VTooltip v-if="props.isAdmin && hasNegativeUsd(item)" text="Corregir USD negativo del día" location="top">
+            <VTooltip v-if="props.isAdmin && hasNegativeBalance(item)" text="Corregir saldos negativos del día" location="top">
               <template #activator="{ props: tip }">
                 <VBtn
                   v-bind="tip"
@@ -420,6 +453,20 @@ const hasMismatch = (item) => {
 
     <!-- Vista Móvil Cards -->
     <div v-else class="d-flex flex-column gap-4">
+      <div v-if="props.isAdmin" class="d-flex justify-end">
+        <VBtn
+          color="primary"
+          variant="outlined"
+          size="small"
+          prepend-icon="tabler-calendar-plus"
+          class="text-none"
+          :loading="props.generatingMissing"
+          :disabled="props.generatingMissing"
+          @click="emit('generate-missing')"
+        >
+          Generar cierres faltantes
+        </VBtn>
+      </div>
       <VCard
         v-for="item in props.dailyCash"
         :key="item.id"
@@ -507,7 +554,11 @@ const hasMismatch = (item) => {
               <span class="text-xs text-disabled font-weight-bold uppercase"
                 >E. COP (Físico)</span
               >
-              <span class="text-xs font-weight-black text-success">{{
+              <span
+                class="text-xs font-weight-black text-no-wrap"
+                :class="hasNegativeCop(item) ? 'text-error' : 'text-success'"
+                style="font-variant-numeric: tabular-nums;"
+              >{{
                 fmtCop(item.cop_delivered)
               }}</span>
             </div>
@@ -580,7 +631,7 @@ const hasMismatch = (item) => {
               @click="emit('mismatch', item)"
             />
             <VBtn
-              v-if="props.isAdmin && hasNegativeUsd(item)"
+              v-if="props.isAdmin && hasNegativeBalance(item)"
               icon="tabler-tool"
               color="warning"
               variant="tonal"
