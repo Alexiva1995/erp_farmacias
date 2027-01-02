@@ -52,19 +52,76 @@ onMounted(() => {
 });
 
 const headers = computed(() => [
-  { 
-    title: "ID", 
-    key: "id", 
+  {
+    title: "ID",
+    key: "id",
     sortable: true,
-    cellClass: "font-weight-black text-primary",
+    width: "1%",
+    cellProps: { class: "col-compact-fit tabular-cell d-none d-sm-table-cell" },
+    headerProps: { class: "col-compact-fit d-none d-sm-table-cell" },
   },
-  { title: "PRODUCTO", key: "product.name", sortable: true, width: "35%" },
-  { title: "# LOTE", key: "lot_number", sortable: true },
-  { title: "STOCK", key: "quantity", sortable: true },
-  { title: "VENCIMIENTO", key: "expiration_date", sortable: true },
-  { title: "UBICACIÓN", key: "location", sortable: false },
-  { title: "ACCIONES", key: "actions", sortable: false, align: "center" },
+  {
+    title: "Producto",
+    key: "product.name",
+    sortable: true,
+    cellProps: { class: "col-product-fluid" },
+    headerProps: { class: "col-product-fluid" },
+  },
+  {
+    title: "# Lote",
+    key: "lot_number",
+    sortable: true,
+    width: "1%",
+    cellProps: { class: "col-compact-fit tabular-cell" },
+    headerProps: { class: "col-compact-fit" },
+  },
+  {
+    title: "Stock",
+    key: "quantity",
+    sortable: true,
+    align: "end",
+    width: "1%",
+    cellProps: { class: "col-compact-fit tabular-cell" },
+    headerProps: { class: "col-compact-fit" },
+  },
+  {
+    title: "Vencimiento",
+    key: "expiration_date",
+    sortable: true,
+    align: "end",
+    width: "1%",
+    cellProps: { class: "col-compact-fit tabular-cell" },
+    headerProps: { class: "col-compact-fit" },
+  },
+  {
+    title: "Ubicación",
+    key: "location",
+    sortable: false,
+    width: "1%",
+    cellProps: { class: "col-location-fit" },
+    headerProps: { class: "col-location-fit" },
+  },
+  {
+    title: "Acciones",
+    key: "actions",
+    sortable: false,
+    align: "end",
+    width: "1%",
+    cellProps: { class: "col-compact-fit col-actions-sticky" },
+    headerProps: { class: "col-compact-fit col-actions-sticky" },
+  },
 ]);
+
+// Determina el estado tonal de vencimiento (solo warning/error cuando aplica)
+const getExpirationStatus = (rawDate) => {
+  if (!rawDate) return null;
+  const exp = new Date(rawDate);
+  if (Number.isNaN(exp.getTime())) return null;
+  const diffDays = Math.ceil((exp.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  if (diffDays <= 60) return "error";
+  if (diffDays <= 180) return "warning";
+  return null;
+};
 
 const saveInlineEdit = async (lot) => {
   if (!editingLocation.value || !editingLocation.value.trim()) {
@@ -112,8 +169,8 @@ const formatStock = (quantity) => {
 </script>
 
 <template>
-  <VCard class="rounded-lg border shadow-sm overflow-hidden bg-surface">
-    <!-- Vista de Tabla para Escritorio -->
+  <VCard class="rounded-lg border overflow-hidden bg-surface" elevation="0">
+    <!-- Vista de tabla para escritorio -->
     <div class="d-none d-sm-block">
       <VDataTableServer
         :headers="headers"
@@ -123,148 +180,194 @@ const formatStock = (quantity) => {
         :page="props.page"
         :loading="props.loading"
         :sort-by="sortByModel"
-        class="text-no-wrap"
+        class="lots-without-location-table"
         density="compact"
         item-value="id"
         @update:options="(opts) => emit('update:options', opts)"
       >
         <template #no-data>
           <AppEmptyState
-            title="¡Todo Ubicado!"
+            title="Todo ubicado"
             message="No se encontraron lotes pendientes de asignación de ubicación en almacén."
             icon="tabler-map-pin-check"
           />
         </template>
 
-        <!-- ID con enlace directo a trazabilidad -->
+        <!-- ID en monospace gris neutro con enlace a trazabilidad -->
         <template #item.id="{ item }">
           <a
             :href="'/inventory/traceability?q=' + item.product?.id"
             target="_blank"
-            class="text-decoration-none font-weight-black text-primary"
+            class="id-mono id-link text-decoration-none text-medium-emphasis"
           >
-            #{{ item.id }}
+            {{ item.id }}
           </a>
         </template>
 
-        <!-- PRODUCTO: Nombre, principio activo y laboratorio -->
+        <!-- Producto: máx. 2 líneas con paridad visual respecto a ProductTable -->
         <template #item.product.name="{ item }">
-          <div class="d-flex align-center gap-x-3 py-2">
-            <div class="d-flex flex-column min-width-0">
+          <div class="d-flex flex-column min-width-0 py-0">
+            <span
+              class="product-row-title text-high-emphasis text-truncate"
+              :class="{
+                'text-warning': item.product?.psychotropic == 1 || item.product?.psychotropic === true,
+              }"
+              :title="item.product?.name"
+            >
+              {{ item.product?.name || "—" }}
+              <span v-if="item.product?.iva == 1 || item.product?.iva === true" class="text-caption text-medium-emphasis font-weight-regular"> (G)</span>
+              <span v-if="item.product?.is_colombian_origin == 1 || item.product?.is_colombian_origin === true" class="text-caption text-medium-emphasis font-weight-regular"> (COL)</span>
+            </span>
+            <div class="d-flex align-center flex-wrap gap-1.5 product-meta-line min-width-0 mt-0-5">
               <span
-                class="text-sm font-weight-black text-high-emphasis text-uppercase text-truncate product-title-max"
-                :class="{ 
-                  'text-warning': item.product?.psychotropic == 1 || item.product?.psychotropic === true
-                }"
-                :title="item.product?.name"
+                class="text-caption text-medium-emphasis text-truncate"
+                style="max-inline-size: 200px;"
               >
-                {{ item.product?.name?.toUpperCase() || "—" }}
-                <span v-if="item.product?.iva == 1 || item.product?.iva === true" class="text-xs text-disabled"> (G)</span>
-                <span v-if="item.product?.is_colombian_origin == 1 || item.product?.is_colombian_origin === true" class="text-xs text-disabled"> (COL)</span>
+                {{ item.product?.active_ingredient || item.product?.presentation || "Sin especificación" }}
               </span>
-              <div class="d-flex align-center gap-1 text-super-xs">
-                <span class="text-disabled truncate active-ingredient-max">
-                  {{ item.product?.active_ingredient || item.product?.presentation || 'Sin Especificación' }}
-                </span>
-                <span class="text-disabled mx-1">|</span>
-                <span class="text-primary font-weight-black text-uppercase truncate lab-name-max">
-                  {{ item.product?.laboratory?.name || 'S/L' }}
-                </span>
-              </div>
+              <span
+                class="lab-badge text-truncate"
+                style="max-inline-size: 160px;"
+              >
+                {{ item.product?.laboratory?.name || "S/L" }}
+              </span>
             </div>
           </div>
         </template>
 
-        <!-- # LOTE -->
+        <!-- # Lote en monospace tabular -->
         <template #item.lot_number="{ item }">
-          <span class="text-xs font-weight-black text-high-emphasis">{{ item.lot_number || "—" }}</span>
+          <span class="lot-mono font-weight-medium text-high-emphasis">
+            {{ item.lot_number || "—" }}
+          </span>
         </template>
 
-        <!-- STOCK -->
+        <!-- Stock con chip tonal semántico y tabular-nums -->
         <template #item.quantity="{ item }">
-          <VChip
-            :color="(item.quantity ?? 0) > 0 ? 'success' : 'error'"
-            label
-            size="x-small"
-            variant="tonal"
-            class="font-weight-black"
-          >
-            {{ formatStock(item.quantity) }}
-          </VChip>
+          <div class="text-end">
+            <VChip
+              :color="(item.quantity ?? 0) > 0 ? 'success' : 'error'"
+              label
+              size="x-small"
+              variant="tonal"
+              class="font-weight-semibold tabular-cell"
+            >
+              {{ formatStock(item.quantity) }}
+            </VChip>
+          </div>
         </template>
 
-        <!-- VENCIMIENTO -->
+        <!-- Vencimiento: neutro para fechas lejanas; chip tonal solo si está próximo a vencer o vencido -->
         <template #item.expiration_date="{ item }">
-          <span class="text-xs font-weight-medium">{{ formatDateSimple(item.expiration_date) }}</span>
+          <div class="text-end">
+            <VChip
+              v-if="getExpirationStatus(item.expiration_date)"
+              :color="getExpirationStatus(item.expiration_date)"
+              label
+              size="x-small"
+              variant="tonal"
+              class="font-weight-semibold tabular-cell"
+            >
+              {{ formatDateSimple(item.expiration_date) }}
+            </VChip>
+            <span v-else class="tabular-cell text-medium-emphasis">
+              {{ formatDateSimple(item.expiration_date) }}
+            </span>
+          </div>
         </template>
 
-        <!-- UBICACIÓN -->
+        <!-- Ubicación accionable con edición inline compacta -->
         <template #item.location="{ item }">
           <template v-if="editingLotId === item.id">
-            <VAutocomplete
-              v-model="editingLocation"
-              :items="locationsList"
-              item-title="name"
-              item-value="name"
-              density="compact"
-              variant="outlined"
-              class="field-autocomplete-input"
-              placeholder="Buscar ubicación..."
-              clearable
-              hide-details
-              autofocus
-              :loading="loadingLocations || isSavingLocation"
-              :disabled="isSavingLocation"
-              :error="props.lotWithError === item.id"
-              @keydown.enter.prevent="saveInlineEdit(item)"
-              @update:search="handleLocationSearch"
-            />
-          </template>
-          <template v-else>
-            <span v-if="item.location" class="text-xs font-weight-medium">{{ item.location }}</span>
-            <span v-else class="text-xs text-disabled font-weight-medium cursor-pointer" @click="startEdit(item)">—</span>
-          </template>
-        </template>
-
-        <!-- ACCIONES -->
-        <template #item.actions="{ item }">
-          <div class="d-flex align-center justify-center gap-1">
-            <template v-if="editingLotId === item.id">
-              <IconBtn
+            <div class="d-flex align-center gap-1">
+              <VAutocomplete
+                v-model="editingLocation"
+                :items="locationsList"
+                item-title="name"
+                item-value="name"
+                density="compact"
+                variant="outlined"
+                class="field-autocomplete-input"
+                placeholder="Buscar ubicación..."
+                clearable
+                hide-details
+                autofocus
+                :loading="loadingLocations || isSavingLocation"
+                :disabled="isSavingLocation"
+                :error="props.lotWithError === item.id"
+                @keydown.enter.prevent="saveInlineEdit(item)"
+                @update:search="handleLocationSearch"
+              />
+              <VBtn
+                icon
+                variant="tonal"
                 color="success"
-                size="small"
+                size="x-small"
                 :loading="isSavingLocation"
                 @click="saveInlineEdit(item)"
               >
-                <VIcon icon="tabler-check" size="18" />
-                <VTooltip activator="parent">Guardar</VTooltip>
-              </IconBtn>
-              <IconBtn
-                color="secondary"
-                size="small"
+                <VIcon icon="tabler-check" size="16" />
+                <VTooltip activator="parent">Guardar ubicación</VTooltip>
+              </VBtn>
+              <VBtn
+                icon
+                variant="text"
+                color="default"
+                size="x-small"
+                class="text-medium-emphasis"
                 :disabled="isSavingLocation"
                 @click="cancelEdit"
               >
-                <VIcon icon="tabler-x" size="18" />
+                <VIcon icon="tabler-x" size="16" />
                 <VTooltip activator="parent">Cancelar</VTooltip>
-              </IconBtn>
-            </template>
-            <template v-else>
-              <IconBtn
-                color="primary"
-                size="small"
-                @click="startEdit(item)"
-              >
-                <VIcon icon="tabler-map-pin" size="18" />
-                <VTooltip activator="parent" location="top">Asignar Ubicación</VTooltip>
-              </IconBtn>
-            </template>
+              </VBtn>
+            </div>
+          </template>
+          <template v-else>
+            <span
+              v-if="item.location"
+              class="location-pill d-inline-flex align-center gap-1 cursor-pointer"
+              :title="`Ubicación: ${item.location}`"
+              @click="startEdit(item)"
+            >
+              <VIcon icon="tabler-map-pin" size="11" class="location-pill__icon" />
+              <span class="lot-mono">{{ item.location }}</span>
+            </span>
+            <VBtn
+              v-else
+              size="x-small"
+              variant="outlined"
+              color="default"
+              prepend-icon="tabler-plus"
+              class="text-none font-weight-medium assign-location-btn"
+              @click="startEdit(item)"
+            >
+              Asignar ubicación
+            </VBtn>
+          </template>
+        </template>
+
+        <!-- Acciones con ícono neutro de trazo fino -->
+        <template #item.actions="{ item }">
+          <div class="d-flex align-center justify-end gap-1">
+            <VBtn
+              v-if="editingLotId !== item.id"
+              icon
+              variant="text"
+              color="default"
+              size="small"
+              class="text-medium-emphasis action-icon-btn"
+              @click="startEdit(item)"
+            >
+              <VIcon icon="tabler-map-pin" size="18" />
+              <VTooltip activator="parent" location="top">Asignar ubicación</VTooltip>
+            </VBtn>
           </div>
         </template>
       </VDataTableServer>
     </div>
 
-    <!-- Vista de Tarjetas para Móviles -->
+    <!-- Vista de tarjetas para móviles -->
     <LotsWithoutLocationMobileCards
       :lots="props.lots"
       :loading="props.loading"
@@ -290,45 +393,177 @@ const formatStock = (quantity) => {
 </template>
 
 <style scoped>
-.text-super-xs {
-  font-size: 0.65rem !important;
-  line-height: 1;
+.mt-0-5 {
+  margin-top: 2px;
 }
 
-.text-xs {
-  font-size: 0.75rem !important;
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.gap-1 { gap: 4px !important; }
-.gap-2 { gap: 8px !important; }
-
-.product-title-max {
-  max-inline-size: 320px;
+.id-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.active-ingredient-max {
-  max-inline-size: 180px;
+.id-link:hover {
+  color: rgb(var(--v-theme-primary)) !important;
 }
 
-.lab-name-max {
-  max-inline-size: 140px;
+.lot-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.product-row-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.product-meta-line {
+  line-height: 1.35;
+}
+
+.lab-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgb(var(--v-theme-primary));
+  background-color: rgba(var(--v-theme-primary), 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.35;
+}
+
+:global(.v-theme--dark) .lab-badge {
+  background-color: rgba(var(--v-theme-primary), 0.16);
+}
+
+.location-pill {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: rgb(30, 58, 138);
+  background-color: rgba(30, 58, 138, 0.08);
+  border: 1px solid rgba(30, 58, 138, 0.14);
+  padding: 0 5px;
+  border-radius: 4px;
+  line-height: 1.4;
+}
+
+.location-pill__icon {
+  color: inherit;
+  opacity: 0.85;
+}
+
+:global(.v-theme--dark) .location-pill {
+  color: rgb(191, 219, 254);
+  background-color: rgba(147, 197, 253, 0.14);
+  border-color: rgba(147, 197, 253, 0.22);
+}
+
+.assign-location-btn {
+  border-color: rgba(var(--v-border-color), var(--v-border-opacity));
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+}
+
+.assign-location-btn:hover {
+  background-color: rgba(var(--v-theme-on-surface), 0.05);
+}
+
+.action-icon-btn:hover {
+  background-color: rgba(var(--v-theme-on-surface), 0.06);
 }
 
 .field-autocomplete-input {
-  max-inline-size: 240px;
-  min-inline-size: 160px;
+  min-inline-size: 165px;
+  max-inline-size: 220px;
 }
 
-:deep(.v-data-table th) {
+.gap-1 { gap: 4px; }
+.gap-1\.5 { gap: 6px; }
+
+:deep(.lots-without-location-table) {
+  inline-size: 100%;
+}
+
+:deep(.lots-without-location-table .v-table__wrapper) {
+  inline-size: 100%;
+  overflow-x: auto;
+}
+
+:deep(.lots-without-location-table table) {
+  inline-size: 100% !important;
+  min-inline-size: 0 !important;
+}
+
+:deep(.lots-without-location-table .col-compact-fit) {
+  inline-size: 1%;
+  white-space: nowrap !important;
+}
+
+:deep(.lots-without-location-table .col-location-fit) {
+  inline-size: 1%;
+  white-space: nowrap !important;
+  min-inline-size: 170px;
+}
+
+:deep(.lots-without-location-table .col-product-fluid) {
+  inline-size: auto;
+  min-inline-size: 220px;
+  max-inline-size: 0;
+  overflow: hidden;
+}
+
+:deep(.lots-without-location-table .col-actions-sticky) {
+  position: sticky;
+  inset-inline-end: 0;
+  background-color: rgb(var(--v-theme-surface)) !important;
+  z-index: 1;
+}
+
+:deep(.lots-without-location-table thead .col-actions-sticky) {
+  z-index: 2;
+}
+
+:deep(.lots-without-location-table th) {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
   font-size: 0.75rem !important;
   font-weight: 700 !important;
-  text-transform: uppercase;
+  text-transform: uppercase !important;
+  padding-inline: 10px !important;
+  white-space: nowrap;
 }
 
-.truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* Paridad exacta con la densidad compacta de ProductTable.vue */
+:deep(.lots-without-location-table.v-table--density-compact) {
+  --v-table-row-height: 36px;
+
+  th,
+  .v-data-table__th,
+  .v-data-table-header th {
+    height: 34px !important;
+    padding-inline: 10px !important;
+  }
+
+  td,
+  .v-data-table__td {
+    padding-block: 2px !important;
+    padding-inline: 10px !important;
+    font-size: 0.78rem !important;
+  }
+
+  td:last-child:has(.v-btn--icon) .v-btn--icon,
+  td.text-center:has(.v-btn--icon) .v-btn--icon {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+  }
 }
 </style>
