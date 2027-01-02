@@ -87,7 +87,7 @@ class SaasMetaAdMetricRepository implements SaasMetaAdMetricRepositoryInterface
             ])
             ->groupBy('ad_id')
             ->orderByDesc(DB::raw('SUM(messaging_conversations_started)'))
-            ->orderByAsc(DB::raw('CASE WHEN SUM(messaging_conversations_started) > 0 THEN SUM(spend_usd) / SUM(messaging_conversations_started) ELSE 999999999 END'))
+            ->orderBy(DB::raw('CASE WHEN SUM(messaging_conversations_started) > 0 THEN SUM(spend_usd) / SUM(messaging_conversations_started) ELSE 999999999 END'), 'asc')
             ->orderByDesc(DB::raw('SUM(spend_usd)'))
             ->paginate($safePerPage);
     }
