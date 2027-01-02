@@ -1890,9 +1890,15 @@ onUnmounted(() => {
 }
 
 .search-icon-btn {
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  padding: 0 !important;
+  border-radius: 6px !important;
+}
+
+.search-icon-btn :deep(.v-icon) {
+  font-size: 18px !important;
 }
 
 .map-legend {
