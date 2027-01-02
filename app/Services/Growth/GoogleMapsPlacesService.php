@@ -14,7 +14,9 @@ use RuntimeException;
 class GoogleMapsPlacesService
 {
     public const TEXT_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
+    public const AUTOCOMPLETE_URL = 'https://places.googleapis.com/v1/places:autocomplete';
     public const CACHE_TTL_SECONDS = 900; // 15 minutos
+    public const AUTOCOMPLETE_CACHE_TTL_SECONDS = 3600; // 1 hora
 
     public function __construct(
         protected SaasGoogleMapsIntegrationService $integrationService,
@@ -125,6 +127,63 @@ class GoogleMapsPlacesService
             'city' => $cleanCity,
             'query' => $cleanQuery,
         ];
+    }
+
+    /**
+     * Sugiere ciudades usando Google Places API (New) Autocomplete con caché de 1 hora.
+     *
+     * @return array<int, array{place_id: ?string, description: string}>
+     */
+    public function autocompleteCities(string $input): array
+    {
+        $cleanInput = trim($input);
+        if (mb_strlen($cleanInput) < 2) {
+            return [];
+        }
+
+        $integration = $this->integrationService->getCentralIntegration();
+        $apiKey = $this->integrationService->getServerApiKeyOrFail();
+        $country = strtolower($integration->default_country ?: 'VE');
+
+        $cacheKey = 'gmaps_city_ac:' . md5(mb_strtolower("{$country}|{$cleanInput}"));
+
+        return Cache::remember($cacheKey, self::AUTOCOMPLETE_CACHE_TTL_SECONDS, function () use ($apiKey, $cleanInput, $country): array {
+            $response = Http::timeout(10)
+                ->withHeaders([
+                    'X-Goog-Api-Key' => $apiKey,
+                    'Content-Type' => 'application/json',
+                ])
+                ->post(self::AUTOCOMPLETE_URL, [
+                    'input' => $cleanInput,
+                    'languageCode' => 'es',
+                    'includedRegionCodes' => [$country],
+                    'includedPrimaryTypes' => ['locality', 'administrative_area_level_2', 'sublocality'],
+                ]);
+
+            if (!$response->successful()) {
+                return [];
+            }
+
+            $suggestions = [];
+            foreach ((array) $response->json('suggestions', []) as $item) {
+                $prediction = $item['placePrediction'] ?? null;
+                if (!is_array($prediction)) {
+                    continue;
+                }
+
+                $text = (string) (data_get($prediction, 'text.text') ?: '');
+                if ($text === '') {
+                    continue;
+                }
+
+                $suggestions[] = [
+                    'place_id' => $prediction['placeId'] ?? null,
+                    'description' => $text,
+                ];
+            }
+
+            return $suggestions;
+        });
     }
 
     /**

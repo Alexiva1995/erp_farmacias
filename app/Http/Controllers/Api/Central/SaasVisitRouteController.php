@@ -50,6 +50,25 @@ class SaasVisitRouteController extends Controller
     }
 
     /**
+     * Autocompleta nombres de ciudades mediante Google Places API (New).
+     */
+    public function autocompleteCities(Request $request): JsonResponse
+    {
+        $input = trim((string) $request->query('input', ''));
+        if (mb_strlen($input) < 2) {
+            return response()->json(['data' => []]);
+        }
+
+        try {
+            $suggestions = $this->placesService->autocompleteCities($input);
+
+            return response()->json(['data' => $suggestions]);
+        } catch (RuntimeException) {
+            return response()->json(['data' => []]);
+        }
+    }
+
+    /**
      * Lista leads existentes de saas_leads (geolocalizados o pendientes de ubicar) para el mapa.
      */
     public function leadsPins(Request $request): JsonResponse

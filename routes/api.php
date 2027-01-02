@@ -1927,6 +1927,8 @@ Route::prefix('central/saas/growth')->middleware(['auth:sanctum', 'master_contex
             ->middleware('can:view,App\Models\SaasGoogleMapsIntegration');
         Route::get('/places/search', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'searchPlaces'])
             ->middleware('can:viewAny,App\Models\SaasVisitRoute');
+        Route::get('/cities/autocomplete', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'autocompleteCities'])
+            ->middleware('can:viewAny,App\Models\SaasVisitRoute');
         Route::post('/places/import-lead', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'importPlaceAsLead'])
             ->middleware('can:manage,App\Models\SaasVisitRoute');
 

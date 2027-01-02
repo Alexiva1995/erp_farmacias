@@ -68,8 +68,16 @@ const geocodeProgress = reactive({
 const leadFilters = reactive({
   city: '',
   status: 'all',
-  seller_id: null,
+  seller_id: 'all',
 })
+
+const sellerFilterOptions = computed(() => [
+  { title: 'Todos los vendedores', value: 'all' },
+  ...sellers.value.map(seller => ({
+    title: seller.name,
+    value: seller.id,
+  })),
+])
 
 const statusOptions = [
   { title: 'Todos los estados', value: 'all' },
@@ -309,28 +317,25 @@ const fetchCitySuggestions = input => {
     clearTimeout(cityDebounceTimer)
 
   const trimmed = (input || '').trim()
-  if (!autocompleteService || trimmed.length < 2) {
+  if (trimmed.length < 2 || !mapConfig.enabled) {
     citySuggestions.value = []
     return
   }
 
-  cityDebounceTimer = setTimeout(() => {
+  cityDebounceTimer = setTimeout(async () => {
     isLoadingCitySuggestions.value = true
-    const req = {
-      input: trimmed,
-      types: ['(cities)'],
-    }
-    if (mapConfig.default_country)
-      req.componentRestrictions = { country: mapConfig.default_country.toLowerCase() }
+    try {
+      const { data } = await axios.get('/central/saas/growth/maps/cities/autocomplete', {
+        params: { input: trimmed },
+      })
+      const list = Array.isArray(data?.data) ? data.data : []
 
-    autocompleteService.getPlacePredictions(req, (predictions, status) => {
+      citySuggestions.value = list.map(item => item.description).filter(Boolean)
+    } catch {
+      citySuggestions.value = []
+    } finally {
       isLoadingCitySuggestions.value = false
-      if (status === 'OK' && Array.isArray(predictions)) {
-        citySuggestions.value = predictions.map(p => p.description)
-      } else {
-        citySuggestions.value = []
-      }
-    })
+    }
   }, 250)
 }
 
@@ -536,7 +541,7 @@ const fetchLeadsPins = async () => {
       params: {
         city: leadFilters.city || undefined,
         status: leadFilters.status !== 'all' ? leadFilters.status : undefined,
-        seller_id: leadFilters.seller_id || undefined,
+        seller_id: leadFilters.seller_id && leadFilters.seller_id !== 'all' ? leadFilters.seller_id : undefined,
         per_page: 100,
       },
     })
@@ -588,8 +593,13 @@ const searchPlaces = async (append = false) => {
     nextPageToken.value = result.next_page_token || null
     resultsFromCache.value = Boolean(result.cached)
     renderMarkersAndPolyline(false)
-    if (!append)
-      await centerMapOnCity(searchForm.city.trim())
+    if (!append) {
+      const centered = await centerMapOnCity(searchForm.city.trim())
+      if (!centered && mapInstance && items.length > 0 && items[0].latitude != null && items[0].longitude != null) {
+        mapInstance.setCenter({ lat: Number(items[0].latitude), lng: Number(items[0].longitude) })
+        mapInstance.setZoom(13)
+      }
+    }
   } catch (error) {
     toast.error(error?.response?.data?.message || 'No se pudo consultar Google Places API.')
   } finally {
@@ -1136,9 +1146,8 @@ onUnmounted(() => {
                   color="primary"
                   icon="tabler-search"
                   rounded="lg"
-                  size="40"
                   title="Buscar en Google Maps"
-                  class="flex-shrink-0"
+                  class="search-icon-btn flex-shrink-0"
                   :loading="isSearchingPlaces"
                   :disabled="!mapConfig.enabled"
                   @click="searchPlaces(false)"
@@ -1275,13 +1284,18 @@ onUnmounted(() => {
             >
               <VRow dense>
                 <VCol cols="12" sm="6">
-                  <VTextField
+                  <VCombobox
                     v-model="leadFilters.city"
+                    :items="citySuggestions"
+                    :loading="isLoadingCitySuggestions"
                     label="Ciudad"
+                    placeholder="Todas las ciudades"
                     density="compact"
                     variant="outlined"
                     hide-details
+                    no-filter
                     clearable
+                    @update:search="fetchCitySuggestions"
                     @keyup.enter="fetchLeadsPins"
                   />
                 </VCol>
@@ -1296,29 +1310,28 @@ onUnmounted(() => {
                     @update:model-value="fetchLeadsPins"
                   />
                 </VCol>
-                <VCol cols="12" sm="8">
-                  <VSelect
-                    v-model="leadFilters.seller_id"
-                    :items="sellers"
-                    item-title="name"
-                    item-value="id"
-                    label="Vendedora"
-                    density="compact"
-                    variant="outlined"
-                    hide-details
-                    clearable
-                    @update:model-value="fetchLeadsPins"
-                  />
-                </VCol>
-                <VCol cols="12" sm="4">
-                  <VBtn
-                    variant="outlined"
-                    block
-                    :loading="isLoadingLeads"
-                    @click="fetchLeadsPins"
-                  >
-                    Filtrar
-                  </VBtn>
+                <VCol cols="12">
+                  <div class="d-flex align-center gap-2">
+                    <VSelect
+                      v-model="leadFilters.seller_id"
+                      :items="sellerFilterOptions"
+                      label="Vendedora"
+                      density="compact"
+                      variant="outlined"
+                      hide-details
+                      class="flex-grow-1"
+                      @update:model-value="fetchLeadsPins"
+                    />
+                    <VBtn
+                      color="primary"
+                      icon="tabler-search"
+                      rounded="lg"
+                      title="Filtrar leads"
+                      class="search-icon-btn flex-shrink-0"
+                      :loading="isLoadingLeads"
+                      @click="fetchLeadsPins"
+                    />
+                  </div>
                 </VCol>
               </VRow>
 
@@ -1829,6 +1842,12 @@ onUnmounted(() => {
 
 .rubro-input {
   max-width: 130px;
+}
+
+.search-icon-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
 }
 
 .map-placeholder {
