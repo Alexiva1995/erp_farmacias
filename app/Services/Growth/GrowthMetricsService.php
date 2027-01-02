@@ -46,7 +46,8 @@ class GrowthMetricsService
         $cplUsd = $conversations > 0 ? round($spendUsd / $conversations, 4) : 0.0;
         $cacUsd = $paidPharmaciesCount > 0 ? round($spendUsd / $paidPharmaciesCount, 4) : 0.0;
 
-        $daysInPeriod = max(1, Carbon::parse($periodFrom)->diffInDays(Carbon::parse($periodTo)) + 1);
+        // Carbon 3 retorna float en diffInDays(); convertir explícitamente a int por strict_types
+        $daysInPeriod = max(1, (int) round(Carbon::parse($periodFrom)->startOfDay()->diffInDays(Carbon::parse($periodTo)->startOfDay())) + 1);
         $elapsedDays = $this->resolveElapsedDays($periodFrom, $periodTo);
         $avgDailySpendUsd = $elapsedDays > 0 ? round($spendUsd / $elapsedDays, 4) : 0.0;
         $avgDailyConversations = $elapsedDays > 0 ? round($conversations / $elapsedDays, 2) : 0.0;
@@ -169,7 +170,8 @@ class GrowthMetricsService
 
         $effectiveEnd = $end->greaterThan($today) ? $today : $end;
 
-        return max(1, $start->diffInDays($effectiveEnd) + 1);
+        // Carbon 3 retorna float en diffInDays(); convertir explícitamente a int por strict_types
+        return max(1, (int) round($start->diffInDays($effectiveEnd)) + 1);
     }
 
     /**
