@@ -879,4 +879,217 @@ class CashClosureActionService
         });
     }
 
+    /**
+     * Corrige un cierre individual con saldo negativo en USD causado por vueltos duplicados o fantasma.
+     */
+    public function repairNegativeUsdClosing(int $cashClosingId, bool $dryRun = false): array
+    {
+        $executor = function () use ($cashClosingId, $dryRun): array {
+            /** @var CashClosing $cashClosing */
+            $cashClosing = CashClosing::lockForUpdate()->findOrFail($cashClosingId);
+
+            $before = [
+                'usd_cash' => round((float) $cashClosing->usd_cash, 2),
+                'usd_cash_payment_credit' => round((float) $cashClosing->usd_cash_payment_credit, 2),
+                'usd_delivered' => round((float) $cashClosing->usd_delivered, 2),
+                'diff_usd' => round((float) ($cashClosing->diff_usd ?? 0), 2),
+            ];
+
+            $copRate = (float) ($this->resourceService->getExchangeRate('COPC') ?: ($this->resourceService->getExchangeRate('COP') ?: 0));
+            $orders = $cashClosing->orders()->where('status', Order::COMPLETED)->get();
+
+            $realUsdCash = 0.0;
+            $fixedOrdersCount = 0;
+
+            foreach ($orders as $order) {
+                $payments = is_array($order->payment_methods)
+                    ? $order->payment_methods
+                    : (json_decode((string) ($order->payment_methods ?? '[]'), true) ?: []);
+
+                $orderCurrency = strtoupper((string) ($order->currency ?? 'USD'));
+                $hasUsdCashPayment = false;
+
+                foreach ($payments as $payment) {
+                    $method = strtolower((string) ($payment['method'] ?? ''));
+                    $payCurr = strtoupper((string) ($payment['currency'] ?? $orderCurrency));
+                    $amount = (float) ($payment['amount'] ?? 0);
+
+                    if ($amount <= 0) {
+                        continue;
+                    }
+
+                    if ($method === 'cash_usd' || ($method === 'cash' && $payCurr === 'USD')) {
+                        $realUsdCash += $amount;
+                        $hasUsdCashPayment = true;
+                    }
+                }
+
+                $deliveredUsd = (float) ($order->change_delivered_usd ?? 0);
+                $deliveredCop = (float) ($order->change_delivered_cop ?? 0);
+                $deliveredBs = (float) ($order->change_delivered_bs ?? 0);
+                $moneyReturns = (float) ($order->money_returns ?? 0);
+
+                if ($deliveredUsd > 0) {
+                    // Detectar si el vuelto en USD duplica un vuelto entregado en COP o corresponde a una venta en COP/BS sin cobro USD
+                    $isDuplicateCopChange = $deliveredCop > 0
+                        && $copRate > 0
+                        && abs($deliveredCop - ($deliveredUsd * $copRate)) <= max(200.0, $deliveredCop * 0.15);
+
+                    $isPhantomNonUsdChange = !$hasUsdCashPayment
+                        && in_array($orderCurrency, ['COP', 'BS'], true)
+                        && $deliveredCop == 0.0
+                        && $deliveredBs == 0.0;
+
+                    if ($isDuplicateCopChange || $isPhantomNonUsdChange) {
+                        $fixedOrdersCount++;
+                        if (!$dryRun) {
+                            $order->change_delivered_usd = 0.0;
+                            $order->save();
+                        }
+                    } else {
+                        $realUsdCash -= $deliveredUsd;
+                    }
+                } elseif ($deliveredCop == 0.0 && $deliveredBs == 0.0 && $orderCurrency === 'USD' && $moneyReturns > 0 && $moneyReturns <= 100.0) {
+                    // Compatibilidad para órdenes USD históricas con vuelto directo en dólares
+                    $realUsdCash -= $moneyReturns;
+                }
+            }
+
+            // Reconstruir abonos de crédito en efectivo USD para evitar negativos por vueltos en BS/COP
+            $creditPayments = $cashClosing->creditPayments()
+                ->where(function ($q) {
+                    $q->whereNull('voided_at')
+                      ->orWhere('status', 'approved');
+                })
+                ->get();
+
+            $realUsdCashCredit = 0.0;
+            foreach ($creditPayments as $cp) {
+                $cpMethods = is_array($cp->method_Payment)
+                    ? $cp->method_Payment
+                    : (json_decode((string) ($cp->method_Payment ?? '[]'), true) ?: []);
+
+                $cpHasUsdCash = false;
+                foreach ($cpMethods as $pay) {
+                    $method = strtolower((string) ($pay['method'] ?? ''));
+                    $amount = (float) ($pay['amount'] ?? 0);
+                    if ($method === 'cash_usd' && $amount > 0) {
+                        $realUsdCashCredit += $amount;
+                        $cpHasUsdCash = true;
+                    }
+                }
+
+                $cpChangeUsd = (float) ($cp->change_amount_usd ?? 0);
+                $cpChangeCop = (float) ($cp->change_amount_cop ?? 0);
+                $cpChangeBs = (float) ($cp->change_delivered_bs ?? 0);
+
+                if ($cpChangeUsd > 0 && $cpHasUsdCash && $cpChangeCop == 0.0 && $cpChangeBs == 0.0) {
+                    $realUsdCashCredit -= $cpChangeUsd;
+                }
+            }
+
+            $newUsdCash = round($realUsdCash, 2);
+            $newUsdCashCredit = (float) $cashClosing->usd_cash_payment_credit < 0
+                ? max(0.0, round($realUsdCashCredit, 2))
+                : round((float) $cashClosing->usd_cash_payment_credit, 2);
+
+            $newUsdDelivered = round($newUsdCash + $newUsdCashCredit + (float) ($cashClosing->usd_third_party_cash ?? 0), 2);
+            $changed = abs($newUsdCash - $before['usd_cash']) >= 0.01
+                || abs($newUsdCashCredit - $before['usd_cash_payment_credit']) >= 0.01
+                || abs($newUsdDelivered - $before['usd_delivered']) >= 0.01
+                || $fixedOrdersCount > 0;
+
+            $after = [
+                'usd_cash' => $newUsdCash,
+                'usd_cash_payment_credit' => $newUsdCashCredit,
+                'usd_delivered' => $newUsdDelivered,
+                'diff_usd' => $before['diff_usd'],
+            ];
+
+            if (!$dryRun && $changed) {
+                $cashClosing->usd_cash = $newUsdCash;
+                $cashClosing->usd_cash_payment_credit = $newUsdCashCredit;
+
+                // Recalcular diferencia USD en cierre ciego si existe declaración previa
+                if ($cashClosing->declared_usd !== null) {
+                    $sysUsd = $newUsdCash + $newUsdCashCredit + (float) ($cashClosing->usd_third_party_cash ?? 0);
+                    $newDiffUsd = round((float) $cashClosing->declared_usd - $sysUsd, 2);
+                    $cashClosing->diff_usd = $newDiffUsd;
+                    $after['diff_usd'] = $newDiffUsd;
+
+                    if (abs($newDiffUsd) < 0.01) {
+                        $mismatches = is_string($cashClosing->blind_mismatches)
+                            ? (json_decode($cashClosing->blind_mismatches, true) ?: [])
+                            : ($cashClosing->blind_mismatches ?? []);
+                        $cashClosing->blind_mismatches = json_encode(array_values(array_filter(
+                            is_array($mismatches) ? $mismatches : [],
+                            fn ($m) => $m !== 'usd'
+                        )));
+                    }
+                }
+
+                // Recalcular totales respetando la regla inmutable de cop_delivered
+                $cashClosing->recalculateTotals();
+
+                if ($cashClosing->daily_closure_id) {
+                    $dailyClosure = DailyCashClosure::find($cashClosing->daily_closure_id);
+                    if ($dailyClosure) {
+                        $this->recalculateDailyClosureTotals($dailyClosure);
+                    }
+                }
+
+                if ($cashClosing->status === CashClosing::CLOSED && $cashClosing->daily_closure_id) {
+                    $this->generateClosingTransactions($cashClosing);
+                }
+
+                $after['usd_delivered'] = round((float) $cashClosing->usd_delivered, 2);
+            }
+
+            return [
+                'closing_id' => $cashClosing->id,
+                'fixed_orders' => $fixedOrdersCount,
+                'changed' => $changed,
+                'before' => $before,
+                'after' => $after,
+            ];
+        };
+
+        return $dryRun ? $executor() : DB::transaction($executor);
+    }
+
+    /**
+     * Corrige todos los cierres individuales asociados a un cierre diario que presenten USD negativo.
+     */
+    public function repairNegativeUsdDailyClosure(int $dailyClosureId, bool $dryRun = false): array
+    {
+        $executor = function () use ($dailyClosureId, $dryRun): array {
+            /** @var DailyCashClosure $dailyClosure */
+            $dailyClosure = DailyCashClosure::lockForUpdate()->with('cashClosings')->findOrFail($dailyClosureId);
+
+            $results = [];
+            $fixedOrdersTotal = 0;
+
+            foreach ($dailyClosure->cashClosings as $closing) {
+                if ((float) $closing->usd_cash < 0 || (float) $closing->usd_delivered < 0) {
+                    $res = $this->repairNegativeUsdClosing((int) $closing->id, $dryRun);
+                    $results[] = $res;
+                    $fixedOrdersTotal += (int) $res['fixed_orders'];
+                }
+            }
+
+            if (!$dryRun) {
+                $this->recalculateDailyClosureTotals($dailyClosure);
+            }
+
+            return [
+                'daily_closure_id' => $dailyClosure->id,
+                'repaired_closings' => count($results),
+                'fixed_orders' => $fixedOrdersTotal,
+                'details' => $results,
+            ];
+        };
+
+        return $dryRun ? $executor() : DB::transaction($executor);
+    }
+
 }

@@ -357,6 +357,66 @@ const submitAssignDate = async () => {
   }
 };
 
+const fixingSellerCashId = ref(null);
+const fixingDailyCashId = ref(null);
+
+const handleFixNegativeUsdSeller = async (item) => {
+  const confirmed = await confirmDialog({
+    title: "Corregir USD negativo",
+    text: `¿Deseas recalcular el cierre #${item.id} para eliminar descuentos fantasma en USD?`,
+    confirmButtonText: "Sí, corregir",
+    cancelButtonText: "Cancelar",
+  });
+  if (!confirmed) return;
+
+  fixingSellerCashId.value = item.id;
+  try {
+    const response = await axios.post(`/finances/cash-closure/${item.id}/fix-negative-usd`);
+    const repair = response?.data?.repair;
+    const afterUsd = repair?.after?.usd_delivered;
+    toast.success(
+      afterUsd !== undefined
+        ? `Cierre #${item.id} corregido. USD a entregar: ${Number(afterUsd).toFixed(2)}.`
+        : `Cierre #${item.id} corregido correctamente.`
+    );
+    await Promise.all([
+      fetchSellerCashData(),
+      fetchDailyCashData(),
+      fetchSummaryData(),
+    ]);
+  } catch (error) {
+    toast.error(error?.response?.data?.message || "No se pudo corregir el cierre.");
+  } finally {
+    fixingSellerCashId.value = null;
+  }
+};
+
+const handleFixNegativeUsdDaily = async (daily) => {
+  const confirmed = await confirmDialog({
+    title: "Corregir USD negativo del día",
+    text: `¿Deseas recalcular los cierres con USD negativo del cierre diario #${daily.id}?`,
+    confirmButtonText: "Sí, corregir",
+    cancelButtonText: "Cancelar",
+  });
+  if (!confirmed) return;
+
+  fixingDailyCashId.value = daily.id;
+  try {
+    const response = await axios.post(`/finances/cash-closure/daily/${daily.id}/fix-negative-usd`);
+    const repaired = response?.data?.repair?.repaired_closings ?? 0;
+    toast.success(`Cierre diario #${daily.id} recalculado (${repaired} cierres ajustados).`);
+    await Promise.all([
+      fetchDailyCashData(),
+      fetchSellerCashData(),
+      fetchSummaryData(),
+    ]);
+  } catch (error) {
+    toast.error(error?.response?.data?.message || "No se pudo corregir el cierre diario.");
+  } finally {
+    fixingDailyCashId.value = null;
+  }
+};
+
 const handleDeleteDailyClosure = async (daily) => {
   const confirmed = await confirmDialog({
     title: "Eliminar cierre diario",
@@ -536,12 +596,14 @@ const closingDaily = async (daily) => {
             :page="pageSellerCash"
             :tpv-payment-methods="tpvPaymentMethods"
             :downloading-cash-id="downloadingCashId"
+            :fixing-cash-id="fixingSellerCashId"
             :is-admin="authStore.isAdmin"
             @update:options="updateTableOptionsSellerCash"
             @print-cash="printCash"
             @print-cash-standard="printCashStandard"
             @download-cash="downloadcash"
             @assign-date="openAssignDateModal"
+            @fix-negative-usd="handleFixNegativeUsdSeller"
             class="mb-6"
           />
         </VWindowItem>
@@ -555,6 +617,7 @@ const closingDaily = async (daily) => {
             :page="pageDailyCash"
             :loading-id="loadingRefId"
             :tpv-payment-methods="tpvPaymentMethods"
+            :fixing-daily-id="fixingDailyCashId"
             :is-admin="authStore.isAdmin"
             @update:options="updateTableOptionsDailyCash"
             @view-cash="viewDailyCash"
@@ -562,6 +625,7 @@ const closingDaily = async (daily) => {
             @closing-daily="closingDaily"
             @mismatch="mismatchDaily"
             @delete-daily="handleDeleteDailyClosure"
+            @fix-negative-usd="handleFixNegativeUsdDaily"
             class="mb-2"
           />
         </VWindowItem>

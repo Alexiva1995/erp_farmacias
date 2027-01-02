@@ -9,6 +9,7 @@ const props = defineProps({
   itemsPerPage: { type: Number, required: true },
   page: { type: Number, required: true },
   tpvPaymentMethods: { type: Object, default: () => ({ COP: [], USD: [], BS: [] }) },
+  fixingDailyId: { type: [Number, String], default: null },
   isAdmin: { type: Boolean, default: false },
 });
 
@@ -19,7 +20,17 @@ const emit = defineEmits([
   "closing-daily",
   "mismatch",
   "delete-daily",
+  "fix-negative-usd",
 ]);
+
+const hasNegativeUsd = (item) => {
+  if (!item) return false;
+  if (parseFloat(item.usd_delivered || 0) < 0 || parseFloat(item.usd_cash || 0) < 0) {
+    return true;
+  }
+  return Array.isArray(item.cash_closings)
+    && item.cash_closings.some(c => parseFloat(c?.usd_delivered || 0) < 0 || parseFloat(c?.usd_cash || 0) < 0);
+};
 
 const { mobile } = useDisplay();
 
@@ -263,7 +274,11 @@ const hasMismatch = (item) => {
         <!-- USD (entrega + popover) -->
         <template #item.usd_delivered="{ item }">
           <div class="d-flex align-center justify-end gap-1">
-            <span class="text-sm font-weight-bold">{{ fmtUsd(item.usd_delivered) }}</span>
+            <span
+              class="text-sm font-weight-bold text-no-wrap"
+              :class="{ 'text-error': hasNegativeUsd(item) }"
+              style="font-variant-numeric: tabular-nums;"
+            >{{ fmtUsd(item.usd_delivered) }}</span>
             <VMenu v-if="getPaymentDetail(item, 'USD').length > 0" open-on-hover close-on-content-click location="top">
               <template #activator="{ props: menuProps }">
                 <VIcon v-bind="menuProps" icon="tabler-info-circle" size="14" class="text-disabled cursor-pointer" />
@@ -370,6 +385,21 @@ const hasMismatch = (item) => {
                 />
               </template>
             </VTooltip>
+            <VTooltip v-if="props.isAdmin && hasNegativeUsd(item)" text="Corregir USD negativo del día" location="top">
+              <template #activator="{ props: tip }">
+                <VBtn
+                  v-bind="tip"
+                  icon="tabler-tool"
+                  size="32"
+                  variant="text"
+                  color="warning"
+                  class="rounded-lg"
+                  :loading="props.fixingDailyId === item.id"
+                  :disabled="props.fixingDailyId !== null"
+                  @click="emit('fix-negative-usd', item)"
+                />
+              </template>
+            </VTooltip>
             <VTooltip v-if="props.isAdmin" text="Eliminar cierre diario" location="top">
               <template #activator="{ props: tip }">
                 <VBtn
@@ -464,7 +494,11 @@ const hasMismatch = (item) => {
               <span class="text-xs text-disabled font-weight-bold uppercase"
                 >E. USD (Físico)</span
               >
-              <span class="text-xs font-weight-black">{{
+              <span
+                class="text-xs font-weight-black text-no-wrap"
+                :class="{ 'text-error': hasNegativeUsd(item) }"
+                style="font-variant-numeric: tabular-nums;"
+              >{{
                 fmtUsd(item.usd_delivered)
               }}</span>
             </div>
@@ -544,6 +578,18 @@ const hasMismatch = (item) => {
               size="40"
               min-width="40"
               @click="emit('mismatch', item)"
+            />
+            <VBtn
+              v-if="props.isAdmin && hasNegativeUsd(item)"
+              icon="tabler-tool"
+              color="warning"
+              variant="tonal"
+              class="rounded-lg"
+              size="40"
+              min-width="40"
+              :loading="props.fixingDailyId === item.id"
+              :disabled="props.fixingDailyId !== null"
+              @click="emit('fix-negative-usd', item)"
             />
             <VBtn
               v-if="props.isAdmin"

@@ -61,6 +61,14 @@ $scheduleTenantAware('inventory:calculate-quiebres', fn ($event) => $event->dail
 $scheduleTenantAware('app:update-exchange-rate', fn ($event) => $event->dailyAt('00:10'));
 $scheduleTenantAware('app:generate-fixed-expenses', fn ($event) => $event->dailyAt('00:30'));
 $scheduleTenantAware('dishes:sync-costs-and-review', fn ($event) => $event->dailyAt('02:00'));
+$scheduleTenantAware('app:fix-negative-usd-closings --include-open', function ($event) {
+    $event->dailyAt('23:50')
+        ->withoutOverlapping()
+        ->runInBackground()
+        ->onFailure(function () {
+            \Log::error('[FixNegativeUsdClosings] Falló el saneamiento automático de cierres con USD negativo.');
+        });
+});
 $scheduleTenantAware('app:close-cash', fn ($event) => $event->dailyAt('23:59'));
 
 // Tareas globales de catálogo maestro y SaaS central (siempre activas en master)

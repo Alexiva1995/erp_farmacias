@@ -1353,6 +1353,8 @@ Route::middleware(["auth:sanctum", "block_seller_erp", "throttle:api"])->group(f
             Route::delete('/third-party-collections/{id}', [CashClosureController::class, 'deleteThirdPartyCollection']);
             Route::get('/download-pdf/{id}', [CashClosureController::class, 'downloadDirectPdf']);
             Route::patch('/{id}/closing-date', [CashClosureController::class, 'updateClosingDate']);
+            Route::post('/{id}/fix-negative-usd', [CashClosureController::class, 'fixNegativeUsdClosing']);
+            Route::post('/daily/{id}/fix-negative-usd', [CashClosureController::class, 'fixNegativeUsdDailyClosure']);
             Route::delete('/daily/{id}', [CashClosureController::class, 'deleteDailyClosure']);
             Route::get('/{id}', [CashClosureController::class, 'show']);
         });

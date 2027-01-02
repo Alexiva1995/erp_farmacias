@@ -250,6 +250,10 @@ class CreditsActionService
                 }
             }
 
+            $changeMode = strtoupper((string) ($request->input('change_currency_mode') ?? ''));
+            $hasBsCashPayment = collect($request->payments)->contains(fn ($p) => strtolower((string) ($p['method'] ?? '')) === 'cash_bs' && (float) ($p['amount'] ?? 0) > 0);
+            $hasUsdCashPayment = collect($request->payments)->contains(fn ($p) => strtolower((string) ($p['method'] ?? '')) === 'cash_usd' && (float) ($p['amount'] ?? 0) > 0);
+
             if ($isManualChange) {
                 // Descuento exacto por cada moneda efectivamente entregada en el vuelto
                 if ($deliveredUsd > 0) {
@@ -262,12 +266,20 @@ class CreditsActionService
                 if ($deliveredBs > 0) {
                     $currentCash->bs_cash_payment_credit -= $deliveredBs;
                 }
+            } elseif ($changeMode === 'BS' || ($changeMode === '' && $hasBsCashPayment && !$hasUsdCashPayment && $moneyReturns <= 0 && $changeAmountUSD > 0)) {
+                // Vuelto liquidado en bolívares: no descontar de efectivo USD
+                $bsChangeGiven = $deliveredBs > 0 ? $deliveredBs : round($changeAmountUSD * $bsToUsdRate, 2);
+                if ($bsChangeGiven > 0) {
+                    $currentCash->bs_cash_payment_credit -= $bsChangeGiven;
+                }
             } elseif ($changeAmountUSD > 0 && $moneyReturns > 0) {
                 $currentCash->cop_conversion_payment_credit += $copChangeGiven;
                 $currentCash->cop_cash_payment_credit -= $copChangeGiven;
             } elseif ($moneyReturns > 0) {
                 $currentCash->cop_cash_payment_credit -= $moneyReturns;
-            } elseif ($changeAmountUSD > 0) {
+            } elseif ($changeAmountUSD > 0 && in_array($changeMode, ['USD', 'MIXED'], true)) {
+                $currentCash->usd_cash_payment_credit -= $changeAmountUSD;
+            } elseif ($changeAmountUSD > 0 && $changeMode === '' && $hasUsdCashPayment) {
                 $currentCash->usd_cash_payment_credit -= $changeAmountUSD;
             }
 

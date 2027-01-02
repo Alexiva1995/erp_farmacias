@@ -353,12 +353,15 @@ export function useTpvCheckoutManager({
           return
         }
         const isCustomChange = !!brandingStore?.settings?.enable_custom_change_currency
+        const standardDeliveredUsd = ((changeAmountInCop?.value || 0) > 0 || props.selectedCurrency === 'BS')
+          ? 0
+          : (changeAmountInUsd?.value || 0)
         const changeCop = isManualChange
           ? (Number(manualChangeCop?.value) || 0)
           : (isCustomChange ? (effectiveChangeDeliveredCop?.value || 0) : (changeAmountInCop?.value || 0))
         const changeUsd = isManualChange
           ? (Number(manualChangeUsd?.value) || 0)
-          : (isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : (changeAmountInUsd?.value || 0))
+          : (isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : standardDeliveredUsd)
         const changeMeta = isManualChange
           ? {
               manual_change_entry: true,
@@ -367,7 +370,16 @@ export function useTpvCheckoutManager({
               change_delivered_bs: Number(manualChangeBs?.value) || 0,
               change_rounding_surplus_usd: Number(manualChangeSurplusUsd?.value) || 0,
             }
-          : null
+          : (isCustomChange
+            ? {
+                change_currency_mode: changeCurrencyMode?.value || 'COP',
+              }
+            : {
+                // Enviar el modo estándar real para que el backend no descuente USD por vueltos en COP/BS
+                change_currency_mode: (props.selectedCurrency === 'BS' && (changeAmountInCop?.value || 0) <= 0)
+                  ? 'BS'
+                  : ((changeAmountInCop?.value || 0) > 0 ? 'COP' : 'USD'),
+              })
         emit('purchase-completed', validPayments, changeCop, changeUsd, changeMeta)
         issubmitting.value = false
         return
@@ -380,6 +392,10 @@ export function useTpvCheckoutManager({
         receiptPayments.value = validPayments
         currentProgress.value = 100
         const isCustomChange = !!brandingStore?.settings?.enable_custom_change_currency
+        // En modo estándar solo se envía USD si el vuelto no se liquida en COP ni BS
+        const standardDeliveredUsd = ((changeAmountInCop?.value || 0) > 0 || props.selectedCurrency === 'BS')
+          ? 0
+          : (changeAmountInUsd?.value || 0)
         emit('purchase-completed', {
           order: props.orderData,
           payments: validPayments,
@@ -387,9 +403,9 @@ export function useTpvCheckoutManager({
           changeAmount: changeAmount.value,
           changeAmountInCop: changeAmountInCop?.value || 0,
           changeAmountUSD: changeAmountInUsd?.value || 0,
-          change_currency_mode: isCustomChange ? (changeCurrencyMode?.value || 'COP') : 'COP',
-          change_mixed_currency: isCustomChange ? (mixedChangeTargetCurrency?.value || 'COP') : 'COP',
-          change_delivered_usd: isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : (changeAmountInUsd?.value || 0),
+          change_currency_mode: isCustomChange ? (changeCurrencyMode?.value || 'COP') : undefined,
+          change_mixed_currency: isCustomChange ? (mixedChangeTargetCurrency?.value || 'COP') : undefined,
+          change_delivered_usd: isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : standardDeliveredUsd,
           change_delivered_bs: isCustomChange ? (effectiveChangeDeliveredBs?.value || 0) : 0,
           change_delivered_cop: isCustomChange ? (effectiveChangeDeliveredCop?.value || 0) : (changeAmountInCop?.value || 0),
           currency: props.selectedCurrency,
@@ -456,6 +472,10 @@ export function useTpvCheckoutManager({
         ? (rawOrder.client?.id ?? rawOrder.client_id ?? null)
         : null
 
+      // En modo estándar solo se envía USD si el vuelto no se liquida en COP ni BS
+      const standardDeliveredUsd = ((changeAmountInCop?.value || 0) > 0 || props.selectedCurrency === 'BS')
+        ? 0
+        : (changeAmountInUsd?.value || 0)
       const payload = {
         order_id: orderIdNum,
         client_id: resolvedClientId,
@@ -466,9 +486,9 @@ export function useTpvCheckoutManager({
         changeAmountInCop: isManualChange ? (Number(manualChangeCop?.value) || 0) : (changeAmountInCop?.value || 0),
         changeAmountUSD: isManualChange ? (Number(manualChangeUsd?.value) || 0) : (changeAmountInUsd?.value || 0),
         manual_change_entry: isManualChange,
-        change_currency_mode: isManualChange ? undefined : (isCustomChange ? (changeCurrencyMode?.value || 'COP') : 'COP'),
-        change_mixed_currency: isManualChange ? undefined : (isCustomChange ? (mixedChangeTargetCurrency?.value || 'COP') : 'COP'),
-        change_delivered_usd: isManualChange ? (Number(manualChangeUsd?.value) || 0) : (isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : (changeAmountInUsd?.value || 0)),
+        change_currency_mode: isManualChange ? undefined : (isCustomChange ? (changeCurrencyMode?.value || 'COP') : undefined),
+        change_mixed_currency: isManualChange ? undefined : (isCustomChange ? (mixedChangeTargetCurrency?.value || 'COP') : undefined),
+        change_delivered_usd: isManualChange ? (Number(manualChangeUsd?.value) || 0) : (isCustomChange ? (effectiveChangeDeliveredUsd?.value || 0) : standardDeliveredUsd),
         change_delivered_bs: isManualChange ? (Number(manualChangeBs?.value) || 0) : (isCustomChange ? (effectiveChangeDeliveredBs?.value || 0) : 0),
         change_delivered_cop: isManualChange ? (Number(manualChangeCop?.value) || 0) : (isCustomChange ? (effectiveChangeDeliveredCop?.value || 0) : (changeAmountInCop?.value || 0)),
         change_rounding_surplus_usd: isManualChange ? (Number(manualChangeSurplusUsd?.value) || 0) : 0,

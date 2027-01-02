@@ -10,10 +10,15 @@ const props = defineProps({
   page: { type: Number, required: true },
   tpvPaymentMethods: { type: Object, default: () => ({ COP: [], USD: [], BS: [] }) },
   downloadingCashId: { type: [Number, String], default: null },
+  fixingCashId: { type: [Number, String], default: null },
   isAdmin: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["update:options", "print-cash", "print-cash-standard", "download-cash", "assign-date"]);
+const emit = defineEmits(["update:options", "print-cash", "print-cash-standard", "download-cash", "assign-date", "fix-negative-usd"]);
+
+const hasNegativeUsd = (item) => {
+  return parseFloat(item?.usd_delivered || 0) < 0 || parseFloat(item?.usd_cash || 0) < 0;
+};
 
 const { mobile } = useDisplay();
 
@@ -254,7 +259,11 @@ const getAvatarColor = (id) => {
 
         <template #item.usd_delivered="{ item }">
           <div class="d-flex align-center justify-end gap-1">
-            <span class="text-sm font-weight-bold">{{ fmtUsd(item.usd_delivered) }}</span>
+            <span
+              class="text-sm font-weight-bold text-no-wrap"
+              :class="{ 'text-error': hasNegativeUsd(item) }"
+              style="font-variant-numeric: tabular-nums;"
+            >{{ fmtUsd(item.usd_delivered) }}</span>
             <VMenu v-if="getPaymentDetail(item, 'USD').length > 1" open-on-hover close-on-content-click location="top">
               <template #activator="{ props: menuProps }">
                 <VIcon v-bind="menuProps" icon="tabler-info-circle" size="14" class="text-disabled cursor-pointer" />
@@ -379,6 +388,21 @@ const getAvatarColor = (id) => {
                 />
               </template>
             </VTooltip>
+            <VTooltip v-if="props.isAdmin && hasNegativeUsd(item)" text="Corregir USD negativo" location="top">
+              <template #activator="{ props: tip }">
+                <VBtn
+                  v-bind="tip"
+                  icon="tabler-tool"
+                  size="32"
+                  variant="text"
+                  color="warning"
+                  class="rounded-lg"
+                  :loading="props.fixingCashId === item.id"
+                  :disabled="props.fixingCashId !== null"
+                  @click="emit('fix-negative-usd', item)"
+                />
+              </template>
+            </VTooltip>
             <VTooltip v-if="props.isAdmin" text="Asignar fecha de cierre" location="top">
               <template #activator="{ props: tip }">
                 <VBtn
@@ -459,7 +483,11 @@ const getAvatarColor = (id) => {
               <span class="text-xs text-disabled font-weight-bold uppercase"
                 >Efectivo USD</span
               >
-              <span class="text-xs font-weight-black">{{
+              <span
+                class="text-xs font-weight-black text-no-wrap"
+                :class="{ 'text-error': hasNegativeUsd(item) }"
+                style="font-variant-numeric: tabular-nums;"
+              >{{
                 fmtUsd(item.usd_delivered)
               }}</span>
             </div>
@@ -564,6 +592,18 @@ const getAvatarColor = (id) => {
               :loading="props.downloadingCashId === item.id"
               :disabled="props.downloadingCashId !== null"
               @click="emit('download-cash', item)"
+            />
+            <VBtn
+              v-if="props.isAdmin && hasNegativeUsd(item)"
+              icon="tabler-tool"
+              color="warning"
+              variant="tonal"
+              class="rounded-lg"
+              size="40"
+              min-width="40"
+              :loading="props.fixingCashId === item.id"
+              :disabled="props.fixingCashId !== null"
+              @click="emit('fix-negative-usd', item)"
             />
             <VBtn
               v-if="props.isAdmin"

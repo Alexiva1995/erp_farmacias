@@ -1652,6 +1652,14 @@ class OrderActionService
                     $orderId->change_delivered_bs = $deliveredBs;
                     $orderId->change_delivered_usd = 0.0;
                     $orderId->change_delivered_cop = 0.0;
+                } elseif ($mode === 'COP') {
+                    // En modo COP el vuelto físico se entrega en pesos; nunca descontar dólares
+                    $deliveredCop = (float) ($request->input('change_delivered_cop', 0));
+                    $orderId->money_returns = $deliveredCop;
+                    $orderId->usd_conversion = (float) ($request->input('changeAmountUSD', 0));
+                    $orderId->change_delivered_cop = $deliveredCop;
+                    $orderId->change_delivered_usd = 0.0;
+                    $orderId->change_delivered_bs = 0.0;
                 } elseif ($mode === 'MIXED' && $mixedCurrency === 'BS') {
                     $deliveredBs = (float) ($request->input('change_delivered_bs', 0));
                     $deliveredUsd = (float) ($request->input('change_delivered_usd', 0));
@@ -1660,7 +1668,7 @@ class OrderActionService
                     $orderId->change_delivered_bs = $deliveredBs;
                     $orderId->change_delivered_usd = $deliveredUsd;
                     $orderId->change_delivered_cop = 0.0;
-                } else {
+                } elseif ($mode === 'USD' || $mode === 'MIXED') {
                     $deliveredCop = (float) ($request->input('change_delivered_cop', 0));
                     $deliveredUsd = (float) ($request->input('change_delivered_usd', 0));
                     $orderId->money_returns = $deliveredCop;
@@ -2392,14 +2400,16 @@ class OrderActionService
             $moneyReturns = (float) ($orderId->money_returns ?? 0);
             $changeAmountUSD = (float) ($request->changeAmountUSD ?? 0);
             $hasExplicitChange = $isManualChange || $request->filled('change_currency_mode');
+            $explicitMode = strtoupper((string) $request->input('change_currency_mode', ''));
+            $allowUsdChangeDeduction = $isManualChange || in_array($explicitMode, ['USD', 'MIXED'], true);
 
             if ($hasExplicitChange) {
-                // Descuento exacto por cada moneda entregada sin restar de COP si no se entregó COP
+                // Descuento exacto por cada moneda entregada sin restar de USD si el modo no es USD/MIXED/manual
                 $deliveredUsd = (float) ($orderId->change_delivered_usd ?? 0);
                 $deliveredCop = (float) ($orderId->change_delivered_cop ?? 0);
                 $deliveredBs = (float) ($orderId->change_delivered_bs ?? 0);
 
-                if ($deliveredUsd > 0) {
+                if ($deliveredUsd > 0 && $allowUsdChangeDeduction) {
                     $current_cash->usd_cash -= $deliveredUsd;
                 }
                 if ($deliveredBs > 0) {

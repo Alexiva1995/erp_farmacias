@@ -29,6 +29,7 @@ class CompleteCreditRequest extends FormRequest
             'change_delivered_bs' => ['nullable', 'numeric', 'min:0'],
             'change_rounding_surplus_usd' => ['nullable', 'numeric', 'min:0'],
             'manual_change_entry' => ['nullable', 'boolean'],
+            'change_currency_mode' => ['nullable', 'string', 'in:COP,BS,USD,MIXED'],
         ];
     }
 }

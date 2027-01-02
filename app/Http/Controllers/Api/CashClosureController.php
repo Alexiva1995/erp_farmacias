@@ -15,6 +15,7 @@ use App\Http\Requests\CashClosure\GeneratePdfReportRequest;
 use App\Http\Requests\CashClosure\StoreThirdPartyCollectionRequest;
 use App\Http\Requests\CashClosure\UpdateBlindAmountsRequest;
 use App\Http\Requests\Finances\DeleteDailyClosureRequest;
+use App\Http\Requests\Finances\FixNegativeUsdClosureRequest;
 use App\Http\Requests\Finances\UpdateCashClosingDateRequest;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -490,6 +491,38 @@ class CashClosureController extends Controller
             'status' => 'success',
             'message' => 'Cierre ciego actualizado y recalculado correctamente',
             'data' => $cashClosing->refresh()
+        ]);
+    }
+
+    /**
+     * Corrige un cierre de caja individual que presente saldo negativo en USD.
+     */
+    public function fixNegativeUsdClosing(FixNegativeUsdClosureRequest $request, int $id)
+    {
+        $result = $this->cashClosureActionService->repairNegativeUsdClosing($id);
+        $cashClosing = \App\Models\CashClosing::with('seller')->findOrFail($id);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Cierre de caja corregido correctamente.',
+            'repair' => $result,
+            'data' => new CashClosingResource($cashClosing),
+        ]);
+    }
+
+    /**
+     * Corrige todos los cierres individuales con USD negativo asociados a un cierre diario.
+     */
+    public function fixNegativeUsdDailyClosure(FixNegativeUsdClosureRequest $request, int $id)
+    {
+        $result = $this->cashClosureActionService->repairNegativeUsdDailyClosure($id);
+        $dailyClosure = \App\Models\DailyCashClosure::with(['cashClosings.seller'])->findOrFail($id);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Cierre diario corregido correctamente.',
+            'repair' => $result,
+            'data' => new DailyCashClosureResource($dailyClosure),
         ]);
     }
 }
