@@ -56,7 +56,10 @@ const importingPlaceId = ref(null)
 const sellers = ref([])
 const leadsPins = ref([])
 const leadsTotal = ref(0)
+const leadsPage = ref(1)
+const leadsLastPage = ref(1)
 const isLoadingLeads = ref(false)
+const isLoadingMoreLeads = ref(false)
 const geocodingLeadId = ref(null)
 const isGeocodingAll = ref(false)
 const cancelGeocodeAll = ref(false)
@@ -216,6 +219,10 @@ const pendingGeocodeLeads = computed(() => leadsPins.value.filter(
 ))
 
 const geolocatedLeadsCount = computed(() => leadsPins.value.length - pendingGeocodeLeads.value.length)
+
+const hasMoreLeads = computed(() => leadsPage.value < leadsLastPage.value)
+
+const remainingLeadsCount = computed(() => Math.max(0, (leadsTotal.value || 0) - leadsPins.value.length))
 
 const placesAlreadyLeadCount = computed(() => placesResults.value.filter(
   place => place.already_lead,
@@ -569,25 +576,46 @@ const fetchSellers = async () => {
   }
 }
 
-const fetchLeadsPins = async () => {
-  isLoadingLeads.value = true
+const fetchLeadsPins = async (append = false) => {
+  const nextPage = append === true ? leadsPage.value + 1 : 1
+  if (append === true) {
+    if (isLoadingMoreLeads.value || !hasMoreLeads.value)
+      return
+    isLoadingMoreLeads.value = true
+  } else {
+    isLoadingLeads.value = true
+  }
+
   try {
     const { data } = await axios.get('/central/saas/growth/maps/leads-pins', {
       params: {
         city: leadFilters.city || undefined,
         status: leadFilters.status !== 'all' ? leadFilters.status : undefined,
         seller_id: leadFilters.seller_id && leadFilters.seller_id !== 'all' ? leadFilters.seller_id : undefined,
+        page: nextPage,
         per_page: 100,
       },
     })
 
-    leadsPins.value = data?.data || []
+    const incoming = data?.data || []
+    if (append === true) {
+      const existingIds = new Set(leadsPins.value.map(item => item.id))
+      const uniqueIncoming = incoming.filter(item => !existingIds.has(item.id))
+
+      leadsPins.value = [...leadsPins.value, ...uniqueIncoming]
+    } else {
+      leadsPins.value = incoming
+    }
+
+    leadsPage.value = Number(data?.meta?.current_page ?? nextPage)
+    leadsLastPage.value = Number(data?.meta?.last_page ?? nextPage)
     leadsTotal.value = Number(data?.meta?.total ?? leadsPins.value.length)
-    renderMarkersAndPolyline()
+    renderMarkersAndPolyline(false)
   } catch (error) {
     toast.error(error?.response?.data?.message || 'No se pudieron cargar los leads del mapa.')
   } finally {
     isLoadingLeads.value = false
+    isLoadingMoreLeads.value = false
   }
 }
 
@@ -1691,6 +1719,17 @@ onUnmounted(() => {
                     </div>
                   </div>
                 </div>
+
+                <VBtn
+                  v-if="hasMoreLeads"
+                  variant="outlined"
+                  size="small"
+                  block
+                  :loading="isLoadingMoreLeads"
+                  @click="fetchLeadsPins(true)"
+                >
+                  Cargar más leads ({{ remainingLeadsCount }} restantes)
+                </VBtn>
               </div>
 
               <div
