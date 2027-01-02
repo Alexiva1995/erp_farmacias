@@ -55,6 +55,7 @@ const importingPlaceId = ref(null)
 // Pestaña 2: Leads en mapa
 const sellers = ref([])
 const leadsPins = ref([])
+const leadsTotal = ref(0)
 const isLoadingLeads = ref(false)
 const geocodingLeadId = ref(null)
 const isGeocodingAll = ref(false)
@@ -213,6 +214,12 @@ const isLeadInRoute = lead => Boolean(
 const pendingGeocodeLeads = computed(() => leadsPins.value.filter(
   lead => lead.latitude == null || lead.longitude == null,
 ))
+
+const geolocatedLeadsCount = computed(() => leadsPins.value.length - pendingGeocodeLeads.value.length)
+
+const placesAlreadyLeadCount = computed(() => placesResults.value.filter(
+  place => place.already_lead,
+).length)
 
 // Decodificador de polyline de Google Routes API sin dependencias externas
 const decodePolyline = encoded => {
@@ -575,6 +582,7 @@ const fetchLeadsPins = async () => {
     })
 
     leadsPins.value = data?.data || []
+    leadsTotal.value = Number(data?.meta?.total ?? leadsPins.value.length)
     renderMarkersAndPolyline()
   } catch (error) {
     toast.error(error?.response?.data?.message || 'No se pudieron cargar los leads del mapa.')
@@ -1302,9 +1310,27 @@ onUnmounted(() => {
           >
             <VTab value="search">
               Buscar en Maps
+              <VChip
+                v-if="placesResults.length > 0"
+                size="x-small"
+                variant="tonal"
+                color="default"
+                class="ms-2 tabular-nums"
+              >
+                {{ placesResults.length }}
+              </VChip>
             </VTab>
             <VTab value="leads">
               Leads en mapa
+              <VChip
+                v-if="leadsPins.length > 0"
+                size="x-small"
+                variant="tonal"
+                color="default"
+                class="ms-2 tabular-nums"
+              >
+                {{ leadsTotal || leadsPins.length }}
+              </VChip>
             </VTab>
             <VTab value="route">
               Ruta activa
@@ -1365,10 +1391,16 @@ onUnmounted(() => {
                 />
               </div>
               <div
-                v-if="resultsFromCache"
-                class="text-caption text-medium-emphasis"
+                v-if="placesResults.length > 0"
+                class="text-caption text-medium-emphasis tabular-nums"
               >
-                Resultados en caché (15 min)
+                {{ placesResults.length }} {{ placesResults.length === 1 ? 'resultado' : 'resultados' }}
+                <template v-if="placesAlreadyLeadCount > 0">
+                  · {{ placesAlreadyLeadCount }} ya {{ placesAlreadyLeadCount === 1 ? 'es lead' : 'son leads' }}
+                </template>
+                <template v-if="resultsFromCache">
+                  · caché 15 min
+                </template>
               </div>
 
               <VAlert
@@ -1545,6 +1577,13 @@ onUnmounted(() => {
                   </div>
                 </VCol>
               </VRow>
+
+              <div
+                v-if="!isLoadingLeads && leadsPins.length > 0"
+                class="text-caption text-medium-emphasis tabular-nums"
+              >
+                Mostrando {{ leadsPins.length }} de {{ leadsTotal || leadsPins.length }} {{ (leadsTotal || leadsPins.length) === 1 ? 'lead' : 'leads' }} · {{ geolocatedLeadsCount }} en mapa
+              </div>
 
               <div
                 v-if="pendingGeocodeLeads.length > 0"

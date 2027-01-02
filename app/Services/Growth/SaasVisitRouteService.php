@@ -59,7 +59,11 @@ class SaasVisitRouteService
             unset($data['stops']);
 
             $data['status'] = $data['status'] ?? SaasVisitRouteStatusEnum::DRAFT->value;
-            $data['created_by'] = $createdBy;
+            // En subdominio maestro el usuario autenticado vive en BD tenant; evitar violación de FK contra users central
+            $centralConn = config('tenancy.database.central_connection', 'mysql');
+            $data['created_by'] = ($createdBy !== null && DB::connection($centralConn)->table('users')->where('id', $createdBy)->exists())
+                ? $createdBy
+                : null;
 
             $route = $this->routeRepository->createRoute($data);
 
