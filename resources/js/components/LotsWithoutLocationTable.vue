@@ -101,15 +101,6 @@ const headers = computed(() => [
     cellProps: { class: "col-location-fit" },
     headerProps: { class: "col-location-fit" },
   },
-  {
-    title: "Acciones",
-    key: "actions",
-    sortable: false,
-    align: "end",
-    width: "1%",
-    cellProps: { class: "col-compact-fit col-actions-sticky" },
-    headerProps: { class: "col-compact-fit col-actions-sticky" },
-  },
 ]);
 
 // Determina el estado tonal de vencimiento (solo warning/error cuando aplica)
@@ -346,24 +337,6 @@ const formatStock = (quantity) => {
             </VBtn>
           </template>
         </template>
-
-        <!-- Acciones con ícono neutro de trazo fino -->
-        <template #item.actions="{ item }">
-          <div class="d-flex align-center justify-end gap-1">
-            <VBtn
-              v-if="editingLotId !== item.id"
-              icon
-              variant="text"
-              color="default"
-              size="small"
-              class="text-medium-emphasis action-icon-btn"
-              @click="startEdit(item)"
-            >
-              <VIcon icon="tabler-map-pin" size="18" />
-              <VTooltip activator="parent" location="top">Asignar ubicación</VTooltip>
-            </VBtn>
-          </div>
-        </template>
       </VDataTableServer>
     </div>
 
@@ -476,10 +449,6 @@ const formatStock = (quantity) => {
   background-color: rgba(var(--v-theme-on-surface), 0.05);
 }
 
-.action-icon-btn:hover {
-  background-color: rgba(var(--v-theme-on-surface), 0.06);
-}
-
 .field-autocomplete-input {
   min-inline-size: 165px;
   max-inline-size: 220px;
@@ -518,17 +487,6 @@ const formatStock = (quantity) => {
   min-inline-size: 220px;
   max-inline-size: 0;
   overflow: hidden;
-}
-
-:deep(.lots-without-location-table .col-actions-sticky) {
-  position: sticky;
-  inset-inline-end: 0;
-  background-color: rgb(var(--v-theme-surface)) !important;
-  z-index: 1;
-}
-
-:deep(.lots-without-location-table thead .col-actions-sticky) {
-  z-index: 2;
 }
 
 :deep(.lots-without-location-table th) {
