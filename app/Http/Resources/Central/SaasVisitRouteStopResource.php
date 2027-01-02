@@ -40,7 +40,7 @@ class SaasVisitRouteStopResource extends JsonResource
             'visited_at' => $this->visited_at?->toIso8601String(),
             'seller_route_visit_id' => $this->seller_route_visit_id,
             'notes' => $this->notes,
-            'lead' => $this->whenLoaded('lead', static fn (): ?array => $this->lead ? [
+            'lead' => $this->whenLoaded('lead', fn (): ?array => $this->lead ? [
                 'id' => $this->lead->id,
                 'pharmacy_name' => $this->lead->pharmacy_name,
                 'status' => $this->lead->status?->value ?? $this->lead->status,

@@ -43,7 +43,7 @@ class SaasLeadPinResource extends JsonResource
             'status_label' => $status?->label() ?? (string) $this->status,
             'status_color' => $status?->color() ?? 'default',
             'seller_id' => $this->seller_id,
-            'seller' => $this->whenLoaded('seller', static fn (): ?array => $this->seller ? [
+            'seller' => $this->whenLoaded('seller', fn (): ?array => $this->seller ? [
                 'id' => $this->seller->id,
                 'name' => $this->seller->name,
                 'code' => $this->seller->code,

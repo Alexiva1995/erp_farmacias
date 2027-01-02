@@ -38,7 +38,7 @@ class SaasVisitRouteResource extends JsonResource
             'name' => $this->name,
             'planned_date' => $this->planned_date?->toDateString(),
             'seller_id' => $this->seller_id,
-            'seller' => $this->whenLoaded('seller', static fn (): ?array => $this->seller ? [
+            'seller' => $this->whenLoaded('seller', fn (): ?array => $this->seller ? [
                 'id' => $this->seller->id,
                 'name' => $this->seller->name,
                 'code' => $this->seller->code,

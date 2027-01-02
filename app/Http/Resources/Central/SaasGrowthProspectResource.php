@@ -38,7 +38,7 @@ class SaasGrowthProspectResource extends JsonResource
             'source' => $this->source,
             'channel' => $this->channel?->value ?? $this->channel,
             'seller_id' => $this->seller_id,
-            'seller' => $this->whenLoaded('seller', static fn (): ?array => $this->seller ? [
+            'seller' => $this->whenLoaded('seller', fn (): ?array => $this->seller ? [
                 'id' => $this->seller->id,
                 'name' => $this->seller->name,
                 'code' => $this->seller->code,
