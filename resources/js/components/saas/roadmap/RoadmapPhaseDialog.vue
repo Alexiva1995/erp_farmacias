@@ -41,8 +41,8 @@ const form = reactive({
 })
 
 const isEditMode = computed(() => Boolean(props.phase?.id))
-const dialogTitle = computed(() => (isEditMode.value ? 'Editar fase' : 'Nueva fase'))
-const dialogSubtitle = computed(() => (
+const drawerTitle = computed(() => (isEditMode.value ? 'Editar fase' : 'Nueva fase'))
+const drawerSubtitle = computed(() => (
   isEditMode.value
     ? 'Actualiza el nombre, rango de fechas y meta de esta fase.'
     : 'Define una etapa para agrupar tareas dentro de la hoja de ruta.'
@@ -79,7 +79,7 @@ watch(
   },
 )
 
-const closeDialog = () => {
+const closeDrawer = () => {
   emit('update:modelValue', false)
 }
 
@@ -105,7 +105,7 @@ const handleSubmit = async () => {
 
     toast.success(response.data?.message || 'Fase guardada.')
     emit('saved', response.data?.data)
-    closeDialog()
+    closeDrawer()
   } catch (error) {
     if (error?.response?.status === 422 && error?.response?.data?.errors) {
       const serverErrors = error.response.data.errors
@@ -123,21 +123,20 @@ const handleSubmit = async () => {
 </script>
 
 <template>
-  <VDialog
+  <VNavigationDrawer
     :model-value="modelValue"
-    max-width="560"
-    persistent
-    scrollable
-    :z-index="2400"
+    location="end"
+    temporary
+    :width="560"
+    :scrim="true"
+    class="bg-surface"
+    :style="{ zIndex: 2400, maxWidth: '100vw' }"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <VCard
-      elevation="0"
-      class="roadmap-phase-card bg-surface rounded-lg overflow-hidden"
-    >
+    <div class="d-flex flex-column h-100 bg-surface">
       <!-- Cabecera neutra sticky -->
-      <div class="roadmap-phase-header d-flex align-center justify-space-between gap-3 px-5 py-4 bg-surface">
-        <div class="d-flex align-center gap-3 min-width-0">
+      <div class="roadmap-phase-header d-flex align-center justify-space-between ga-3 px-5 py-4 bg-surface">
+        <div class="d-flex align-center ga-3 min-width-0">
           <VAvatar
             variant="tonal"
             color="primary"
@@ -152,10 +151,10 @@ const handleSubmit = async () => {
           </VAvatar>
           <div class="min-width-0">
             <h2 class="text-subtitle-1 font-weight-semibold text-high-emphasis text-truncate mb-0">
-              {{ dialogTitle }}
+              {{ drawerTitle }}
             </h2>
             <p class="text-caption text-medium-emphasis text-truncate mb-0">
-              {{ dialogSubtitle }}
+              {{ drawerSubtitle }}
             </p>
           </div>
         </div>
@@ -167,137 +166,135 @@ const handleSubmit = async () => {
           color="default"
           class="text-medium-emphasis flex-shrink-0"
           :disabled="isSaving"
-          aria-label="Cerrar"
-          @click="closeDialog"
+          aria-label="Cerrar panel"
+          @click="closeDrawer"
         />
       </div>
 
-      <VForm @submit.prevent="handleSubmit">
-        <VCardText class="px-5 py-4">
-          <VRow dense>
-            <VCol
-              cols="12"
-              class="mb-2"
-            >
-              <VTextField
-                v-model="form.title"
-                label="Nombre de la fase"
-                placeholder="Ej. Fase 1: Lanzamiento y tracción"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.title"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-              class="mb-2"
-            >
-              <VTextField
-                v-model="form.date_range_label"
-                label="Etiqueta de fechas"
-                placeholder="Ej. 2 al 8 de enero"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.date_range_label"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-              class="mb-2"
-            >
-              <VSelect
-                v-model="form.color"
-                :items="colorOptions"
-                item-title="title"
-                item-value="value"
-                label="Referencia semántica"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.color"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-              class="mb-2"
-            >
-              <VTextField
-                v-model="form.start_date"
-                label="Fecha inicio"
-                type="date"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.start_date"
-              />
-            </VCol>
-
-            <VCol
-              cols="12"
-              md="6"
-              class="mb-2"
-            >
-              <VTextField
-                v-model="form.end_date"
-                label="Fecha fin"
-                type="date"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.end_date"
-              />
-            </VCol>
-
-            <VCol cols="12">
-              <VTextField
-                v-model="form.goal"
-                label="Meta de la fase"
-                placeholder="Ej. 10 visitas físicas, 4 a 6 demos, 2 farmacias instaladas"
-                variant="outlined"
-                density="compact"
-                :error-messages="errors.goal"
-              />
-            </VCol>
-          </VRow>
-        </VCardText>
-
-        <!-- Footer sticky -->
-        <div class="roadmap-phase-footer d-flex align-center justify-end gap-2 px-5 py-3 bg-surface">
-          <VBtn
-            variant="outlined"
-            color="default"
-            height="38"
-            class="text-none font-weight-medium"
-            :disabled="isSaving"
-            @click="closeDialog"
+      <!-- Cuerpo desplazable -->
+      <VForm
+        class="flex-grow-1 overflow-y-auto px-5 py-4"
+        @submit.prevent="handleSubmit"
+      >
+        <VRow dense>
+          <VCol
+            cols="12"
+            class="mb-2"
           >
-            Cancelar
-          </VBtn>
-          <VBtn
-            color="primary"
-            variant="flat"
-            type="submit"
-            height="38"
-            class="text-none font-weight-medium"
-            :loading="isSaving"
-            :disabled="isSaving"
+            <VTextField
+              v-model="form.title"
+              label="Nombre de la fase"
+              placeholder="Ej. Fase 1: Lanzamiento y tracción"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.title"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            md="6"
+            class="mb-2"
           >
-            {{ isEditMode ? 'Guardar cambios' : 'Crear fase' }}
-          </VBtn>
-        </div>
+            <VTextField
+              v-model="form.date_range_label"
+              label="Etiqueta de fechas"
+              placeholder="Ej. 2 al 8 de enero"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.date_range_label"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            md="6"
+            class="mb-2"
+          >
+            <VSelect
+              v-model="form.color"
+              :items="colorOptions"
+              item-title="title"
+              item-value="value"
+              label="Referencia semántica"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.color"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            md="6"
+            class="mb-2"
+          >
+            <VTextField
+              v-model="form.start_date"
+              label="Fecha inicio"
+              type="date"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.start_date"
+            />
+          </VCol>
+
+          <VCol
+            cols="12"
+            md="6"
+            class="mb-2"
+          >
+            <VTextField
+              v-model="form.end_date"
+              label="Fecha fin"
+              type="date"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.end_date"
+            />
+          </VCol>
+
+          <VCol cols="12">
+            <VTextField
+              v-model="form.goal"
+              label="Meta de la fase"
+              placeholder="Ej. 10 visitas físicas, 4 a 6 demos, 2 farmacias instaladas"
+              variant="outlined"
+              density="compact"
+              :error-messages="errors.goal"
+            />
+          </VCol>
+        </VRow>
       </VForm>
-    </VCard>
-  </VDialog>
+
+      <!-- Footer sticky -->
+      <div class="roadmap-phase-footer d-flex align-center justify-end ga-2 px-5 py-3 bg-surface">
+        <VBtn
+          variant="outlined"
+          color="default"
+          height="38"
+          class="text-none font-weight-medium"
+          :disabled="isSaving"
+          @click="closeDrawer"
+        >
+          Cancelar
+        </VBtn>
+        <VBtn
+          color="primary"
+          variant="flat"
+          height="38"
+          class="text-none font-weight-medium"
+          :loading="isSaving"
+          :disabled="isSaving"
+          @click="handleSubmit"
+        >
+          {{ isEditMode ? 'Guardar cambios' : 'Crear fase' }}
+        </VBtn>
+      </div>
+    </div>
+  </VNavigationDrawer>
 </template>
 
 <style scoped>
-.roadmap-phase-card {
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-}
-
 .roadmap-phase-header {
   position: sticky;
   inset-block-start: 0;

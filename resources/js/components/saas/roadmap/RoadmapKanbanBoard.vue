@@ -96,8 +96,8 @@ const onDrop = (event, targetStatus) => {
         @drop="event => onDrop(event, col.key)"
       >
         <!-- Encabezado neutro con contador tabular-nums -->
-        <div class="kanban-column-header d-flex align-center justify-space-between px-3 py-2.5">
-          <div class="d-flex align-center gap-2 min-width-0">
+        <div class="kanban-column-header d-flex align-center justify-space-between px-3 py-3">
+          <div class="d-flex align-center ga-2 min-width-0">
             <VIcon
               :icon="col.icon"
               size="16"
@@ -114,7 +114,7 @@ const onDrop = (event, targetStatus) => {
         </div>
 
         <!-- Cuerpo con scroll interno en desktop -->
-        <div class="kanban-column-body d-flex flex-column gap-2 pa-2.5">
+        <div class="kanban-column-body d-flex flex-column ga-2 pa-3">
           <div
             v-if="groupedTasks[col.key].length === 0"
             class="text-caption text-medium-emphasis text-center py-6"
@@ -135,12 +135,12 @@ const onDrop = (event, targetStatus) => {
             @dragstart="event => onDragStart(event, task)"
             @click="emit('selectTask', task)"
           >
-            <div class="d-flex align-center justify-space-between gap-2 mb-1.5">
+            <div class="d-flex align-center justify-space-between ga-2 mb-2">
               <span class="kanban-phase-pill text-truncate">
                 {{ task.phase_title }}
               </span>
 
-              <div class="d-flex align-center gap-1 flex-shrink-0">
+              <div class="d-flex align-center ga-1 flex-shrink-0">
                 <VIcon
                   v-if="task.notes"
                   icon="tabler-note"

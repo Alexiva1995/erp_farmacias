@@ -242,6 +242,19 @@ const funnelSteps = computed(() => [
   { label: 'Seg. vencido', value: leadMetrics.follow_up_due, alert: leadMetrics.follow_up_due > 0 },
 ])
 
+// Oculta la franja del embudo cuando todas las métricas están en cero para reducir ruido visual
+const hasFunnelActivity = computed(() => (
+  leadMetrics.total > 0
+  || leadMetrics.contacted > 0
+  || leadMetrics.demo > 0
+  || leadMetrics.installed > 0
+  || leadMetrics.paying > 0
+  || leadMetrics.follow_up_due > 0
+  || weeklySync.validated_visits_week > 0
+  || weeklySync.upcoming_demos_week > 0
+  || weeklySync.top_objections.length > 0
+))
+
 // Determina el estado visual semántico sobrio de cada fase (sin arcoíris)
 const getPhaseVisualState = phase => {
   if (Number(phase.progress) === 100 && Number(phase.total_tasks) > 0) return 'completed'
@@ -764,19 +777,22 @@ onMounted(async () => {
         </VCol>
       </VRow>
 
-      <!-- Franja horizontal compacta: Embudo de leads + métricas semanales -->
-      <div class="roadmap-funnel-strip bg-surface rounded-lg px-4 py-2.5 mb-3">
-        <div class="d-flex align-center justify-space-between flex-wrap gap-3">
-          <div class="d-flex align-center flex-wrap gap-2">
+      <!-- Franja horizontal compacta: Embudo de leads + métricas semanales (solo si hay datos) -->
+      <div
+        v-if="hasFunnelActivity"
+        class="roadmap-funnel-strip bg-surface rounded-lg px-4 py-3 mb-3"
+      >
+        <div class="d-flex align-center justify-space-between flex-wrap ga-3">
+          <div class="d-flex align-center flex-wrap ga-2">
             <span class="text-caption font-weight-semibold text-medium-emphasis me-1 text-no-wrap">
               Embudo del período
             </span>
-            <div class="d-flex align-center flex-wrap gap-1">
+            <div class="d-flex align-center flex-wrap ga-2">
               <template
                 v-for="(step, idx) in funnelSteps"
                 :key="step.label"
               >
-                <div class="funnel-step d-inline-flex align-center gap-1.5 px-2 py-1 rounded">
+                <div class="funnel-step d-inline-flex align-center px-2 py-1 rounded">
                   <span
                     class="text-body-2 font-weight-semibold tabular-nums"
                     :class="{
@@ -801,16 +817,16 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div class="roadmap-funnel-sync d-flex align-center flex-wrap gap-3">
-            <div class="d-inline-flex align-center gap-1 text-caption text-no-wrap">
+          <div class="roadmap-funnel-sync d-flex align-center flex-wrap ga-3">
+            <div class="d-inline-flex align-center ga-1 text-caption text-no-wrap">
               <span class="text-medium-emphasis">Visitas validadas:</span>
               <span class="font-weight-semibold text-high-emphasis tabular-nums">{{ weeklySync.validated_visits_week }}</span>
             </div>
-            <div class="d-inline-flex align-center gap-1 text-caption text-no-wrap">
+            <div class="d-inline-flex align-center ga-1 text-caption text-no-wrap">
               <span class="text-medium-emphasis">Demos próximas:</span>
               <span class="font-weight-semibold text-high-emphasis tabular-nums">{{ weeklySync.upcoming_demos_week }}</span>
             </div>
-            <div class="d-inline-flex align-center gap-1 text-caption">
+            <div class="d-inline-flex align-center ga-1 text-caption">
               <span class="text-medium-emphasis text-no-wrap">Objeciones:</span>
               <template v-if="weeklySync.top_objections.length > 0">
                 <VChip
@@ -836,9 +852,9 @@ onMounted(async () => {
       </div>
 
       <!-- Barra de filtros estilo /inventory/products -->
-      <div class="roadmap-filter-bar bg-surface rounded-lg px-4 py-2.5 mb-3">
-        <div class="d-flex align-center justify-space-between flex-wrap gap-2">
-          <div class="d-flex align-center flex-wrap gap-2 flex-grow-1">
+      <div class="roadmap-filter-bar bg-surface rounded-lg pa-3 mb-3">
+        <div class="d-flex align-center justify-space-between flex-wrap ga-3">
+          <div class="d-flex align-center flex-wrap ga-3 flex-grow-1">
             <VTextField
               v-model="searchQuery"
               placeholder="Buscar tarea, día o nota..."
@@ -850,7 +866,7 @@ onMounted(async () => {
               class="roadmap-search"
             />
 
-            <div class="d-flex align-center flex-wrap gap-1.5">
+            <div class="d-flex align-center flex-wrap ga-2">
               <button
                 v-for="chip in filterChips"
                 :key="chip.value"
@@ -864,7 +880,7 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div class="d-flex align-center gap-2">
+          <div class="d-flex align-center ga-2">
             <VBtn
               variant="text"
               size="small"
@@ -1009,7 +1025,7 @@ onMounted(async () => {
                 :color="getPhaseProgressColor(phase)"
                 height="4"
                 rounded
-                class="mt-2.5"
+                class="mt-3"
                 :class="{ 'phase-progress--neutral': !getPhaseProgressColor(phase) }"
               />
             </div>
@@ -1021,7 +1037,7 @@ onMounted(async () => {
                   <div
                     v-for="task in phase.filtered_tasks"
                     :key="task.id"
-                    class="task-row d-flex align-center justify-space-between gap-3 px-4 py-2.5"
+                    class="task-row d-flex align-center justify-space-between ga-3 px-4 py-3"
                     :class="{
                       'task-row--done': task.status === 'done',
                       'task-row--skipped': task.status === 'skipped',
@@ -1238,6 +1254,7 @@ onMounted(async () => {
 
 .funnel-step {
   background-color: rgba(var(--v-theme-on-surface), 0.03);
+  gap: 6px;
 }
 
 .roadmap-funnel-sync {
@@ -1253,8 +1270,8 @@ onMounted(async () => {
 }
 
 .filter-pill {
-  padding-inline: 11px;
-  padding-block: 4px;
+  padding-inline: 12px;
+  padding-block: 6px;
   border-radius: 999px;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   background-color: transparent;
