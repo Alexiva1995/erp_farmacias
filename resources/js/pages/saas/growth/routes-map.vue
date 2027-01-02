@@ -4,6 +4,7 @@ import { useTheme } from 'vuetify'
 import axios from '@axios'
 import { toast } from '@/plugins/sweetalert'
 import SaasGoogleMapsConfigDrawer from '@/components/saas/SaasGoogleMapsConfigDrawer.vue'
+import SaasLeadLocationDialog from '@/components/saas/SaasLeadLocationDialog.vue'
 
 definePage({
   meta: {
@@ -155,6 +156,56 @@ const checkInForm = reactive({
   notes: '',
 })
 
+// Supervisión y corrección manual de ubicaciones
+const isLoadingAudit = ref(false)
+const auditFilter = ref('out_of_city')
+const auditCity = ref('')
+const auditMaxDistanceKm = ref(25)
+const auditData = reactive({
+  city: null,
+  max_distance_km: 25,
+  median_center: null,
+  counts: {
+    total: 0,
+    geolocated: 0,
+    out_of_city: 0,
+    duplicate_coords: 0,
+    missing_coords: 0,
+    total_alerts: 0,
+  },
+  out_of_city: [],
+  duplicate_coords: [],
+  missing_coords: [],
+})
+
+const locationDialogOpen = ref(false)
+const locationTargetLead = ref(null)
+const pickedCoordsForDialog = ref(null)
+const isPickingLocationOnMap = ref(false)
+
+const outOfCityLeadIds = computed(() => new Set(auditData.out_of_city.map(item => item.id)))
+const duplicateLeadIds = computed(() => new Set(auditData.duplicate_coords.map(item => item.id)))
+
+const auditFilteredItems = computed(() => {
+  if (auditFilter.value === 'duplicate_coords')
+    return auditData.duplicate_coords
+  if (auditFilter.value === 'missing_coords')
+    return auditData.missing_coords
+
+  return auditData.out_of_city
+})
+
+const getStopAlertType = stop => {
+  if (!stop?.lead_id)
+    return null
+  if (outOfCityLeadIds.value.has(stop.lead_id))
+    return 'out_of_city'
+  if (duplicateLeadIds.value.has(stop.lead_id))
+    return 'duplicate_coords'
+
+  return null
+}
+
 // Valores derivados
 const isDarkTheme = computed(() => Boolean(theme.global.current.value.dark))
 
@@ -190,7 +241,7 @@ const formattedDuration = computed(() => {
 })
 
 const routeOptions = computed(() => savedRoutes.value.map(route => ({
-  title: `${route.name} (${route.planned_date})`,
+  title: route.name,
   value: route.id,
 })))
 
@@ -312,6 +363,18 @@ const initMap = async () => {
       autocompleteService = new maps.places.AutocompleteService()
     if (maps.Geocoder)
       geocoderService = new maps.Geocoder()
+    mapInstance.addListener('click', event => {
+      if (!isPickingLocationOnMap.value || !event?.latLng)
+        return
+
+      pickedCoordsForDialog.value = {
+        lat: event.latLng.lat(),
+        lng: event.latLng.lng(),
+      }
+      isPickingLocationOnMap.value = false
+      locationDialogOpen.value = true
+      toast.success('Coordenadas capturadas del mapa.')
+    })
     renderMarkersAndPolyline(false)
   } catch (error) {
     isMapReady.value = false
@@ -630,6 +693,52 @@ const fetchSavedRoutes = async () => {
   } finally {
     isLoadingRoutes.value = false
   }
+}
+
+const fetchAuditData = async cityOverride => {
+  isLoadingAudit.value = true
+  const targetCity = typeof cityOverride === 'string'
+    ? cityOverride
+    : (auditCity.value || activeRoute.city || leadFilters.city || searchForm.city || '')
+
+  try {
+    const { data } = await axios.get('/central/saas/growth/maps/audit', {
+      params: {
+        city: targetCity.trim() || undefined,
+        max_distance_km: Number(auditMaxDistanceKm.value) || 25,
+      },
+    })
+
+    if (data?.data) {
+      Object.assign(auditData, data.data)
+    }
+  } catch {
+    // Mantener silencioso en carga inicial si aún no hay mapa configurado
+  } finally {
+    isLoadingAudit.value = false
+  }
+}
+
+const openLocationDialog = item => {
+  pickedCoordsForDialog.value = null
+  locationTargetLead.value = item
+  locationDialogOpen.value = true
+}
+
+const startPickOnMap = lead => {
+  locationTargetLead.value = lead
+  isPickingLocationOnMap.value = true
+  toast.info('Haz clic en el punto exacto del mapa para ubicar este lead.')
+}
+
+const handleLocationSaved = async () => {
+  await Promise.all([
+    fetchAuditData(),
+    fetchLeadsPins(false),
+    fetchSavedRoutes(),
+  ])
+  if (activeRoute.id)
+    await loadRouteById(activeRoute.id)
 }
 
 // Acciones de búsqueda en Google Maps
@@ -1164,11 +1273,17 @@ const autoGenerateRoutesByTen = async () => {
 
   isAutoGeneratingRoutes.value = true
   try {
-    // 1. Evaluar TODOS los leads geolocalizados de la ciudad en BD (no solo los 100 cargados)
+    // 1. Auditar ciudad y excluir automáticamente outliers fuera de ciudad (ej. otro país)
+    await fetchAuditData(cityToken)
+    const excludedIds = new Set(auditData.out_of_city.map(item => item.id))
+
+    // 2. Evaluar TODOS los leads geolocalizados válidos de la ciudad en BD
     const cityLeads = await fetchAllGeolocatedLeadsForCity(cityToken)
 
     cityLeads.forEach(lead => {
       if (lead.latitude == null || lead.longitude == null)
+        return
+      if (excludedIds.has(lead.id))
         return
 
       seenLeadIds.add(lead.id)
@@ -1251,6 +1366,8 @@ const autoGenerateRoutesByTen = async () => {
     }
 
     toast.success(`${createdIds.length} ${createdIds.length === 1 ? 'ruta compacta generada' : 'rutas compactas generadas'} (${pool.length} farmacias evaluadas).`)
+    if (excludedIds.size > 0)
+      toast.warning(`${excludedIds.size} ${excludedIds.size === 1 ? 'farmacia fue excluida' : 'farmacias fueron excluidas'} por estar fuera de la ciudad. Revísalas en Supervisión.`)
   } catch (error) {
     toast.error(error?.response?.data?.message || 'Error al auto-generar rutas.')
   } finally {
@@ -1374,6 +1491,8 @@ onMounted(async () => {
     fetchLeadsPins(),
     fetchSavedRoutes(),
   ])
+  auditCity.value = (mapConfig.default_city || '').split(',')[0].trim()
+  fetchAuditData(auditCity.value)
 })
 
 onUnmounted(() => {
@@ -1440,39 +1559,51 @@ onUnmounted(() => {
             class="border-b tabs-header"
           >
             <VTab value="search">
-              Buscar en Maps
+              Buscar
               <VChip
                 v-if="placesResults.length > 0"
                 size="x-small"
                 variant="tonal"
                 color="default"
-                class="ms-2 tabular-nums"
+                class="ms-1 tabular-nums"
               >
                 {{ placesResults.length }}
               </VChip>
             </VTab>
             <VTab value="leads">
-              Leads en mapa
+              Leads
               <VChip
                 v-if="leadsPins.length > 0"
                 size="x-small"
                 variant="tonal"
                 color="default"
-                class="ms-2 tabular-nums"
+                class="ms-1 tabular-nums"
               >
                 {{ leadsTotal || leadsPins.length }}
               </VChip>
             </VTab>
             <VTab value="route">
-              Ruta activa
+              Rutas
               <VChip
                 v-if="stopsCount > 0"
                 size="x-small"
                 variant="tonal"
                 :color="meetsPerDiemGoal ? 'success' : 'default'"
-                class="ms-2 tabular-nums"
+                class="ms-1 tabular-nums"
               >
                 {{ stopsCount }}
+              </VChip>
+            </VTab>
+            <VTab value="audit">
+              Supervisión
+              <VChip
+                v-if="auditData.counts.total_alerts > 0"
+                size="x-small"
+                variant="tonal"
+                color="warning"
+                class="ms-1 tabular-nums"
+              >
+                {{ auditData.counts.total_alerts }}
               </VChip>
             </VTab>
           </VTabs>
@@ -1845,7 +1976,7 @@ onUnmounted(() => {
 
             <!-- Pestaña 3: Ruta activa y guardadas -->
             <div
-              v-else
+              v-else-if="activeTab === 'route'"
               class="d-flex flex-column gap-3"
             >
               <VSelect
@@ -1943,8 +2074,24 @@ onUnmounted(() => {
                       {{ idx + 1 }}
                     </VAvatar>
                     <div class="flex-grow-1 min-w-0">
-                      <div class="text-body-2 font-weight-semibold stop-wrap-text">
-                        {{ stop.place_name }}
+                      <div class="text-body-2 font-weight-semibold stop-wrap-text d-flex align-center gap-1 flex-wrap">
+                        <span>{{ stop.place_name }}</span>
+                        <VChip
+                          v-if="getStopAlertType(stop) === 'out_of_city'"
+                          size="x-small"
+                          color="error"
+                          variant="tonal"
+                        >
+                          Fuera de ciudad
+                        </VChip>
+                        <VChip
+                          v-else-if="getStopAlertType(stop) === 'duplicate_coords'"
+                          size="x-small"
+                          color="warning"
+                          variant="tonal"
+                        >
+                          Mismo punto
+                        </VChip>
                       </div>
                       <div class="text-caption text-medium-emphasis stop-wrap-text">
                         {{ stop.address || 'Sin dirección' }}
@@ -1953,6 +2100,14 @@ onUnmounted(() => {
                   </div>
 
                   <div class="d-flex align-center flex-shrink-0">
+                    <VBtn
+                      v-if="stop.lead_id"
+                      icon="tabler-map-pin-cog"
+                      variant="text"
+                      size="x-small"
+                      title="Corregir ubicación"
+                      @click="openLocationDialog({ id: stop.lead_id, pharmacy_name: stop.place_name, address: stop.address, city: activeRoute.city, latitude: stop.latitude, longitude: stop.longitude })"
+                    />
                     <VBtn
                       icon="tabler-arrow-up"
                       variant="text"
@@ -2122,6 +2277,137 @@ onUnmounted(() => {
                 </div>
               </div>
             </div>
+
+            <!-- Pestaña 4: Supervisión y corrección de ubicaciones -->
+            <div
+              v-else
+              class="d-flex flex-column gap-3"
+            >
+              <div class="d-flex align-center gap-2">
+                <VCombobox
+                  v-model="auditCity"
+                  :items="citySuggestions"
+                  :loading="isLoadingCitySuggestions"
+                  label="Ciudad"
+                  placeholder="Todas"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  no-filter
+                  clearable
+                  class="flex-grow-1"
+                  @update:search="fetchCitySuggestions"
+                  @keyup.enter="fetchAuditData(auditCity)"
+                />
+                <VTextField
+                  v-model.number="auditMaxDistanceKm"
+                  type="number"
+                  label="Radio km"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  class="rubro-input flex-shrink-0"
+                  style="max-width: 90px;"
+                />
+                <VBtn
+                  color="primary"
+                  icon="tabler-search"
+                  rounded="lg"
+                  title="Auditar ubicaciones"
+                  class="search-icon-btn flex-shrink-0"
+                  :loading="isLoadingAudit"
+                  @click="fetchAuditData(auditCity)"
+                />
+              </div>
+
+              <div class="d-flex flex-wrap gap-1">
+                <VBtn
+                  size="x-small"
+                  :variant="auditFilter === 'out_of_city' ? 'flat' : 'outlined'"
+                  :color="auditFilter === 'out_of_city' ? 'error' : 'default'"
+                  @click="auditFilter = 'out_of_city'"
+                >
+                  Fuera de ciudad ({{ auditData.counts.out_of_city }})
+                </VBtn>
+                <VBtn
+                  size="x-small"
+                  :variant="auditFilter === 'duplicate_coords' ? 'flat' : 'outlined'"
+                  :color="auditFilter === 'duplicate_coords' ? 'warning' : 'default'"
+                  @click="auditFilter = 'duplicate_coords'"
+                >
+                  Mismo punto ({{ auditData.counts.duplicate_coords }})
+                </VBtn>
+                <VBtn
+                  size="x-small"
+                  :variant="auditFilter === 'missing_coords' ? 'flat' : 'outlined'"
+                  :color="auditFilter === 'missing_coords' ? 'primary' : 'default'"
+                  @click="auditFilter = 'missing_coords'"
+                >
+                  Sin ubicar ({{ auditData.counts.missing_coords }})
+                </VBtn>
+              </div>
+
+              <VSkeletonLoader
+                v-if="isLoadingAudit"
+                type="list-item-two-line, list-item-two-line"
+              />
+
+              <div
+                v-else-if="auditFilteredItems.length"
+                class="d-flex flex-column gap-2"
+              >
+                <div
+                  v-for="item in auditFilteredItems"
+                  :key="item.id"
+                  class="pa-3 rounded-lg border d-flex align-start justify-space-between gap-2"
+                >
+                  <div class="flex-grow-1 min-w-0">
+                    <div class="text-body-2 font-weight-semibold stop-wrap-text">
+                      {{ item.pharmacy_name }}
+                    </div>
+                    <div class="text-caption text-medium-emphasis stop-wrap-text">
+                      {{ item.address || item.city || 'Sin dirección' }}
+                    </div>
+                    <div class="d-flex flex-wrap align-center gap-1 mt-1">
+                      <VChip
+                        size="x-small"
+                        variant="tonal"
+                        :color="auditFilter === 'out_of_city' ? 'error' : (auditFilter === 'duplicate_coords' ? 'warning' : 'default')"
+                      >
+                        {{ item.reason }}
+                      </VChip>
+                    </div>
+                  </div>
+                  <div class="d-flex flex-column gap-1 flex-shrink-0">
+                    <VBtn
+                      size="x-small"
+                      color="primary"
+                      variant="tonal"
+                      @click="openLocationDialog(item)"
+                    >
+                      Corregir
+                    </VBtn>
+                    <VBtn
+                      v-if="auditFilter === 'missing_coords'"
+                      size="x-small"
+                      variant="outlined"
+                      :loading="geocodingLeadId === item.id"
+                      :disabled="!mapConfig.enabled"
+                      @click="geocodeExistingLead(item).then(() => fetchAuditData())"
+                    >
+                      Auto-ubicar
+                    </VBtn>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                v-else
+                class="text-center text-caption text-medium-emphasis py-8 border rounded-lg"
+              >
+                No hay alertas en esta categoría.
+              </div>
+            </div>
           </div>
         </VCard>
       </VCol>
@@ -2165,6 +2451,23 @@ onUnmounted(() => {
               @click="configDrawerOpen = true"
             >
               Configurar Google Maps
+            </VBtn>
+          </div>
+
+          <!-- Banner de modo selección de punto en el mapa -->
+          <div
+            v-if="isPickingLocationOnMap"
+            class="pick-banner d-flex align-center justify-space-between gap-2 px-4 py-2 rounded-lg border bg-surface"
+          >
+            <span class="text-caption font-weight-semibold">
+              Haz clic en el mapa para fijar la ubicación de {{ locationTargetLead?.pharmacy_name || 'este lead' }}
+            </span>
+            <VBtn
+              size="x-small"
+              variant="text"
+              @click="isPickingLocationOnMap = false"
+            >
+              Cancelar
             </VBtn>
           </div>
 
@@ -2271,6 +2574,15 @@ onUnmounted(() => {
     <SaasGoogleMapsConfigDrawer
       v-model="configDrawerOpen"
       @saved="handleConfigSaved"
+    />
+
+    <!-- Modal de corrección manual de ubicación -->
+    <SaasLeadLocationDialog
+      v-model="locationDialogOpen"
+      :lead="locationTargetLead"
+      :picked-coords="pickedCoordsForDialog"
+      @saved="handleLocationSaved"
+      @pick-on-map="startPickOnMap"
     />
 
     <!-- Modal corto de check-in -->
@@ -2394,6 +2706,14 @@ onUnmounted(() => {
   white-space: normal;
   word-break: break-word;
   line-height: 1.3;
+}
+
+.pick-banner {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
 }
 
 .map-placeholder {

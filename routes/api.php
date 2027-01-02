@@ -1937,7 +1937,12 @@ Route::prefix('central/saas/growth')->middleware(['auth:sanctum', 'master_contex
 
         Route::get('/leads-pins', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'leadsPins'])
             ->middleware('can:viewAny,App\Models\SaasVisitRoute');
+        Route::get('/audit', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'auditLocations'])
+            ->middleware('can:viewAny,App\Models\SaasVisitRoute');
         Route::post('/leads/{id}/geocode', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'geocodeLead'])
+            ->whereNumber('id')
+            ->middleware('can:manage,App\Models\SaasVisitRoute');
+        Route::put('/leads/{id}/location', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'updateLeadLocation'])
             ->whereNumber('id')
             ->middleware('can:manage,App\Models\SaasVisitRoute');
 

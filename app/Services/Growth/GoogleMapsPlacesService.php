@@ -200,7 +200,8 @@ class GoogleMapsPlacesService
             trim((string) $lead->pharmacy_name),
             trim((string) ($lead->address ?? '')),
             trim((string) ($lead->city ?? '')),
-        ], static fn (string $v): bool => $v !== '');
+            $country === 'VE' ? 'Venezuela' : null,
+        ], static fn (?string $v): bool => $v !== null && $v !== '');
 
         if ($parts === []) {
             throw new RuntimeException('El lead no tiene nombre, dirección ni ciudad para geocodificar.');

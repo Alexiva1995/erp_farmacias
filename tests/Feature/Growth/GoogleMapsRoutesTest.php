@@ -359,4 +359,111 @@ class GoogleMapsRoutesTest extends TestCase
         $this->assertSame($lead->id, $visit->lead_id);
         $this->assertSame($visit->id, $stop->fresh()->seller_route_visit_id);
     }
+
+    public function test_audit_detects_out_of_city_and_duplicate_coordinates(): void
+    {
+        $this->actingAsCentralAdmin();
+
+        // 3 farmacias normales en San Cristóbal (2 comparten punto exacto)
+        $dupA = SaasLead::query()->create([
+            'pharmacy_name' => 'Farmacia Centro A',
+            'city' => 'San Cristóbal',
+            'latitude' => 7.7669,
+            'longitude' => -72.2250,
+            'status' => SaasLeadStatusEnum::SIN_CONTACTAR->value,
+        ]);
+        $dupB = SaasLead::query()->create([
+            'pharmacy_name' => 'Farmacia Centro B',
+            'city' => 'San Cristóbal',
+            'latitude' => 7.7669,
+            'longitude' => -72.2250,
+            'status' => SaasLeadStatusEnum::SIN_CONTACTAR->value,
+        ]);
+        SaasLead::query()->create([
+            'pharmacy_name' => 'Farmacia Barrio Obrero',
+            'city' => 'San Cristóbal',
+            'latitude' => 7.7720,
+            'longitude' => -72.2190,
+            'status' => SaasLeadStatusEnum::SIN_CONTACTAR->value,
+        ]);
+
+        // Outlier en México
+        $outlier = SaasLead::query()->create([
+            'pharmacy_name' => 'Farmacia Rafael Arcangel',
+            'city' => 'San Cristóbal',
+            'address' => 'Buenavista, Méx., México',
+            'latitude' => 19.4465,
+            'longitude' => -99.1528,
+            'status' => SaasLeadStatusEnum::SIN_CONTACTAR->value,
+        ]);
+
+        // Lead sin coordenadas
+        $missing = SaasLead::query()->create([
+            'pharmacy_name' => 'Farmacia Sin Ubicar',
+            'city' => 'San Cristóbal',
+            'status' => SaasLeadStatusEnum::SIN_CONTACTAR->value,
+        ]);
+
+        $response = $this->getJson('/api/central/saas/growth/maps/audit?city=San+Cristóbal&max_distance_km=25');
+        $response->assertOk()
+            ->assertJsonPath('data.counts.out_of_city', 1)
+            ->assertJsonPath('data.counts.duplicate_coords', 2)
+            ->assertJsonPath('data.counts.missing_coords', 1)
+            ->assertJsonPath('data.out_of_city.0.id', $outlier->id)
+            ->assertJsonPath('data.missing_coords.0.id', $missing->id);
+
+        $dupIds = collect($response->json('data.duplicate_coords'))->pluck('id')->all();
+        $this->assertContains($dupA->id, $dupIds);
+        $this->assertContains($dupB->id, $dupIds);
+    }
+
+    public function test_updating_lead_location_from_google_maps_url_syncs_pending_route_stops(): void
+    {
+        $this->actingAsCentralAdmin();
+
+        $lead = SaasLead::query()->create([
+            'pharmacy_name' => 'Farmacia Rafael Arcangel',
+            'city' => 'San Cristóbal',
+            'address' => 'Buenavista, México',
+            'latitude' => 19.4465,
+            'longitude' => -99.1528,
+            'status' => SaasLeadStatusEnum::SIN_CONTACTAR->value,
+        ]);
+
+        $route = SaasVisitRoute::query()->create([
+            'name' => 'Ruta San Cristóbal #1',
+            'planned_date' => '2027-01-02',
+            'city' => 'San Cristóbal',
+            'status' => 'scheduled',
+        ]);
+
+        $stop = $route->stops()->create([
+            'lead_id' => $lead->id,
+            'place_name' => $lead->pharmacy_name,
+            'address' => $lead->address,
+            'latitude' => 19.4465,
+            'longitude' => -99.1528,
+            'stop_order' => 1,
+            'status' => 'pending',
+        ]);
+
+        $response = $this->putJson("/api/central/saas/growth/maps/leads/{$lead->id}/location", [
+            'mode' => 'url',
+            'google_maps_url' => 'https://www.google.com/maps/place/Farmacia/@7.7681234,-72.2215678,17z/data=!3m1!4b1!4m6!3m5!8m2!3d7.7681234!4d-72.2215678',
+            'address' => 'Av. Principal, San Cristóbal',
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('meta.synced_stops_count', 1)
+            ->assertJsonPath('meta.updated_routes_count', 1);
+
+        $freshLead = $lead->fresh();
+        $this->assertEqualsWithDelta(7.7681234, (float) $freshLead->latitude, 0.0001);
+        $this->assertEqualsWithDelta(-72.2215678, (float) $freshLead->longitude, 0.0001);
+
+        $freshStop = $stop->fresh();
+        $this->assertEqualsWithDelta(7.7681234, (float) $freshStop->latitude, 0.0001);
+        $this->assertEqualsWithDelta(-72.2215678, (float) $freshStop->longitude, 0.0001);
+        $this->assertSame('Av. Principal, San Cristóbal', $freshStop->address);
+    }
 }

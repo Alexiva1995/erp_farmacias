@@ -10,10 +10,12 @@ use App\Http\Requests\Central\ImportGoogleMapsPlaceLeadRequest;
 use App\Http\Requests\Central\OptimizeSaasVisitRouteRequest;
 use App\Http\Requests\Central\SearchGoogleMapsPlacesRequest;
 use App\Http\Requests\Central\StoreSaasVisitRouteRequest;
+use App\Http\Requests\Central\UpdateLeadLocationRequest;
 use App\Http\Requests\Central\UpdateSaasVisitRouteRequest;
 use App\Http\Resources\Central\SaasLeadPinResource;
 use App\Http\Resources\Central\SaasVisitRouteResource;
 use App\Models\SaasLead;
+use App\Services\Growth\GoogleMapsLocationAuditService;
 use App\Services\Growth\GoogleMapsPlacesService;
 use App\Services\Growth\SaasVisitRouteService;
 use Illuminate\Http\JsonResponse;
@@ -25,6 +27,7 @@ class SaasVisitRouteController extends Controller
     public function __construct(
         protected GoogleMapsPlacesService $placesService,
         protected SaasVisitRouteService $routeService,
+        protected GoogleMapsLocationAuditService $auditService,
     ) {}
 
     /**
@@ -150,6 +153,47 @@ class SaasVisitRouteController extends Controller
         } catch (RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
+    }
+
+    /**
+     * Corrige manualmente la ubicación de un lead (URL, dirección o coordenadas)
+     * y sincroniza sus paradas pendientes en rutas guardadas.
+     */
+    public function updateLeadLocation(UpdateLeadLocationRequest $request, int $id): JsonResponse
+    {
+        $lead = SaasLead::query()->findOrFail($id);
+
+        try {
+            $result = $this->auditService->updateLeadLocation($lead, $request->validated());
+
+            return response()->json([
+                'message' => $result['synced_stops_count'] > 0
+                    ? "Ubicación actualizada y sincronizada en {$result['synced_stops_count']} parada(s)."
+                    : 'Ubicación del lead actualizada correctamente.',
+                'data' => new SaasLeadPinResource($result['lead']),
+                'meta' => [
+                    'synced_stops_count' => $result['synced_stops_count'],
+                    'updated_routes_count' => $result['updated_routes_count'],
+                ],
+            ]);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    /**
+     * Audita leads fuera de ciudad, con coordenadas duplicadas o sin ubicar.
+     */
+    public function auditLocations(Request $request): JsonResponse
+    {
+        $city = trim((string) $request->query('city', ''));
+        $maxDistanceKm = (float) $request->query('max_distance_km', 25.0);
+
+        $audit = $this->auditService->auditLeads($city !== '' ? $city : null, $maxDistanceKm);
+
+        return response()->json([
+            'data' => $audit,
+        ]);
     }
 
     /**
