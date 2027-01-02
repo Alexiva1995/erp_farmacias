@@ -121,6 +121,7 @@ const savedRoutes = ref([])
 const isLoadingRoutes = ref(false)
 const isSavingRoute = ref(false)
 const isOptimizingRoute = ref(false)
+const isAutoGeneratingRoutes = ref(false)
 const selectedRouteId = ref(null)
 
 const activeRoute = reactive({
@@ -969,14 +970,197 @@ const optimizeRoute = async () => {
   }
 }
 
-const openInGoogleMaps = () => {
-  if (!activeRoute.google_maps_share_url) {
+const openInGoogleMaps = url => {
+  const targetUrl = typeof url === 'string' && url ? url : activeRoute.google_maps_share_url
+  if (!targetUrl) {
     toast.warning('Guarda u optimiza la ruta para generar el enlace de Google Maps.')
 
     return
   }
 
-  window.open(activeRoute.google_maps_share_url, '_blank', 'noopener,noreferrer')
+  window.open(targetUrl, '_blank', 'noopener,noreferrer')
+}
+
+const copyToClipboard = async (text, successMessage = 'Enlace copiado al portapapeles.') => {
+  if (!text) {
+    toast.warning('No hay enlace disponible para copiar.')
+
+    return
+  }
+
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success(successMessage)
+  } catch {
+    toast.error('No se pudo copiar al portapapeles.')
+  }
+}
+
+const copyAllRoutesLinks = async () => {
+  const withUrl = savedRoutes.value.filter(r => r.google_maps_share_url)
+  if (!withUrl.length) {
+    toast.warning('No hay rutas guardadas con enlace de Google Maps.')
+
+    return
+  }
+
+  const lines = withUrl.map(r => `• ${r.name} (${r.stops_count || 0} paradas)\n${r.google_maps_share_url}`)
+
+  await copyToClipboard(lines.join('\n\n'), `${withUrl.length} enlaces copiados para compartir.`)
+}
+
+// Distancia aproximada Haversine en kilómetros entre dos coordenadas
+const haversineKm = (a, b) => {
+  const toRad = deg => (deg * Math.PI) / 180
+  const R = 6371
+  const dLat = toRad(b.latitude - a.latitude)
+  const dLng = toRad(b.longitude - a.longitude)
+  const lat1 = toRad(a.latitude)
+  const lat2 = toRad(b.latitude)
+  const sinDLat = Math.sin(dLat / 2)
+  const sinDLng = Math.sin(dLng / 2)
+  const h = sinDLat * sinDLat + Math.cos(lat1) * Math.cos(lat2) * sinDLng * sinDLng
+
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)))
+}
+
+// Ordena un bloque de paradas por vecino más cercano (optimización geográfica local)
+const sortStopsNearestNeighbor = stops => {
+  if (stops.length <= 2)
+    return stops
+
+  const remaining = [...stops]
+  const ordered = [remaining.shift()]
+
+  while (remaining.length > 0) {
+    const current = ordered[ordered.length - 1]
+    let bestIdx = 0
+    let bestDist = Infinity
+
+    for (let i = 0; i < remaining.length; i++) {
+      const dist = haversineKm(current, remaining[i])
+      if (dist < bestDist) {
+        bestDist = dist
+        bestIdx = i
+      }
+    }
+
+    ordered.push(remaining.splice(bestIdx, 1)[0])
+  }
+
+  return ordered
+}
+
+// Auto-genera y guarda rutas optimizadas de 10 en 10 para la ciudad seleccionada
+const autoGenerateRoutesByTen = async () => {
+  const rawCity = (activeRoute.city || leadFilters.city || searchForm.city || '').trim()
+  const cityToken = (rawCity.split(',')[0] || '').trim().toLowerCase()
+
+  const seenPlaceIds = new Set()
+  const seenLeadIds = new Set()
+  const pool = []
+
+  // 1. Priorizar leads geolocalizados que coincidan con la ciudad elegida
+  leadsPins.value.forEach(lead => {
+    if (lead.latitude == null || lead.longitude == null)
+      return
+
+    if (cityToken && !(lead.city || '').toLowerCase().includes(cityToken))
+      return
+
+    seenLeadIds.add(lead.id)
+    if (lead.google_place_id)
+      seenPlaceIds.add(lead.google_place_id)
+
+    pool.push({
+      lead_id: lead.id,
+      google_place_id: lead.google_place_id || null,
+      place_name: lead.pharmacy_name,
+      address: lead.address || null,
+      phone: lead.phone || null,
+      latitude: Number(lead.latitude),
+      longitude: Number(lead.longitude),
+      status: 'pending',
+    })
+  })
+
+  // 2. Sumar resultados visibles de Buscar en Maps sin duplicar
+  placesResults.value.forEach(place => {
+    if (place.latitude == null || place.longitude == null)
+      return
+    if (place.google_place_id && seenPlaceIds.has(place.google_place_id))
+      return
+    if (place.lead_id && seenLeadIds.has(place.lead_id))
+      return
+
+    if (place.google_place_id)
+      seenPlaceIds.add(place.google_place_id)
+    if (place.lead_id)
+      seenLeadIds.add(place.lead_id)
+
+    pool.push({
+      lead_id: place.lead_id || null,
+      google_place_id: place.google_place_id || null,
+      place_name: place.name,
+      address: place.address || null,
+      phone: place.phone || null,
+      latitude: Number(place.latitude),
+      longitude: Number(place.longitude),
+      status: 'pending',
+    })
+  })
+
+  if (!pool.length) {
+    toast.warning('No hay farmacias geolocalizadas en esta ciudad. Usa "Ubicar todas" en Leads en mapa o busca en Google Maps.')
+
+    return
+  }
+
+  // Ordenar globalmente por cercanía antes de partir en bloques de 10 para evitar cruces entre rutas
+  const globallyOrdered = sortStopsNearestNeighbor(pool)
+  const chunkSize = 10
+  const chunks = []
+  for (let i = 0; i < globallyOrdered.length; i += chunkSize) {
+    chunks.push(globallyOrdered.slice(i, i + chunkSize))
+  }
+
+  const cityLabel = (rawCity.split(',')[0] || 'Comercial').trim()
+  const plannedDate = activeRoute.planned_date || new Date().toISOString().slice(0, 10)
+
+  isAutoGeneratingRoutes.value = true
+  const createdIds = []
+  try {
+    for (let idx = 0; idx < chunks.length; idx++) {
+      const stops = chunks[idx].map((stop, stopIdx) => ({
+        ...stop,
+        stop_order: stopIdx + 1,
+      }))
+
+      const { data } = await axios.post('/central/saas/growth/maps/routes', {
+        name: `Ruta ${cityLabel} #${idx + 1} - ${plannedDate}`,
+        planned_date: plannedDate,
+        seller_id: activeRoute.seller_id || null,
+        city: cityLabel,
+        status: 'scheduled',
+        stops,
+      })
+
+      if (data?.data?.id)
+        createdIds.push(data.data.id)
+    }
+
+    await fetchSavedRoutes()
+    if (createdIds.length > 0) {
+      selectedRouteId.value = createdIds[0]
+      await loadRouteById(createdIds[0])
+    }
+
+    toast.success(`${createdIds.length} ${createdIds.length === 1 ? 'ruta generada y guardada' : 'rutas generadas y guardadas'} (${pool.length} farmacias).`)
+  } catch (error) {
+    toast.error(error?.response?.data?.message || 'Error al auto-generar rutas.')
+  } finally {
+    isAutoGeneratingRoutes.value = false
+  }
 }
 
 const openCheckInDialog = stop => {
@@ -1114,7 +1298,7 @@ onUnmounted(() => {
             color="primary"
             density="compact"
             grow
-            class="border-b flex-shrink-0"
+            class="border-b tabs-header"
           >
             <VTab value="search">
               Buscar en Maps
@@ -1631,6 +1815,16 @@ onUnmounted(() => {
               <!-- Acciones de ruta -->
               <div class="d-flex flex-wrap gap-2 pt-1">
                 <VBtn
+                  variant="tonal"
+                  color="primary"
+                  size="small"
+                  prepend-icon="tabler-sparkles"
+                  :loading="isAutoGeneratingRoutes"
+                  @click="autoGenerateRoutesByTen"
+                >
+                  Auto-generar (10 en 10)
+                </VBtn>
+                <VBtn
                   variant="outlined"
                   size="small"
                   prepend-icon="tabler-route"
@@ -1654,10 +1848,76 @@ onUnmounted(() => {
                   size="small"
                   prepend-icon="tabler-external-link"
                   :disabled="!activeRoute.google_maps_share_url"
-                  @click="openInGoogleMaps"
+                  @click="openInGoogleMaps()"
                 >
-                  Abrir en Google Maps
+                  Abrir en Maps
                 </VBtn>
+                <VBtn
+                  variant="outlined"
+                  size="small"
+                  prepend-icon="tabler-copy"
+                  :disabled="!activeRoute.google_maps_share_url"
+                  @click="copyToClipboard(activeRoute.google_maps_share_url)"
+                >
+                  Copiar link
+                </VBtn>
+              </div>
+
+              <!-- Lista rápida de rutas guardadas y exportación de enlaces -->
+              <div
+                v-if="savedRoutes.length"
+                class="pt-2 border-t d-flex flex-column gap-2"
+              >
+                <div class="d-flex align-center justify-space-between">
+                  <span class="text-caption font-weight-semibold text-medium-emphasis">
+                    Rutas guardadas ({{ savedRoutes.length }})
+                  </span>
+                  <VBtn
+                    variant="text"
+                    size="x-small"
+                    prepend-icon="tabler-copy"
+                    @click="copyAllRoutesLinks"
+                  >
+                    Copiar todos los links
+                  </VBtn>
+                </div>
+
+                <div
+                  v-for="route in savedRoutes"
+                  :key="route.id"
+                  class="pa-2 rounded-lg border d-flex align-center justify-space-between gap-2"
+                >
+                  <button
+                    type="button"
+                    class="text-start min-w-0 flex-grow-1"
+                    @click="selectedRouteId = route.id"
+                  >
+                    <div class="text-body-2 font-weight-semibold text-truncate text-high-emphasis">
+                      {{ route.name }}
+                    </div>
+                    <div class="text-caption text-medium-emphasis tabular-nums">
+                      {{ route.planned_date }} · {{ route.stops_count || 0 }} paradas
+                    </div>
+                  </button>
+                  <div class="d-flex align-center flex-shrink-0">
+                    <VBtn
+                      icon="tabler-copy"
+                      variant="text"
+                      size="x-small"
+                      title="Copiar link de Google Maps"
+                      :disabled="!route.google_maps_share_url"
+                      @click="copyToClipboard(route.google_maps_share_url)"
+                    />
+                    <VBtn
+                      icon="tabler-external-link"
+                      variant="text"
+                      size="x-small"
+                      title="Abrir en Google Maps"
+                      :disabled="!route.google_maps_share_url"
+                      @click="openInGoogleMaps(route.google_maps_share_url)"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1883,6 +2143,13 @@ onUnmounted(() => {
 
 .panel-scroll-body {
   min-height: 0;
+  flex: 1 1 auto;
+}
+
+.tabs-header {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: 40px;
 }
 
 .rubro-input {

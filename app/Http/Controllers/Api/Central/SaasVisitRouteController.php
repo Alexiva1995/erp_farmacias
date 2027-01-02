@@ -101,7 +101,9 @@ class SaasVisitRouteController extends Controller
                 $q->whereNotNull('latitude')->whereNotNull('longitude');
             })
             ->when($city !== '', static function ($q) use ($city): void {
-                $q->where('city', 'like', "%{$city}%");
+                // Tomar el nombre principal de la ciudad antes de la coma (ej. "San Cristóbal, Táchira, Venezuela" → "San Cristóbal")
+                $cityToken = trim(explode(',', $city)[0] ?? $city);
+                $q->where('city', 'like', "%{$cityToken}%");
             })
             ->when($status !== '' && $status !== 'all', static function ($q) use ($status): void {
                 $q->where('status', $status);
