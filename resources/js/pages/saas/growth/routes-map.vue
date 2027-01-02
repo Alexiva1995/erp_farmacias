@@ -34,6 +34,9 @@ let mapInstance = null
 let markersList = []
 let polylineInstance = null
 let googleMapsPromise = null
+let autocompleteService = null
+let geocoderService = null
+let cityDebounceTimer = null
 const selectedPin = ref(null)
 
 // Pestaña 1: Buscar en Google Maps
@@ -41,6 +44,8 @@ const searchForm = reactive({
   city: 'San Cristóbal, Táchira',
   query: 'Farmacia',
 })
+const citySuggestions = ref([])
+const isLoadingCitySuggestions = ref(false)
 const isSearchingPlaces = ref(false)
 const placesResults = ref([])
 const nextPageToken = ref(null)
@@ -192,7 +197,7 @@ const loadGoogleMapsScript = apiKey => {
   googleMapsPromise = new Promise((resolve, reject) => {
     const script = document.createElement('script')
 
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=geometry`
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=geometry,places`
     script.async = true
     script.defer = true
     script.onload = () => resolve(window.google.maps)
@@ -223,7 +228,11 @@ const initMap = async () => {
       colorScheme: isDarkTheme.value ? 'DARK' : 'LIGHT',
     })
     isMapReady.value = true
-    renderMarkersAndPolyline()
+    if (maps.places?.AutocompleteService)
+      autocompleteService = new maps.places.AutocompleteService()
+    if (maps.Geocoder)
+      geocoderService = new maps.Geocoder()
+    renderMarkersAndPolyline(false)
   } catch (error) {
     isMapReady.value = false
     mapLoadError.value = error?.message || 'Error al inicializar el mapa.'
@@ -239,7 +248,69 @@ const clearOverlays = () => {
   }
 }
 
-const renderMarkersAndPolyline = () => {
+const centerMapOnCity = cityName => {
+  if (!geocoderService || !mapInstance || !cityName || !cityName.trim())
+    return Promise.resolve(false)
+
+  return new Promise(resolve => {
+    const request = { address: cityName.trim() }
+    if (mapConfig.default_country)
+      request.componentRestrictions = { country: mapConfig.default_country.toUpperCase() }
+
+    geocoderService.geocode(request, (results, status) => {
+      if (status === 'OK' && results?.[0]?.geometry?.location) {
+        const loc = results[0].geometry.location
+        if (results[0].geometry.viewport)
+          mapInstance.fitBounds(results[0].geometry.viewport)
+        else {
+          mapInstance.setCenter(loc)
+          mapInstance.setZoom(13)
+        }
+        resolve(true)
+      } else {
+        resolve(false)
+      }
+    })
+  })
+}
+
+const fetchCitySuggestions = input => {
+  if (cityDebounceTimer)
+    clearTimeout(cityDebounceTimer)
+
+  const trimmed = (input || '').trim()
+  if (!autocompleteService || trimmed.length < 2) {
+    citySuggestions.value = []
+    return
+  }
+
+  cityDebounceTimer = setTimeout(() => {
+    isLoadingCitySuggestions.value = true
+    const req = {
+      input: trimmed,
+      types: ['(cities)'],
+    }
+    if (mapConfig.default_country)
+      req.componentRestrictions = { country: mapConfig.default_country.toLowerCase() }
+
+    autocompleteService.getPlacePredictions(req, (predictions, status) => {
+      isLoadingCitySuggestions.value = false
+      if (status === 'OK' && Array.isArray(predictions)) {
+        citySuggestions.value = predictions.map(p => p.description)
+      } else {
+        citySuggestions.value = []
+      }
+    })
+  }, 250)
+}
+
+const onCitySelected = async value => {
+  if (typeof value === 'string' && value.trim()) {
+    await centerMapOnCity(value)
+  }
+}
+
+const renderMarkersAndPolyline = (fitToBounds = false) => {
   if (!mapInstance || !window.google?.maps)
     return
 
@@ -391,7 +462,7 @@ const renderMarkersAndPolyline = () => {
     }
   }
 
-  if (hasAnyPoint)
+  if (fitToBounds && hasAnyPoint)
     mapInstance.fitBounds(bounds, 48)
 }
 
@@ -486,7 +557,9 @@ const searchPlaces = async (append = false) => {
     placesResults.value = append ? [...placesResults.value, ...items] : items
     nextPageToken.value = result.next_page_token || null
     resultsFromCache.value = Boolean(result.cached)
-    renderMarkersAndPolyline()
+    renderMarkersAndPolyline(false)
+    if (!append)
+      await centerMapOnCity(searchForm.city.trim())
   } catch (error) {
     toast.error(error?.response?.data?.message || 'No se pudo consultar Google Places API.')
   } finally {
@@ -596,7 +669,7 @@ const loadRouteById = async routeId => {
       notes: route.notes || '',
       stops: (route.stops || []).map(stop => ({ ...stop })),
     })
-    renderMarkersAndPolyline()
+    renderMarkersAndPolyline(true)
   } catch (error) {
     toast.error(error?.response?.data?.message || 'Error al cargar la ruta seleccionada.')
   }
@@ -777,7 +850,7 @@ const optimizeRoute = async () => {
         stops: (optimized.stops || []).map(s => ({ ...s })),
       })
       toast.success('Ruta optimizada y enlace de Google Maps actualizado.')
-      renderMarkersAndPolyline()
+      renderMarkersAndPolyline(true)
     }
   } catch (error) {
     toast.error(error?.response?.data?.message || 'No se pudo optimizar la ruta.')
@@ -871,6 +944,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (cityDebounceTimer)
+    clearTimeout(cityDebounceTimer)
   clearOverlays()
   mapInstance = null
 })
@@ -913,7 +988,7 @@ onUnmounted(() => {
     </VCard>
 
     <!-- Layout split-view -->
-    <VRow class="match-height">
+    <VRow>
       <!-- Panel izquierdo scrollable -->
       <VCol
         cols="12"
@@ -951,7 +1026,7 @@ onUnmounted(() => {
             </VTab>
           </VTabs>
 
-          <div class="flex-grow-1 overflow-y-auto pa-4">
+          <div class="flex-grow-1 overflow-y-auto pa-4 panel-scroll-body">
             <!-- Pestaña 1: Buscar en Google Maps -->
             <div
               v-if="activeTab === 'search'"
@@ -959,13 +1034,19 @@ onUnmounted(() => {
             >
               <VRow dense>
                 <VCol cols="12" sm="7">
-                  <VTextField
+                  <VCombobox
                     v-model="searchForm.city"
+                    :items="citySuggestions"
+                    :loading="isLoadingCitySuggestions"
                     label="Ciudad"
                     placeholder="Ej. San Cristóbal, Táchira"
                     density="compact"
                     variant="outlined"
                     hide-details
+                    no-filter
+                    clearable
+                    @update:search="fetchCitySuggestions"
+                    @update:model-value="onCitySelected"
                     @keyup.enter="searchPlaces(false)"
                   />
                 </VCol>
@@ -1596,8 +1677,14 @@ onUnmounted(() => {
 
 <style scoped>
 .panel-card {
-  height: calc(100vh - 210px);
-  min-height: 540px;
+  height: calc(100vh - 200px);
+  max-height: calc(100vh - 200px);
+  min-height: 520px;
+  overflow: hidden;
+}
+
+.panel-scroll-body {
+  min-height: 0;
 }
 
 .map-placeholder {
