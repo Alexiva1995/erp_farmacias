@@ -21,7 +21,7 @@ class SearchGoogleMapsPlacesRequest extends FormRequest
         return [
             'city' => ['required', 'string', 'max:160'],
             'query' => ['nullable', 'string', 'max:160'],
-            'page_token' => ['nullable', 'string', 'max:512'],
+            'page_token' => ['nullable', 'string', 'max:4096'],
         ];
     }
 
