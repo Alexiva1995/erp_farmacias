@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Central;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class ImportGoogleMapsPlaceLeadRequest extends FormRequest
 {
@@ -18,6 +19,8 @@ class ImportGoogleMapsPlaceLeadRequest extends FormRequest
      */
     public function rules(): array
     {
+        $centralConn = config('tenancy.database.central_connection', 'mysql');
+
         return [
             'google_place_id' => ['required', 'string', 'max:191'],
             'name' => ['required', 'string', 'max:200'],
@@ -28,7 +31,7 @@ class ImportGoogleMapsPlaceLeadRequest extends FormRequest
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'google_maps_url' => ['nullable', 'url', 'max:1000'],
             'vertical' => ['nullable', 'string', 'max:40'],
-            'seller_id' => ['nullable', 'integer', 'exists:saas_sellers,id'],
+            'seller_id' => ['nullable', 'integer', Rule::exists("{$centralConn}.saas_sellers", 'id')->whereNull('deleted_at')],
             'notes' => ['nullable', 'string', 'max:2000'],
         ];
     }

@@ -20,6 +20,8 @@ class StoreGrowthProspectRequest extends FormRequest
      */
     public function rules(): array
     {
+        $centralConn = config('tenancy.database.central_connection', 'mysql');
+
         return [
             'pharmacy_name' => ['required', 'string', 'max:200'],
             'vertical' => ['nullable', 'string', 'max:40'],
@@ -30,7 +32,7 @@ class StoreGrowthProspectRequest extends FormRequest
             'owner_name' => ['nullable', 'string', 'max:150'],
             'whatsapp' => ['nullable', 'string', 'max:60'],
             'source' => ['nullable', Rule::in(['meta_ads', 'field_rep', 'organic', 'referral'])],
-            'seller_id' => ['nullable', 'integer', 'exists:saas_sellers,id'],
+            'seller_id' => ['nullable', 'integer', Rule::exists("{$centralConn}.saas_sellers", 'id')->whereNull('deleted_at')],
             'status' => ['nullable', Rule::in(SaasLeadStatusEnum::values())],
             'demo_scheduled_at' => ['nullable', 'date'],
             'demo_done_at' => ['nullable', 'date'],
