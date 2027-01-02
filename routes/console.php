@@ -84,6 +84,15 @@ Schedule::command('products:standardize-master-names --batch=20 --limit=60')
     });
 Schedule::command('saas:send-overdue-billing-emails')->dailyAt('09:00')->withoutOverlapping();
 
+// Sincronización diaria de métricas Meta Ads (solo lectura) para Growth & Control Comercial
+Schedule::command('growth:sync-meta-ads --days=7')
+    ->dailyAt('06:30')
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->onFailure(function () {
+        \Log::error('[MetaAdsSync] Falló la sincronización diaria automática de Meta Ads.');
+    });
+
 // Tareas operativas exclusivas de BD tenant/standalone (no se ejecutan contra tovaerp_master)
 if (!$isMasterOnlyDb) {
     Schedule::command('app:clear-expired-reservations')->everyMinute();

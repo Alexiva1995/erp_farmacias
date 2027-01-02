@@ -191,6 +191,26 @@ class AppServiceProvider extends ServiceProvider
             \App\Contracts\Tenancy\SaasRoadmapServiceInterface::class,
             \App\Services\Tenancy\SaasRoadmapService::class
         );
+        $this->app->bind(
+            \App\Contracts\Repositories\SaasGrowthRepositoryInterface::class,
+            \App\Repositories\Eloquent\SaasGrowthRepository::class
+        );
+        $this->app->bind(
+            \App\Contracts\Repositories\SaasMetaAdMetricRepositoryInterface::class,
+            \App\Repositories\Eloquent\SaasMetaAdMetricRepository::class
+        );
+        $this->app->bind(
+            \App\Contracts\Repositories\SaasMetaIntegrationRepositoryInterface::class,
+            \App\Repositories\Eloquent\SaasMetaIntegrationRepository::class
+        );
+        $this->app->bind(
+            \App\Contracts\Repositories\SaasGoogleMapsIntegrationRepositoryInterface::class,
+            \App\Repositories\Eloquent\SaasGoogleMapsIntegrationRepository::class
+        );
+        $this->app->bind(
+            \App\Contracts\Repositories\SaasVisitRouteRepositoryInterface::class,
+            \App\Repositories\Eloquent\SaasVisitRouteRepository::class
+        );
         $this->app->bind(PurchaseOrder::class, PurchaseOrderServices::class);
         $this->app->bind(
             \App\Contracts\Suppliers\PurchaseOrderByLaboratoryServiceInterface::class,
@@ -582,6 +602,13 @@ class AppServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasLead::class, \App\Policies\SaasLeadPolicy::class);
         \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasRoadmap::class, \App\Policies\SaasRoadmapPolicy::class);
         \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasSalesScript::class, \App\Policies\SaasSalesScriptPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasRock::class, \App\Policies\SaasGrowthPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasMonthlySnapshot::class, \App\Policies\SaasGrowthPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasScorecardTarget::class, \App\Policies\SaasGrowthPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasMetaAdMetric::class, \App\Policies\SaasMetaAdMetricPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasMetaIntegration::class, \App\Policies\SaasMetaIntegrationPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasGoogleMapsIntegration::class, \App\Policies\SaasGoogleMapsIntegrationPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\SaasVisitRoute::class, \App\Policies\SaasVisitRoutePolicy::class);
 
         // Forzar HTTPS en todas las URLs generadas por Laravel
         if ($this->app->environment('production') || str_starts_with(config('app.url'), 'https')) {

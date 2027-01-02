@@ -1645,6 +1645,16 @@ Route::prefix('central/saas')->middleware(['auth:sanctum', 'master_context', 'th
         ->whereNumber('id');
     Route::post('/process-expirations', [\App\Http\Controllers\Api\Central\SaasSubscriptionController::class, 'processExpirations'])
         ->middleware('can:processExpirations,App\Models\SaasSubscription');
+
+    // Rutas de Growth & Meta Ads (solo lectura sobre Graph API / MCP)
+    Route::prefix('growth')->group(function () {
+        Route::get('/metrics', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'metrics'])
+            ->middleware('can:viewAny,App\Models\SaasMetaAdMetric');
+        Route::post('/sync-meta-ads', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'syncMetaAds'])
+            ->middleware('can:sync,App\Models\SaasMetaAdMetric');
+        Route::get('/mcp/snapshot', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'mcpSnapshot'])
+            ->middleware('can:viewAny,App\Models\SaasMetaAdMetric');
+    });
 });
 
 // Rutas de Vendedores y Asignación de Cartera SaaS (protegidas con Sanctum + contexto Maestro + SaasSellerPolicy)
@@ -1857,6 +1867,96 @@ Route::prefix('central/saas/invoices')->middleware(['auth:sanctum', 'master_cont
     Route::post('/{id}/payments', [\App\Http\Controllers\Api\Central\SaasInvoiceController::class, 'storePayment'])
         ->whereNumber('id')
         ->middleware('can:registerPayment,App\Models\SaasInvoice');
+});
+
+// Rutas de Growth & Control Comercial SaaS (exclusivo de saas_admin en contexto maestro)
+Route::prefix('central/saas/growth')->middleware(['auth:sanctum', 'master_context', 'throttle:api'])->group(function () {
+    Route::get('/prospects', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'prospects'])
+        ->middleware('can:view,App\Models\SaasRock');
+    Route::post('/prospects/check-protection', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'checkProspectProtection'])
+        ->middleware('can:view,App\Models\SaasRock');
+    Route::post('/prospects', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'storeProspect'])
+        ->middleware('can:manage,App\Models\SaasRock');
+    Route::put('/prospects/{id}', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'updateProspect'])
+        ->whereNumber('id')
+        ->middleware('can:manage,App\Models\SaasRock');
+
+    Route::get('/settlements', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'settlement'])
+        ->middleware('can:view,App\Models\SaasRock');
+
+    Route::get('/scorecard', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'scorecard'])
+        ->middleware('can:view,App\Models\SaasScorecardTarget');
+    Route::put('/scorecard/targets/{metricKey}', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'updateScorecardTarget'])
+        ->middleware('can:manage,App\Models\SaasScorecardTarget');
+
+    Route::get('/rocks', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'rocks'])
+        ->middleware('can:view,App\Models\SaasRock');
+    Route::post('/rocks', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'storeRock'])
+        ->middleware('can:manage,App\Models\SaasRock');
+    Route::put('/rocks/{id}', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'updateRock'])
+        ->whereNumber('id')
+        ->middleware('can:manage,App\Models\SaasRock');
+    Route::delete('/rocks/{id}', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'destroyRock'])
+        ->whereNumber('id')
+        ->middleware('can:manage,App\Models\SaasRock');
+
+    Route::get('/forecast', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'forecast'])
+        ->middleware('can:view,App\Models\SaasMonthlySnapshot');
+    Route::post('/forecast/close-snapshot', [\App\Http\Controllers\Api\Central\SaasGrowthController::class, 'closeSnapshot'])
+        ->middleware('can:manage,App\Models\SaasMonthlySnapshot');
+
+    // Configuración encriptada de credenciales Meta Ads & Meta MCP (solo saas_admin)
+    Route::get('/meta-integration', [\App\Http\Controllers\Api\Central\SaasMetaIntegrationController::class, 'show'])
+        ->middleware('can:view,App\Models\SaasMetaIntegration');
+    Route::put('/meta-integration', [\App\Http\Controllers\Api\Central\SaasMetaIntegrationController::class, 'update'])
+        ->middleware('can:update,App\Models\SaasMetaIntegration');
+    Route::post('/meta-integration/test', [\App\Http\Controllers\Api\Central\SaasMetaIntegrationController::class, 'test'])
+        ->middleware('can:test,App\Models\SaasMetaIntegration');
+
+    // Configuración encriptada de Google Maps Platform (solo saas_admin)
+    Route::get('/google-maps-integration', [\App\Http\Controllers\Api\Central\SaasGoogleMapsIntegrationController::class, 'show'])
+        ->middleware('can:view,App\Models\SaasGoogleMapsIntegration');
+    Route::put('/google-maps-integration', [\App\Http\Controllers\Api\Central\SaasGoogleMapsIntegrationController::class, 'update'])
+        ->middleware('can:update,App\Models\SaasGoogleMapsIntegration');
+    Route::post('/google-maps-integration/test', [\App\Http\Controllers\Api\Central\SaasGoogleMapsIntegrationController::class, 'test'])
+        ->middleware('can:test,App\Models\SaasGoogleMapsIntegration');
+
+    // Prospección por ciudad, pines de leads y planificador de rutas Google Maps (solo saas_admin)
+    Route::prefix('maps')->group(function () {
+        Route::get('/config', [\App\Http\Controllers\Api\Central\SaasGoogleMapsIntegrationController::class, 'mapConfig'])
+            ->middleware('can:view,App\Models\SaasGoogleMapsIntegration');
+        Route::get('/places/search', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'searchPlaces'])
+            ->middleware('can:viewAny,App\Models\SaasVisitRoute');
+        Route::post('/places/import-lead', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'importPlaceAsLead'])
+            ->middleware('can:manage,App\Models\SaasVisitRoute');
+
+        Route::get('/leads-pins', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'leadsPins'])
+            ->middleware('can:viewAny,App\Models\SaasVisitRoute');
+        Route::post('/leads/{id}/geocode', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'geocodeLead'])
+            ->whereNumber('id')
+            ->middleware('can:manage,App\Models\SaasVisitRoute');
+
+        Route::get('/routes', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'index'])
+            ->middleware('can:viewAny,App\Models\SaasVisitRoute');
+        Route::post('/routes', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'store'])
+            ->middleware('can:manage,App\Models\SaasVisitRoute');
+        Route::get('/routes/{id}', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'show'])
+            ->whereNumber('id')
+            ->middleware('can:view,App\Models\SaasVisitRoute');
+        Route::put('/routes/{id}', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'update'])
+            ->whereNumber('id')
+            ->middleware('can:manage,App\Models\SaasVisitRoute');
+        Route::delete('/routes/{id}', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'destroy'])
+            ->whereNumber('id')
+            ->middleware('can:manage,App\Models\SaasVisitRoute');
+        Route::post('/routes/{id}/optimize', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'optimize'])
+            ->whereNumber('id')
+            ->middleware('can:manage,App\Models\SaasVisitRoute');
+        Route::post('/routes/{id}/stops/{stopId}/check-in', [\App\Http\Controllers\Api\Central\SaasVisitRouteController::class, 'checkIn'])
+            ->whereNumber('id')
+            ->whereNumber('stopId')
+            ->middleware('can:manage,App\Models\SaasVisitRoute');
+    });
 });
 
 // Portal de Suscripción del Cliente (Tenant)

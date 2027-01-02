@@ -33,6 +33,26 @@ export default [
         title: 'Planes y Configuración',
         to: 'saas-settings',
       },
+      {
+        title: 'Growth y Scorecard EOS',
+        to: 'saas-growth',
+      },
+      {
+        title: 'Pipeline y Protección',
+        to: 'saas-growth-pipeline',
+      },
+      {
+        title: 'Mapa y Rutas',
+        to: 'saas-growth-routes-map',
+      },
+      {
+        title: 'Liquidación Vendedoras',
+        to: 'saas-growth-settlements',
+      },
+      {
+        title: 'Rolling Forecast 90d',
+        to: 'saas-growth-forecast',
+      },
     ],
   },
 ]

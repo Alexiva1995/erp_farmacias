@@ -5,6 +5,7 @@ import axios from '@axios'
 import { toast } from '@/plugins/sweetalert'
 import { useBrandingStore } from '@/stores/useBrandingStore'
 import SaasExecutiveDashboard from '@/components/saas/SaasExecutiveDashboard.vue'
+import SaasGrowthMetaAdsPanel from '@/components/saas/SaasGrowthMetaAdsPanel.vue'
 import {
   formatUsd,
   formatUsdWhole,
@@ -427,5 +428,11 @@ onMounted(() => {
         @navigate-tab="handleNavigateTab"
       />
     </VCard>
+
+    <!-- Panel de Growth & Meta Ads (solo lectura) -->
+    <SaasGrowthMetaAdsPanel
+      :from="executiveFilters.from"
+      :to="executiveFilters.to"
+    />
   </div>
 </template>

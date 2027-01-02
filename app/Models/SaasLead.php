@@ -21,6 +21,7 @@ class SaasLead extends Model
     protected $fillable = [
         'external_id',
         'pharmacy_name',
+        'vertical',
         'owner_name',
         'legal_representative',
         'phone',
@@ -39,6 +40,9 @@ class SaasLead extends Model
         'region',
         'address',
         'google_maps_url',
+        'google_place_id',
+        'latitude',
+        'longitude',
         'channel',
         'status',
         'priority',
@@ -54,6 +58,11 @@ class SaasLead extends Model
         'main_pain_point',
         'main_objection',
         'demo_scheduled_at',
+        'demo_done_at',
+        'trial_started_at',
+        'first_paid_at',
+        'protected_until',
+        'lost_reason',
     ];
 
     protected $casts = [
@@ -64,7 +73,13 @@ class SaasLead extends Model
         'last_contact_at' => 'datetime',
         'manually_edited_at' => 'datetime',
         'demo_scheduled_at' => 'datetime',
+        'demo_done_at' => 'datetime',
+        'trial_started_at' => 'date:Y-m-d',
+        'first_paid_at' => 'date:Y-m-d',
+        'protected_until' => 'date:Y-m-d',
         'seller_id' => 'integer',
+        'latitude' => 'float',
+        'longitude' => 'float',
         'extra' => 'array',
     ];
 
@@ -82,5 +97,15 @@ class SaasLead extends Model
     public function convertedTenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class, 'converted_tenant_id');
+    }
+
+    /**
+     * Indica si el prospecto mantiene protección comercial vigente para su vendedora.
+     */
+    public function isProtected(): bool
+    {
+        return $this->seller_id !== null
+            && $this->protected_until !== null
+            && $this->protected_until->startOfDay()->gte(now()->startOfDay());
     }
 }
