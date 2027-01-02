@@ -57,6 +57,14 @@ const sellers = ref([])
 const leadsPins = ref([])
 const isLoadingLeads = ref(false)
 const geocodingLeadId = ref(null)
+const isGeocodingAll = ref(false)
+const cancelGeocodeAll = ref(false)
+const geocodeProgress = reactive({
+  done: 0,
+  total: 0,
+  located: 0,
+  failed: 0,
+})
 const leadFilters = reactive({
   city: '',
   status: 'all',
@@ -147,6 +155,28 @@ const routeOptions = computed(() => savedRoutes.value.map(route => ({
 })))
 
 const stopWord = computed(() => (stopsCount.value === 1 ? 'parada' : 'paradas'))
+
+const activeRoutePlaceIds = computed(() => new Set(
+  activeRoute.stops.map(s => s.google_place_id).filter(Boolean),
+))
+
+const activeRouteLeadIds = computed(() => new Set(
+  activeRoute.stops.map(s => s.lead_id).filter(Boolean),
+))
+
+const isPlaceInRoute = place => Boolean(
+  (place?.google_place_id && activeRoutePlaceIds.value.has(place.google_place_id))
+  || (place?.lead_id && activeRouteLeadIds.value.has(place.lead_id)),
+)
+
+const isLeadInRoute = lead => Boolean(
+  (lead?.id && activeRouteLeadIds.value.has(lead.id))
+  || (lead?.google_place_id && activeRoutePlaceIds.value.has(lead.google_place_id)),
+)
+
+const pendingGeocodeLeads = computed(() => leadsPins.value.filter(
+  lead => lead.latitude == null || lead.longitude == null,
+))
 
 // Decodificador de polyline de Google Routes API sin dependencias externas
 const decodePolyline = encoded => {
@@ -598,6 +628,49 @@ const importPlaceAsLead = async place => {
   }
 }
 
+const geocodeAllPendingLeads = async () => {
+  const targets = [...pendingGeocodeLeads.value]
+  if (!targets.length)
+    return
+
+  isGeocodingAll.value = true
+  cancelGeocodeAll.value = false
+  geocodeProgress.done = 0
+  geocodeProgress.total = targets.length
+  geocodeProgress.located = 0
+  geocodeProgress.failed = 0
+
+  for (const lead of targets) {
+    if (cancelGeocodeAll.value)
+      break
+
+    geocodingLeadId.value = lead.id
+    try {
+      const { data } = await axios.post(`/central/saas/growth/maps/leads/${lead.id}/geocode`)
+      const updated = data?.data
+
+      if (updated) {
+        Object.assign(lead, updated)
+        geocodeProgress.located += 1
+        renderMarkersAndPolyline(false)
+      }
+    } catch {
+      geocodeProgress.failed += 1
+    } finally {
+      geocodeProgress.done += 1
+    }
+  }
+
+  geocodingLeadId.value = null
+  isGeocodingAll.value = false
+
+  if (cancelGeocodeAll.value) {
+    toast.warning(`Proceso detenido: ${geocodeProgress.located} ubicados, ${geocodeProgress.failed} sin coincidencia.`)
+  } else {
+    toast.success(`Geocodificación finalizada: ${geocodeProgress.located} ubicados, ${geocodeProgress.failed} sin coincidencia.`)
+  }
+}
+
 const geocodeExistingLead = async lead => {
   geocodingLeadId.value = lead.id
   try {
@@ -1032,55 +1105,51 @@ onUnmounted(() => {
               v-if="activeTab === 'search'"
               class="d-flex flex-column gap-3"
             >
-              <VRow dense>
-                <VCol cols="12" sm="7">
-                  <VCombobox
-                    v-model="searchForm.city"
-                    :items="citySuggestions"
-                    :loading="isLoadingCitySuggestions"
-                    label="Ciudad"
-                    placeholder="Ej. San Cristóbal, Táchira"
-                    density="compact"
-                    variant="outlined"
-                    hide-details
-                    no-filter
-                    clearable
-                    @update:search="fetchCitySuggestions"
-                    @update:model-value="onCitySelected"
-                    @keyup.enter="searchPlaces(false)"
-                  />
-                </VCol>
-                <VCol cols="12" sm="5">
-                  <VTextField
-                    v-model="searchForm.query"
-                    label="Rubro"
-                    placeholder="Farmacia"
-                    density="compact"
-                    variant="outlined"
-                    hide-details
-                    @keyup.enter="searchPlaces(false)"
-                  />
-                </VCol>
-                <VCol cols="12" class="d-flex align-center justify-space-between mt-1">
-                  <span
-                    v-if="resultsFromCache"
-                    class="text-caption text-medium-emphasis"
-                  >
-                    Resultados en caché (15 min)
-                  </span>
-                  <span v-else />
-                  <VBtn
-                    color="primary"
-                    size="small"
-                    prepend-icon="tabler-search"
-                    :loading="isSearchingPlaces"
-                    :disabled="!mapConfig.enabled"
-                    @click="searchPlaces(false)"
-                  >
-                    Buscar
-                  </VBtn>
-                </VCol>
-              </VRow>
+              <div class="d-flex align-center gap-2">
+                <VCombobox
+                  v-model="searchForm.city"
+                  :items="citySuggestions"
+                  :loading="isLoadingCitySuggestions"
+                  label="Ciudad"
+                  placeholder="San Cristóbal"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  no-filter
+                  clearable
+                  class="flex-grow-1"
+                  @update:search="fetchCitySuggestions"
+                  @update:model-value="onCitySelected"
+                  @keyup.enter="searchPlaces(false)"
+                />
+                <VTextField
+                  v-model="searchForm.query"
+                  label="Rubro"
+                  placeholder="Farmacia"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  class="rubro-input flex-shrink-0"
+                  @keyup.enter="searchPlaces(false)"
+                />
+                <VBtn
+                  color="primary"
+                  icon="tabler-search"
+                  rounded="lg"
+                  size="40"
+                  title="Buscar en Google Maps"
+                  class="flex-shrink-0"
+                  :loading="isSearchingPlaces"
+                  :disabled="!mapConfig.enabled"
+                  @click="searchPlaces(false)"
+                />
+              </div>
+              <div
+                v-if="resultsFromCache"
+                class="text-caption text-medium-emphasis"
+              >
+                Resultados en caché (15 min)
+              </div>
 
               <VAlert
                 v-if="!mapConfig.enabled"
@@ -1157,7 +1226,17 @@ onUnmounted(() => {
                       >
                         + Lead
                       </VBtn>
+                      <VChip
+                        v-if="isPlaceInRoute(place)"
+                        size="small"
+                        color="success"
+                        variant="tonal"
+                        prepend-icon="tabler-check"
+                      >
+                        En ruta
+                      </VChip>
                       <VBtn
+                        v-else
                         size="x-small"
                         variant="tonal"
                         color="primary"
@@ -1243,6 +1322,40 @@ onUnmounted(() => {
                 </VCol>
               </VRow>
 
+              <div
+                v-if="pendingGeocodeLeads.length > 0"
+                class="d-flex align-center justify-space-between gap-2 pa-2 rounded-lg border"
+              >
+                <span class="text-caption text-medium-emphasis tabular-nums">
+                  <template v-if="isGeocodingAll">
+                    Ubicando {{ geocodeProgress.done }} / {{ geocodeProgress.total }} ({{ geocodeProgress.located }} ok)
+                  </template>
+                  <template v-else>
+                    {{ pendingGeocodeLeads.length }} {{ pendingGeocodeLeads.length === 1 ? 'lead sin coordenadas' : 'leads sin coordenadas' }}
+                  </template>
+                </span>
+                <VBtn
+                  v-if="isGeocodingAll"
+                  size="x-small"
+                  variant="outlined"
+                  color="error"
+                  @click="cancelGeocodeAll = true"
+                >
+                  Detener
+                </VBtn>
+                <VBtn
+                  v-else
+                  size="x-small"
+                  variant="tonal"
+                  color="primary"
+                  prepend-icon="tabler-map-pin-plus"
+                  :disabled="!mapConfig.enabled"
+                  @click="geocodeAllPendingLeads"
+                >
+                  Ubicar todas
+                </VBtn>
+              </div>
+
               <VSkeletonLoader
                 v-if="isLoadingLeads"
                 type="list-item-two-line, list-item-two-line"
@@ -1284,8 +1397,17 @@ onUnmounted(() => {
                     </div>
 
                     <div class="flex-shrink-0">
+                      <VChip
+                        v-if="isLeadInRoute(lead)"
+                        size="small"
+                        color="success"
+                        variant="tonal"
+                        prepend-icon="tabler-check"
+                      >
+                        En ruta
+                      </VChip>
                       <VBtn
-                        v-if="lead.latitude != null && lead.longitude != null"
+                        v-else-if="lead.latitude != null && lead.longitude != null"
                         size="x-small"
                         variant="tonal"
                         color="primary"
@@ -1577,16 +1699,34 @@ onUnmounted(() => {
               >
                 + Lead
               </VBtn>
+              <VChip
+                v-if="selectedPin.type === 'place' && isPlaceInRoute(selectedPin.data)"
+                size="small"
+                color="success"
+                variant="tonal"
+                prepend-icon="tabler-check"
+              >
+                En ruta
+              </VChip>
               <VBtn
-                v-if="selectedPin.type === 'place'"
+                v-else-if="selectedPin.type === 'place'"
                 size="x-small"
                 color="primary"
                 @click="addPlaceToRoute(selectedPin.data)"
               >
                 + A la ruta
               </VBtn>
+              <VChip
+                v-if="selectedPin.type === 'lead' && isLeadInRoute(selectedPin.data)"
+                size="small"
+                color="success"
+                variant="tonal"
+                prepend-icon="tabler-check"
+              >
+                En ruta
+              </VChip>
               <VBtn
-                v-if="selectedPin.type === 'lead'"
+                v-else-if="selectedPin.type === 'lead'"
                 size="x-small"
                 color="primary"
                 @click="addLeadToRoute(selectedPin.data)"
@@ -1685,6 +1825,10 @@ onUnmounted(() => {
 
 .panel-scroll-body {
   min-height: 0;
+}
+
+.rubro-input {
+  max-width: 130px;
 }
 
 .map-placeholder {
