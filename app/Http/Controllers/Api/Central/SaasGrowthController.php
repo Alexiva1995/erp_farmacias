@@ -363,7 +363,8 @@ class SaasGrowthController extends Controller
         $dashboard = $this->growthMetricsService->getDashboardData(
             $validated['from'] ?? null,
             $validated['to'] ?? null,
-            isset($validated['per_page']) ? (int) $validated['per_page'] : 15
+            isset($validated['per_page']) ? (int) $validated['per_page'] : 15,
+            $validated['campaign_id'] ?? null
         );
 
         $integration = $this->metaIntegrationService->getCentralIntegration();
@@ -373,6 +374,8 @@ class SaasGrowthController extends Controller
             'data' => [
                 'period_from' => $dashboard['period_from'],
                 'period_to' => $dashboard['period_to'],
+                'selected_campaign_id' => $dashboard['selected_campaign_id'],
+                'campaigns' => $dashboard['campaigns'],
                 'source_key' => $dashboard['source_key'],
                 'meta_ads_enabled' => $dashboard['meta_ads_enabled'],
                 'last_synced_at' => $dashboard['last_synced_at'],

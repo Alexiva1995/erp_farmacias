@@ -22,19 +22,26 @@ interface SaasMetaAdMetricRepositoryInterface
      *
      * @return array<string, float|int>
      */
-    public function getPeriodTotals(string $from, string $to): array;
+    public function getPeriodTotals(string $from, string $to, ?string $campaignId = null): array;
 
     /**
      * Obtiene el rendimiento paginado agrupado por anuncio / video.
      */
-    public function paginateByAd(string $from, string $to, int $perPage = 15): LengthAwarePaginator;
+    public function paginateByAd(string $from, string $to, int $perPage = 15, ?string $campaignId = null): LengthAwarePaginator;
 
     /**
      * Obtiene el rendimiento diario en el rango para construir el Scorecard Semanal y Rolling Forecast.
      *
      * @return Collection<int, object>
      */
-    public function getDailySeries(string $from, string $to): Collection;
+    public function getDailySeries(string $from, string $to, ?string $campaignId = null): Collection;
+
+    /**
+     * Lista las campañas con actividad en el rango de fechas para el selector de filtro.
+     *
+     * @return Collection<int, object>
+     */
+    public function getCampaignOptions(string $from, string $to): Collection;
 
     /**
      * Obtiene las métricas más recientes en formato tabular para consumo MCP de solo lectura.

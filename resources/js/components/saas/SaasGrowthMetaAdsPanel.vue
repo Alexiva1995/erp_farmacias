@@ -29,6 +29,88 @@ const sourceKey = ref('meta_ads')
 const page = ref(1)
 const perPage = ref(10)
 const totalAds = ref(0)
+const syncDays = ref(30)
+const datePreset = ref('last_30_days')
+const selectedCampaignId = ref(null)
+const campaigns = ref([])
+const activePeriodFrom = ref('')
+const activePeriodTo = ref('')
+
+const syncDaysOptions = [
+  { title: 'Últimos 7 días', value: 7 },
+  { title: 'Últimos 14 días', value: 14 },
+  { title: 'Últimos 30 días', value: 30 },
+  { title: 'Últimos 60 días', value: 60 },
+  { title: 'Últimos 90 días', value: 90 },
+]
+
+const datePresetOptions = [
+  { title: 'Filtro del dashboard', value: 'parent' },
+  { title: 'Hoy', value: 'today' },
+  { title: 'Últimos 7 días', value: 'last_7_days' },
+  { title: 'Últimos 30 días', value: 'last_30_days' },
+  { title: 'Este mes', value: 'this_month' },
+  { title: 'Mes anterior', value: 'last_month' },
+]
+
+const campaignOptions = computed(() => [
+  { title: 'Todas las campañas', value: null },
+  ...campaigns.value.map(item => ({
+    title: `${item.campaign_name} (${formatUsd(item.spend_usd)} · ${item.messaging_conversations_started} conv.)`,
+    value: item.campaign_id,
+  })),
+])
+
+const formatDateIso = (date) => {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
+const resolvedRange = computed(() => {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+
+  if (datePreset.value === 'parent') {
+    return {
+      from: props.from || undefined,
+      to: props.to || undefined,
+    }
+  }
+
+  if (datePreset.value === 'today') {
+    const iso = formatDateIso(today)
+    return { from: iso, to: iso }
+  }
+
+  if (datePreset.value === 'last_7_days') {
+    const start = new Date(today)
+    start.setDate(start.getDate() - 6)
+    return { from: formatDateIso(start), to: formatDateIso(today) }
+  }
+
+  if (datePreset.value === 'last_30_days') {
+    const start = new Date(today)
+    start.setDate(start.getDate() - 29)
+    return { from: formatDateIso(start), to: formatDateIso(today) }
+  }
+
+  if (datePreset.value === 'this_month') {
+    const start = new Date(today.getFullYear(), today.getMonth(), 1)
+    const end = new Date(today.getFullYear(), today.getMonth() + 1, 0)
+    return { from: formatDateIso(start), to: formatDateIso(end) }
+  }
+
+  if (datePreset.value === 'last_month') {
+    const start = new Date(today.getFullYear(), today.getMonth() - 1, 1)
+    const end = new Date(today.getFullYear(), today.getMonth(), 0)
+    return { from: formatDateIso(start), to: formatDateIso(end) }
+  }
+
+  return { from: props.from || undefined, to: props.to || undefined }
+})
 
 const summary = reactive({
   spend_usd: 0,
@@ -116,8 +198,9 @@ const fetchGrowthMetrics = async () => {
   try {
     const { data } = await axios.get('/central/saas/growth/metrics', {
       params: {
-        from: props.from || undefined,
-        to: props.to || undefined,
+        from: resolvedRange.value.from,
+        to: resolvedRange.value.to,
+        campaign_id: selectedCampaignId.value || undefined,
         page: page.value,
         per_page: perPage.value,
       },
@@ -129,6 +212,13 @@ const fetchGrowthMetrics = async () => {
     lastSyncStatus.value = payload.last_sync_status || null
     lastSyncError.value = payload.last_sync_error || null
     sourceKey.value = payload.source_key || 'meta_ads'
+    activePeriodFrom.value = payload.period_from || ''
+    activePeriodTo.value = payload.period_to || ''
+    campaigns.value = Array.isArray(payload.campaigns) ? payload.campaigns : []
+
+    if (selectedCampaignId.value && !campaigns.value.some(c => c.campaign_id === selectedCampaignId.value)) {
+      selectedCampaignId.value = null
+    }
 
     if (payload.summary) Object.assign(summary, payload.summary)
     if (payload.rolling_forecast) Object.assign(rollingForecast, payload.rolling_forecast)
@@ -149,7 +239,7 @@ const fetchGrowthMetrics = async () => {
 const syncMetaAdsNow = async () => {
   isSyncing.value = true
   try {
-    const { data } = await axios.post('/central/saas/growth/sync-meta-ads', { days: 7 })
+    const { data } = await axios.post('/central/saas/growth/sync-meta-ads', { days: syncDays.value })
     const status = data?.data?.status
     if (status === 'disabled') {
       toast.warning(data?.message || 'Meta Ads está deshabilitado en la configuración.')
@@ -171,11 +261,24 @@ const handlePageChange = (nextPage) => {
   fetchGrowthMetrics()
 }
 
+const handleDatePresetChange = () => {
+  page.value = 1
+  selectedCampaignId.value = null
+  fetchGrowthMetrics()
+}
+
+const handleCampaignChange = () => {
+  page.value = 1
+  fetchGrowthMetrics()
+}
+
 watch(
   () => [props.from, props.to],
   () => {
-    page.value = 1
-    fetchGrowthMetrics()
+    if (datePreset.value === 'parent') {
+      page.value = 1
+      fetchGrowthMetrics()
+    }
   },
 )
 
@@ -213,6 +316,9 @@ onMounted(() => {
         </div>
         <p class="text-caption text-medium-emphasis mb-0 mt-1">
           CPL y CAC real cruzando gasto de Meta Ads contra farmacias pagadas con origen <code>{{ sourceKey }}</code>.
+          <span v-if="activePeriodFrom && activePeriodTo" class="ms-2">
+            · Rango: <strong>{{ activePeriodFrom }} → {{ activePeriodTo }}</strong>
+          </span>
           <span v-if="formattedLastSyncedAt" class="ms-2">
             · Último sync: <strong>{{ formattedLastSyncedAt }}</strong>
           </span>
@@ -241,6 +347,16 @@ onMounted(() => {
         >
           Recargar
         </VBtn>
+        <VSelect
+          v-model="syncDays"
+          :items="syncDaysOptions"
+          item-title="title"
+          item-value="value"
+          density="compact"
+          variant="outlined"
+          hide-details
+          style="min-width: 145px;"
+        />
         <VBtn
           color="primary"
           variant="flat"
@@ -251,7 +367,7 @@ onMounted(() => {
           :disabled="isSyncing"
           @click="syncMetaAdsNow"
         >
-          Sincronizar Meta Ads ahora
+          Sincronizar Meta Ads
         </VBtn>
       </div>
     </VCardTitle>
@@ -259,6 +375,36 @@ onMounted(() => {
     <VDivider />
 
     <VCardText class="pa-4">
+      <!-- Controles de período y campaña -->
+      <VRow dense class="mb-4">
+        <VCol cols="12" sm="4" md="3">
+          <VSelect
+            v-model="datePreset"
+            :items="datePresetOptions"
+            item-title="title"
+            item-value="value"
+            label="Período a visualizar"
+            density="compact"
+            variant="outlined"
+            hide-details
+            @update:model-value="handleDatePresetChange"
+          />
+        </VCol>
+        <VCol cols="12" sm="8" md="5">
+          <VSelect
+            v-model="selectedCampaignId"
+            :items="campaignOptions"
+            item-title="title"
+            item-value="value"
+            label="Filtrar por campaña"
+            density="compact"
+            variant="outlined"
+            hide-details
+            clearable
+            @update:model-value="handleCampaignChange"
+          />
+        </VCol>
+      </VRow>
       <VAlert
         v-if="errorMessage"
         type="error"

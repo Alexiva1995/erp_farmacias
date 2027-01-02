@@ -25,7 +25,7 @@ class GrowthMetricsService
      *
      * @return array<string, mixed>
      */
-    public function getDashboardData(?string $from = null, ?string $to = null, int $perPage = 15): array
+    public function getDashboardData(?string $from = null, ?string $to = null, int $perPage = 15, ?string $campaignId = null): array
     {
         $periodFrom = $from ? Carbon::parse($from)->toDateString() : Carbon::now()->startOfMonth()->toDateString();
         $periodTo = $to ? Carbon::parse($to)->toDateString() : Carbon::now()->endOfMonth()->toDateString();
@@ -34,8 +34,10 @@ class GrowthMetricsService
             [$periodFrom, $periodTo] = [$periodTo, $periodFrom];
         }
 
+        $normalizedCampaignId = $campaignId !== null && trim($campaignId) !== '' ? trim($campaignId) : null;
+
         $sourceKey = (string) config('meta_ads.lead_source_key', 'meta_ads');
-        $totals = $this->metricRepository->getPeriodTotals($periodFrom, $periodTo);
+        $totals = $this->metricRepository->getPeriodTotals($periodFrom, $periodTo, $normalizedCampaignId);
         $spendUsd = (float) $totals['spend_usd'];
         $conversations = (int) $totals['messaging_conversations_started'];
 
@@ -52,7 +54,7 @@ class GrowthMetricsService
         $avgDailySpendUsd = $elapsedDays > 0 ? round($spendUsd / $elapsedDays, 4) : 0.0;
         $avgDailyConversations = $elapsedDays > 0 ? round($conversations / $elapsedDays, 2) : 0.0;
 
-        $dailySeries = $this->metricRepository->getDailySeries($periodFrom, $periodTo);
+        $dailySeries = $this->metricRepository->getDailySeries($periodFrom, $periodTo, $normalizedCampaignId);
         $scorecardWeekly = $this->buildWeeklyScorecard($dailySeries);
         $rollingForecast = $this->buildRollingForecast(
             $spendUsd,
@@ -62,13 +64,24 @@ class GrowthMetricsService
             $daysInPeriod
         );
 
-        $adsPaginator = $this->metricRepository->paginateByAd($periodFrom, $periodTo, $perPage);
+        $adsPaginator = $this->metricRepository->paginateByAd($periodFrom, $periodTo, $perPage, $normalizedCampaignId);
+        $campaigns = $this->metricRepository->getCampaignOptions($periodFrom, $periodTo)
+            ->map(static fn (object $item): array => [
+                'campaign_id' => (string) $item->campaign_id,
+                'campaign_name' => (string) ($item->campaign_name ?: $item->campaign_id),
+                'spend_usd' => round((float) ($item->spend_usd ?? 0), 2),
+                'messaging_conversations_started' => (int) ($item->messaging_conversations_started ?? 0),
+            ])
+            ->values()
+            ->all();
 
         $integration = $this->integrationRepository->findCentral();
 
         return [
             'period_from' => $periodFrom,
             'period_to' => $periodTo,
+            'selected_campaign_id' => $normalizedCampaignId,
+            'campaigns' => $campaigns,
             'source_key' => $sourceKey,
             'meta_ads_enabled' => (bool) ($integration?->meta_ads_enabled ?? false),
             'last_synced_at' => $integration?->last_synced_at?->toIso8601String(),

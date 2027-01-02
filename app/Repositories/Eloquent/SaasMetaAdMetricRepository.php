@@ -33,10 +33,11 @@ class SaasMetaAdMetricRepository implements SaasMetaAdMetricRepositoryInterface
      *
      * @return array<string, float|int>
      */
-    public function getPeriodTotals(string $from, string $to): array
+    public function getPeriodTotals(string $from, string $to, ?string $campaignId = null): array
     {
         $row = SaasMetaAdMetric::query()
             ->whereBetween('date', [$from, $to])
+            ->when($campaignId !== null && $campaignId !== '', static fn ($q) => $q->where('campaign_id', $campaignId))
             ->selectRaw('
                 COALESCE(SUM(spend_usd), 0) AS spend_usd,
                 COALESCE(SUM(impressions), 0) AS impressions,
@@ -62,12 +63,13 @@ class SaasMetaAdMetricRepository implements SaasMetaAdMetricRepositoryInterface
     /**
      * Obtiene el ranking paginado de rendimiento agrupado por anuncio / video.
      */
-    public function paginateByAd(string $from, string $to, int $perPage = 15): LengthAwarePaginator
+    public function paginateByAd(string $from, string $to, int $perPage = 15, ?string $campaignId = null): LengthAwarePaginator
     {
         $safePerPage = max(1, min(100, $perPage));
 
         return SaasMetaAdMetric::query()
             ->whereBetween('date', [$from, $to])
+            ->when($campaignId !== null && $campaignId !== '', static fn ($q) => $q->where('campaign_id', $campaignId))
             ->select([
                 'ad_id',
                 DB::raw('MAX(ad_name) AS ad_name'),
@@ -97,10 +99,11 @@ class SaasMetaAdMetricRepository implements SaasMetaAdMetricRepositoryInterface
      *
      * @return Collection<int, object>
      */
-    public function getDailySeries(string $from, string $to): Collection
+    public function getDailySeries(string $from, string $to, ?string $campaignId = null): Collection
     {
         return SaasMetaAdMetric::query()
             ->whereBetween('date', [$from, $to])
+            ->when($campaignId !== null && $campaignId !== '', static fn ($q) => $q->where('campaign_id', $campaignId))
             ->select([
                 'date',
                 DB::raw('SUM(spend_usd) AS spend_usd'),
@@ -111,6 +114,27 @@ class SaasMetaAdMetricRepository implements SaasMetaAdMetricRepositoryInterface
             ])
             ->groupBy('date')
             ->orderBy('date')
+            ->get();
+    }
+
+    /**
+     * Lista las campañas con métricas registradas en el período seleccionado.
+     *
+     * @return Collection<int, object>
+     */
+    public function getCampaignOptions(string $from, string $to): Collection
+    {
+        return SaasMetaAdMetric::query()
+            ->whereBetween('date', [$from, $to])
+            ->whereNotNull('campaign_id')
+            ->select([
+                'campaign_id',
+                DB::raw('MAX(campaign_name) AS campaign_name'),
+                DB::raw('SUM(spend_usd) AS spend_usd'),
+                DB::raw('SUM(messaging_conversations_started) AS messaging_conversations_started'),
+            ])
+            ->groupBy('campaign_id')
+            ->orderByDesc(DB::raw('SUM(spend_usd)'))
             ->get();
     }
 
