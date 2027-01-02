@@ -114,6 +114,8 @@ const getExpirationStatus = (rawDate) => {
   return null;
 };
 
+const getLotId = (lot) => lot?.lot_id ?? lot?.id;
+
 const saveInlineEdit = async (lot) => {
   if (!editingLocation.value || !editingLocation.value.trim()) {
     toast.warning("Por favor ingrese una ubicación");
@@ -123,7 +125,7 @@ const saveInlineEdit = async (lot) => {
   isSavingLocation.value = true;
   try {
     await emit("update-lot", {
-      lot_id: lot.id,
+      lot_id: getLotId(lot),
       location: editingLocation.value.trim(),
     });
     cancelEdit();
@@ -135,7 +137,7 @@ const saveInlineEdit = async (lot) => {
 };
 
 const startEdit = (lot) => {
-  editingLotId.value = lot.id;
+  editingLotId.value = getLotId(lot);
   editingLocation.value = lot.location || "";
   currentEditingLot.value = lot;
   searchInput.value = "";
@@ -173,7 +175,7 @@ const formatStock = (quantity) => {
         :sort-by="sortByModel"
         class="lots-without-location-table"
         density="compact"
-        item-value="id"
+        :item-value="getLotId"
         @update:options="(opts) => emit('update:options', opts)"
       >
         <template #no-data>
@@ -269,7 +271,7 @@ const formatStock = (quantity) => {
 
         <!-- Ubicación accionable con edición inline compacta -->
         <template #item.location="{ item }">
-          <template v-if="editingLotId === item.id">
+          <template v-if="editingLotId === getLotId(item)">
             <div class="d-flex align-center gap-1">
               <VAutocomplete
                 v-model="editingLocation"
@@ -285,7 +287,7 @@ const formatStock = (quantity) => {
                 autofocus
                 :loading="loadingLocations || isSavingLocation"
                 :disabled="isSavingLocation"
-                :error="props.lotWithError === item.id"
+                :error="props.lotWithError === getLotId(item)"
                 @keydown.enter.prevent="saveInlineEdit(item)"
                 @update:search="handleLocationSearch"
               />

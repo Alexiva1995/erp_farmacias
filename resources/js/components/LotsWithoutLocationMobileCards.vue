@@ -29,6 +29,8 @@ const emit = defineEmits([
   "search-location",
 ]);
 
+const getLotId = (lot) => lot?.lot_id ?? lot?.id;
+
 const formatStock = (quantity) => {
   const stock = Number(quantity ?? 0);
   return stock % 1 === 0 ? stock.toString() : stock.toFixed(2).replace(".", ",");
@@ -61,7 +63,7 @@ const getExpirationStatus = (rawDate) => {
     <div v-else class="d-flex flex-column gap-2">
       <VCard
         v-for="item in props.lots"
-        :key="item.id"
+        :key="getLotId(item)"
         class="border rounded-lg bg-surface pa-3"
         elevation="0"
       >
@@ -122,7 +124,7 @@ const getExpirationStatus = (rawDate) => {
         </div>
 
         <!-- Formulario de edición móvil inline -->
-        <div v-if="props.editingLotId === item.id" class="mt-3 pt-2 border-t d-flex flex-column gap-2">
+        <div v-if="props.editingLotId === getLotId(item)" class="mt-3 pt-2 border-t d-flex flex-column gap-2">
           <VAutocomplete
             :model-value="props.editingLocation"
             :items="props.locations"
@@ -135,7 +137,7 @@ const getExpirationStatus = (rawDate) => {
             placeholder="Buscar ubicación..."
             :loading="props.loadingLocations || props.isSaving"
             :disabled="props.isSaving"
-            :error="props.lotWithError === item.id"
+            :error="props.lotWithError === getLotId(item)"
             @update:model-value="(val) => emit('update:editingLocation', val)"
             @update:search="(val) => emit('search-location', val)"
             @keydown.enter.prevent="emit('save-inline-edit', item)"
